@@ -34,7 +34,7 @@ const isIntegrationCursor = (value: unknown): value is IntegrationCursor => {
 type Change = 'new' | 'changed';
 /** A live offer is dated from the moment the source detected the item; a catch-up offer, found late, is dated from the revision of the item. */
 interface Offer { dedupKey: string; event: Record<string, unknown>; isLive: boolean; observedAtMs: number; revisionDueAtMs: number }
-interface ChangedItem { item: IntegrationIssueItem; change: Change; isLive: boolean; observedAtMs: number }
+interface ChangedItem { item: IntegrationIssueItem; change: Change; isLive: boolean; observedAtMs: number; hasWaited: boolean }
 type Mode = 'live' | 'backlog';
 
 /** The remembered revisions after a run: the keys seen in it (the first of the page seen last) go after the others, then the keys seen longest ago are forgotten beyond the bound. */
@@ -48,6 +48,10 @@ const revisionsRememberedAfter = ({ previous, seen }: { previous: Record<string,
   for (const key of [...remembered.keys()].slice(0, forgottenCount)) remembered.delete(key);
   return Object.fromEntries(remembered);
 };
+
+/** An item deferred by an earlier run goes before the others, so later arrivals of an older revision never push it back; then the oldest revision first, then the key. */
+const waitingFirstThenOldestRevision = (first: ChangedItem, second: ChangedItem): number =>
+  Number(second.hasWaited) - Number(first.hasWaited) || revisionOf(first.item).localeCompare(revisionOf(second.item)) || first.item.key.localeCompare(second.item.key);
 
 /** The state of an item: its last update, or a digest of what is kept of it when the provider gave no date. */
 const revisionOf = (item: IntegrationIssueItem): string => item.updatedAt ?? `digest-${canonicalDigestOf(item.untrusted)}`;
@@ -183,9 +187,9 @@ export class IntegrationRecordsSource {
       .filter((item) => cursor.revisions[item.key] !== revisionOf(item))
       .map((item): ChangedItem => {
         const pendingSinceMs = cursor.pendingLive[item.key];
-        return { item, change: cursor.revisions[item.key] === undefined ? 'new' : 'changed', isLive: mode === 'live' || pendingSinceMs !== undefined, observedAtMs: pendingSinceMs ?? detectedAtMs };
+        return { item, change: cursor.revisions[item.key] === undefined ? 'new' : 'changed', isLive: mode === 'live' || pendingSinceMs !== undefined, observedAtMs: pendingSinceMs ?? detectedAtMs, hasWaited: pendingSinceMs !== undefined };
       })
-      .sort((first, second) => revisionOf(first.item).localeCompare(revisionOf(second.item)) || first.item.key.localeCompare(second.item.key));
+      .sort(waitingFirstThenOldestRevision);
     const dealtWith = changedItems.slice(0, MAX_OFFERS_PER_RUN);
     const deferred = changedItems.slice(MAX_OFFERS_PER_RUN);
     const deferredKeys = new Set(deferred.map(({ item }) => item.key));

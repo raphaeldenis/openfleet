@@ -416,6 +416,27 @@ describe('items observed live beyond the budget of a run', () => {
   });
 });
 
+describe('the order of the items that wait', () => {
+  const minuteOf = (hour: number, minute: number) => `2026-11-09T${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}:00.000Z`;
+
+  it('offers an item deferred earlier before the items that arrive later with an older revision', async () => {
+    const { world, lead } = await worldWithLead();
+    const integration = world.createIntegration();
+    integration.publish([issue('CCM-1')]);
+    const triggerId = await armIntegrationTrigger({ integrationId: integration.id, managerId: lead.id, policy: { maxFiresPerDay: 1000 } });
+    const firstArrivals = Array.from({ length: MAX_OFFERS_PER_RUN + 1 }, (_, index) => issue(`NEW-${String(index + 10)}`, { updatedAt: minuteOf(9, index) }));
+    const newestOfTheFirstArrivals = firstArrivals[MAX_OFFERS_PER_RUN]!;
+    const newestDedupKey = `integration:${integration.id}:${newestOfTheFirstArrivals.key}:${newestOfTheFirstArrivals.updatedAt}`;
+    const laterArrivalsWithOlderRevisions = Array.from({ length: MAX_OFFERS_PER_RUN }, (_, index) => issue(`OLD-${String(index + 10)}`, { updatedAt: minuteOf(8, index) }));
+
+    integration.publish([issue('CCM-1'), ...firstArrivals]);
+    expect(world.firesOf(triggerId).map((fire) => fire.dedup_key)).not.toContain(newestDedupKey);
+    integration.publish([issue('CCM-1'), ...firstArrivals, ...laterArrivalsWithOlderRevisions]);
+
+    expect(world.firesOf(triggerId).map((fire) => fire.dedup_key)).toContain(newestDedupKey);
+  });
+});
+
 describe('arming and disarming', () => {
   it('forgets what changed while the trigger was disarmed: arming again takes the items as they stand', async () => {
     const { world, lead } = await worldWithLead();
