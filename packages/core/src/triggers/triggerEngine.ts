@@ -15,6 +15,16 @@ export const MAX_CHAIN_DEPTH = 2;
 const MINUTE_MS = 60_000;
 /** A discard_stale backlog with no explicit age keeps the fires of the last hour. */
 export const DEFAULT_STALE_BACKLOG_MINUTES = 60;
+/** An observation date this far ahead of the clock is read as a skew between the source and the engine and kept; any further ahead is not a moment that happened. */
+export const OBSERVED_AT_FUTURE_TOLERANCE_MS = MINUTE_MS;
+
+/** The date a fire carries: the date the source observed the event, or now when that date is missing, not finite, negative or beyond the tolerance ahead of the clock. */
+const observationDateOf = ({ observedAtMs, nowMs }: { observedAtMs: number | undefined; nowMs: number }): number => {
+  if (observedAtMs === undefined) return nowMs;
+  const isUsable = Number.isFinite(observedAtMs) && observedAtMs >= 0 && observedAtMs <= nowMs + OBSERVED_AT_FUTURE_TOLERANCE_MS;
+  return isUsable ? observedAtMs : nowMs;
+};
+
 /** A message a trigger sent to a session counts as the cause of the events of that session for this long. */
 export const CHAIN_CAUSE_WINDOW_MINUTES = 60;
 
@@ -74,13 +84,13 @@ export class TriggerEngine {
 
   constructor(private readonly deps: TriggerEngineDeps) {}
 
-  /** Offers one event of a source: it fires when the trigger is armed, its conditions hold and its dedup key is new. The fire is dated `observedAtMs`, the moment the source saw the event, or now. */
+  /** Offers one event of a source: it fires when the trigger is armed, its conditions hold and its dedup key is new. The fire is dated `observedAtMs`, the moment the source saw the event, or now when that date is not finite, negative or more than `OBSERVED_AT_FUTURE_TOLERANCE_MS` ahead of the clock. */
   submit(input: { triggerId: string; dedupKey: string; event: Record<string, unknown>; observedAtMs?: number; causedByChainDepth?: number }): SubmitResult {
     const { triggers, clock } = this.deps;
     const trigger = triggers.get(input.triggerId);
     if (trigger === undefined || !isArmedAsItStands(trigger)) return { outcome: 'not_armed' };
 
-    const accepted = this.accept({ trigger, dedupKey: input.dedupKey, event: input.event, firedAtMs: input.observedAtMs ?? clock(), causedByChainDepth: input.causedByChainDepth });
+    const accepted = this.accept({ trigger, dedupKey: input.dedupKey, event: input.event, firedAtMs: observationDateOf({ observedAtMs: input.observedAtMs, nowMs: clock() }), causedByChainDepth: input.causedByChainDepth });
     if (accepted.outcome !== 'accepted') return accepted.outcome === 'duplicate' ? { outcome: 'duplicate', fireId: accepted.fire.id } : { outcome: accepted.outcome };
 
     const ledgerState = this.process({ trigger, fire: accepted.fire, batchSize: 1 });
