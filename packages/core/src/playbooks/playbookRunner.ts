@@ -1,21 +1,23 @@
 import { dirname } from 'node:path';
 import {
-  DEFAULT_STEP_TIMEOUT_SECONDS, DEFAULT_WAIT_FOR_POLL_MS, DEFAULT_WAIT_FOR_SECONDS, MAX_MANUAL_WAIT_SECONDS, MAX_PROMPT_CHARS, MAX_STEP_OUTPUT_BYTES, MIN_WAIT_FOR_POLL_MS, OpenFleetError,
-  type ManualDecision, type PlaybookCell, type PlaybookEdge, type PlaybookInputDeclaration, type PlaybookRunActorKind,
+  DEFAULT_STEP_TIMEOUT_SECONDS, DEFAULT_WAIT_FOR_POLL_MS, DEFAULT_WAIT_FOR_SECONDS, MAX_CHILD_RUNS_PER_ROOT, MAX_FOR_EACH_ITEMS,MAX_MANUAL_WAIT_SECONDS, MAX_PROMPT_CHARS, MAX_STEP_EXECUTIONS_PER_RUN, MAX_SUB_PLAYBOOK_DEPTH, MAX_STEP_OUTPUT_BYTES,MIN_WAIT_FOR_POLL_MS, OpenFleetError,
+  type ManualDecision, type PlaybookCell, type PlaybookEdge, type PlaybookInputDeclaration, type PlaybookRunActorKind, type PlaybookRunLauncher,
 } from '@openfleet/shared';
 import { log } from '../logger.js';
 import { maskedSecrets } from '../redact.js';
 import type { SecretService } from '../secrets/secretService.js';
+import { stepIdsReadByTheCell, stepIdsReadByTheRetryPredicate } from './cellStepReferences.js';
 import { canonicalDigestOf } from './kernel/canonicalDigest.js';
 import { evaluateConditions, type Condition } from './kernel/conditionEvaluator.js';
+import { valueAtDottedPath } from './kernel/dottedPath.js';
 import { KernelError } from './kernel/kernelError.js';
-import { createSecretMasker, type SecretMasker } from './kernel/secretMasker.js';
+import { createSecretMasker, type SecretMasker, type SecretToMask } from './kernel/secretMasker.js';
 import { assertTemplateAllowed, resolveTemplate, type ResolutionScope, type TemplateSlot, type UntrustedSources } from './kernel/tokenResolver.js';
 import { sendHttpStep, type HttpStepNetwork } from './httpStepRequest.js';
 import { resolveHttpRequest } from './httpStepTemplates.js';
 import type { ManualResumeProof } from './manualResumeProof.js';
 import type { PlaybookApprovals } from './playbookApprovals.js';
-import type { PlaybookManualRequestRepository } from './playbookManualRequestRepository.js';
+import { manualAnswerOutput, type PlaybookManualRequestRepository } from './playbookManualRequestRepository.js';
 import type { PlaybookRecord } from './playbookRepository.js';
 import { secretNamesReferencedBy, wireErrorOf } from './playbookRules.js';
 import type { PlaybookRunRecord, PlaybookRunRepository, SettledStatus } from './playbookRunRepository.js';
@@ -41,7 +43,7 @@ export interface PlaybookRunnerDeps {
   startTimer?: StartTimer;
   /** The name resolution and the forbidden addresses of http cells; the defaults reach the real network. */
   httpNetwork?: HttpStepNetwork;
-  limits: { maxStepExecutions: number; maxConcurrentRuns: number; maxRunsNeedingReview: number; maxParkedRunsPerProject: number; maxWaitEvaluations: number };
+  limits: { maxStepExecutions: number; maxConcurrentRuns: number; maxRunsNeedingReview: number; maxParkedRunsPerProject: number; maxWaitEvaluations: number; maxForEachIterations: number; maxEmptyTransitions: number; maxChildRunsPerRoot: number };
   /** Told once a run is journaled as started and once it is settled, with ids and the status only. */
   observer?: { runStarted: (run: { runId: string; playbookId: string }) => void; runEnded: (run: { runId: string; playbookId: string; status: Settled }) => void };
 }
@@ -59,21 +61,40 @@ type ReadFromStoreCell = Extract<PlaybookCell, { kind: 'readFromStore' }>;
 type WriteToStoreCell = Extract<PlaybookCell, { kind: 'writeToStore' }>;
 type ManualCell = Extract<PlaybookCell, { kind: 'manual' }>;
 type WaitForCell = Extract<PlaybookCell, { kind: 'waitFor' }>;
+type SubPlaybookCell = Extract<PlaybookCell, { kind: 'subPlaybook' }>;
 type Settled = SettledStatus;
 type Verdict = { status: Settled; errorCode?: string };
 /** A step ends with a verdict, or parks the run on a human: the journal of a parked step is written by the repository, not settled by the walk. */
 type StepResult = { verdict: Verdict; output?: unknown } | { parked: true };
 /** The state a walk resumes from: the cell after the manual step that was answered, the steps already journaled and their outputs. */
-type ResumePoint = { fromCell: PlaybookCell | undefined; executed: number; steps: StepFields };
+type ResumePoint = { from: Transition | undefined; executed: number; steps: StepFields };
 /**
  * A script answers its exit code; an http cell answers the status of the response; both answer the masked output.
  * A read answers its row count and the masked rows as JSON; a write answers whether it inserted or updated, and the id of the row.
  * A manual step answers the decision of the human; a waitFor step answers the time it waited and how many times it evaluated its predicate.
+ * A subPlaybook step answers the id and the status of its child run, and the masked, bounded output of the last step of the child.
  */
-type StepOutput = { exitCode: number | null; output: string } | { status: number; output: string } | { rowCount: number; output: string } | { outcome: string; rowId: string } | { decision: string } | { elapsedMs: number; evaluations: number };
+type StepOutput = { exitCode: number | null; output: string } | { status: number; output: string } | { rowCount: number; output: string } | { outcome: string; rowId: string } | { decision: string } | { elapsedMs: number; evaluations: number } | { childRunId: string; status: string; errorCode?: string; output?: string };
+
+/** What one walk of a run counts: the steps it journaled (its `seq`), its forEach iterations, the edges it followed over an empty list, and the output of the last step that succeeded. */
+type WalkState = { executed: number; iterations: number; emptyTransitions: number; lastOutput: unknown };
+/** The budget a root run shares with every run it calls, in depth and in sequence: the steps all of them executed, and the children it started. */
+type TreeBudget = { stepsExecuted: number; childrenStarted: number };
+/** The cell an edge leads to, and the list the edge iterates when it carries a forEach. */
+type Transition = { cell: PlaybookCell; forEach?: string };
+/** One element of a forEach edge: `{{item}}` and `{{index}}` of the cell it runs. An element of a list a step produced is untrusted data. */
+type Iteration = { item: unknown; index: number; isItemUntrusted: boolean };
+
+/** The inputs of a run an agent launched, and of every child below it (the launcher is inherited), are text the agent typed: they stand where a step output stands. */
+const hasUntrustedInputs = (run: PlaybookRunRecord): boolean => run.launchedBy.kind === 'agent';
 
 /** What a step answers to the cells after it: its masked output, never a secret value. */
 type StepFields = Record<string, StepOutput>;
+
+/** Sets the output of a cell as an own property of the steps, also for the id `__proto__`, which a plain assignment would turn into a change of prototype. */
+const publishStepOutput = (steps: StepFields, cellId: string, output: StepOutput): void => {
+  Object.defineProperty(steps, cellId, { value: output, enumerable: true, writable: true, configurable: true });
+};
 
 interface RunContext {
   run: PlaybookRunRecord;
@@ -82,16 +103,55 @@ interface RunContext {
   inputs: Record<string, unknown>;
   secretValues: ReadonlyMap<string, string>;
   masker: SecretMasker;
+  /** The playbooks of the runs that called this one, then this one: the root run holds only its own playbook. */
+  lineage: readonly string[];
+  /** The secrets this run masks: its own, and those of every run above it, which a child never reads but never writes in the clear either. */
+  secretsToMask: readonly SecretToMask[];
+  tree: TreeBudget;
+  liveTree: LiveTree;
+  /** The one cell this run executes, when it was started to run a single cell: no edge is followed after it. */
+  soloCellId?: string;
+}
+
+/** What the runs of one tree share while they run: the signal that cancels all of them, the ids of the runs, and the execution of the root. */
+interface LiveTree {
+  cancel: AbortController;
+  /** Ends when the cancellation or the stop of the daemon fires. */
+  signal: AbortSignal;
+  runIds: Set<string>;
+  /** What stopped the tree first: the cause is frozen, a later cancel or stop of the daemon never changes the verdict. */
+  firstStopCause?: 'cancel' | 'shutdown';
+  /** Each run of the tree as it was when it settled, before the retention of finished runs could purge it. */
+  settledRuns: Map<string, PlaybookRunRecord>;
+  execution?: Promise<void>;
 }
 
 const INTERRUPTED = 'interrupted';
+/** Journal only, never on the wire: a run, its tree and its steps ended by a cancellation. */
+const RUN_CANCELLED = 'run_cancelled';
 const PLAYBOOK_CHANGED_WHILE_WAITING = 'playbook_changed_while_waiting';
+/** Journal only, never on the wire: the tree budget written when the run parked is out of its bounds. */
+const PARKED_TREE_BUDGET_INVALID = 'parked_tree_budget_invalid';
+/** Journal only, never on the wire: the journal of a run answered by a human could not be read back to resume it. */
+const RESUME_PREPARATION_FAILED = 'resume_preparation_failed';
+
+/** What the journal of a parked step holds about the tree budget: nothing (parked before it was journaled), a budget inside its bounds, or an inconsistent value. */
+type ParkedTreeBudget = { kind: 'absent' } | { kind: 'invalid' } | { kind: 'valid'; tree: TreeBudget };
+
+const isCountWithin = (value: unknown, cap: number): value is number => Number.isSafeInteger(value) && (value as number) >= 0 && (value as number) <= cap;
 /** What a walk answers when a manual cell parked the run: nothing is settled, the answer of the human or the end of the wait does it. */
 const PARKED = { status: 'waiting_manual' } as const;
 const HTTP_REFUSAL_CODES = {
   host_not_allowed: 'http_host_not_allowed', address_blocked: 'http_address_blocked', redirect_refused: 'http_redirect_refused',
   timeout: 'http_timeout', failed: 'http_request_failed',
 } as const;
+const RETRY_EXHAUSTED = 'retry_exhausted';
+const STEP_LIMIT_EXCEEDED = 'step_limit_exceeded';
+const FOR_EACH_SOURCE_INVALID = 'for_each_source_invalid';
+const FOR_EACH_LIMIT_EXCEEDED = 'for_each_limit_exceeded';
+const FOR_EACH_ITERATION_FAILED = 'for_each_iteration_failed';
+const SUB_PLAYBOOK_FAILED = 'sub_playbook_failed';
+const SUB_PLAYBOOK_LIMIT_EXCEEDED = 'sub_playbook_limit_exceeded';
 const SECRET_SCOPE_KIND = 'playbook';
 
 const busy = (reason: string) => new OpenFleetError('playbook_run_busy', reason, { hint: 'Wait for a run to end, then start again.' });
@@ -104,6 +164,8 @@ const manualAlreadyAnswered = () => new OpenFleetError('manual_already_answered'
 const manualWaitExpired = () => new OpenFleetError('manual_wait_expired', 'the wait for this answer is over and the run has ended.', { hint: 'Start the playbook again.' });
 const humanProofRequired = () => new OpenFleetError('human_proof_required', 'answering a manual step needs the proof of a human gesture in the desktop app.', { hint: 'Answer it from the run screen.' });
 const runNotFound = () => new OpenFleetError('playbook_run_not_found', 'run or step not found');
+const runAlreadyEnded = () => new OpenFleetError('playbook_conflict', 'this run has already ended: there is nothing to cancel.', { hint: 'Open the run to see its outcome.' });
+const resumeNotPrepared = () => new OpenFleetError('playbook_conflict', 'the journal of this run could not be read: the run is in review and was not resumed.', { hint: 'Open the run to examine it, then start the playbook again.' });
 const playbookMovedWhileWaiting = () => new OpenFleetError('playbook_conflict', 'the playbook is no longer the one this run was started from.', { hint: 'Review the playbook, then start a new run.' });
 const notRunnable =(reason: string) => new OpenFleetError('playbook_not_runnable', reason);
 const invalidInput = (reason: string) => new OpenFleetError('invalid_body', reason);
@@ -114,16 +176,25 @@ const isReadFromStoreCell = (cell: PlaybookCell): cell is ReadFromStoreCell => c
 const isWriteToStoreCell = (cell: PlaybookCell): cell is WriteToStoreCell => cell.kind === 'writeToStore';
 const isManualCell = (cell: PlaybookCell): cell is ManualCell => cell.kind === 'manual';
 const isWaitForCell = (cell: PlaybookCell): cell is WaitForCell => cell.kind === 'waitFor';
+const isSubPlaybookCell = (cell: PlaybookCell): cell is SubPlaybookCell => cell.kind === 'subPlaybook';
 
-const RUNNABLE_KINDS: ReadonlySet<PlaybookCell['kind']> = new Set(['script', 'http', 'readFromStore', 'writeToStore', 'manual', 'waitFor']);
+const SAFE_TO_REPEAT_HTTP_METHODS: ReadonlySet<string> = new Set(['GET', 'HEAD']);
 
-/** Only script, http, store, manual and waitFor cells that follow their edges run: a retry, a forEach or another kind of cell (a tool cell, a subPlaybook cell) is refused before anything starts. */
+/** A second attempt repeats the effect of the first: a write, a request that changes the server, a question to a human and a child run are never attempted twice. */
+const cannotBeRetried = (cell: PlaybookCell): boolean => {
+  if (isHttpCell(cell)) return !SAFE_TO_REPEAT_HTTP_METHODS.has(cell.method);
+  return cell.kind === 'writeToStore' || cell.kind === 'manual' || cell.kind === 'subPlaybook';
+};
+
+const RUNNABLE_KINDS: ReadonlySet<PlaybookCell['kind']> = new Set(['script', 'http', 'readFromStore', 'writeToStore', 'manual', 'waitFor', 'subPlaybook']);
+
+/** Only script, http, store, manual, waitFor and subPlaybook cells run: another kind of cell (a tool cell), a retry on a cell whose effect a second attempt would repeat, and a forEach into a manual cell are refused before anything starts. */
 function assertCellsCanRun(playbook: PlaybookRecord): void {
   for (const cell of playbook.flow.cells) {
-    if (!RUNNABLE_KINDS.has(cell.kind)) throw notRunnable(`the cell ${cell.id} is a ${cell.kind} cell: this runner executes script, http, readFromStore, writeToStore, manual and waitFor cells only (a tool cell waits for the run to have an actor and a role).`);
-    if (cell.retry !== undefined) throw notRunnable(`the cell ${cell.id} retries: this runner does not retry a step.`);
-    const iterates = (cell.next ?? []).some((edge) => edge.forEach !== undefined);
-    if (iterates) throw notRunnable(`the cell ${cell.id} iterates with forEach: this runner does not iterate.`);
+    if (!RUNNABLE_KINDS.has(cell.kind)) throw notRunnable(`the cell ${cell.id} is a ${cell.kind} cell: this runner executes script, http, readFromStore, writeToStore, manual, waitFor and subPlaybook cells only (a tool cell waits for the run to have an actor and a role).`);
+    if (cell.retry !== undefined && cannotBeRetried(cell)) throw notRunnable(`the cell ${cell.id} retries, and a ${cell.kind} cell has an effect that a second attempt would repeat: only script, readFromStore, waitFor and http GET or HEAD cells retry.`);
+    const iteratesIntoManualCell = (cell.next ?? []).some((edge) => edge.forEach !== undefined && playbook.flow.cells.find((target) => target.id === edge.to)?.kind === 'manual');
+    if (iteratesIntoManualCell) throw notRunnable(`the cell ${cell.id} iterates into a manual cell: a question to a human is never asked once per element.`);
   }
 }
 
@@ -138,10 +209,11 @@ const typeAccepts: Record<PlaybookInputDeclaration['type'], (value: unknown) => 
 function resolveRunInputs(declared: readonly PlaybookInputDeclaration[], given: Record<string, unknown>): Record<string, unknown> {
   const declaredNames = new Set(declared.map((input) => input.name));
   const undeclared = Object.keys(given).filter((name) => !declaredNames.has(name));
-  if (undeclared.length > 0) throw invalidInput(`the playbook declares no input named ${undeclared.join(', ')}.`);
+  if (undeclared.length > 0) throw invalidInput(`${undeclared.length} of the inputs given are not declared by the playbook.`);
 
   const entries = declared.flatMap((input): [string, unknown][] => {
-    const value = given[input.name] ?? input.default;
+    const givenValue = Object.hasOwn(given, input.name) ? given[input.name] : undefined;
+    const value = givenValue ?? input.default;
     if (value === undefined) {
       if (input.required) throw invalidInput(`the input ${input.name} is required.`);
       return [];
@@ -152,6 +224,39 @@ function resolveRunInputs(declared: readonly PlaybookInputDeclaration[], given: 
   return Object.fromEntries(entries);
 }
 
+/** The elements of the list a forEach edge iterates: a list, or the text of a step that printed one as JSON. Anything else is no list. */
+const itemsOf = (source: unknown): unknown[] | undefined => {
+  if (Array.isArray(source)) return source;
+  if (typeof source !== 'string') return undefined;
+  try {
+    const parsed: unknown = JSON.parse(source);
+    return Array.isArray(parsed) ? parsed : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
+const secretsToMaskOf = (secretValues: ReadonlyMap<string, string>): SecretToMask[] => [...secretValues].map(([name, value]) => ({ name, value }));
+
+const STOPPED = Symbol('stopped');
+
+/** The result of `pending`, or STOPPED as soon as `signal` aborts; a rejection of `pending` after the stop is handled here and dropped. */
+const untilStopped = <T>(pending: Promise<T>, signal: AbortSignal | undefined): Promise<T | typeof STOPPED> => {
+  if (signal === undefined) return pending;
+  if (signal.aborted) {
+    pending.catch(() => undefined);
+    return Promise.resolve(STOPPED);
+  }
+  return new Promise((resolve, reject) => {
+    const onStop = () => resolve(STOPPED);
+    signal.addEventListener('abort', onStop, { once: true });
+    pending.then(
+      (value) => { signal.removeEventListener('abort', onStop); resolve(value); },
+      (error: unknown) => { signal.removeEventListener('abort', onStop); reject(error); },
+    );
+  });
+};
+
 const maskedLeaves = (value: unknown, masker: SecretMasker): unknown => {
   if (typeof value === 'string') return masker.mask(value);
   if (Array.isArray(value)) return value.map((member) => maskedLeaves(member, masker));
@@ -160,6 +265,7 @@ const maskedLeaves = (value: unknown, masker: SecretMasker): unknown => {
 };
 
 const hasManualCell = (playbook: PlaybookRecord): boolean => playbook.flow.cells.some(isManualCell);
+const hasIncomingEdge = (playbook: PlaybookRecord, cell: PlaybookCell): boolean => playbook.flow.cells.some((other) => (other.next ?? []).some((edge) => edge.to === cell.id));
 
 const conditionsOf = (edgeConditions: NonNullable<PlaybookEdge['when']>): Condition[] =>
   edgeConditions.map((condition) => ({ path: condition.lhs, operator: condition.op, value: condition.rhs, caseInsensitive: condition.caseInsensitive, join: condition.join }));
@@ -181,6 +287,8 @@ const verdictOfFailure = (error: unknown, masker: SecretMasker): Verdict => {
 export class PlaybookRunner {
   private readonly inFlight = new Set<Promise<void>>();
   private readonly shutdown = new AbortController();
+  /** The tree of every run that runs in this process, by the id of each of its runs. */
+  private readonly liveTrees = new Map<string, LiveTree>();
 
   constructor(private readonly deps: PlaybookRunnerDeps) {}
 
@@ -192,46 +300,189 @@ export class PlaybookRunner {
     return interruptedRuns;
   }
 
-  /** Ends the runs whose wait for a human is over, on the injected clock. Called at boot, at each start and at each answer, so no timer has to outlive a run. */
-  expireOverdueManualWaits(): void {
-    const expiredRuns = this.deps.manual.expireOverdue(this.deps.clock());
+  /** Ends the runs whose wait for a human is over, on the injected clock; with `projectId`, only those of that project. Called at boot, at each start and at each answer, so no timer has to outlive a run. */
+  expireOverdueManualWaits(scope: { projectId?: string } = {}): void {
+    const expiredRuns = this.deps.manual.expireOverdue(this.deps.clock(), scope);
     for (const { runId, playbookId } of expiredRuns) this.deps.observer?.runEnded({ runId, playbookId, status: 'failed' });
   }
 
   /** Kills the scripts in flight, journals their steps as needs_review, and refuses any new run. */
   async stop(): Promise<void> {
+    for (const liveTree of this.liveTrees.values()) liveTree.firstStopCause ??= 'shutdown';
     this.shutdown.abort();
     await Promise.allSettled([...this.inFlight]);
   }
 
   /**
    * Validates the run, journals it as running, and starts executing it in the background: the answer is the run as journaled, not its result.
+   * With `projectId`, a playbook of another project is refused with playbook_not_found, before the secrets are read and again right before the journal.
    * Nothing is written when the run is refused. The stop of the daemon and the approval of the playbook are checked again once the secrets are read, and an edit during that wait refuses the run.
    * Throws playbook_not_found, playbook_not_runnable, playbook_unapproved, playbook_conflict (the playbook was edited while the run started), script_changed, invalid_body,
    * secret_not_connected_on_this_device (this device holds no value for a secret the playbook uses), playbook_run_busy or playbook_review_backlog (the runs awaiting a review reach their cap).
    */
-  async start(input: { playbookId: string; inputs: Record<string, unknown>; actorKind: PlaybookRunActorKind }): Promise<PlaybookRunRecord> {
+  async start(input: { playbookId: string; inputs: Record<string, unknown>; actorKind: PlaybookRunActorKind; launchedBy: PlaybookRunLauncher; projectId?: string }): Promise<PlaybookRunRecord> {
+    const context = await this.beginRun({ ...input, lineage: [], inheritedSecrets: [], tree: { stepsExecuted: 0, childrenStarted: 0 } });
+    this.executeInBackground(context);
+    return context.run;
+  }
+
+  /**
+   * Starts a run that executes the entry cell of the playbook and nothing else: the edges after it never run. It goes through every check of `start`. It is not a general single-cell runner.
+   * A playbook that holds a manual cell is refused (the cell could stand behind a question to a human that the run would skip), and so is any cell but the entry cell, the one a full run starts with and that no edge leads to
+   * (any other cell may stand behind a condition, a fallback branch or an iteration that the approval covered), and a cell that reads the output of another step in its fields or its retry predicate, or the whole `steps` dictionary (no step ran; the predicate may read the output of the cell's own attempt).
+   * Throws what `start` throws, and playbook_cell_not_found.
+   */
+  async startCell(input: { playbookId: string; cellId: string; inputs: Record<string, unknown>; actorKind: PlaybookRunActorKind; launchedBy: PlaybookRunLauncher; projectId?: string }): Promise<PlaybookRunRecord> {
+    const { cellId, ...start } = input;
+    const context = await this.beginRun({ ...start, soloCellId: cellId, lineage: [], inheritedSecrets: [], tree: { stepsExecuted: 0, childrenStarted: 0 } });
+    this.executeInBackground(context);
+    return context.run;
+  }
+
+  /**
+   * A cell runs alone only when nothing the approval covered stands in front of it: no manual cell in the playbook, the cell is the entry cell (the first of the flow, with no incoming edge),
+   * and no read of the output of another step or of the whole `steps` dictionary, in its fields or in its retry predicate (a retry predicate may read the output of the cell's own attempt).
+   */
+  private assertCellCanRunAlone(playbook: PlaybookRecord, cellId: string): void {
+    const cell = playbook.flow.cells.find((candidate) => candidate.id === cellId);
+    if (cell === undefined) throw new OpenFleetError('playbook_cell_not_found', 'cell not found on this playbook');
+    if (hasManualCell(playbook)) throw notRunnable('a playbook that asks a human cannot run one cell: the cell could stand behind a question that the run would skip.');
+    const isTheEntryCell = playbook.flow.cells[0] === cell && !hasIncomingEdge(playbook, cell);
+    if (!isTheEntryCell) throw notRunnable(`the cell ${cell.id} is not the entry cell of the playbook: only the cell a full run starts with runs alone, since any other cell may stand behind a condition or an iteration the approval covered. Run the playbook.`);
+    const stepsReadOutsideItsOwnAttempt = [...stepIdsReadByTheCell(cell), ...stepIdsReadByTheRetryPredicate(cell).filter((stepId) => stepId !== cell.id)];
+    const readsAnotherStep = stepsReadOutsideItsOwnAttempt.length > 0;
+    if (readsAnotherStep) throw notRunnable(`the cell ${cell.id} reads the output of another step, and a run of one cell has none: run the playbook.`);
+  }
+
+  /** Walks the run in the background, tracked until it ends; its tree stays cancellable while it runs. */
+  private executeInBackground(context: RunContext, resumeFrom?: ResumePoint): void {
+    const { liveTree } = context;
+    const execution = this.execute(context, resumeFrom).then(() => undefined).finally(() => {
+      this.inFlight.delete(execution);
+      for (const runId of liveTree.runIds) {
+        const isStillThisTree = this.liveTrees.get(runId) === liveTree;
+        if (isStillThisTree) this.liveTrees.delete(runId);
+      }
+    });
+    liveTree.execution = execution;
+    this.inFlight.add(execution);
+  }
+
+  /** A fresh tree for a root run: cancelled by `cancelRun` or by the stop of the daemon. */
+  private newLiveTree(): LiveTree {
+    const cancel = new AbortController();
+    return { cancel, signal: AbortSignal.any([cancel.signal, this.shutdown.signal]), runIds: new Set(), settledRuns: new Map() };
+  }
+
+  /**
+   * Cancels a run and every run of its tree, whichever of them is named: a run asleep (a retry backoff, a waitFor), a script or a request in flight, a child that runs or that still reads its secrets, a question put to a human.
+   * The run, its steps and its children end `failed` with the code `run_cancelled` (an `error_code` of the journal, not an error of the protocol); the place of every run among the runs at once is free when this returns.
+   * The answer is the run as it was when it settled, so the retention of finished runs, which may purge it at that instant, never fails a cancellation that succeeded.
+   * A cancellation is not an answer to a manual step: it needs no proof of a human gesture, and it never continues a run.
+   * Two calls made while the tree stops both succeed with the same ended run; a call made after the run ended is refused. A wait for a human is settled at one instant, for this run only: a deadline reached at that instant ends the run as expired and the cancel of it is refused.
+   * Throws playbook_run_not_found, or playbook_conflict (the run has already ended, or the human answered at the same time).
+   */
+  async cancelRun(runId: string): Promise<PlaybookRunRecord> {
+    const { runs, manual, clock } = this.deps;
+    const run = runs.get(runId);
+    if (run === undefined) throw runNotFound();
+    if (run.status === 'waiting_manual') {
+      const settlement = manual.abandonPendingQuestion({ runId, errorCode: RUN_CANCELLED, at: clock() });
+      if (settlement === 'not_pending') throw runAlreadyEnded();
+      this.deps.observer?.runEnded({ runId, playbookId: run.playbookId, status: 'failed' });
+      if (settlement === 'expired') throw runAlreadyEnded();
+      return runs.get(runId)!;
+    }
+    const liveTree = this.liveTrees.get(runId);
+    const isRunningHere = run.status === 'running' && liveTree !== undefined;
+    if (!isRunningHere) throw runAlreadyEnded();
+    const hasShutdownWon = liveTree.firstStopCause === 'shutdown';
+    if (hasShutdownWon) throw new OpenFleetError('playbook_conflict', 'the daemon is stopping: the run is stopped by it, not cancelled.', { hint: 'Open the run to see its outcome.' });
+    liveTree.firstStopCause ??= 'cancel';
+    liveTree.cancel.abort();
+    await liveTree.execution;
+    return liveTree.settledRuns.get(runId) ?? runs.get(runId)!;
+  }
+
+  /** The verdict of a run that was stopped: the cancellation of its tree, or the stop of the daemon, which leaves the effects of the step to a review. */
+  private interruptionOf(context: RunContext): Verdict {
+    const isCancelled = context.liveTree.firstStopCause === 'cancel';
+    return isCancelled ? { status: 'failed', errorCode: RUN_CANCELLED } : { status: 'needs_review', errorCode: INTERRUPTED };
+  }
+
+  /**
+   * Validates a run and journals it as running, with nothing between the last check and the journal: what the daemon, the playbook and the capacity are AFTER the secrets were read decides.
+   * A run called by another one (`lineage` holds the playbooks above it, `projectId` the project it must belong to) is refused beyond MAX_SUB_PLAYBOOK_DEPTH levels, when its playbook is already above it (a cycle),
+   * when it waits for a human (a parent cannot park on its child) and when its playbook is of another project, which answers playbook_not_found like a playbook that does not exist.
+   * A called run (`parentStep` names the step of the run that calls it) is journaled in one transaction with the link written in that step, and only while the parent run still runs and its step is still running:
+   * a parent whose playbook was deleted while the secrets of the child were read starts no child. It masks the secrets of every run above it (`inheritedSecrets`) from its first journal write, and takes its place in the budget of the tree.
+   */
+  private async beginRun(input: { playbookId: string; inputs: Record<string, unknown>; actorKind: PlaybookRunActorKind; launchedBy: PlaybookRunLauncher; lineage: readonly string[]; inheritedSecrets: readonly SecretToMask[]; tree: TreeBudget; liveTree?: LiveTree; soloCellId?: string; projectId?: string; parentStep?: { runId: string; seq: number } }): Promise<RunContext> {
     this.assertNotStopping();
     this.expireOverdueManualWaits();
     const playbook = this.deps.playbooks.getById(input.playbookId);
+    const isCalled = input.lineage.length > 0;
+    this.assertBelongsToProject(playbook, input.projectId);
+    this.assertMayBeStartedBy(input.launchedBy, playbook);
+    if (isCalled) this.assertMayBeCalledFrom(playbook, input.lineage);
     assertCellsCanRun(playbook);
+    if (input.soloCellId !== undefined) this.assertCellCanRunAlone(playbook, input.soloCellId);
     const pinnedScripts = this.deps.approvals.assertStillApproved(playbook);
     const inputs = resolveRunInputs(playbook.inputs, input.inputs);
-    const secretValues = await this.resolveSecretsOf(playbook);
+    const secretValues = await this.resolveSecretsOf(playbook, input.liveTree?.signal);
     this.assertStillStartableAfterTheWait(playbook);
-    const masker = this.maskerOf(secretValues);
+    this.assertBelongsToProject(this.deps.playbooks.getById(playbook.id), input.projectId);
+    const secretsToMask = [...input.inheritedSecrets, ...secretsToMaskOf(secretValues)];
+    const masker = this.maskerOf(secretsToMask);
 
     this.assertRoomForAnotherRun(playbook);
+    this.assertTreeIsNotStopped(input.liveTree);
     const run: PlaybookRunRecord = {
       id: this.deps.newId(), playbookId: playbook.id, playbookRev: playbook.contentRev, flowSha256: canonicalDigestOf(playbook.flow),
-      status: 'running', inputs: maskedLeaves(inputs, masker) as Record<string, unknown>, actorKind: input.actorKind, errorCode: null, startedAt: this.deps.clock(), endedAt: null,
+      status: 'running', inputs: maskedLeaves(inputs, masker) as Record<string, unknown>, actorKind: input.actorKind, launchedBy: input.launchedBy, errorCode: null, startedAt: this.deps.clock(), endedAt: null,
     };
-    this.deps.runs.insertRun(run);
+    this.journalTheRun(run, input.parentStep);
+    if (input.parentStep !== undefined) input.tree.childrenStarted += 1;
+    const liveTree = input.liveTree ?? this.newLiveTree();
+    liveTree.runIds.add(run.id);
+    this.liveTrees.set(run.id, liveTree);
     this.deps.observer?.runStarted({ runId: run.id, playbookId: run.playbookId });
+    return { run, playbook, pinnedScripts, inputs, secretValues, masker, lineage: [...input.lineage, playbook.id], secretsToMask, tree: input.tree, liveTree, ...(input.soloCellId !== undefined && { soloCellId: input.soloCellId }) };
+  }
 
-    const execution = this.execute({ run, playbook, pinnedScripts, inputs, secretValues, masker }).finally(() => this.inFlight.delete(execution));
-    this.inFlight.add(execution);
-    return run;
+  /** Writes the run; a called run is written together with the link in the step of its parent, which must still be running. */
+  private journalTheRun(run: PlaybookRunRecord, parentStep: { runId: string; seq: number } | undefined): void {
+    if (parentStep === undefined) {
+      this.deps.runs.insertRun(run);
+      return;
+    }
+    const outcome = this.deps.runs.insertRunLinkedToStep({ run, parentStep });
+    if (outcome === 'parent_gone') throw notRunnable('the run that calls this playbook no longer runs: its playbook was deleted or the run ended.');
+  }
+
+  private assertBelongsToProject(playbook: PlaybookRecord, projectId: string | undefined): void {
+    const isOfAnotherProject = projectId !== undefined && playbook.projectId !== projectId;
+    if (isOfAnotherProject) throw new OpenFleetError('playbook_not_found', 'no such playbook in this project.');
+  }
+
+  /** A playbook a human locked against agents starts under no run an agent launched, whatever its level: the launcher is inherited by the children. A change of the lock revokes the approval, which the checks after the wait catch. */
+  private assertMayBeStartedBy(launchedBy: PlaybookRunLauncher, playbook: PlaybookRecord): void {
+    const isLockedAgainstThisLauncher = launchedBy.kind === 'agent' && playbook.agentLocked;
+    if (isLockedAgainstThisLauncher) throw new OpenFleetError('playbook_locked', 'this playbook is locked against agents: a human starts it.');
+  }
+
+  private assertMayBeCalledFrom(playbook: PlaybookRecord, lineage: readonly string[]): void {
+    const isACycle = lineage.includes(playbook.id);
+    if (isACycle) throw notRunnable('this playbook is already running above this call: a playbook never calls itself, even through another one.');
+    const isTooDeep = lineage.length > MAX_SUB_PLAYBOOK_DEPTH;
+    if (isTooDeep) throw notRunnable(`playbooks call each other ${MAX_SUB_PLAYBOOK_DEPTH} levels deep at most.`);
+    if (hasManualCell(playbook)) throw notRunnable('a playbook that waits for a human cannot be called by another one: the run that calls it would wait with no one to answer.');
+  }
+
+  /** A run called by another one is journaled only while the tree of its parent is neither cancelled nor stopped: nothing is written, and no start is announced, once the signal fired. */
+  private assertTreeIsNotStopped(liveTree: LiveTree | undefined): void {
+    const isTreeStopped = liveTree?.signal.aborted === true;
+    if (isTreeStopped) throw new OpenFleetError('playbook_conflict', 'the run that calls this playbook was cancelled or stopped before this run started.');
   }
 
   private assertNotStopping(): void {
@@ -258,15 +509,22 @@ export class PlaybookRunner {
     if (isWaitingBacklogFull) throw waitingBacklogFull(limits.maxParkedRunsPerProject);
   }
 
-  private async resolveSecretsOf(playbook: PlaybookRecord): Promise<Map<string, string>> {
+  /**
+   * Reads the secrets the playbook references. With `stopSignal`, a stop ends the wait for a read at once: the values read so far are returned (the caller checks the signal) and the read that is still in flight is left to end on its own, its value dropped.
+   */
+  private async resolveSecretsOf(playbook: PlaybookRecord, stopSignal?: AbortSignal): Promise<Map<string, string>> {
     const values = new Map<string, string>();
-    for (const name of secretNamesReferencedBy(playbook)) values.set(name, await this.deps.secrets.resolve({ kind: SECRET_SCOPE_KIND, id: playbook.id }, name));
+    for (const name of secretNamesReferencedBy(playbook)) {
+      const value = await untilStopped(this.deps.secrets.resolve({ kind: SECRET_SCOPE_KIND, id: playbook.id }, name), stopSignal);
+      if (value === STOPPED) return values;
+      values.set(name, value);
+    }
     return values;
   }
 
-  private maskerOf(secretValues: ReadonlyMap<string, string>): SecretMasker {
+  private maskerOf(secretsToMask: readonly SecretToMask[]): SecretMasker {
     try {
-      return createSecretMasker([...secretValues].map(([name, value]) => ({ name, value })), { maxInputChars: MAX_STEP_OUTPUT_BYTES });
+      return createSecretMasker(secretsToMask, { maxInputChars: MAX_STEP_OUTPUT_BYTES });
     } catch (error) {
       if (error instanceof KernelError) throw wireErrorOf(error);
       throw error;
@@ -274,64 +532,180 @@ export class PlaybookRunner {
   }
 
   /** Walks the run, from the entry or from the point a manual answer resumes it, and settles it, unless a manual cell parked it: a parked run is settled by its answer, or by the end of its wait. */
-  private async execute(context: RunContext, resumeFrom?: ResumePoint): Promise<void> {
+  private async execute(context: RunContext, resumeFrom?: ResumePoint): Promise<{ outcome: Verdict | typeof PARKED; lastOutput: unknown }> {
     const { runs, clock, observer } = this.deps;
     const { run, playbook } = context;
+    const state = this.stateOfAWalk(resumeFrom);
     let outcome: Verdict | typeof PARKED;
     try {
-      outcome = await this.walk(context, resumeFrom);
+      outcome = await this.walk(context, state, resumeFrom);
     } catch (error) {
       outcome = verdictOfFailure(error, context.masker);
     }
-    if (outcome.status === 'waiting_manual') return;
-    runs.settleRun({ id: run.id, status: outcome.status, errorCode: outcome.errorCode, endedAt: clock() });
+    if (outcome.status === 'waiting_manual') return { outcome, lastOutput: state.lastOutput };
+    const verdict = this.verdictAtTerminalSettle(context, outcome);
+    runs.settleRun({ id: run.id, status: verdict.status, errorCode: verdict.errorCode, endedAt: clock() });
+    context.liveTree.settledRuns.set(run.id, runs.get(run.id)!);
     runs.pruneFinishedBeyond(playbook.id, playbook.policy.maxRunsToKeep);
-    observer?.runEnded({ runId: run.id, playbookId: playbook.id, status: outcome.status });
+    observer?.runEnded({ runId: run.id, playbookId: playbook.id, status: verdict.status });
+    return { outcome: verdict, lastOutput: state.lastOutput };
   }
 
-  /** Executes the cells from the entry (or from the resume point) along their edges until a cell leads nowhere, a step does not succeed, a manual cell parks the run, or the cap of step executions is reached. */
-  private async walk(context: RunContext, resumeFrom?: ResumePoint): Promise<Verdict | typeof PARKED> {
-    const { runs, clock, limits } = this.deps;
+  /**
+   * The verdict the run is settled with. A cancellation admitted before this instant wins over the verdict the walk reached, a success included: the walk may have yielded after its last step (an empty forEach)
+   * and finished without reading the signal again. A cancellation admitted after the settlement finds the run ended and is refused, so a run whose steps and settlement came first keeps its verdict.
+   */
+  private verdictAtTerminalSettle(context: RunContext, walkVerdict: Verdict): Verdict {
+    const isCancelledBeforeTheSettle = context.liveTree.firstStopCause === 'cancel';
+    return isCancelledBeforeTheSettle ?{ status: 'failed', errorCode: RUN_CANCELLED } : walkVerdict;
+  }
+
+  /**
+   * The counters of a walk. A walk resumed after a manual answer starts its iterations at the steps already journaled: every iteration is at least one step, so the count never falls short of the iterations
+   * the run ran before it parked (it can overcount, and then refuses a batch that an exact count would have accepted).
+   */
+  private stateOfAWalk(resumeFrom?: ResumePoint): WalkState {
+    const journaledSteps = resumeFrom?.executed ?? 0;
+    return { executed: journaledSteps, iterations: journaledSteps, emptyTransitions: 0, lastOutput: undefined };
+  }
+
+  /**
+   * Executes the cells from the entry (or from the resume point) along their edges until a cell leads nowhere, a step does not succeed, a manual cell parks the run, or a cap is reached.
+   * The stop of the daemon is checked at every edge followed, and an edge that runs nothing (a forEach over an empty list) is counted by `emptyTransitions` in `executeForEach`.
+   */
+  private async walk(context: RunContext, state: WalkState, resumeFrom?: ResumePoint): Promise<Verdict | typeof PARKED> {
     const cells = context.playbook.flow.cells;
     const steps: StepFields = resumeFrom?.steps ?? {};
-    let executed = resumeFrom?.executed ?? 0;
-    const firstCell = resumeFrom === undefined ? cells[0] : resumeFrom.fromCell;
+    const entry = context.soloCellId === undefined ? cells[0]! : cells.find((cell) => cell.id === context.soloCellId)!;
+    const first: Transition | undefined = resumeFrom === undefined ? { cell: entry } : resumeFrom.from;
+    const followsNoEdge = context.soloCellId !== undefined;
 
-    for (let cell: PlaybookCell | undefined = firstCell; cell !== undefined; cell = this.cellAfter(cell, cells, { inputs: context.inputs, steps })) {
-      const isStopping = this.shutdown.signal.aborted;
-      if (isStopping) return { status: 'needs_review', errorCode: INTERRUPTED };
-      const hasReachedTheCap = executed >= limits.maxStepExecutions;
-      if (hasReachedTheCap) return { status: 'failed', errorCode: 'step_limit_exceeded' };
-
-      executed += 1;
-      runs.insertStep({ runId: context.run.id, seq: executed, stepId: cell.id, startedAt: clock() });
-      const result = await this.runStep(cell, context, steps, executed);
-      if ('parked' in result) return PARKED;
-      const { verdict, output } = result;
-      runs.settleStep({ runId: context.run.id, seq: executed, status: verdict.status, output, errorCode: verdict.errorCode, endedAt: clock() });
-      const didNotSucceed = verdict.status !== 'succeeded';
-      if (didNotSucceed) return verdict;
-      steps[cell.id] = output as StepOutput;
+    for (let transition = first; transition !== undefined; transition = followsNoEdge ? undefined : this.transitionAfter(transition.cell, cells, { inputs: context.inputs, steps })) {
+      const isStopping = context.liveTree.signal.aborted;
+      if (isStopping) return this.interruptionOf(context);
+      const outcome = transition.forEach === undefined
+        ? await this.executeCellWithItsRetries({ cell: transition.cell, context, steps, state })
+        : await this.executeForEach({ cell: transition.cell, source: transition.forEach, context, steps, state });
+      if (outcome !== undefined) return outcome;
     }
     return { status: 'succeeded' };
   }
 
-  /** The cell an edge leads to: with no `next`, the cell that follows in document order; else the first edge whose conditions hold on the inputs and the outputs so far. */
-  private cellAfter(cell: PlaybookCell, cells: readonly PlaybookCell[], scope: { inputs: Record<string, unknown>; steps: StepFields }): PlaybookCell | undefined {
-    if (cell.next === undefined) return cells[cells.indexOf(cell) + 1];
-    const taken = cell.next.find((edge) => edge.when === undefined || evaluateConditions(conditionsOf(edge.when), scope));
-    return cells.find((candidate) => candidate.id === taken?.to);
+  /**
+   * Executes a cell, and again after a failed attempt or an attempt whose `until` does not hold, up to `maxAttempts`, waiting `backoffMs` on the injected timer between two attempts.
+   * Every attempt is a journaled step and counts among the step executions of the whole tree of runs (the root run and every run it calls share one budget). Returns undefined when the cell succeeded, else what ends the walk.
+   * An attempt that needs a review (the daemon stops) is never followed by another one.
+   */
+  private async executeCellWithItsRetries({ cell, context, steps, state, iteration }: { cell: PlaybookCell; context: RunContext; steps: StepFields; state: WalkState; iteration?: Iteration }): Promise<Verdict | typeof PARKED | undefined> {
+    const { runs, clock, limits } = this.deps;
+    const maxAttempts = cell.retry?.maxAttempts ?? 1;
+    for (let attempt = 1; ; attempt += 1) {
+      const isStopping = context.liveTree.signal.aborted;
+      if (isStopping) return this.interruptionOf(context);
+      const hasReachedTheCap = context.tree.stepsExecuted >= limits.maxStepExecutions;
+      if (hasReachedTheCap) return { status: 'failed', errorCode: STEP_LIMIT_EXCEEDED };
+
+      context.tree.stepsExecuted += 1;
+      state.executed += 1;
+      const seq = state.executed;
+      runs.insertStep({ runId: context.run.id, seq, stepId: cell.id, startedAt: clock() });
+      const result = await this.runStep({ cell, context, steps, seq, iteration });
+      if ('parked' in result) return PARKED;
+
+      const isLastAttempt = attempt >= maxAttempts;
+      const judged = this.judgeAttempt({ cell, context, steps, result, attempt, isLastAttempt });
+      const { verdict, output } = judged;
+      runs.settleStep({ runId: context.run.id, seq, status: verdict.status, output, errorCode: verdict.errorCode, endedAt: clock() });
+
+      if (verdict.status === 'succeeded') state.lastOutput = output;
+      if (judged.isSatisfied) return undefined;
+      const canTryAgain = (verdict.status === 'failed' || verdict.status === 'succeeded') && !isLastAttempt;
+      if (!canTryAgain) return verdict;
+
+      const backoffMs = cell.retry?.backoffMs ?? 0;
+      const wakeUp = backoffMs > 0 ? await this.sleep(backoffMs, context.liveTree.signal) : 'elapsed';
+      if (wakeUp === 'interrupted') return this.interruptionOf(context);
+    }
   }
 
-  private async runStep(cell: PlaybookCell, context: RunContext, steps: StepFields, seq: number): Promise<StepResult> {
+  /**
+   * Tells what an attempt came to. A succeeded attempt publishes its output to the steps, then its `until` is evaluated on the inputs, the steps and `attempt.number`: a cell with no `until` is satisfied by its success.
+   * A succeeded last attempt whose `until` does not hold fails with `retry_exhausted`; a failed attempt keeps its own code.
+   */
+  private judgeAttempt({ cell, context, steps, result, attempt, isLastAttempt }: { cell: PlaybookCell; context: RunContext; steps: StepFields; result: { verdict: Verdict; output?: unknown }; attempt: number; isLastAttempt: boolean }): { verdict: Verdict; output?: unknown; isSatisfied: boolean } {
+    const { verdict, output } = result;
+    if (verdict.status !== 'succeeded') return { verdict, output, isSatisfied: false };
+
+    publishStepOutput(steps, cell.id, output as StepOutput);
+    let isUntilMet: boolean;
     try {
-      if (isScriptCell(cell)) return await this.runScriptCell(cell, context, steps);
-      if (isHttpCell(cell)) return await this.runHttpCell(cell, context, steps);
-      if (isReadFromStoreCell(cell)) return this.runReadFromStoreCell(cell, context, steps);
-      if (isWriteToStoreCell(cell)) return this.runWriteToStoreCell(cell, context, steps);
+      isUntilMet = evaluateConditions(conditionsOf(cell.retry?.until ?? []), { inputs: context.inputs, steps, attempt: { number: attempt } });
+    } catch (error) {
+      return { verdict: verdictOfFailure(error, context.masker), output, isSatisfied: false };
+    }
+    if (isUntilMet) return { verdict, output, isSatisfied: true };
+    const exhaustedVerdict: Verdict = { status: 'failed', errorCode: RETRY_EXHAUSTED };
+    return { verdict: isLastAttempt ? exhaustedVerdict : verdict, output, isSatisfied: false };
+  }
+
+  /** The transition an edge leads to: with no `next`, the cell that follows in document order; else the first edge whose conditions hold on the inputs and the outputs so far. */
+  private transitionAfter(cell: PlaybookCell, cells: readonly PlaybookCell[], scope: { inputs: Record<string, unknown>; steps: StepFields }): Transition | undefined {
+    if (cell.next === undefined) {
+      const following = cells[cells.indexOf(cell) + 1];
+      return following === undefined ? undefined : { cell: following };
+    }
+    const taken = cell.next.find((edge) => edge.when === undefined || evaluateConditions(conditionsOf(edge.when), scope));
+    const target = cells.find((candidate) => candidate.id === taken?.to);
+    return target === undefined ? undefined : { cell: target, forEach: taken?.forEach };
+  }
+
+  /**
+   * Runs the cell an edge leads to once per element of the list the edge iterates, in order, with `{{item}}` and `{{index}}`; every iteration is a journaled step of its own.
+   * The list is checked before any element runs: not a list is `for_each_source_invalid`, more than MAX_FOR_EACH_ITEMS elements, or more iterations than the run still has, is `for_each_limit_exceeded`.
+   * An iteration that fails stops everything: the next elements never start and the run fails with `for_each_iteration_failed` (the step keeps its own code).
+   * An iteration that needs a review, or the cap of step executions of the tree, ends the walk with that verdict as it is.
+   * An empty list runs nothing, so no step cap stops a cycle of such edges: each one is counted, the run fails with `for_each_limit_exceeded` beyond `maxEmptyTransitions`,
+   * and the walk gives the event loop a turn at each one, so the daemon keeps serving requests and can stop.
+   */
+  private async executeForEach({ cell, source, context, steps, state }: { cell: PlaybookCell; source: string; context: RunContext; steps: StepFields; state: WalkState }): Promise<Verdict | typeof PARKED | undefined> {
+    const items = itemsOf(valueAtDottedPath({ inputs: context.inputs, steps }, source));
+    if (items === undefined) return { status: 'failed', errorCode: FOR_EACH_SOURCE_INVALID };
+    const hasTooManyItems = items.length > MAX_FOR_EACH_ITEMS;
+    const wouldPassTheIterationsOfTheRun = state.iterations + items.length > this.deps.limits.maxForEachIterations;
+    if (hasTooManyItems || wouldPassTheIterationsOfTheRun) return { status: 'failed', errorCode: FOR_EACH_LIMIT_EXCEEDED };
+
+    const isEmpty = items.length === 0;
+    if (isEmpty) {
+      state.emptyTransitions += 1;
+      const hasPassedTheEmptyTransitions = state.emptyTransitions > this.deps.limits.maxEmptyTransitions;
+      if (hasPassedTheEmptyTransitions) return { status: 'failed', errorCode: FOR_EACH_LIMIT_EXCEEDED };
+      await new Promise<void>((resume) => setImmediate(resume));
+      return undefined;
+    }
+    state.iterations += items.length;
+
+    const isItemUntrusted = source.startsWith('steps.') || (source.startsWith('inputs.') && hasUntrustedInputs(context.run));
+    for (const [index, item] of items.entries()) {
+      const outcome = await this.executeCellWithItsRetries({ cell, context, steps, state, iteration: { item, index, isItemUntrusted } });
+      if (outcome === undefined) continue;
+      if (outcome.status === 'waiting_manual') return outcome;
+      const isEndImposedFromOutside = outcome.errorCode === STEP_LIMIT_EXCEEDED || outcome.errorCode === RUN_CANCELLED;
+      const mustBeReportedAsAFailedIteration = outcome.status === 'failed' && !isEndImposedFromOutside;
+      return mustBeReportedAsAFailedIteration ? { status: 'failed', errorCode: FOR_EACH_ITERATION_FAILED } : outcome;
+    }
+    return undefined;
+  }
+
+  private async runStep({ cell, context, steps, seq, iteration }: { cell: PlaybookCell; context: RunContext; steps: StepFields; seq: number; iteration?: Iteration }): Promise<StepResult> {
+    try {
+      if (isScriptCell(cell)) return await this.runScriptCell(cell, context, steps, iteration);
+      if (isHttpCell(cell)) return await this.runHttpCell(cell, context, steps, iteration);
+      if (isReadFromStoreCell(cell)) return this.runReadFromStoreCell(cell, context, steps, iteration);
+      if (isWriteToStoreCell(cell)) return this.runWriteToStoreCell(cell, context, steps, iteration);
       if (isManualCell(cell)) return this.parkOnManualCell(cell, context, steps, seq);
       if (isWaitForCell(cell)) return await this.runWaitForCell(cell, context, steps);
-      throw notRunnable(`the cell ${cell.id} is not a script, http, store, manual or waitFor cell.`);
+      if (isSubPlaybookCell(cell)) return await this.runSubPlaybookCell({ cell, context, steps, seq, iteration });
+      throw notRunnable(`the cell ${cell.id} is not a script, http, store, manual, waitFor or subPlaybook cell.`);
     } catch (error) {
       return { verdict: verdictOfFailure(error, context.masker) };
     }
@@ -355,6 +729,7 @@ export class PlaybookRunner {
     const requestedAt = clock();
     const waitSeconds = Math.min(cell.timeoutSeconds ?? MAX_MANUAL_WAIT_SECONDS, MAX_MANUAL_WAIT_SECONDS);
     const expiresAt = new Date(Date.parse(requestedAt) + waitSeconds * 1000).toISOString();
+    this.deps.runs.writeRunningStepOutput({ runId: context.run.id, seq, output: { treeBudget: { ...context.tree } } });
     manual.park({ runId: context.run.id, seq, promptMasked, requestedAt, expiresAt });
     return { parked: true };
   }
@@ -385,16 +760,80 @@ export class PlaybookRunner {
       const isLastEvaluation = evaluation === limits.maxWaitEvaluations;
       if (hasReachedTheCeiling || isLastEvaluation) return { verdict: { status: 'failed', errorCode: 'wait_for_timeout' } };
 
-      const wakeUp = await this.sleep(Math.min(pollMs, ceilingMs - elapsedMs));
-      if (wakeUp === 'daemon_stopping') return { verdict: { status: 'needs_review', errorCode: INTERRUPTED } };
+      const wakeUp = await this.sleep(Math.min(pollMs, ceilingMs - elapsedMs), context.liveTree.signal);
+      if (wakeUp === 'interrupted') return { verdict: this.interruptionOf(context) };
     }
     return { verdict: { status: 'failed', errorCode: 'wait_for_timeout' } };
   }
 
-  /** Sleeps on the injected timer; the stop of the daemon cancels the timer and ends the sleep at once. */
-  private sleep(delayMs: number): Promise<'elapsed' | 'daemon_stopping'> {
-    const { signal } = this.shutdown;
-    if (signal.aborted) return Promise.resolve('daemon_stopping');
+  /**
+   * Runs the playbook the cell names as a run of its own, for the actor of this run, and waits for it to end.
+   * The child is journaled like any run: it is approved, it takes a place among the runs at once (the parent keeps its own, so `maxConcurrentRuns = 1` refuses the child with playbook_run_busy), and its secrets are its own.
+   * The step names its child (`{ childRunId, status: 'running' }`) in the same transaction that journals the child, and only while this run still runs, so a parent deleted while the secrets of the child were read starts no child (`parentOf`).
+   * The inputs of the child are the inputs of the cell with their tokens resolved and the secrets of this run masked; the child masks the secrets of this run too, from its first write.
+   * The result comes back from the execution of the child, not from its journal: a child whose journal was deleted or pruned still answers its result. The answer of the child is untrusted data and goes through the masker, the shape-based layer and the cap as any output.
+   * A root starts at most `maxChildRunsPerRoot` children over its whole tree: the child over that budget fails the step with `sub_playbook_limit_exceeded`.
+   * Editing the playbook of this run while its child runs changes nothing for this run: it goes on with the content it was approved with, and the edit takes effect at the next run.
+   */
+  private async runSubPlaybookCell({ cell, context, steps, seq, iteration }: { cell: SubPlaybookCell; context: RunContext; steps: StepFields; seq: number; iteration?: Iteration }): Promise<StepResult> {
+    const hasReachedTheChildrenOfTheTree = context.tree.childrenStarted >= this.deps.limits.maxChildRunsPerRoot;
+    if (hasReachedTheChildrenOfTheTree) return { verdict: { status: 'failed', errorCode: SUB_PLAYBOOK_LIMIT_EXCEEDED } };
+
+    const childInputs = this.inputsOfChild(cell, context, steps, iteration);
+    const childContext = await this.prepareChildRun({ cell, context, childInputs, seq });
+    if ('verdict' in childContext) return childContext;
+    const { outcome: childOutcome, lastOutput } = await this.execute(childContext);
+
+    const childStatus = childOutcome.status;
+    const childErrorCode = 'errorCode' in childOutcome ? childOutcome.errorCode : undefined;
+    const output: StepOutput = {
+      childRunId: childContext.run.id, status: childStatus, ...(childErrorCode === undefined ? {} : { errorCode: childErrorCode }),
+      ...(lastOutput === undefined ? {} : { output: this.untrustedTextOf(lastOutput, context.masker) }),
+    };
+    if (childStatus === 'succeeded') return { verdict: { status: 'succeeded' }, output };
+    const wasCancelledWithTheTree = childErrorCode === RUN_CANCELLED;
+    if (wasCancelledWithTheTree) return { verdict: this.interruptionOf(context), output };
+    if (childStatus === 'needs_review') return { verdict: { status: 'needs_review', errorCode: INTERRUPTED }, output };
+    return { verdict: { status: 'failed', errorCode: SUB_PLAYBOOK_FAILED }, output };
+  }
+
+  /** Journals the child run, or answers the verdict of the parent step when the tree was stopped while the child prepared: the verdict of the stop wins over the error of the preparation. */
+  private async prepareChildRun({ cell, context, childInputs, seq }: { cell: SubPlaybookCell; context: RunContext; childInputs: Record<string, unknown>; seq: number }): Promise<RunContext | { verdict: Verdict }> {
+    try {
+      return await this.beginRun({
+        playbookId: cell.playbookId, inputs: childInputs, actorKind: context.run.actorKind, launchedBy: context.run.launchedBy, lineage: context.lineage, projectId: context.playbook.projectId,
+        inheritedSecrets: context.secretsToMask, tree: context.tree, liveTree: context.liveTree, parentStep: { runId: context.run.id, seq },
+      });
+    } catch (error) {
+      const wasStoppedWhilePreparing = context.liveTree.signal.aborted;
+      if (wasStoppedWhilePreparing) return { verdict: this.interruptionOf(context) };
+      throw error;
+    }
+  }
+
+  /** The inputs of a subPlaybook cell: every text resolved in this run (no untrusted data, no secret) and masked with the secrets of this run; a number and a boolean go through as they are. */
+  private inputsOfChild(cell: SubPlaybookCell, context: RunContext, steps: StepFields, iteration?: Iteration): Record<string, unknown> {
+    const { scope, untrusted } = this.templateWorldOf(context, steps, iteration);
+    const resolved = Object.entries(cell.inputs ?? {}).map(([name, value]): [string, unknown] => {
+      if (typeof value !== 'string') return [name, value];
+      assertTemplateAllowed({ template: value, slot: 'child_input', untrusted });
+      return [name, context.masker.mask(resolveTemplate({ template: value, scope }).text)];
+    });
+    return Object.fromEntries(resolved);
+  }
+
+  /**
+   * What a child answered, as the text a step of this run keeps: every text leaf masked with the secrets of this run before the answer is serialized again (an escaped form of a secret then still matches),
+   * the whole text masked once more, the control characters out, and the cap of the output of a step. The shape-based layer already ran in the child, and would read the marker `[secret:NAME]` it left as a secret-named key.
+   */
+  private untrustedTextOf(value: unknown, masker: SecretMasker): string {
+    const text = JSON.stringify(maskedLeaves(value, masker)).slice(0, MAX_STEP_OUTPUT_BYTES + masker.longestSpellingLength);
+    return withoutControlCharacters(masker.mask(text)).slice(0, MAX_STEP_OUTPUT_BYTES);
+  }
+
+  /** Sleeps on the injected timer; the stop of the daemon and the cancellation of the run cancel the timer and end the sleep at once. */
+  private sleep(delayMs: number, signal: AbortSignal): Promise<'elapsed' | 'interrupted'> {
+    if (signal.aborted) return Promise.resolve('interrupted');
     return new Promise((resolve) => {
       const cancelTimer = (this.deps.startTimer ?? startRealTimer)(() => {
         signal.removeEventListener('abort', onStop);
@@ -402,7 +841,7 @@ export class PlaybookRunner {
       }, delayMs);
       const onStop = () => {
         cancelTimer();
-        resolve('daemon_stopping');
+        resolve('interrupted');
       };
       signal.addEventListener('abort', onStop, { once: true });
     });
@@ -411,7 +850,7 @@ export class PlaybookRunner {
   /**
    * Answers a manual step with the decision of a human and, on an approval, goes on with the cell after it.
    * Order of the refusals: the proof of a human gesture for exactly this step is required first, then the wait must still be open (`manual_wait_expired`) and unanswered (`manual_already_answered`),
-   * a place among the runs at once must be free (`playbook_run_busy`), the playbook must be the approved content the run started from (the run goes to needs_review otherwise), and the secrets must resolve again.
+   * a place among the runs at once must be free (`playbook_run_busy`), the playbook must be the approved content the run started from (the run goes to needs_review otherwise), and the secrets must resolve again and be maskable (a value that cannot be masked refuses the answer and leaves the question pending); an inconsistent tree budget in the journal of the parked step puts the run in review.
    * Only then is the answer recorded, once: a second answer, even at the same time, is refused. A rejection ends the run as failed. No secret value was kept while the run waited.
    * Throws human_proof_required, playbook_run_not_found, manual_wait_expired, manual_already_answered, playbook_run_busy, playbook_unapproved, script_changed, playbook_conflict or secret_not_connected_on_this_device.
    */
@@ -435,7 +874,6 @@ export class PlaybookRunner {
     this.assertStillTheApprovedRun({ run, playbook: playbookBeforeTheSecrets, seq: input.seq });
     const isApproval = input.decision === 'approve';
     const secretValues = isApproval ? await this.resolveSecretsOf(playbookBeforeTheSecrets) : new Map<string, string>();
-
     return this.commitAnswer({ runId: input.runId, seq: input.seq, decision: isApproval ? 'approved' : 'rejected', secretValues });
   }
 
@@ -458,16 +896,79 @@ export class PlaybookRunner {
     const needsAPlace = decision === 'approved';
     if (needsAPlace && runs.countRunning() >= limits.maxConcurrentRuns) throw busy(`${limits.maxConcurrentRuns} runs are already in progress.`);
 
+    const parkedBudget: ParkedTreeBudget = needsAPlace ? this.treeBudgetParkedWith(() => runs.stepOutputOf(runId, seq)) : { kind: 'absent' };
+    const isJournalInconsistent = parkedBudget.kind === 'invalid';
+    if (isJournalInconsistent) {
+      const wasClosed = this.deps.manual.cancel({ runId, seq, errorCode: PARKED_TREE_BUDGET_INVALID, at: clock() });
+      if (!wasClosed) throw this.refusalOfAnAnswerNotRecorded({ runId, seq });
+      this.deps.observer?.runEnded({ runId, playbookId: playbook.id, status: 'needs_review' });
+      throw manualAlreadyAnswered();
+    }
+    const treeBudgetWhenParked = parkedBudget.kind === 'valid' ? parkedBudget.tree : undefined;
+
+    const secretsToMask = secretsToMaskOf(secretValues);
+    const masker = this.maskerOf(secretsToMask);
+    const resumePoint = needsAPlace ? this.prepareResumeOrCloseTheQuestion({ run, playbook, seq }) : undefined;
     const wasRecorded = manual.answer({ runId, seq, decision, answeredAt: clock() });
     if (!wasRecorded) throw this.refusalOfAnAnswerNotRecorded({ runId, seq });
 
-    if (decision === 'rejected') {
+    if (resumePoint === undefined) {
+      const rejectedRun = runs.get(runId)!;
       runs.pruneFinishedBeyond(playbook.id, playbook.policy.maxRunsToKeep);
       this.deps.observer?.runEnded({ runId, playbookId: playbook.id, status: 'failed' });
-      return runs.get(runId)!;
+      return rejectedRun;
     }
-    this.continueAfterManualApproval({ run, playbook, pinnedScripts, secretValues, seq });
+    this.continueAfterManualApproval({ run, playbook, pinnedScripts, secretValues, secretsToMask, masker, resumePoint, tree: treeBudgetWhenParked ?? { stepsExecuted: seq, childrenStarted: 0 } });
     return runs.get(runId)!;
+  }
+
+  /**
+   * Rebuilds, from the journal, the point a run resumes from, BEFORE the answer flips the run to running. The outputs of the steps hold the exact output the approval writes for the parked step, so the edge is chosen on the context the walk has after the answer. A journal that cannot be read or does not hold the parked step closes the question and puts the run in review
+   * with the journal-only code `resume_preparation_failed`, so no running run is left without a walk, holding a place among the runs at once, which no cancellation could reach.
+   */
+  private prepareResumeOrCloseTheQuestion({ run, playbook, seq }: { run: PlaybookRunRecord; playbook: PlaybookRecord; seq: number }): ResumePoint {
+    try {
+      const journaledSteps = this.deps.runs.stepsOf(run.id);
+      const steps: StepFields = Object.fromEntries(journaledSteps.filter((step) => step.status === 'succeeded').map((step) => [step.stepId, step.output as StepOutput]));
+      const parkedStep = journaledSteps.find((step) => step.seq === seq);
+      if (parkedStep === undefined) throw new Error('the journal does not hold the parked step');
+      const cells = playbook.flow.cells;
+      const parkedCell = cells.find((cell) => cell.id === parkedStep.stepId);
+      const isParkedOnAManualCell = parkedCell !== undefined && isManualCell(parkedCell);
+      if (!isParkedOnAManualCell) throw new Error('the parked step does not name a manual cell of the flow');
+      publishStepOutput(steps, parkedStep.stepId, manualAnswerOutput('approved'));
+      const from = this.transitionAfter(parkedCell, cells, { inputs: run.inputs, steps });
+      return { from, executed: seq, steps };
+    } catch {
+      log('warn', 'a manual answer could not resume its run: the journal of the run could not be read', { runId: run.id });
+      const wasClosed = this.deps.manual.cancel({ runId: run.id, seq, errorCode: RESUME_PREPARATION_FAILED, at: this.deps.clock() });
+      if (!wasClosed) throw this.refusalOfAnAnswerNotRecorded({ runId: run.id, seq });
+      this.deps.observer?.runEnded({ runId: run.id, playbookId: playbook.id, status: 'needs_review' });
+      throw resumeNotPrepared();
+    }
+  }
+
+  /**
+   * The budget of the tree of runs the root consumed when it parked, as the parked step journaled it: the steps of every run of the tree and the children started, among those that
+   * retention or a deletion removed since. A run parked before the budget was journaled has none, and resumes from its own steps.
+   */
+  private treeBudgetParkedWith(readParkedStepOutput: () => unknown): ParkedTreeBudget {
+    let parkedStepOutput: unknown;
+    try {
+      parkedStepOutput = readParkedStepOutput();
+    } catch {
+      return { kind: 'invalid' };
+    }
+    const hasNoOutput = parkedStepOutput === null || parkedStepOutput === undefined;
+    if (hasNoOutput) return { kind: 'absent' };
+    const isAnObject = typeof parkedStepOutput === 'object' && !Array.isArray(parkedStepOutput);
+    if (!isAnObject) return { kind: 'invalid' };
+    const hasNoBudget = !Object.hasOwn(parkedStepOutput as object, 'treeBudget');
+    if (hasNoBudget) return { kind: 'absent' };
+    const journaled = (parkedStepOutput as { treeBudget?: unknown }).treeBudget;
+    const { stepsExecuted, childrenStarted } = (journaled ?? {}) as Partial<TreeBudget>;
+    const isWithinTheBounds = isCountWithin(stepsExecuted, MAX_STEP_EXECUTIONS_PER_RUN) && isCountWithin(childrenStarted, MAX_CHILD_RUNS_PER_ROOT);
+    return isWithinTheBounds ? { kind: 'valid', tree: { stepsExecuted, childrenStarted } } : { kind: 'invalid' };
   }
 
   /** Why the repository did not record an answer: the wait ended at this instant (the run is ended as such), or another answer was recorded first. */
@@ -489,7 +990,8 @@ export class PlaybookRunner {
    */
   private assertStillTheApprovedRun({ run, playbook, seq }: { run: PlaybookRunRecord; playbook: PlaybookRecord; seq: number }): Record<string, string> {
     const cancelThenThrow = (error: OpenFleetError): never => {
-      this.deps.manual.cancel({ runId: run.id, seq, errorCode: PLAYBOOK_CHANGED_WHILE_WAITING, at: this.deps.clock() });
+      const wasClosed = this.deps.manual.cancel({ runId: run.id, seq, errorCode: PLAYBOOK_CHANGED_WHILE_WAITING, at: this.deps.clock() });
+      if (!wasClosed) throw this.refusalOfAnAnswerNotRecorded({ runId: run.id, seq });
       this.deps.observer?.runEnded({ runId: run.id, playbookId: run.playbookId, status: 'needs_review' });
       throw error;
     };
@@ -505,27 +1007,22 @@ export class PlaybookRunner {
     return pinnedScripts;
   }
 
-  /** Rebuilds the context of a run from its journal and walks on from the cell after the manual step: the masked outputs of the steps are read back, the secrets are the ones resolved again. */
-  private continueAfterManualApproval({ run, playbook, pinnedScripts, secretValues, seq }: { run: PlaybookRunRecord; playbook: PlaybookRecord; pinnedScripts: Record<string, string>; secretValues: Map<string, string>; seq: number }): void {
-    const journaledSteps = this.deps.runs.stepsOf(run.id);
-    const steps: StepFields = Object.fromEntries(journaledSteps.filter((step) => step.status === 'succeeded').map((step) => [step.stepId, step.output as StepOutput]));
-    const manualStepId = journaledSteps.find((step) => step.seq === seq)!.stepId;
-    const cells = playbook.flow.cells;
-    const manualCell = cells.find((cell) => cell.id === manualStepId)!;
-    const fromCell = this.cellAfter(manualCell, cells, { inputs: run.inputs, steps });
-
-    const context: RunContext = { run, playbook, pinnedScripts, inputs: run.inputs, secretValues, masker: this.maskerOf(secretValues) };
-    const execution = this.execute(context, { fromCell, executed: seq, steps }).finally(() => this.inFlight.delete(execution));
-    this.inFlight.add(execution);
+  /** Walks on from the resume point, prepared before the answer: the context is the journal read back with the secrets resolved again. Nothing here reads the journal, so nothing here can fail after the run was set running. */
+  private continueAfterManualApproval({ run, playbook, pinnedScripts, secretValues, secretsToMask, masker, resumePoint, tree }: { run: PlaybookRunRecord; playbook: PlaybookRecord; pinnedScripts: Record<string, string>; secretValues: Map<string, string>; secretsToMask: SecretToMask[]; masker: SecretMasker; resumePoint: ResumePoint; tree: TreeBudget }): void {
+    const liveTree = this.newLiveTree();
+    liveTree.runIds.add(run.id);
+    this.liveTrees.set(run.id, liveTree);
+    const context: RunContext = { run, playbook, pinnedScripts, inputs: run.inputs, secretValues, masker, lineage: [playbook.id], secretsToMask, tree, liveTree };
+    this.executeInBackground(context, resumePoint);
   }
 
-  private async runScriptCell(cell: ScriptCell, context: RunContext, steps: StepFields): Promise<{ verdict: Verdict; output?: unknown }> {
+  private async runScriptCell(cell: ScriptCell, context: RunContext, steps: StepFields, iteration?: Iteration): Promise<{ verdict: Verdict; output?: unknown }> {
     const { approvals } = this.deps;
-    const { args, env } = this.resolvedTemplatesOf(cell, context, steps);
+    const { args, env } = this.resolvedTemplatesOf(cell, context, steps, iteration);
     const script = approvals.locatePinned(cell.program, context.pinnedScripts);
 
     const outcome = await runScriptStep({
-      path: script.path, args, env, workingDirectory: dirname(script.path), signal: this.shutdown.signal,
+      path: script.path, args, env, workingDirectory: dirname(script.path), signal: context.liveTree.signal,
       timeoutMs: (cell.timeoutSeconds ?? DEFAULT_STEP_TIMEOUT_SECONDS) * 1000,
       maxRetainedChars: MAX_STEP_OUTPUT_BYTES + context.masker.longestSpellingLength,
     });
@@ -533,25 +1030,24 @@ export class PlaybookRunner {
     // The shape-based layer runs before the masker: it would read the marker `[secret:NAME]` as a secret-named key and hide the name.
     // The control characters go last: a secret that holds one must reach the masker as printed.
     const output = withoutControlCharacters(context.masker.mask(maskedSecrets(outcome.output)));
-    if (outcome.kind === 'aborted') return { verdict: { status: 'needs_review', errorCode: INTERRUPTED }, output: { output } };
+    if (outcome.kind === 'aborted') return { verdict: this.interruptionOf(context), output: { output } };
     if (outcome.kind === 'spawn_failed') return { verdict: { status: 'failed', errorCode: 'script_spawn_failed' } };
     if (outcome.kind === 'timeout') return { verdict: { status: 'failed', errorCode: 'script_timeout' }, output: { output } };
     const stepOutput: StepOutput = { exitCode: outcome.exitCode, output };
     return outcome.exitCode === 0 ? { verdict: { status: 'succeeded' }, output: stepOutput } : { verdict: { status: 'failed', errorCode: 'script_failed' }, output: stepOutput };
   }
 
-  private async runHttpCell(cell: HttpCell, context: RunContext, steps: StepFields): Promise<{ verdict: Verdict; output?: unknown }> {
-    const untrusted: UntrustedSources = { stepIds: new Set(context.playbook.flow.cells.map((other) => other.id)), isItemUntrusted: true };
-    const scope: ResolutionScope = { inputs: context.inputs, steps, secretValueOf: (name) => context.secretValues.get(name) };
+  private async runHttpCell(cell: HttpCell, context: RunContext, steps: StepFields, iteration?: Iteration): Promise<{ verdict: Verdict; output?: unknown }> {
+    const { scope, untrusted } = this.templateWorldOf(context, steps, iteration);
     const { url, headers, body } = resolveHttpRequest(cell, scope, untrusted);
 
     const outcome = await sendHttpStep({
-      url, method: cell.method, headers, body, allowedHosts: context.playbook.policy.allowedHosts ?? [], signal: this.shutdown.signal,
+      url, method: cell.method, headers, body, allowedHosts: context.playbook.policy.allowedHosts ?? [], signal: context.liveTree.signal,
       timeoutMs: (cell.timeoutSeconds ?? DEFAULT_STEP_TIMEOUT_SECONDS) * 1000,
       maxRetainedChars: MAX_STEP_OUTPUT_BYTES + context.masker.longestSpellingLength,
     }, this.deps.httpNetwork);
 
-    if (outcome.kind === 'aborted') return { verdict: { status: 'needs_review', errorCode: INTERRUPTED } };
+    if (outcome.kind === 'aborted') return { verdict: this.interruptionOf(context) };
     if (outcome.kind !== 'response') return { verdict: { status: 'failed', errorCode: HTTP_REFUSAL_CODES[outcome.kind] } };
 
     // Same order as a script's output: the shape-based layer, then the masker, then the control characters.
@@ -561,16 +1057,16 @@ export class PlaybookRunner {
     return isSuccess ? { verdict: { status: 'succeeded' }, output: stepOutput } : { verdict: { status: 'failed', errorCode: 'http_status_failed' }, output: stepOutput };
   }
 
-  private runReadFromStoreCell(cell: ReadFromStoreCell, context: RunContext, steps: StepFields): { verdict: Verdict; output?: unknown } {
-    const { scope, untrusted } = this.templateWorldOf(context, steps);
+  private runReadFromStoreCell(cell: ReadFromStoreCell, context: RunContext, steps: StepFields, iteration?: Iteration): { verdict: Verdict; output?: unknown } {
+    const { scope, untrusted } = this.templateWorldOf(context, steps, iteration);
     const request = resolveStoreRead(cell, scope, untrusted);
     const outcome = readStoreRows({ stores: this.deps.stores, projectId: context.playbook.projectId, request });
     // Same order as a script's output: the shape-based layer, then the masker, then the control characters.
     return this.verdictOfStoreStep(outcome, (output) => ({ ...output, output: withoutControlCharacters(context.masker.mask(maskedSecrets(String(output['output'])))) }));
   }
 
-  private runWriteToStoreCell(cell: WriteToStoreCell, context: RunContext, steps: StepFields): { verdict: Verdict; output?: unknown } {
-    const { scope, untrusted } = this.templateWorldOf(context, steps);
+  private runWriteToStoreCell(cell: WriteToStoreCell, context: RunContext, steps: StepFields, iteration?: Iteration): { verdict: Verdict; output?: unknown } {
+    const { scope, untrusted } = this.templateWorldOf(context, steps, iteration);
     const request = resolveStoreWrite(cell, scope, untrusted);
     const outcome = writeStoreRow({ stores: this.deps.stores, projectId: context.playbook.projectId, runId: context.run.id, request, mask: (value) => context.masker.mask(value) });
     return this.verdictOfStoreStep(outcome, (output) => output);
@@ -581,17 +1077,16 @@ export class PlaybookRunner {
     return { verdict: { status: 'succeeded' }, output: maskedOutputOf(outcome.output) };
   }
 
-  private templateWorldOf(context: RunContext, steps: StepFields): { scope: ResolutionScope; untrusted: UntrustedSources } {
+  private templateWorldOf(context: RunContext, steps: StepFields, iteration?: Iteration): { scope: ResolutionScope; untrusted: UntrustedSources } {
     return {
-      untrusted: { stepIds: new Set(context.playbook.flow.cells.map((other) => other.id)), isItemUntrusted: true },
-      scope: { inputs: context.inputs, steps, secretValueOf: (name) => context.secretValues.get(name) },
+      untrusted: { stepIds: new Set(context.playbook.flow.cells.map((other) => other.id)), isItemUntrusted: iteration?.isItemUntrusted ?? true, areInputsUntrusted: hasUntrustedInputs(context.run) },
+      scope: { inputs: context.inputs, steps, item: iteration?.item, index: iteration?.index, secretValueOf: (name) => context.secretValues.get(name) },
     };
   }
 
   /** The arguments and environment of a script cell with their tokens resolved. A token is checked in its place again here: a flow stored outside the save path is held to the same rules. */
-  private resolvedTemplatesOf(cell: ScriptCell, context: RunContext, steps: StepFields): { args: string[]; env: Record<string, string> } {
-    const untrusted: UntrustedSources = { stepIds: new Set(context.playbook.flow.cells.map((other) => other.id)), isItemUntrusted: true };
-    const scope: ResolutionScope = { inputs: context.inputs, steps, secretValueOf: (name) => context.secretValues.get(name) };
+  private resolvedTemplatesOf(cell: ScriptCell, context: RunContext, steps: StepFields, iteration?: Iteration): { args: string[]; env: Record<string, string> } {
+    const { scope, untrusted } = this.templateWorldOf(context, steps, iteration);
     const resolveIn = (template: string, slot: TemplateSlot): string => {
       assertTemplateAllowed({ template, slot, untrusted });
       return resolveTemplate({ template, scope }).text;

@@ -19,7 +19,7 @@ import { CriteriaStatusGuard } from './escalation/criteriaStatusGuard.js';
 import { EscalationRepository } from './escalation/escalationRepository.js';
 import { EscalationService } from './escalation/escalationService.js';
 import { GovernanceQueueService } from './governance/governanceQueueService.js';
-import { MAX_CONCURRENT_RUNS, MAX_PARKED_RUNS_PER_PROJECT, MAX_RUNS_NEEDING_REVIEW, MAX_STEP_EXECUTIONS_PER_RUN, MAX_WAIT_FOR_EVALUATIONS, OpenFleetError, type EscalationView } from '@openfleet/shared';
+import { MAX_CHILD_RUNS_PER_ROOT, MAX_CONCURRENT_RUNS, MAX_EMPTY_TRANSITIONS_PER_RUN, MAX_FOR_EACH_ITERATIONS_PER_RUN, MAX_PARKED_RUNS_PER_PROJECT, MAX_RUNS_NEEDING_REVIEW, MAX_STEP_EXECUTIONS_PER_RUN, MAX_WAIT_FOR_EVALUATIONS, OpenFleetError, type EscalationView } from '@openfleet/shared';
 import { decisionNotification, escalationAnswerNotification } from './governance/decisionNotification.js';
 import { loadPermissionSettings } from './governance/permissionSettings.js';
 import { SilentBlockDetector } from './governance/silentBlockDetector.js';
@@ -261,7 +261,7 @@ export interface DaemonOptions {
   playbooks?: {
     scriptRoots?: string[]; maxStepExecutions?: number; maxConcurrentRuns?: number; maxRunsNeedingReview?: number; httpNetwork?: HttpStepNetwork;
     /** Replace the 50 runs a project may park on a human and the 1000 evaluations of a waitFor cell, so a test reaches them with a few runs. */
-    maxParkedRunsPerProject?: number; maxWaitEvaluations?: number;
+    maxParkedRunsPerProject?: number; maxWaitEvaluations?: number; maxForEachIterations?: number; maxEmptyTransitions?: number; maxChildRunsPerRoot?: number;
     /** Replace the clock of the runner (an ISO instant) and the timer of the waitFor cells, so a test decides when a wait for a human expires and when a predicate is evaluated again. */
     clock?: () => string; startTimer?: (onElapsed: () => void, delayMs: number) => () => void;
   };
@@ -520,7 +520,7 @@ export async function startDaemon(config: Config, options: DaemonOptions = {}): 
   const playbookRepository = new PlaybookRepository(db);
   const playbooks = new PlaybookService({
     db, repository: playbookRepository, versions: new PlaybookVersionRepository(db), secretRefs: new SecretRefRepository(db), triggers: triggerRepository, onTriggersDisarmed: announcePlaybookChangedTriggers,
-    projectExists: (projectId) => projects.get(projectId) !== undefined, clock: () => new Date().toISOString(), newId,
+    projectExists: (projectId) => projects.get(projectId) !== undefined, endOverdueManualWaits: (scope) => playbookRunner.expireOverdueManualWaits(scope), clock: () => new Date().toISOString(), newId,
   });
   const playbookRuns = new PlaybookRunRepository(db);
   const scriptLocator = new ScriptLocator(options.playbooks?.scriptRoots ?? playbookSettings.scriptRoots);
@@ -531,6 +531,7 @@ export async function startDaemon(config: Config, options: DaemonOptions = {}): 
     limits: {
       maxStepExecutions: options.playbooks?.maxStepExecutions ?? MAX_STEP_EXECUTIONS_PER_RUN, maxConcurrentRuns: options.playbooks?.maxConcurrentRuns ?? MAX_CONCURRENT_RUNS, maxRunsNeedingReview: options.playbooks?.maxRunsNeedingReview ?? MAX_RUNS_NEEDING_REVIEW,
       maxParkedRunsPerProject: options.playbooks?.maxParkedRunsPerProject ?? MAX_PARKED_RUNS_PER_PROJECT, maxWaitEvaluations: options.playbooks?.maxWaitEvaluations ?? MAX_WAIT_FOR_EVALUATIONS,
+      maxForEachIterations: options.playbooks?.maxForEachIterations ?? MAX_FOR_EACH_ITERATIONS_PER_RUN, maxEmptyTransitions: options.playbooks?.maxEmptyTransitions ?? MAX_EMPTY_TRANSITIONS_PER_RUN, maxChildRunsPerRoot: options.playbooks?.maxChildRunsPerRoot ?? MAX_CHILD_RUNS_PER_ROOT,
     },
     observer: { runStarted: (run) => systemActivity.playbookRunStarted(run), runEnded: (run) => systemActivity.playbookRunEnded(run) },
   });
@@ -572,7 +573,7 @@ export async function startDaemon(config: Config, options: DaemonOptions = {}): 
     reader: integrationReader,
   });
   playbookRunner.recover();
-  const server = await startServer({ ...config, triggers, triggerFires: fireLedger, playbooks, integrations, integrationViews, playbookRunning: { approvals: playbookApprovals, runner: playbookRunner, runs: playbookRuns }, secrets: { service: secrets, nonces: secretNonces }, activity: { recorder: activity, reader: activityRepository }, e2eRoutes: config.e2eEnabled, degraded, commandPolicy, commandPolicyAdmin: { policy: commandPolicyService, denials: denialJournal }, diagnostics, managerBase, sessions, approvals, managers, pulseScheduler, bus, modelTable, modelConfigPath, notes, noteRepo, docs, docsRoot, stores, storeRepo, projects, projectService, worktrees, governanceQueue, escalations, handoff, stopRefusal, sessionStartContext, handoverLedger, contextNotice, todos, silentBlocks, workingStates, workingStateMaxAgeMinutes: workingStateSettings.maxAgeMinutes, reviewFindings, usageLedger, usageIngestion, mcp: createMcpHandler({ triggers, triggerFires: fireLedger, playbooks, integrations, integrationViews, secrets, activity, askUserGate, criteria, escalations, arbiters, scheduledEvents, ciWatch, github: githubReader, projectProfile: new ProjectProfileBootstrap({ db, stores, storeRepo, notes, managers, governanceQueue }), reviewFindings, ticketPattern: findingsGateSettings.ticketPattern, managerBase: shippedManagerBase, baseNotReadEnforcement: options.baseNotReadEnforcement, noteNotReadEnforcement: options.noteNotReadEnforcement, denialJournal, managerDenials, knowledgeSearch, governanceQueue, sessions, approvals, managers, pulseScheduler, modelTable, stores, storeRepo, notes, noteRepo, docs, projects, workingStates, worktreesRoot: config.worktreesRoot }) });
+  const server = await startServer({ ...config, triggers, triggerFires: fireLedger, playbooks, integrations, integrationViews, playbookRunning: { approvals: playbookApprovals, runner: playbookRunner, runs: playbookRuns }, secrets: { service: secrets, nonces: secretNonces }, activity: { recorder: activity, reader: activityRepository }, e2eRoutes: config.e2eEnabled, degraded, commandPolicy, commandPolicyAdmin: { policy: commandPolicyService, denials: denialJournal }, diagnostics, managerBase, sessions, approvals, managers, pulseScheduler, bus, modelTable, modelConfigPath, notes, noteRepo, docs, docsRoot, stores, storeRepo, projects, projectService, worktrees, governanceQueue, escalations, handoff, stopRefusal, sessionStartContext, handoverLedger, contextNotice, todos, silentBlocks, workingStates, workingStateMaxAgeMinutes: workingStateSettings.maxAgeMinutes, reviewFindings, usageLedger, usageIngestion, mcp: createMcpHandler({ triggers, triggerFires: fireLedger, playbooks, playbookRunning: { runner: playbookRunner, runs: playbookRuns }, integrations, integrationViews, secrets, activity, askUserGate, criteria, escalations, arbiters, scheduledEvents, ciWatch, github: githubReader, projectProfile: new ProjectProfileBootstrap({ db, stores, storeRepo, notes, managers, governanceQueue }), reviewFindings, ticketPattern: findingsGateSettings.ticketPattern, managerBase: shippedManagerBase, baseNotReadEnforcement: options.baseNotReadEnforcement, noteNotReadEnforcement: options.noteNotReadEnforcement, denialJournal, managerDenials, knowledgeSearch, governanceQueue, sessions, approvals, managers, pulseScheduler, modelTable, stores, storeRepo, notes, noteRepo, docs, projects, workingStates, worktreesRoot: config.worktreesRoot }) });
   log('info', `openfleet core listening on ${server.url} (version: ${DAEMON_VERSION}, home: ${config.home})`);
 
   const unwatchDatabase = watchDatabaseHealth(degraded);

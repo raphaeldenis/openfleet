@@ -12,13 +12,15 @@ type TemplateToken = { raw: string; start: number } & (
 );
 
 /** Where a template sits in a cell: it decides which tokens are allowed there. */
-export type TemplateSlot = 'script_args' | 'script_env' | 'http_url' | 'http_headers' | 'http_auth' | 'http_body' | 'store_identifier' | 'text';
+export type TemplateSlot = 'script_args' | 'script_env' | 'http_url' | 'http_headers' | 'http_auth' | 'http_body' | 'store_identifier' | 'child_input' | 'text';
 
 export type UntrustedSources = {
   /** Steps whose output is data the author did not write: an LLM cell, an http response, integration data. */
   stepIds: ReadonlySet<string>;
   /** True when the loop behind `{{item}}` iterates such data. */
   isItemUntrusted: boolean;
+  /** True when whoever launched the run is not trusted with the values of its inputs (an agent): `inputs.*` then counts as untrusted data. */
+  areInputsUntrusted?: boolean;
 };
 
 export type TemplateViolation = { code: 'secret_not_allowed_here' | 'untrusted_reference' | 'non_canonical_url'; token: string; slot: TemplateSlot };
@@ -36,7 +38,7 @@ export type ResolutionScope = {
 export type Resolution = { text: string; secretNames: string[] };
 
 const SLOTS_ACCEPTING_SECRETS: ReadonlySet<TemplateSlot> = new Set(['script_env', 'http_headers', 'http_auth']);
-const SLOTS_REFUSING_UNTRUSTED: ReadonlySet<TemplateSlot> = new Set(['script_args', 'script_env', 'http_url', 'http_headers', 'http_auth', 'store_identifier']);
+const SLOTS_REFUSING_UNTRUSTED: ReadonlySet<TemplateSlot> = new Set(['script_args', 'script_env', 'http_url', 'http_headers', 'http_auth', 'store_identifier', 'child_input']);
 
 const TOKEN_PATTERN = /\{\{([^{}]*)\}\}/g;
 const PATH = '[A-Za-z0-9_-]+(?:\\.[A-Za-z0-9_-]+)*';
@@ -62,7 +64,11 @@ const tokenOf = (raw: string, start: number): TemplateToken => {
 
 const tokensOf = (template: string): TemplateToken[] => Array.from(template.matchAll(TOKEN_PATTERN), (match) => tokenOf(match[0], match.index));
 
-const URL_SCHEME_PREFIX = /^[a-z][a-z0-9+.-]*:\/\//i;
+/** The ids of the steps whose output the tokens of a text read. Throws unknown_token or invalid_secret_name for a malformed token. */
+export const stepIdsReferencedByTemplate = (template: string): string[] =>
+  tokensOf(template).flatMap((token) => (token.kind === 'steps' ? [token.stepId] : []));
+
+const URL_SCHEME_PREFIX =/^[a-z][a-z0-9+.-]*:\/\//i;
 const END_OF_AUTHORITY = /[/?#]/;
 
 /** The offset where the host part of a URL template ends: the userinfo, host and port, before the first `/`, `?` or `#`. */
@@ -81,6 +87,7 @@ const hasCanonicalUrlAuthority = (urlText: string): boolean => CANONICAL_URL_STA
 
 const referencesUntrustedData =(token: TemplateToken, untrusted: UntrustedSources): boolean => {
   if (token.kind === 'steps') return untrusted.stepIds.has(token.stepId);
+  if (token.kind === 'inputs') return untrusted.areInputsUntrusted === true;
   return token.kind === 'item' && untrusted.isItemUntrusted;
 };
 
