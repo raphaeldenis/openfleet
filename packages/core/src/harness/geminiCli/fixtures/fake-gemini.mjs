@@ -1,0 +1,96 @@
+// A stand-in for the Gemini CLI, run by the tests only. It never talks to a network and never reads a login file.
+//
+// The directory named by FAKE_GEMINI_DIR (set by the wrapper script the test writes, removed from the recorded
+// environment) holds `scenario.json` and receives `calls/<n>.json`, one record per invocation:
+//   argv, env, cwd, stdin, pid, startedAtMs, endedAtMs, childPid, settingsText, policyText.
+// scenario.json: { "turns": [ { "mode": "success" | "quota" | "garbage" | "slow" | "hang" | "crash" | "child" | "hang-ignoring-sigint",
+//                               "response": string, "delayMs": number } ] }; the last turn repeats once the list is used up.
+import { spawn } from 'node:child_process';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+const fakeDirectory = process.env.FAKE_GEMINI_DIR;
+const callsDirectory = join(fakeDirectory, 'calls');
+mkdirSync(callsDirectory, { recursive: true });
+const callNumber = readdirSync(callsDirectory).length + 1;
+const callPath = join(callsDirectory, `${callNumber}.json`);
+
+const { turns } = JSON.parse(readFileSync(join(fakeDirectory, 'scenario.json'), 'utf8'));
+const turn = turns[Math.min(callNumber, turns.length) - 1];
+
+const { FAKE_GEMINI_DIR: _fakeDirectory, ...recordedEnvironment } = process.env;
+const record = {
+  argv: process.argv.slice(2),
+  env: recordedEnvironment,
+  cwd: process.cwd(),
+  pid: process.pid,
+  startedAtMs: Date.now(),
+  settingsText: readIfPresent(join(process.env.GEMINI_CLI_HOME ?? '', '.gemini', 'settings.json')),
+  policyText: readIfPresent(join(process.env.GEMINI_CLI_HOME ?? '', '.gemini', 'openfleet-deny-shell.toml')),
+};
+const save = () => writeFileSync(callPath, JSON.stringify(record));
+
+function readIfPresent(path) {
+  return existsSync(path) ? readFileSync(path, 'utf8') : null;
+}
+
+function readStdin() {
+  return new Promise((resolveStdin) => {
+    const chunks = [];
+    process.stdin.on('data', (chunk) => chunks.push(chunk));
+    process.stdin.on('end', () => resolveStdin(Buffer.concat(chunks).toString('utf8')));
+  });
+}
+
+const pause = (ms) => new Promise((resolvePause) => setTimeout(resolvePause, ms));
+const hangForever = () => new Promise(() => setInterval(() => undefined, 1000));
+
+function finish(exitCode) {
+  record.endedAtMs = Date.now();
+  save();
+  process.exit(exitCode);
+}
+
+function answer(response) {
+  process.stdout.write(JSON.stringify({ session_id: 'fake-conversation', response, stats: { models: { 'gemini-3.1-pro-preview': { api: { totalRequests: 1 } } } } }));
+}
+
+record.stdin = await readStdin();
+save();
+
+switch (turn.mode) {
+  case 'success':
+    answer(turn.response ?? 'OK');
+    finish(0);
+    break;
+  case 'slow':
+    await pause(turn.delayMs ?? 300);
+    answer(turn.response ?? 'OK');
+    finish(0);
+    break;
+  case 'quota':
+    process.stderr.write(JSON.stringify({ error: { code: 429, message: 'RESOURCE_EXHAUSTED: quota exceeded for this user' } }));
+    finish(1);
+    break;
+  case 'garbage':
+    process.stdout.write('this is not json {');
+    finish(0);
+    break;
+  case 'crash':
+    process.stderr.write('fake gemini crashed');
+    finish(1);
+    break;
+  case 'child': {
+    const grandchild = spawn(process.execPath, ['-e', 'setInterval(() => undefined, 1000)'], { stdio: 'ignore' });
+    record.childPid = grandchild.pid;
+    save();
+    await hangForever();
+    break;
+  }
+  case 'hang-ignoring-sigint':
+    process.on('SIGINT', () => undefined);
+    await hangForever();
+    break;
+  default:
+    await hangForever();
+}

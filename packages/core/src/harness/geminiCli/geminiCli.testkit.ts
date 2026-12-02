@@ -1,0 +1,136 @@
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { createServer, type Server } from 'node:http';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import type { HarnessLaunch } from '../harness.js';
+
+const FAKE_GEMINI_SCRIPT = join(dirname(fileURLToPath(import.meta.url)), 'fixtures', 'fake-gemini.mjs');
+const POLL_INTERVAL_MS = 10;
+const DEFAULT_WAIT_MS = 8000;
+
+export interface FakeGeminiTurn {
+  mode: 'success' | 'slow' | 'quota' | 'garbage' | 'crash' | 'child' | 'hang' | 'hang-ignoring-sigint';
+  response?: string;
+  delayMs?: number;
+}
+
+export interface FakeGeminiCall {
+  argv: string[];
+  env: Record<string, string>;
+  cwd: string;
+  stdin: string;
+  pid: number;
+  startedAtMs: number;
+  endedAtMs?: number;
+  childPid?: number;
+  settingsText: string | null;
+  policyText: string | null;
+}
+
+export interface FakeGemini {
+  binaryPath: string;
+  calls(): FakeGeminiCall[];
+}
+
+export interface TestWorkspace {
+  root: string;
+  sessionsRoot: string;
+  userHome: string;
+  repositoryDirectory: string;
+}
+
+/** A throwaway folder tree under the operating system temporary folder: sessions root, user home and a repository. */
+export function createTestWorkspace(): TestWorkspace {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'gemini-l4-')));
+  const workspace = { root, sessionsRoot: join(root, 'sessions'), userHome: join(root, 'user'), repositoryDirectory: join(root, 'repository') };
+  [workspace.sessionsRoot, workspace.userHome, workspace.repositoryDirectory].forEach((directory) => mkdirSync(directory, { recursive: true }));
+  return workspace;
+}
+
+/** Writes a wrapper that runs the fake Gemini script with the scripted turns, and returns the path of the wrapper. */
+export function createFakeGemini({ root, turns }: { root: string; turns: FakeGeminiTurn[] }): FakeGemini {
+  const fakeDirectory = mkdtempSync(join(root, 'fake-gemini-'));
+  writeFileSync(join(fakeDirectory, 'scenario.json'), JSON.stringify({ turns }));
+  const binaryPath = join(fakeDirectory, 'gemini');
+  writeFileSync(binaryPath, `#!/bin/sh\nFAKE_GEMINI_DIR='${fakeDirectory}' exec '${process.execPath}' '${FAKE_GEMINI_SCRIPT}' "$@"\n`);
+  chmodSync(binaryPath, 0o755);
+  const callsDirectory = join(fakeDirectory, 'calls');
+  const calls = (): FakeGeminiCall[] => {
+    const fileNames = safeReaddir(callsDirectory).sort((a, b) => parseInt(a, 10) - parseInt(b, 10));
+    return fileNames.map((fileName) => JSON.parse(readFileSync(join(callsDirectory, fileName), 'utf8')) as FakeGeminiCall);
+  };
+  return { binaryPath, calls };
+}
+
+function safeReaddir(directory: string): string[] {
+  try {
+    return readdirSync(directory);
+  } catch {
+    return [];
+  }
+}
+
+export interface ReceivedHook {
+  path: string;
+  body: Record<string, unknown>;
+}
+
+export interface HookServer {
+  url: string;
+  hooks: ReceivedHook[];
+  eventNames(): string[];
+  close(): Promise<void>;
+}
+
+/** A local HTTP server that records the hooks the harness posts, as the daemon's hook server would receive them. */
+export async function startHookServer(): Promise<HookServer> {
+  const hooks: ReceivedHook[] = [];
+  const server: Server = createServer((request, response) => {
+    const chunks: Buffer[] = [];
+    request.on('data', (chunk: Buffer) => chunks.push(chunk));
+    request.on('end', () => {
+      hooks.push({ path: request.url ?? '', body: JSON.parse(Buffer.concat(chunks).toString('utf8')) as Record<string, unknown> });
+      response.writeHead(200, { 'content-type': 'application/json' }).end('{}');
+    });
+  });
+  await new Promise<void>((resolveListening) => server.listen(0, '127.0.0.1', resolveListening));
+  const { port } = server.address() as { port: number };
+  return {
+    url: `http://127.0.0.1:${port}/hooks/hook-token`,
+    hooks,
+    eventNames: () => hooks.map((hook) => String(hook.body['hook_event_name'])),
+    close: () => new Promise<void>((resolveClosed) => { server.closeAllConnections(); server.close(() => resolveClosed()); }),
+  };
+}
+
+export const SESSION_ID = '11111111-2222-4333-8444-555555555555';
+
+export function launchFor({ workspace, hookUrl, overrides = {} }: { workspace: TestWorkspace; hookUrl: string; overrides?: Partial<HarnessLaunch> }): HarnessLaunch {
+  return {
+    sessionId: SESSION_ID,
+    directory: workspace.repositoryDirectory,
+    hookUrl,
+    mcpUrl: 'http://127.0.0.1:9/mcp',
+    mcpToken: 'mcp-token-canary',
+    displayName: 'gemini test',
+    ...overrides,
+  };
+}
+
+export async function waitFor(condition: () => boolean, description: string, timeoutMs = DEFAULT_WAIT_MS): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (!condition()) {
+    if (Date.now() > deadline) throw new Error(`timed out waiting for: ${description}`);
+    await new Promise((resolveTick) => setTimeout(resolveTick, POLL_INTERVAL_MS));
+  }
+}
+
+export function isProcessAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}

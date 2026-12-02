@@ -1,0 +1,195 @@
+import { basename } from 'node:path';
+import type { Harness, HarnessHandle, HarnessLaunch } from '../harness.js';
+import { log } from '../../logger.js';
+import { buildGeminiEnvironment } from './geminiEnvironment.js';
+import { prepareGeminiHome, removeSettingsAfterTurn, repositoryHomeFor, sessionHomeFor, type PreparedGeminiHome } from './geminiHome.js';
+import { createGeminiHookReporter, type GeminiHookReporter } from './geminiHookReporter.js';
+import { buildGeminiLaunchConfig } from './geminiLaunchConfig.js';
+import { runGeminiTurn, type GeminiTurnOutcome, type GeminiTurnRun } from './geminiTurnRunner.js';
+
+const SUBMIT_KEY = '\r';
+const INTERRUPT_KEYS: ReadonlySet<string> = new Set(['\u001b', '\u0003']);
+const EXIT_CODE_AFTER_SIGTERM = 143;
+const EXIT_CODE_AFTER_SIGKILL = 137;
+const DEFAULT_TURN_TIMEOUT_MS = 10 * 60 * 1000;
+const OPENFLEET_NOTICE_PREFIX = '[openfleet]';
+
+export interface GeminiCliHarnessOptions {
+  /** The pinned Gemini executable: never the `gemini` of the PATH of the user. */
+  binaryPath: string;
+  sessionsRoot: string;
+  userHome: string;
+  googleCloudProject?: string;
+  turnTimeoutMs?: number;
+}
+
+/**
+ * Runs Gemini one short process per message and keeps one handle alive for the whole session: the hooks the daemon
+ * expects (SessionStart, UserPromptSubmit, Stop, SessionEnd) are posted by this adapter, and the end of a turn is never an exit.
+ */
+export class GeminiCliHarness implements Harness {
+  readonly id = 'gemini-cli' as const;
+  readonly policyEnforcement = 'native' as const;
+
+  constructor(private readonly options: GeminiCliHarnessOptions) {}
+
+  binaryPath(): string {
+    return this.options.binaryPath;
+  }
+
+  start(launch: HarnessLaunch): HarnessHandle {
+    return new GeminiCliHandle({ launch, options: this.options });
+  }
+}
+
+type TurnReport = { stopMessage: string; notification?: string } | 'closed';
+
+class GeminiCliHandle implements HarnessHandle {
+  private readonly reporter: GeminiHookReporter;
+  private readonly dataListeners = new Set<(data: string) => void>();
+  private readonly exitListeners = new Set<(exitCode: number, exit: { wasConversationNotFound: boolean }) => void>();
+  private readonly pendingBodies: string[] = [];
+  private composer = '';
+  private reporting: Promise<void> = Promise.resolve();
+  private draining: Promise<void> | undefined;
+  private currentRun: GeminiTurnRun | undefined;
+  private turnsStarted = 0;
+  private closed = false;
+
+  constructor(private readonly context: { launch: HarnessLaunch; options: GeminiCliHarnessOptions }) {
+    const { launch } = context;
+    this.reporter = createGeminiHookReporter({ hookUrl: launch.hookUrl, sessionId: launch.sessionId });
+    this.report(() => this.reporter.sessionStart(launch.resuming ? 'resume' : 'startup'));
+  }
+
+  probeProcess(): 'alive' | 'exited' {
+    return this.closed ? 'exited' : 'alive';
+  }
+
+  typeMessage(body: string): void {
+    this.composer += body;
+  }
+
+  write(data: string): void {
+    if (this.closed) return;
+    if (data === SUBMIT_KEY) this.submitComposer();
+    if (INTERRUPT_KEYS.has(data)) this.currentRun?.interrupt();
+  }
+
+  resize(): void {}
+
+  kill(options?: { force?: boolean }): void {
+    if (this.closed) return;
+    this.closed = true;
+    const force = options?.force === true;
+    this.pendingBodies.length = 0;
+    this.composer = '';
+    this.currentRun?.kill({ force });
+    void this.finishClosing(force ? EXIT_CODE_AFTER_SIGKILL : EXIT_CODE_AFTER_SIGTERM);
+  }
+
+  onData(listener: (data: string) => void): () => void {
+    this.dataListeners.add(listener);
+    return () => { this.dataListeners.delete(listener); };
+  }
+
+  onExit(listener: (exitCode: number, exit: { wasConversationNotFound: boolean }) => void): () => void {
+    this.exitListeners.add(listener);
+    return () => { this.exitListeners.delete(listener); };
+  }
+
+  private submitComposer(): void {
+    const body = this.composer;
+    this.composer = '';
+    const isEmpty = body === '';
+    if (isEmpty) return;
+    this.pendingBodies.push(body);
+    this.drainPendingBodies();
+  }
+
+  private drainPendingBodies(): void {
+    if (this.draining !== undefined) return;
+    this.draining = this.drainLoop().finally(() => { this.draining = undefined; });
+  }
+
+  private async drainLoop(): Promise<void> {
+    while (!this.closed && this.pendingBodies.length > 0) {
+      await this.completeTurn(this.pendingBodies.shift()!);
+    }
+  }
+
+  private async completeTurn(body: string): Promise<void> {
+    await this.report(() => this.reporter.userPromptSubmit(body));
+    const turnReport = await this.runOneTurn(body);
+    if (turnReport === 'closed') return;
+    this.emitData(turnReport.stopMessage);
+    if (turnReport.notification !== undefined) await this.report(() => this.reporter.notification(turnReport.notification!));
+    await this.report(() => this.reporter.stop(turnReport.stopMessage));
+  }
+
+  private async runOneTurn(body: string): Promise<TurnReport> {
+    if (this.closed) return 'closed';
+    const { launch, options } = this.context;
+    const isFirstTurn = launch.resuming !== true && this.turnsStarted === 0;
+    this.turnsStarted += 1;
+    try {
+      const repositoryName = sanitizedFolderName(basename(launch.directory));
+      const sessionHome = sessionHomeFor({ sessionsRoot: options.sessionsRoot, repositoryName, sessionId: launch.sessionId });
+      const repositoryHome = repositoryHomeFor({ sessionsRoot: options.sessionsRoot, repositoryName });
+      const prepared = prepareGeminiHome({ sessionHome, repositoryHome, userHome: options.userHome, repositoryDirectory: launch.directory, mcpUrl: launch.mcpUrl, mcpToken: launch.mcpToken });
+      const config = buildGeminiLaunchConfig({
+        conversationId: launch.cliSessionId ?? launch.sessionId, isFirstTurn, model: launch.model,
+        adminPolicyPath: prepared.adminPolicyPath, permissionMode: launch.permissionMode,
+      });
+      const run = runGeminiTurn({
+        binaryPath: options.binaryPath, args: config.args, environment: buildGeminiEnvironment({ sessionHome, googleCloudProject: options.googleCloudProject }),
+        cwd: launch.directory, stdin: body, timeoutMs: options.turnTimeoutMs ?? DEFAULT_TURN_TIMEOUT_MS,
+      });
+      this.currentRun = run;
+      const outcome = await run.outcome;
+      this.currentRun = undefined;
+      removeSettingsOf(prepared);
+      return this.closed ? 'closed' : reportOf(outcome);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      return { stopMessage: `${OPENFLEET_NOTICE_PREFIX} ${message}`, notification: message };
+    }
+  }
+
+  private async finishClosing(exitCode: number): Promise<void> {
+    await this.draining;
+    await this.report(() => this.reporter.sessionEnd('other'));
+    this.exitListeners.forEach((listener) => listener(exitCode, { wasConversationNotFound: false }));
+  }
+
+  private emitData(text: string): void {
+    const terminalText = `${text.replace(/\r?\n/g, '\r\n')}\r\n`;
+    this.dataListeners.forEach((listener) => listener(terminalText));
+  }
+
+  // Hooks are posted one after the other, so the daemon sees them in the order the turn lived them.
+  private report(post: () => Promise<void>): Promise<void> {
+    this.reporting = this.reporting.then(post);
+    return this.reporting;
+  }
+}
+
+function reportOf(outcome: GeminiTurnOutcome): TurnReport {
+  if (outcome.kind === 'answered') return { stopMessage: outcome.response };
+  if (outcome.kind === 'killed') return 'closed';
+  if (outcome.kind === 'interrupted') return { stopMessage: `${OPENFLEET_NOTICE_PREFIX} turn interrupted` };
+  return { stopMessage: `${OPENFLEET_NOTICE_PREFIX} ${outcome.message}`, notification: outcome.message };
+}
+
+function removeSettingsOf(prepared: PreparedGeminiHome): void {
+  try {
+    removeSettingsAfterTurn(prepared);
+  } catch (error) {
+    log('error', 'gemini settings file could not be removed after a turn', error, { code: 'gemini_settings_not_removed' });
+  }
+}
+
+function sanitizedFolderName(name: string): string {
+  const cleaned = name.replace(/[^A-Za-z0-9._-]/g, '-').replace(/^[^A-Za-z0-9]+/, '');
+  return cleaned === '' ? 'repository' : cleaned;
+}
