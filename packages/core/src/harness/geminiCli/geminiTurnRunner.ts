@@ -1,10 +1,12 @@
-import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
+import { observeProcessGroup, type ProcessGroupObservation } from './geminiProcessGroupProbe.js';
 
 const QUOTA_PATTERN = /quota|RESOURCE_EXHAUSTED|rate.?limit|\b429\b/i;
 const MAX_CAPTURED_CHARS = 8 * 1024 * 1024;
 const MAX_ERROR_MESSAGE_CHARS = 300;
 const MAX_SCANNED_STREAM_CHARS = 200_000;
 const GRACE_BEFORE_SIGKILL_MS = 3000;
+const CLOSE_WAIT_AFTER_LEADER_EXIT_MS = 5000;
 
 export type GeminiTurnOutcome =
   | { kind: 'answered'; response: string }
@@ -23,13 +25,19 @@ export interface GeminiTurnInput {
   timeoutMs: number;
   /** How long a soft stop may last before the single SIGKILL escalation; defaults to 3 seconds. */
   graceBeforeSigkillMs?: number;
+  /** How long the turn waits, after the leader exited, for the output to close before it settles as failed; defaults to 5 seconds. */
+  closeWaitAfterLeaderExitMs?: number;
   /** Delivers a signal to the process group led by the given id; defaults to `process.kill(-id, signal)`. Replaceable to inject a delivery failure. */
   signalProcessGroup?: (processGroupId: number, signal: NodeJS.Signals) => void;
+  /** Tells whether a process group still holds a live member; defaults to a bounded look at `/bin/ps`. Replaceable to inject an observation. */
+  observeProcessGroup?: (processGroupId: number) => ProcessGroupObservation;
 }
 
 export interface GeminiTurnRun {
   outcome: Promise<GeminiTurnOutcome>;
+  /** Without effect once the turn has settled. */
   interrupt(): void;
+  /** Without effect once the turn has settled. */
   kill(options: { force: boolean }): void;
 }
 
@@ -39,66 +47,117 @@ const signalTheWholeGroup = (processGroupId: number, signal: NodeJS.Signals): vo
  * Spawns one Gemini turn without a shell (the argv array goes to the process as it is), writes the message to stdin,
  * reads the JSON of standard output and classifies how the turn ended. A turn is never retried, a quota error included.
  * Every failure, a signal that cannot be delivered included, ends in the outcome: nothing is thrown outside the promise.
+ *
+ * The turn settles once: on `close`, or, when the leader exited and a descendant keeps the output open, after
+ * `closeWaitAfterLeaderExitMs` as a failure that names the descendant, with the streams destroyed.
  */
 export function runGeminiTurn(input: GeminiTurnInput): GeminiTurnRun {
   const sendSignal = input.signalProcessGroup ?? signalTheWholeGroup;
+  const observe = input.observeProcessGroup ?? ((processGroupId: number) => observeProcessGroup({ processGroupId }));
   const graceBeforeSigkillMs = input.graceBeforeSigkillMs ?? GRACE_BEFORE_SIGKILL_MS;
-  let stopReason: 'interrupted' | 'killed' | 'timed_out' | undefined;
-  let child: ChildProcess | undefined;
-  let escalationTimer: NodeJS.Timeout | undefined;
-  let signalFailure: NodeJS.ErrnoException | undefined;
+  const closeWaitAfterLeaderExitMs = input.closeWaitAfterLeaderExitMs ?? CLOSE_WAIT_AFTER_LEADER_EXIT_MS;
   const stdoutChunks = new BoundedText();
   const stderrChunks = new BoundedText();
+  let stopReason: 'interrupted' | 'killed' | 'timed_out' | undefined;
+  let signalFailure: NodeJS.ErrnoException | undefined;
+  let leaderExited = false;
+  let settled = false;
+  let resolveOutcome: (outcome: GeminiTurnOutcome) => void = () => undefined;
+  const outcome = new Promise<GeminiTurnOutcome>((resolve) => { resolveOutcome = resolve; });
+  const timers: { timeout?: NodeJS.Timeout; escalation?: NodeJS.Timeout; closeWait?: NodeJS.Timeout } = {};
 
-  const outcome = new Promise<GeminiTurnOutcome>((resolveOutcome) => {
+  function settle(result: GeminiTurnOutcome): void {
+    if (settled) return;
+    settled = true;
+    clearTimeout(timers.timeout);
+    clearTimeout(timers.escalation);
+    clearTimeout(timers.closeWait);
+    resolveOutcome(result);
+  }
+
+  const child = startChild();
+  if (child === undefined) return { outcome, interrupt: () => undefined, kill: () => undefined };
+
+  function startChild(): ChildProcess | undefined {
     let started: ChildProcess;
     try {
       started = spawn(input.binaryPath, input.args, { cwd: input.cwd, env: input.environment, stdio: ['pipe', 'pipe', 'pipe'], shell: false, detached: true });
     } catch (error) {
-      resolveOutcome({ kind: 'not_started', message: `the gemini process could not be started: ${(error as Error).message}` });
-      return;
+      settle({ kind: 'not_started', message: `the gemini process could not be started: ${(error as Error).message}` });
+      return undefined;
     }
-    child = started;
     started.stdout!.on('data', (chunk: Buffer) => stdoutChunks.add(chunk));
     started.stderr!.on('data', (chunk: Buffer) => stderrChunks.add(chunk));
     started.stdin!.on('error', () => undefined);
     started.stdin!.end(input.stdin);
+    timers.timeout = setTimeout(stopBecauseOfTheTimeLimit, input.timeoutMs);
+    started.on('error', (error) => settle({ kind: 'not_started', message: `the gemini process could not be started: ${error.message}` }));
+    started.on('exit', onLeaderExit);
+    started.on('close', (exitCode, signal) => settle(outcomeOfEndedProcess({ exitCode, signal, stopReason, signalFailure, stdout: stdoutChunks.text(), stderr: stderrChunks.text() })));
+    return started;
+  }
 
-    const timeout = setTimeout(() => { stopReason ??= 'timed_out'; terminate('SIGTERM'); }, input.timeoutMs);
-    started.on('error', (error) => { clearTimeout(timeout); resolveOutcome({ kind: 'not_started', message: `the gemini process could not be started: ${error.message}` }); });
-    started.on('close', (exitCode, signal) => {
-      clearTimeout(timeout);
-      clearTimeout(escalationTimer);
-      signalGroup('SIGKILL');
-      resolveOutcome(outcomeOfEndedProcess({ exitCode, signal, stopReason, signalFailure, stdout: stdoutChunks.text(), stderr: stderrChunks.text() }));
-    });
-  });
+  function stopBecauseOfTheTimeLimit(): void {
+    stopReason ??= 'timed_out';
+    terminate('SIGTERM');
+  }
 
-  // A process that never started has no group: `close` follows `error` for it, and must signal nothing.
+  // The leader is gone: the group is swept at once so no descendant keeps the output open, and the wait for `close` is bounded.
+  function onLeaderExit(): void {
+    leaderExited = true;
+    clearTimeout(timers.timeout);
+    clearTimeout(timers.escalation);
+    signalGroup('SIGKILL');
+    timers.closeWait = setTimeout(settleBecauseADescendantKeepsTheOutputOpen, closeWaitAfterLeaderExitMs).unref();
+  }
+
+  function settleBecauseADescendantKeepsTheOutputOpen(): void {
+    child!.stdout?.destroy();
+    child!.stderr?.destroy();
+    const signalNote = signalFailure === undefined ? '' : ` and its process group could not be signalled (${signalFailure.code ?? signalFailure.message})`;
+    settle({ kind: 'failed', message: `the gemini process exited but a descendant kept its output open${signalNote}` });
+  }
+
+  // A process that never started has no group: nothing is signalled for it.
   function signalGroup(signal: NodeJS.Signals): void {
-    const processGroupId = child?.pid;
+    const processGroupId = child!.pid;
     if (!isRealProcessId(processGroupId)) return;
     try {
       sendSignal(processGroupId, signal);
     } catch (error) {
       if (hasNothingLeftToSignal(error as NodeJS.ErrnoException, processGroupId)) return;
       signalFailure ??= error as NodeJS.ErrnoException;
-      stopTheLeaderDirectly(processGroupId);
+      if (!leaderExited) stopTheLeaderDirectly(processGroupId);
     }
   }
 
-  // One escalation per turn, however many soft stops were requested; `close` cancels it.
+  // ESRCH: the group does not exist. EPERM: macOS answers it for a group whose members all ended, so it is
+  // ignored only when the process table proves the group empty; an observation that cannot be made is not a proof.
+  function hasNothingLeftToSignal(error: NodeJS.ErrnoException, processGroupId: number): boolean {
+    if (error.code === 'ESRCH') return true;
+    return error.code === 'EPERM' && observe(processGroupId) === 'empty';
+  }
+
+  // One escalation per turn, however many soft stops were requested; the leader exiting or the turn settling cancels it.
   function terminate(signal: NodeJS.Signals): void {
     signalGroup(signal);
     const isSoftStop = signal !== 'SIGKILL';
-    const isEscalationArmed = escalationTimer !== undefined;
-    if (isSoftStop && !isEscalationArmed) escalationTimer = setTimeout(() => signalGroup('SIGKILL'), graceBeforeSigkillMs).unref();
+    const isEscalationArmed = timers.escalation !== undefined;
+    if (isSoftStop && !isEscalationArmed) timers.escalation = setTimeout(() => signalGroup('SIGKILL'), graceBeforeSigkillMs).unref();
   }
 
   return {
     outcome,
-    interrupt: () => { stopReason ??= 'interrupted'; terminate('SIGINT'); },
-    kill: ({ force }) => { stopReason ??= 'killed'; terminate(force ? 'SIGKILL' : 'SIGTERM'); },
+    interrupt: () => {
+      if (settled) return;
+      stopReason ??= 'interrupted';
+      terminate('SIGINT');
+    },
+    kill: ({ force }) => {
+      if (settled) return;
+      stopReason ??= 'killed';
+      terminate(force ? 'SIGKILL' : 'SIGTERM');
+    },
   };
 }
 
@@ -106,27 +165,7 @@ function isRealProcessId(processId: number | undefined): processId is number {
   return Number.isInteger(processId) && processId! > 0;
 }
 
-// ESRCH: the group does not exist. EPERM: macOS answers it for a group whose members all ended, so it is
-// ignored only when the process table shows no live member left in the group.
-function hasNothingLeftToSignal(error: NodeJS.ErrnoException, processGroupId: number): boolean {
-  if (error.code === 'ESRCH') return true;
-  return error.code === 'EPERM' && isProcessGroupEmpty(processGroupId);
-}
-
-function isProcessGroupEmpty(processGroupId: number): boolean {
-  try {
-    const processTable = execFileSync('ps', ['-A', '-o', 'pgid=,stat='], { encoding: 'utf8' });
-    const hasALiveMember = processTable.split('\n').some((line) => {
-      const [groupId, state] = line.trim().split(/\s+/);
-      return Number(groupId) === processGroupId && !state?.startsWith('Z');
-    });
-    return !hasALiveMember;
-  } catch {
-    return false;
-  }
-}
-
-// Last resort when the group cannot be signalled: the leader is stopped on its own so the turn still ends.
+// Last resort when the group cannot be signalled while the leader still runs: the leader is stopped on its own so the turn still ends.
 function stopTheLeaderDirectly(leaderId: number): void {
   try {
     process.kill(leaderId, 'SIGKILL');
