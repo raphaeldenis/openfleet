@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdirSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync, type Stats } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
 const GEMINI_DIR_NAME = '.gemini';
@@ -43,9 +43,11 @@ export function sessionHomeFor({ sessionsRoot, repositoryName, sessionId }: { se
 
 /** Refuses an unsafe home, then writes the settings, the deny policy and the login links the next Gemini turn reads. */
 export function prepareGeminiHome(input: GeminiHomeInput): PreparedGeminiHome {
-  refuseAHomeThatIsUnsafe(input);
+  refuseASessionHomeThatIsUnsafe(input);
+  refuseARepositoryHomeThatIsUnsafe(input);
 
   const geminiDir = join(input.sessionHome, GEMINI_DIR_NAME);
+  refuseSymbolicLinksOnManagedPaths(input.sessionHome);
   assertGeminiDirHoldsOnlyAllowedEntries(geminiDir);
 
   createOwnerOnlyDirectory(input.sessionHome);
@@ -74,6 +76,7 @@ export function assertGeminiDirHoldsOnlyAllowedEntries(geminiDir: string): void 
 function settingsFor({ mcpUrl, mcpToken }: GeminiHomeInput): Record<string, unknown> {
   return {
     advanced: { ignoreLocalEnv: true },
+    general: { checkpointing: { enabled: false } },
     privacy: { usageStatisticsEnabled: false },
     telemetry: { enabled: false },
     tools: { exclude: EXCLUDED_TOOLS },
@@ -81,7 +84,7 @@ function settingsFor({ mcpUrl, mcpToken }: GeminiHomeInput): Record<string, unkn
   };
 }
 
-function refuseAHomeThatIsUnsafe({ sessionHome, userHome, repositoryDirectory }: GeminiHomeInput): void {
+function refuseASessionHomeThatIsUnsafe({ sessionHome, userHome, repositoryDirectory }: GeminiHomeInput): void {
   if (!isAbsolute(sessionHome)) throw new Error(`refusing a Gemini session home that is not an absolute path: "${sessionHome}"`);
 
   const realSessionHome = resolveThroughSymlinks(sessionHome);
@@ -96,6 +99,43 @@ function refuseAHomeThatIsUnsafe({ sessionHome, userHome, repositoryDirectory }:
 
   const isInsideRepository = isSameOrInside({ path: realSessionHome, folder: realRepositoryDirectory });
   if (isInsideRepository) throw new Error(`refusing a Gemini session home inside the repository: "${sessionHome}"`);
+}
+
+function refuseARepositoryHomeThatIsUnsafe({ repositoryHome, userHome, repositoryDirectory }: GeminiHomeInput): void {
+  const realRepositoryHome = resolveThroughSymlinks(repositoryHome);
+  const realUserGeminiDir = resolveThroughSymlinks(join(userHome, GEMINI_DIR_NAME));
+  const realRepositoryDirectory = resolveThroughSymlinks(repositoryDirectory);
+
+  const containsUserGeminiDir = isSameOrInside({ path: realUserGeminiDir, folder: realRepositoryHome });
+  const isInsideUserGeminiDir = isSameOrInside({ path: realRepositoryHome, folder: realUserGeminiDir });
+  const isInsideRepository = isSameOrInside({ path: realRepositoryHome, folder: realRepositoryDirectory });
+  if (containsUserGeminiDir || isInsideUserGeminiDir || isInsideRepository) {
+    throw new Error(`refusing a repository home that is, contains or sits inside the user gemini folder or the repository: "${repositoryHome}"`);
+  }
+
+  refuseASymbolicLinkAt(join(repositoryHome, GEMINI_DIR_NAME));
+}
+
+function refuseSymbolicLinksOnManagedPaths(sessionHome: string): void {
+  const geminiDir = join(sessionHome, GEMINI_DIR_NAME);
+  const managedPaths = [sessionHome, geminiDir, join(geminiDir, CONVERSATIONS_DIR_NAME), join(geminiDir, SETTINGS_FILE_NAME), join(geminiDir, ADMIN_POLICY_FILE_NAME)];
+  managedPaths.forEach(refuseASymbolicLinkAt);
+}
+
+function refuseASymbolicLinkAt(path: string): void {
+  const entry = lstatOrUndefined(path);
+  const isSymbolicLink = entry?.isSymbolicLink() === true;
+  if (isSymbolicLink) throw new Error(`refusing a symbolic link at a path the Gemini home manages: "${path}"`);
+}
+
+function lstatOrUndefined(path: string): Stats | undefined {
+  try {
+    return lstatSync(path);
+  } catch (error) {
+    const isAbsent = (error as NodeJS.ErrnoException).code === 'ENOENT';
+    if (isAbsent) return undefined;
+    throw error;
+  }
 }
 
 /** Follows the symlinks of the deepest existing ancestor, then appends the part that does not exist yet. */
@@ -133,10 +173,10 @@ function writeOwnerOnlyFile(path: string, content: string): string {
 
 function linkLoginFiles({ repositoryGeminiDir, geminiDir }: { repositoryGeminiDir: string; geminiDir: string }): void {
   for (const fileName of LOGIN_FILE_NAMES) {
-    const target = join(repositoryGeminiDir, fileName);
-    if (!existsSync(target)) continue;
+    const source = join(repositoryGeminiDir, fileName);
     const linkPath = join(geminiDir, fileName);
     rmSync(linkPath, { force: true });
-    symlinkSync(target, linkPath);
+    const isRegularFile = lstatOrUndefined(source)?.isFile() === true;
+    if (isRegularFile) symlinkSync(source, linkPath);
   }
 }
