@@ -3,6 +3,7 @@ import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 const QUOTA_PATTERN = /quota|RESOURCE_EXHAUSTED|rate.?limit|\b429\b/i;
 const MAX_CAPTURED_CHARS = 8 * 1024 * 1024;
 const MAX_ERROR_MESSAGE_CHARS = 300;
+const MAX_SCANNED_STREAM_CHARS = 200_000;
 const GRACE_BEFORE_SIGKILL_MS = 3000;
 
 export type GeminiTurnOutcome =
@@ -152,9 +153,11 @@ function outcomeOfEndedProcess({ exitCode, signal, stopReason, signalFailure, st
   const endedBySignal = signal !== null;
   if (endedBySignal) return { kind: 'failed', message: `the gemini process was ended by ${signal}` };
 
-  const cliError = cliErrorIn(`${stderr}\n${stdout}`);
-  const failureText = cliError?.message ?? firstErrorMessageIn(`${stderr}\n${stdout}`);
-  const isQuotaError = cliError !== undefined && isQuotaErrorOfTheCli(cliError);
+  const cliErrors = [...errorDocumentsIn(stderr), ...errorDocumentsIn(stdout)];
+  const quotaError = cliErrors.find(isQuotaErrorOfTheCli);
+  const isQuotaError = quotaError !== undefined;
+  const reportedError = quotaError ?? cliErrors[0];
+  const failureText = reportedError === undefined ? firstErrorMessageIn(`${stderr}\n${stdout}`) : readable(reportedError.message);
   if (exitCode !== 0) {
     if (isQuotaError) return { kind: 'quota', message: `the Gemini quota is exhausted: ${failureText}` };
     return { kind: 'failed', message: `the gemini process exited with code ${exitCode}: ${failureText}` };
@@ -173,25 +176,72 @@ interface CliError {
   message: string;
 }
 
-// Only the `error` object of a JSON document the CLI printed counts: the words of an answer or of plain text prove nothing.
-function cliErrorIn(text: string): CliError | undefined {
-  const documents = text.split('\n').map((line) => line.trim()).filter((line) => line.startsWith('{'));
-  for (const documentText of [text.trim(), ...documents]) {
-    const error = errorObjectOf(documentText);
-    if (error !== undefined) return error;
-  }
-  return undefined;
+// Only the `error` objects of the JSON documents the CLI printed count: the words of an answer or of plain text prove nothing.
+// A stream is read whole first; when diagnostic lines surround the document, every balanced `{...}` object of the stream is tried.
+function errorDocumentsIn(stream: string): CliError[] {
+  const wholeStreamError = errorOfDocument(stream.trim());
+  if (wholeStreamError !== undefined) return [wholeStreamError];
+  return balancedObjectsIn(stream.slice(0, MAX_SCANNED_STREAM_CHARS)).flatMap((objectText) => errorOfDocument(objectText) ?? []);
 }
 
-function errorObjectOf(documentText: string): CliError | undefined {
+function errorOfDocument(documentText: string): CliError | undefined {
   try {
     const error = (JSON.parse(documentText) as { error?: Record<string, unknown> | null } | null)?.error;
     if (typeof error !== 'object' || error === null) return undefined;
     const message = typeof error['message'] === 'string' ? error['message'] : '';
-    return { code: error['code'], status: error['status'], type: error['type'], message: message.replace(/\s+/g, ' ').trim().slice(0, MAX_ERROR_MESSAGE_CHARS) };
+    return { code: error['code'], status: error['status'], type: error['type'], message };
   } catch {
     return undefined;
   }
+}
+
+/** The outermost `{...}` substrings that parse as JSON, braces inside strings ignored; an unparsable candidate is skipped one character on. */
+function balancedObjectsIn(text: string): string[] {
+  const objects: string[] = [];
+  let searchFrom = 0;
+  while (searchFrom < text.length) {
+    const start = text.indexOf('{', searchFrom);
+    if (start === -1) break;
+    const end = endOfBalancedObject(text, start);
+    const candidate = end === undefined ? undefined : text.slice(start, end + 1);
+    const isJsonObject = candidate !== undefined && isParsableJson(candidate);
+    objects.push(...(isJsonObject ? [candidate] : []));
+    searchFrom = isJsonObject ? end! + 1 : start + 1;
+  }
+  return objects;
+}
+
+function endOfBalancedObject(text: string, start: number): number | undefined {
+  let depth = 0;
+  let insideString = false;
+  let escaped = false;
+  for (let index = start; index < text.length; index += 1) {
+    const character = text[index];
+    if (insideString) {
+      if (escaped) escaped = false;
+      else if (character === '\\') escaped = true;
+      else if (character === '"') insideString = false;
+      continue;
+    }
+    if (character === '"') insideString = true;
+    if (character === '{') depth += 1;
+    if (character === '}') depth -= 1;
+    if (depth === 0) return index;
+  }
+  return undefined;
+}
+
+function isParsableJson(text: string): boolean {
+  try {
+    JSON.parse(text);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function readable(text: string): string {
+  return text.replace(/\s+/g, ' ').trim().slice(0, MAX_ERROR_MESSAGE_CHARS);
 }
 
 function isQuotaErrorOfTheCli({ code, status, type, message }: CliError): boolean {

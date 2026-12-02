@@ -10,8 +10,10 @@ const POLL_INTERVAL_MS = 10;
 const DEFAULT_WAIT_MS = 8000;
 
 export interface FakeGeminiTurn {
-  mode: 'success' | 'slow' | 'quota' | 'garbage' | 'crash' | 'child' | 'hang' | 'hang-ignoring-sigint' | 'hang-ignoring-signals';
+  mode: 'success' | 'slow' | 'quota' | 'garbage' | 'crash' | 'child' | 'hang' | 'hang-ignoring-sigint' | 'hang-ignoring-signals' | 'leader-exits-child-holds-pipes';
   response?: string;
+  /** The raw text a `crash` writes on standard error, for a test that needs a particular layout. */
+  stderr?: string;
   delayMs?: number;
 }
 

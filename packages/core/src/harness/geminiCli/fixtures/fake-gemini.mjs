@@ -82,9 +82,15 @@ switch (turn.mode) {
     finish(0);
     break;
   case 'crash':
-    process.stderr.write(turn.response ?? 'fake gemini crashed');
+    process.stderr.write(turn.stderr ?? turn.response ?? 'fake gemini crashed');
     finish(1);
     break;
+  case 'leader-exits-child-holds-pipes': {
+    const grandchild = spawn(process.execPath, ['-e', 'setInterval(() => undefined, 1000)'], { stdio: ['ignore', 'inherit', 'inherit'] });
+    record.childPid = grandchild.pid;
+    finish(0);
+    break;
+  }
   case 'child': {
     const grandchild = spawn(process.execPath, ['-e', 'setInterval(() => undefined, 1000)'], { stdio: 'ignore' });
     record.childPid = grandchild.pid;

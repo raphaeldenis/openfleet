@@ -28,6 +28,48 @@ describe('runGeminiTurn classification of how a turn ended', () => {
     expect((outcome as { message: string }).message).toContain('Too many requests for this user');
   });
 
+  describe('the error document of the CLI, printed indented over several lines', () => {
+    const indented = (error: Record<string, unknown>) => JSON.stringify({ error }, null, 2);
+
+    it('is found next to a diagnostic line of the CLI', async () => {
+      const stderr = `Error when talking to Gemini API\n${indented({ code: 429, status: 'RESOURCE_EXHAUSTED', message: 'Too many requests for this user' })}\nSee the log file for details\n`;
+
+      const outcome = await outcomeOf({ mode: 'crash', stderr });
+
+      expect(outcome).toMatchObject({ kind: 'quota' });
+      expect((outcome as { message: string }).message).toContain('Too many requests for this user');
+    });
+
+    it('is looked at as a whole stream when it is alone', async () => {
+      const outcome = await outcomeOf({ mode: 'crash', stderr: indented({ code: 429, message: 'Slow down' }) });
+
+      expect(outcome).toMatchObject({ kind: 'quota' });
+    });
+
+    it('is found after another error document that is not a quota error', async () => {
+      const stderr = `${indented({ code: 500, message: 'internal error' })}\nretrying\n${indented({ code: 429, message: 'Slow down' })}\n`;
+
+      const outcome = await outcomeOf({ mode: 'crash', stderr });
+
+      expect(outcome).toMatchObject({ kind: 'quota' });
+    });
+
+    it('is classified on the whole message, before the diagnostic is cut', async () => {
+      const longMessageThatNamesTheQuotaLate = `${'x'.repeat(400)} you exceeded your current quota`;
+
+      const outcome = await outcomeOf({ mode: 'crash', stderr: indented({ code: 500, message: longMessageThatNamesTheQuotaLate }) });
+
+      expect(outcome).toMatchObject({ kind: 'quota' });
+      expect((outcome as { message: string }).message.length).toBeLessThan(400);
+    });
+
+    it('keeps a braces-and-quotes diagnostic that is not an error document as a plain failure', async () => {
+      const outcome = await outcomeOf({ mode: 'crash', stderr: 'config {"a": "quota"} unreadable' });
+
+      expect(outcome).toMatchObject({ kind: 'failed' });
+    });
+  });
+
   it('classifies a crash whose plain-text stderr merely mentions the word quota as failed, not quota', async () => {
     const outcome = await outcomeOf({ mode: 'crash', response: 'cannot open the quota report file' });
 
