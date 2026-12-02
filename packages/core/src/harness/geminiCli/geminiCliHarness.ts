@@ -41,6 +41,11 @@ export interface GeminiCliHarnessOptions {
  *   (see `launchDirectoryFor`); the real CLI behaviour is not verified, only the folder the fake binary was started in.
  * - Threat assumption of `geminiHome.ts` (no process of the same account replaces a managed folder during a turn) is kept as it is:
  *   the turns of a session run one after the other, and no further check is made at the start of a turn.
+ * - Not covered here, left to lot 5 (daemon): one lock that serialises the turns of two handles started for the same session
+ *   (the queue is per handle), a semantic check of the TOML policy (the admin policy check reads the file text and the system
+ *   policy folder check looks for a `.toml` file), and a link or a folder swapped by a process of the same account during a turn.
+ * - The launch folder must be empty and private at the start of every turn, and no ancestor may hold `.env` or `.gemini/.env`:
+ *   a real CLI that writes into its working folder would make the next turn refuse. Not verified against the real CLI.
  * - A quota error, like any other failure, ends the turn with a Notification and a Stop that carry the cause; it is never retried.
  */
 export class GeminiCliHarness implements Harness {
@@ -151,8 +156,8 @@ class GeminiCliHandle implements HarnessHandle {
     if (this.closed) return 'closed';
     const { launch, options } = this.context;
     const isFirstTurn = launch.resuming !== true && this.turnsStarted === 0;
-    this.turnsStarted += 1;
     let prepared: PreparedGeminiHome | undefined;
+    let report: TurnReport;
     try {
       const repositoryName = sanitizedFolderName(basename(launch.directory));
       const sessionHome = sessionHomeFor({ sessionsRoot: options.sessionsRoot, repositoryName, sessionId: launch.sessionId });
@@ -173,14 +178,19 @@ class GeminiCliHandle implements HarnessHandle {
       });
       this.currentRun = run;
       const outcome = await run.outcome;
-      return this.closed ? 'closed' : reportOf(outcome);
+      const processWasSpawned = outcome.kind !== 'not_started';
+      if (processWasSpawned) this.turnsStarted += 1;
+      report = this.closed ? 'closed' : reportOf(outcome);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      return { stopMessage: `${OPENFLEET_NOTICE_PREFIX} ${message}`, notification: message };
-    } finally {
-      this.currentRun = undefined;
-      if (prepared !== undefined) removeSettingsOf(prepared);
+      report = { stopMessage: `${OPENFLEET_NOTICE_PREFIX} ${message}`, notification: message };
     }
+    this.currentRun = undefined;
+    const removalFailure = prepared === undefined ? undefined : removeSettingsOf(prepared);
+    const mustReportTheRemovalFailure = removalFailure !== undefined && report !== 'closed';
+    if (!mustReportTheRemovalFailure) return report;
+    const message = `the settings file that holds the MCP token could not be removed: ${removalFailure.message}`;
+    return { stopMessage: `${OPENFLEET_NOTICE_PREFIX} ${message}`, notification: message };
   }
 
   private async finishClosing(exitCode: number): Promise<void> {
@@ -208,11 +218,14 @@ function reportOf(outcome: GeminiTurnOutcome): TurnReport {
   return { stopMessage: `${OPENFLEET_NOTICE_PREFIX} ${outcome.message}`, notification: outcome.message };
 }
 
-function removeSettingsOf(prepared: PreparedGeminiHome): void {
+/** Removes the settings file of the turn; returns the failure, logged here, for the outcome of the turn to carry. */
+function removeSettingsOf(prepared: PreparedGeminiHome): Error | undefined {
   try {
     removeSettingsAfterTurn(prepared);
+    return undefined;
   } catch (error) {
     log('error', 'gemini settings file could not be removed after a turn', error, { code: 'gemini_settings_not_removed' });
+    return error instanceof Error ? error : new Error(String(error));
   }
 }
 

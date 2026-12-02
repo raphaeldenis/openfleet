@@ -62,17 +62,19 @@ describe('GeminiCliHarness turns: order, token lifetime and error classification
   });
 
   describe('the MCP token file', () => {
-    it.each<[string, FakeGeminiTurn]>([
-      ['a successful turn', { mode: 'success' }],
-      ['a crash of the binary', { mode: 'crash' }],
-      ['a quota error', { mode: 'quota' }],
-      ['an unreadable output', { mode: 'garbage' }],
-    ])('is removed after %s', async (_label, turn) => {
-      const { handle } = startHarness({ turns: [turn] });
+    it.each<[string, FakeGeminiTurn, string]>([
+      ['a successful turn', { mode: 'success', response: 'the answer' }, 'the answer'],
+      ['a crash of the binary', { mode: 'crash' }, 'exited with code 1'],
+      ['a quota error', { mode: 'quota' }, 'quota is exhausted'],
+      ['an unreadable output', { mode: 'garbage' }, 'not the expected JSON'],
+    ])('is written before, and removed after, %s', async (_label, turn, expectedStopMessage) => {
+      const { handle, fakeGemini } = startHarness({ turns: [turn] });
 
       sendMessage(handle, 'hello');
       await waitFor(() => countOf('Stop') === 1, 'the Stop hook');
 
+      expect(fakeGemini.calls()[0]!.settingsText).toContain(TOKEN_CANARY);
+      expect(lastStopMessage()).toContain(expectedStopMessage);
       expect(filesHoldingTheToken()).toEqual([]);
     });
 
