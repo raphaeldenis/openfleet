@@ -2,7 +2,7 @@ import { basename } from 'node:path';
 import type { Harness, HarnessHandle, HarnessLaunch } from '../harness.js';
 import { log } from '../../logger.js';
 import { buildGeminiEnvironment } from './geminiEnvironment.js';
-import { prepareGeminiHome, removeSettingsAfterTurn, repositoryHomeFor, sessionHomeFor, type PreparedGeminiHome } from './geminiHome.js';
+import { prepareGeminiHome, removeSettingsAfterTurn, repositoryHomeFor, SettingsFileNotRemovedError, sessionHomeFor, type PreparedGeminiHome, type SettingsFileToRemove } from './geminiHome.js';
 import { createGeminiHookReporter, type GeminiHookReporter } from './geminiHookReporter.js';
 import { buildGeminiLaunchConfig, refuseAnUnsafeGeminiLaunch } from './geminiLaunchConfig.js';
 import { prepareLaunchDirectory } from './geminiLaunchDirectory.js';
@@ -83,7 +83,7 @@ class GeminiCliHandle implements HarnessHandle {
   private turnsStarted = 0;
   private closed = false;
   /** The turn whose settings file (it holds the MCP token) is still on disk; no turn runs until it is removed. */
-  private unremovedSettings: PreparedGeminiHome | undefined;
+  private unremovedSettings: SettingsFileToRemove | undefined;
   /** What went wrong while the handle was closing: posted as Notifications before the SessionEnd. */
   private readonly closingDiagnostics: string[] = [];
 
@@ -168,6 +168,7 @@ class GeminiCliHandle implements HarnessHandle {
     const { launch, options } = this.context;
     const isFirstTurn = launch.resuming !== true && this.turnsStarted === 0;
     let prepared: PreparedGeminiHome | undefined;
+    let settingsToRemove: SettingsFileToRemove | undefined;
     let report: TurnReport;
     try {
       const repositoryName = sanitizedFolderName(basename(launch.directory));
@@ -175,6 +176,7 @@ class GeminiCliHandle implements HarnessHandle {
       const repositoryHome = repositoryHomeFor({ sessionsRoot: options.sessionsRoot, repositoryName });
       const prepareHome = options.prepareHome ?? prepareGeminiHome;
       prepared = prepareHome({ sessionHome, repositoryHome, userHome: options.userHome, repositoryDirectory: launch.directory, mcpUrl: launch.mcpUrl, mcpToken: launch.mcpToken });
+      settingsToRemove = prepared;
       const launchDirectory = prepareLaunchDirectory({ sessionHome, repositoryDirectory: launch.directory });
       refuseAnAdminPolicyThatDoesNotDenyShell(prepared.adminPolicyPath);
       refuseASystemPolicyFolderThatOverridesTheAdminPolicy(options.systemPoliciesDirectory);
@@ -194,13 +196,14 @@ class GeminiCliHandle implements HarnessHandle {
       if (this.closed && outcome.kind === 'failed') this.closingDiagnostics.push(outcome.message);
       report = this.closed ? 'closed' : reportOf(outcome);
     } catch (error) {
+      if (error instanceof SettingsFileNotRemovedError) settingsToRemove = error.remaining;
       const message = error instanceof Error ? error.message : String(error);
       report = { stopMessage: `${OPENFLEET_NOTICE_PREFIX} ${message}`, notification: message };
     }
     this.currentRun = undefined;
-    const removalFailure = prepared === undefined ? undefined : removeSettingsOf(prepared);
+    const removalFailure = settingsToRemove === undefined ? undefined : removeSettingsOf(settingsToRemove);
     if (removalFailure === undefined) return report;
-    this.unremovedSettings = prepared;
+    this.unremovedSettings = settingsToRemove;
     const message = settingsNotRemovedMessage(removalFailure);
     if (report === 'closed') {
       this.closingDiagnostics.push(message);
@@ -249,9 +252,9 @@ function reportOf(outcome: GeminiTurnOutcome): TurnReport {
 }
 
 /** Removes the settings file of the turn; returns the failure, logged here, for the outcome of the turn to carry. */
-function removeSettingsOf(prepared: PreparedGeminiHome): Error | undefined {
+function removeSettingsOf(settings: SettingsFileToRemove): Error | undefined {
   try {
-    removeSettingsAfterTurn(prepared);
+    removeSettingsAfterTurn(settings);
     return undefined;
   } catch (error) {
     log('error', 'gemini settings file could not be removed after a turn', error, { code: 'gemini_settings_not_removed' });

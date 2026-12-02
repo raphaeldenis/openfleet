@@ -3,15 +3,16 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const failures = vi.hoisted(() => ({ identityOfTheWrittenFile: false, closeOfTheSettingsFile: false, removalOfTheSettingsFile: false, removalsOfTheSettingsFile: 0 }));
+const failures = vi.hoisted(() => ({ writeOfTheSettingsFile: false, closeOfTheSettingsFile: false, removalOfTheSettingsFile: false, removalsOfTheSettingsFile: 0 }));
 
 vi.mock('node:fs', async (importOriginal) => {
   const actualFs = await importOriginal<typeof import('node:fs')>();
   return {
     ...actualFs,
-    fstatSync: (...args: Parameters<typeof actualFs.fstatSync>) => {
-      if (failures.identityOfTheWrittenFile) throw new Error('disk failure after the settings file was written');
-      return actualFs.fstatSync(...args);
+    writeFileSync: (...args: Parameters<typeof actualFs.writeFileSync>) => {
+      actualFs.writeFileSync(...args);
+      const isTheSettingsDescriptor = typeof args[0] === 'number';
+      if (failures.writeOfTheSettingsFile && isTheSettingsDescriptor) throw new Error('disk failure after the settings file was written');
     },
     closeSync: (...args: Parameters<typeof actualFs.closeSync>) => {
       actualFs.closeSync(...args);
@@ -27,7 +28,7 @@ vi.mock('node:fs', async (importOriginal) => {
   };
 });
 
-const { prepareGeminiHome, sessionHomeFor, repositoryHomeFor } = await import('./geminiHome.js');
+const { prepareGeminiHome, removeSettingsAfterTurn, SettingsFileNotRemovedError, sessionHomeFor, repositoryHomeFor } = await import('./geminiHome.js');
 
 let sandbox: string;
 
@@ -57,7 +58,7 @@ const errorThrownBy = (action: () => unknown): unknown => {
 
 beforeEach(() => {
   sandbox = mkdtempSync(join(tmpdir(), 'gemini-home-cleanup-test-'));
-  failures.identityOfTheWrittenFile = false;
+  failures.writeOfTheSettingsFile = false;
   failures.closeOfTheSettingsFile = false;
   failures.removalOfTheSettingsFile = false;
   failures.removalsOfTheSettingsFile = 0;
@@ -70,7 +71,7 @@ afterEach(() => {
 describe('prepareGeminiHome — a failure after the settings file was written', () => {
   it('removes the settings file that holds the token', () => {
     const { prepare, settingsPath } = prepareInSandbox();
-    failures.identityOfTheWrittenFile = true;
+    failures.writeOfTheSettingsFile = true;
 
     expect(prepare).toThrow(/disk failure/);
     expect(existsSync(settingsPath)).toBe(false);
@@ -78,7 +79,7 @@ describe('prepareGeminiHome — a failure after the settings file was written', 
 
   it('keeps both errors when the settings file cannot be removed either', () => {
     const { prepare } = prepareInSandbox();
-    failures.identityOfTheWrittenFile = true;
+    failures.writeOfTheSettingsFile = true;
     failures.removalOfTheSettingsFile = true;
 
     const error = errorThrownBy(prepare);
@@ -96,9 +97,25 @@ describe('prepareGeminiHome — a failure after the settings file was written', 
     expect(existsSync(settingsPath)).toBe(false);
   });
 
+  it('hands the file left on disk to the caller, so a later removal can retry it', () => {
+    const { prepare, settingsPath } = prepareInSandbox();
+    failures.closeOfTheSettingsFile = true;
+    failures.removalOfTheSettingsFile = true;
+
+    const error = errorThrownBy(prepare);
+
+    expect(error).toBeInstanceOf(SettingsFileNotRemovedError);
+    expect(existsSync(settingsPath)).toBe(true);
+    const { remaining } = error as InstanceType<typeof SettingsFileNotRemovedError>;
+    expect(remaining.settingsPath).toBe(settingsPath);
+    failures.removalOfTheSettingsFile = false;
+    removeSettingsAfterTurn(remaining);
+    expect(existsSync(settingsPath)).toBe(false);
+  });
+
   it('keeps the write, close and removal errors together when all three fail', () => {
     const { prepare } = prepareInSandbox();
-    failures.identityOfTheWrittenFile = true;
+    failures.writeOfTheSettingsFile = true;
     failures.closeOfTheSettingsFile = true;
     failures.removalOfTheSettingsFile = true;
 
