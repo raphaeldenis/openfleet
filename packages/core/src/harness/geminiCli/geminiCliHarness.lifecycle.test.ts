@@ -27,7 +27,7 @@ describe('GeminiCliHarness lifecycle, observed through the hook server and a fak
 
   function startHarness(turns: FakeGeminiTurn[]) {
     const fakeGemini = createFakeGemini({ root: workspace.root, turns });
-    const harness = new GeminiCliHarness({ binaryPath: fakeGemini.binaryPath, sessionsRoot: workspace.sessionsRoot, userHome: workspace.userHome });
+    const harness = new GeminiCliHarness({ binaryPath: fakeGemini.binaryPath, sessionsRoot: workspace.sessionsRoot, userHome: workspace.userHome, systemPoliciesDirectory: workspace.absentSystemPoliciesDirectory });
     const handle = harness.start(launchFor({ workspace, hookUrl: hookServer.url }));
     handles.push(handle);
     const output: string[] = [];

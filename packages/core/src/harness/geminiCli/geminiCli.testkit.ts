@@ -38,12 +38,14 @@ export interface TestWorkspace {
   sessionsRoot: string;
   userHome: string;
   repositoryDirectory: string;
+  /** A system policy folder that does not exist: the tests never read the real one. */
+  absentSystemPoliciesDirectory: string;
 }
 
 /** A throwaway folder tree under the operating system temporary folder: sessions root, user home and a repository. */
 export function createTestWorkspace(): TestWorkspace {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'gemini-l4-')));
-  const workspace = { root, sessionsRoot: join(root, 'sessions'), userHome: join(root, 'user'), repositoryDirectory: join(root, 'repository') };
+  const workspace = { root, sessionsRoot: join(root, 'sessions'), userHome: join(root, 'user'), repositoryDirectory: join(root, 'repository'), absentSystemPoliciesDirectory: join(root, 'no-system-policies') };
   [workspace.sessionsRoot, workspace.userHome, workspace.repositoryDirectory].forEach((directory) => mkdirSync(directory, { recursive: true }));
   return workspace;
 }

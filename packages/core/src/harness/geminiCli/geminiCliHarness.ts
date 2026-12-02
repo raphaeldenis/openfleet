@@ -7,7 +7,7 @@ import { prepareGeminiHome, removeSettingsAfterTurn, repositoryHomeFor, sessionH
 import { createGeminiHookReporter, type GeminiHookReporter } from './geminiHookReporter.js';
 import { buildGeminiLaunchConfig, refuseAnUnsafeGeminiLaunch } from './geminiLaunchConfig.js';
 import { launchDirectoryFor } from './geminiLaunchDirectory.js';
-import { refuseAnAdminPolicyThatDoesNotDenyShell } from './geminiPolicyCheck.js';
+import { refuseAnAdminPolicyThatDoesNotDenyShell, refuseASystemPolicyFolderThatOverridesTheAdminPolicy } from './geminiPolicyCheck.js';
 import { runGeminiTurn, type GeminiTurnOutcome, type GeminiTurnRun } from './geminiTurnRunner.js';
 
 const SUBMIT_KEY = '\r';
@@ -22,6 +22,8 @@ export interface GeminiCliHarnessOptions {
   binaryPath: string;
   sessionsRoot: string;
   userHome: string;
+  /** The folder the CLI reads system policies from; `defaultSystemPoliciesDirectory()` in production, a folder of its own in a test. */
+  systemPoliciesDirectory: string;
   googleCloudProject?: string;
   turnTimeoutMs?: number;
   /** Writes the home of a turn; the default is `prepareGeminiHome`. */
@@ -148,6 +150,7 @@ class GeminiCliHandle implements HarnessHandle {
       prepared = prepareHome({ sessionHome, repositoryHome, userHome: options.userHome, repositoryDirectory: launch.directory, mcpUrl: launch.mcpUrl, mcpToken: launch.mcpToken });
       mkdirSync(launchDirectory, { recursive: true, mode: 0o700 });
       refuseAnAdminPolicyThatDoesNotDenyShell(prepared.adminPolicyPath);
+      refuseASystemPolicyFolderThatOverridesTheAdminPolicy(options.systemPoliciesDirectory);
       const config = buildGeminiLaunchConfig({
         includeDirectories: [launch.directory, ...(launch.readDirectories ?? [])],
         conversationId: launch.cliSessionId ?? launch.sessionId, isFirstTurn, model: launch.model,

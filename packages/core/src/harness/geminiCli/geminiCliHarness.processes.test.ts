@@ -29,7 +29,7 @@ describe('GeminiCliHarness leaves no process behind, grandchildren of the binary
   async function startATurnWithAGrandchild(harnessOverrides: Partial<GeminiCliHarnessOptions> = {}) {
     const fakeGemini = createFakeGemini({ root: workspace.root, turns: [{ mode: 'child' }] });
     fakeGeminis.push(fakeGemini);
-    const harness = new GeminiCliHarness({ binaryPath: fakeGemini.binaryPath, sessionsRoot: workspace.sessionsRoot, userHome: workspace.userHome, ...harnessOverrides });
+    const harness = new GeminiCliHarness({ binaryPath: fakeGemini.binaryPath, sessionsRoot: workspace.sessionsRoot, userHome: workspace.userHome, systemPoliciesDirectory: workspace.absentSystemPoliciesDirectory, ...harnessOverrides });
     const handle = harness.start(launchFor({ workspace, hookUrl: hookServer.url }));
     handles.push(handle);
     const exits: number[] = [];

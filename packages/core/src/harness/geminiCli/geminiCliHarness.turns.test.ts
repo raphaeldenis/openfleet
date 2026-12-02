@@ -28,7 +28,7 @@ describe('GeminiCliHarness turns: order, token lifetime and error classification
 
   function startHarness({ turns, harnessOverrides, launchOverrides }: { turns: FakeGeminiTurn[]; harnessOverrides?: Partial<GeminiCliHarnessOptions>; launchOverrides?: Partial<HarnessLaunch> }) {
     const fakeGemini = createFakeGemini({ root: workspace.root, turns });
-    const harness = new GeminiCliHarness({ binaryPath: fakeGemini.binaryPath, sessionsRoot: workspace.sessionsRoot, userHome: workspace.userHome, ...harnessOverrides });
+    const harness = new GeminiCliHarness({ binaryPath: fakeGemini.binaryPath, sessionsRoot: workspace.sessionsRoot, userHome: workspace.userHome, systemPoliciesDirectory: workspace.absentSystemPoliciesDirectory, ...harnessOverrides });
     const handle = harness.start(launchFor({ workspace, hookUrl: hookServer.url, overrides: launchOverrides }));
     handles.push(handle);
     const exits: number[] = [];

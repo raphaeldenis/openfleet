@@ -33,7 +33,7 @@ describe('GeminiCliHarness launch safety, observed through a fake gemini binary'
 
   function startHarness({ turns, launchOverrides, harnessOverrides }: { turns: FakeGeminiTurn[]; launchOverrides?: Partial<HarnessLaunch>; harnessOverrides?: Partial<GeminiCliHarnessOptions> }) {
     const fakeGemini = createFakeGemini({ root: workspace.root, turns });
-    const harness = new GeminiCliHarness({ binaryPath: fakeGemini.binaryPath, sessionsRoot: workspace.sessionsRoot, userHome: workspace.userHome, ...harnessOverrides });
+    const harness = new GeminiCliHarness({ binaryPath: fakeGemini.binaryPath, sessionsRoot: workspace.sessionsRoot, userHome: workspace.userHome, systemPoliciesDirectory: workspace.absentSystemPoliciesDirectory, ...harnessOverrides });
     const handle = harness.start(launchFor({ workspace, hookUrl: hookServer.url, overrides: launchOverrides }));
     handles.push(handle);
     return { handle, fakeGemini };
