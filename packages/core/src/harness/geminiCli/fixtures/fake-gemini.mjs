@@ -6,7 +6,7 @@
 // scenario.json: { "turns": [ { "mode": "success" | "quota" | "garbage" | "slow" | "hang" | "crash" | "child" | "hang-ignoring-sigint",
 //                               "response": string, "delayMs": number } ] }; the last turn repeats once the list is used up.
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const fakeDirectory = process.env.FAKE_GEMINI_DIR;
@@ -28,7 +28,12 @@ const record = {
   settingsText: readIfPresent(join(process.env.GEMINI_CLI_HOME ?? '', '.gemini', 'settings.json')),
   policyText: readIfPresent(join(process.env.GEMINI_CLI_HOME ?? '', '.gemini', 'openfleet-deny-shell.toml')),
 };
-const save = () => writeFileSync(callPath, JSON.stringify(record));
+// Written aside then renamed, so a test that polls the calls never reads a half-written record.
+const save = () => {
+  const pendingPath = join(fakeDirectory, `pending-${process.pid}.json`);
+  writeFileSync(pendingPath, JSON.stringify(record));
+  renameSync(pendingPath, callPath);
+};
 
 function readIfPresent(path) {
   return existsSync(path) ? readFileSync(path, 'utf8') : null;
