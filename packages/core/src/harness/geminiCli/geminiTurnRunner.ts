@@ -35,13 +35,14 @@ export interface GeminiTurnRun {
 export function runGeminiTurn(input: GeminiTurnInput): GeminiTurnRun {
   let stopReason: 'interrupted' | 'killed' | 'timed_out' | undefined;
   let child: ChildProcess | undefined;
+  let graceTimer: NodeJS.Timeout | undefined;
   const stdoutChunks = new BoundedText();
   const stderrChunks = new BoundedText();
 
   const outcome = new Promise<GeminiTurnOutcome>((resolveOutcome) => {
     let started: ChildProcess;
     try {
-      started = spawn(input.binaryPath, input.args, { cwd: input.cwd, env: input.environment, stdio: ['pipe', 'pipe', 'pipe'], shell: false });
+      started = spawn(input.binaryPath, input.args, { cwd: input.cwd, env: input.environment, stdio: ['pipe', 'pipe', 'pipe'], shell: false, detached: true });
     } catch (error) {
       resolveOutcome({ kind: 'not_started', message: `the gemini process could not be started: ${(error as Error).message}` });
       return;
@@ -56,15 +57,17 @@ export function runGeminiTurn(input: GeminiTurnInput): GeminiTurnRun {
     started.on('error', (error) => { clearTimeout(timeout); resolveOutcome({ kind: 'not_started', message: `the gemini process could not be started: ${error.message}` }); });
     started.on('close', (exitCode, signal) => {
       clearTimeout(timeout);
+      clearTimeout(graceTimer);
+      signalProcessGroup(started.pid!, 'SIGKILL');
       resolveOutcome(outcomeOfEndedProcess({ exitCode, signal, stopReason, stdout: stdoutChunks.text(), stderr: stderrChunks.text() }));
     });
   });
 
   function terminate(signal: NodeJS.Signals): void {
-    const processToStop = child;
-    if (processToStop === undefined) return;
-    processToStop.kill(signal);
-    if (signal !== 'SIGKILL') setTimeout(() => processToStop.kill('SIGKILL'), GRACE_BEFORE_SIGKILL_MS).unref();
+    const processGroupId = child?.pid;
+    if (processGroupId === undefined) return;
+    signalProcessGroup(processGroupId, signal);
+    if (signal !== 'SIGKILL') graceTimer = setTimeout(() => signalProcessGroup(processGroupId, 'SIGKILL'), GRACE_BEFORE_SIGKILL_MS).unref();
   }
 
   return {
@@ -72,6 +75,17 @@ export function runGeminiTurn(input: GeminiTurnInput): GeminiTurnRun {
     interrupt: () => { stopReason ??= 'interrupted'; terminate('SIGINT'); },
     kill: ({ force }) => { stopReason ??= 'killed'; terminate(force ? 'SIGKILL' : 'SIGTERM'); },
   };
+}
+
+// The child leads its own process group (`detached`), so one signal to the negative pid reaches its descendants too;
+// the group of a turn that ended may still hold a child the binary left running, and is killed with the same call.
+function signalProcessGroup(processGroupId: number, signal: NodeJS.Signals): void {
+  try {
+    process.kill(-processGroupId, signal);
+  } catch (error) {
+    const isEmptyGroup = (error as NodeJS.ErrnoException).code === 'ESRCH';
+    if (!isEmptyGroup) throw error;
+  }
 }
 
 class BoundedText {
