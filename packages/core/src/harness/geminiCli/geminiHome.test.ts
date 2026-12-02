@@ -475,6 +475,60 @@ describe('prepareGeminiHome — only a regular login file inside the repository 
   });
 });
 
+describe('prepareGeminiHome — the token is written last and only the turn that wrote it deletes it', () => {
+  const sessionHome = () => inputFor().sessionHome;
+  const settingsPathOfSession = () => join(sessionHome(), '.gemini', 'settings.json');
+
+  it('writes no settings file when the policy cannot be written', () => {
+    mkdirSync(join(sessionHome(), '.gemini', 'openfleet-deny-shell.toml'), { recursive: true });
+
+    expect(() => prepareGeminiHome(inputFor())).toThrow();
+    expect(entryExists(settingsPathOfSession())).toBe(false);
+  });
+
+  it('writes no settings file when a login link cannot be replaced', () => {
+    const blockingFolder = join(sessionHome(), '.gemini', 'oauth_creds.json');
+    mkdirSync(join(blockingFolder, 'not-empty'), { recursive: true });
+
+    expect(() => prepareGeminiHome(inputFor())).toThrow();
+    expect(entryExists(settingsPathOfSession())).toBe(false);
+  });
+
+  it('keeps the settings of turn B when the delayed cleanup of turn A runs during turn B', () => {
+    const turnA = prepareGeminiHome(inputFor({ mcpToken: 'token-of-turn-a' }));
+    const turnB = prepareGeminiHome(inputFor({ mcpToken: 'token-of-turn-b' }));
+
+    removeSettingsAfterTurn(turnA);
+
+    expect(readFileSync(turnB.settingsPath, 'utf8')).toContain('token-of-turn-b');
+    removeSettingsAfterTurn(turnB);
+    expect(entryExists(turnB.settingsPath)).toBe(false);
+  });
+
+  it('deletes nothing through a .gemini folder that was swapped for a link after the turn started', () => {
+    const turn = prepareGeminiHome(inputFor());
+    const otherFolder = join(sandbox, 'other-folder');
+    mkdirSync(otherFolder);
+    writeFileSync(join(otherFolder, 'settings.json'), 'precious');
+    rmSync(turn.geminiDir, { recursive: true, force: true });
+    symlinkSync(otherFolder, turn.geminiDir);
+
+    removeSettingsAfterTurn(turn);
+
+    expect(readFileSync(join(otherFolder, 'settings.json'), 'utf8')).toBe('precious');
+  });
+
+  it('deletes nothing when the settings file was swapped for a file of someone else', () => {
+    const turn = prepareGeminiHome(inputFor());
+    rmSync(turn.settingsPath);
+    writeFileSync(turn.settingsPath, 'someone else');
+
+    removeSettingsAfterTurn(turn);
+
+    expect(readFileSync(turn.settingsPath, 'utf8')).toBe('someone else');
+  });
+});
+
 describe('prepareGeminiHome — features outside the closed list', () => {
   it('turns the checkpointing of Gemini off, which would write a history folder', () => {
     const { settingsPath } = prepareGeminiHome(inputFor());
