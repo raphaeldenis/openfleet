@@ -57,3 +57,16 @@ describe('SessionSpecSchema', () => {
     ).toThrow();
   });
 });
+
+describe('SessionSpecSchema with the gemini-cli harness', () => {
+  const baseSpec = { directory: '/tmp/x', name: 'Gimli' };
+
+  it('accepts gemini-cli as harness', () => {
+    const spec = SessionSpecSchema.parse({ ...baseSpec, harness: 'gemini-cli' });
+    expect(spec.harness).toBe('gemini-cli');
+  });
+
+  it('rejects an effort for gemini-cli, which has no effort to set', () => {
+    expect(() => SessionSpecSchema.parse({ ...baseSpec, harness: 'gemini-cli', effort: 'high' })).toThrow();
+  });
+});

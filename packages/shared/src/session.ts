@@ -38,7 +38,7 @@ export const parseSessionReadiness = (value: unknown): SessionReadiness | undefi
 export const parseReadinessFailureReason = (value: unknown): ReadinessFailureReason | undefined =>
   READINESS_FAILURE_REASONS.find((reason) => reason === value);
 
-export const HARNESSES =['claude-cli', 'fake'] as const;
+export const HARNESSES =['claude-cli', 'gemini-cli', 'fake'] as const;
 export type HarnessId = (typeof HARNESSES)[number];
 
 /** How a harness applies the command policy: through its hooks, through its own CLI, through shims, or not at all. */

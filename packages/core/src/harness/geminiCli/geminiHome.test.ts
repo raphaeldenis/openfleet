@@ -1,0 +1,585 @@
+import { chmodSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { buildGeminiEnvironment } from './geminiEnvironment.js';
+import { buildGeminiLaunchConfig } from './geminiLaunchConfig.js';
+import {
+  assertGeminiDirHoldsOnlyAllowedEntries,
+  prepareGeminiHome,
+  removeSettingsAfterTurn,
+  repositoryHomeFor,
+  sessionHomeFor,
+  type GeminiHomeInput,
+} from './geminiHome.js';
+
+const MCP_URL = 'http://127.0.0.1:7331/mcp';
+const MCP_TOKEN = 'tok-mcp-very-secret';
+const SESSION_ID = '11111111-1111-4111-8111-111111111111';
+const REPOSITORY_NAME = 'c4-links-collab-catman-app';
+const LOGIN_FILES = ['oauth_creds.json', 'google_accounts.json', 'installation_id', 'projects.json', 'state.json', 'trustedFolders.json'];
+
+let sandbox: string;
+let userHome: string;
+let repositoryDirectory: string;
+let sessionsRoot: string;
+
+const permissionBitsOf = (path: string) => statSync(path).mode & 0o777;
+
+function inputFor(overrides: Partial<GeminiHomeInput> = {}): GeminiHomeInput {
+  return {
+    sessionHome: sessionHomeFor({ sessionsRoot, repositoryName: REPOSITORY_NAME, sessionId: SESSION_ID }),
+    repositoryHome: repositoryHomeFor({ sessionsRoot, repositoryName: REPOSITORY_NAME }),
+    userHome,
+    repositoryDirectory,
+    mcpUrl: MCP_URL,
+    mcpToken: MCP_TOKEN,
+    ...overrides,
+  };
+}
+
+beforeEach(() => {
+  sandbox = mkdtempSync(join(tmpdir(), 'gemini-home-test-'));
+  userHome = join(sandbox, 'user-home');
+  repositoryDirectory = join(sandbox, 'repo');
+  sessionsRoot = join(userHome, '.openfleet', 'sessions');
+  mkdirSync(join(userHome, '.gemini'), { recursive: true });
+  mkdirSync(repositoryDirectory, { recursive: true });
+});
+
+afterEach(() => {
+  rmSync(sandbox, { recursive: true, force: true });
+});
+
+describe('sessionHomeFor and repositoryHomeFor', () => {
+  it('puts the session home under the sessions root, in a folder of its own per repository and session', () => {
+    expect(sessionHomeFor({ sessionsRoot, repositoryName: REPOSITORY_NAME, sessionId: SESSION_ID })).toBe(join(sessionsRoot, 'gemini', REPOSITORY_NAME, 'sessions', SESSION_ID));
+  });
+
+  it('puts the repository home next to its sessions', () => {
+    expect(repositoryHomeFor({ sessionsRoot, repositoryName: REPOSITORY_NAME })).toBe(join(sessionsRoot, 'gemini', REPOSITORY_NAME));
+  });
+
+  it.each(['../escape', 'a/b', '..', '.', '', 'x\u0000y'])('refuses the repository name %j, which is not a single folder name', (repositoryName) => {
+    expect(() => repositoryHomeFor({ sessionsRoot, repositoryName })).toThrow(/repository name/);
+  });
+
+  it.each(['../escape', 'a/b', '..', ''])('refuses the session id %j, which is not a single folder name', (sessionId) => {
+    expect(() => sessionHomeFor({ sessionsRoot, repositoryName: REPOSITORY_NAME, sessionId })).toThrow(/session id/);
+  });
+});
+
+describe('prepareGeminiHome — the hard guard on where the home may live', () => {
+  it('refuses the real Gemini folder of the user and writes nothing in it', () => {
+    const userGeminiDir = join(userHome, '.gemini');
+
+    expect(() => prepareGeminiHome(inputFor({ sessionHome: userGeminiDir }))).toThrow(/user gemini folder/i);
+    expect(existsSync(join(userGeminiDir, '.gemini'))).toBe(false);
+  });
+
+  it('refuses the parent of the Gemini folder of the user, the home of the user', () => {
+    expect(() => prepareGeminiHome(inputFor({ sessionHome: userHome }))).toThrow(/user gemini folder/i);
+    expect(existsSync(join(userHome, '.gemini', 'settings.json'))).toBe(false);
+  });
+
+  it('refuses any ancestor of the Gemini folder of the user', () => {
+    expect(() => prepareGeminiHome(inputFor({ sessionHome: sandbox }))).toThrow(/user gemini folder/i);
+  });
+
+  it('refuses a folder inside the Gemini folder of the user', () => {
+    expect(() => prepareGeminiHome(inputFor({ sessionHome: join(userHome, '.gemini', 'sessions', 's1') }))).toThrow(/user gemini folder/i);
+  });
+
+  it('refuses a folder that is a symlink to the Gemini folder of the user', () => {
+    const linkToUserGeminiDir = join(sandbox, 'innocent-looking-home');
+    symlinkSync(join(userHome, '.gemini'), linkToUserGeminiDir);
+
+    expect(() => prepareGeminiHome(inputFor({ sessionHome: linkToUserGeminiDir }))).toThrow(/user gemini folder/i);
+    expect(existsSync(join(userHome, '.gemini', '.gemini'))).toBe(false);
+  });
+
+  it('refuses a folder under a symlink that leads to the Gemini folder of the user', () => {
+    const linkToUserGeminiDir = join(sandbox, 'innocent-looking-home');
+    symlinkSync(join(userHome, '.gemini'), linkToUserGeminiDir);
+
+    expect(() => prepareGeminiHome(inputFor({ sessionHome: join(linkToUserGeminiDir, 'deeper', 'home') }))).toThrow(/user gemini folder/i);
+  });
+
+  it('refuses the repository directory itself and writes nothing in it', () => {
+    expect(() => prepareGeminiHome(inputFor({ sessionHome: repositoryDirectory }))).toThrow(/repository/i);
+    expect(existsSync(join(repositoryDirectory, '.gemini'))).toBe(false);
+  });
+
+  it('refuses a folder under the repository directory and creates nothing there', () => {
+    const insideRepository = join(repositoryDirectory, 'tmp', 'gemini-home');
+
+    expect(() => prepareGeminiHome(inputFor({ sessionHome: insideRepository }))).toThrow(/repository/i);
+    expect(existsSync(join(repositoryDirectory, 'tmp'))).toBe(false);
+  });
+
+  it('refuses a folder that is a symlink into the repository directory', () => {
+    const linkIntoRepository = join(sandbox, 'link-into-repo');
+    symlinkSync(repositoryDirectory, linkIntoRepository);
+
+    expect(() => prepareGeminiHome(inputFor({ sessionHome: linkIntoRepository }))).toThrow(/repository/i);
+  });
+
+  it('refuses a relative session home', () => {
+    expect(() => prepareGeminiHome(inputFor({ sessionHome: 'relative/home' }))).toThrow(/absolute/);
+  });
+
+  it('accepts the usual session home under the sessions root', () => {
+    expect(() => prepareGeminiHome(inputFor())).not.toThrow();
+  });
+});
+
+describe('prepareGeminiHome — settings.json', () => {
+  const settingsOf = (input: GeminiHomeInput) => JSON.parse(readFileSync(prepareGeminiHome(input).settingsPath, 'utf8')) as Record<string, any>;
+
+  it('writes settings.json in 0600 inside a 0700 folder', () => {
+    const { settingsPath, geminiDir } = prepareGeminiHome(inputFor());
+
+    expect(permissionBitsOf(settingsPath)).toBe(0o600);
+    expect(permissionBitsOf(geminiDir)).toBe(0o700);
+  });
+
+  it('keeps the tool away from the environment file of the repository and from telemetry', () => {
+    const settings = settingsOf(inputFor());
+
+    expect(settings['advanced']['ignoreLocalEnv']).toBe(true);
+    expect(settings['privacy']['usageStatisticsEnabled']).toBe(false);
+    expect(settings['telemetry']['enabled']).toBe(false);
+  });
+
+  it('excludes exactly the tools that write, run commands or reach the web', () => {
+    const settings = settingsOf(inputFor());
+
+    expect(settings['tools']['exclude']).toEqual(['write_file', 'replace', 'run_shell_command', 'web_fetch', 'google_web_search']);
+  });
+
+  it('declares the openfleet MCP server over http with the bearer header', () => {
+    const settings = settingsOf(inputFor());
+
+    expect(settings['mcpServers']['openfleet']).toEqual({ type: 'http', url: MCP_URL, headers: { Authorization: `Bearer ${MCP_TOKEN}` } });
+  });
+
+  it('regenerates the file at each spawn, so a rotated token replaces the old one', () => {
+    prepareGeminiHome(inputFor({ mcpToken: 'first-token' }));
+
+    const { settingsPath } = prepareGeminiHome(inputFor({ mcpToken: 'second-token' }));
+
+    const text = readFileSync(settingsPath, 'utf8');
+    expect(text).toContain('second-token');
+    expect(text).not.toContain('first-token');
+    expect(permissionBitsOf(settingsPath)).toBe(0o600);
+  });
+
+  it('tightens the permission of a settings.json that an earlier run left wide open', () => {
+    const first = prepareGeminiHome(inputFor());
+    chmodSync(first.settingsPath, 0o644);
+
+    const { settingsPath } = prepareGeminiHome(inputFor());
+
+    expect(permissionBitsOf(settingsPath)).toBe(0o600);
+  });
+});
+
+describe('prepareGeminiHome — the deny policy', () => {
+  it('writes a TOML policy that denies run_shell_command', () => {
+    const { adminPolicyPath } = prepareGeminiHome(inputFor());
+
+    const policy = readFileSync(adminPolicyPath, 'utf8');
+    expect(policy).toContain('toolName = "run_shell_command"');
+    expect(policy).toContain('decision = "deny"');
+    expect(policy).not.toContain(MCP_TOKEN);
+  });
+});
+
+describe('prepareGeminiHome — the token never leaves the settings file', () => {
+  it('keeps the token out of the argv and the environment built for the turn', () => {
+    const { adminPolicyPath } = prepareGeminiHome(inputFor());
+    const sessionHome = inputFor().sessionHome;
+
+    const { args } = buildGeminiLaunchConfig({ conversationId: SESSION_ID, isFirstTurn: true, model: 'pro', adminPolicyPath });
+    const environment = buildGeminiEnvironment({ sessionHome });
+
+    expect([...args, ...Object.keys(environment), ...Object.values(environment)].join('\n')).not.toContain(MCP_TOKEN);
+  });
+
+  it('deletes the settings file after the turn and keeps nothing that holds the token', () => {
+    const prepared = prepareGeminiHome(inputFor());
+
+    removeSettingsAfterTurn(prepared);
+
+    expect(existsSync(prepared.settingsPath)).toBe(false);
+    expect(readFileSync(prepared.adminPolicyPath, 'utf8')).not.toContain(MCP_TOKEN);
+  });
+
+  it('deletes the settings file even when it is already gone', () => {
+    const prepared = prepareGeminiHome(inputFor());
+    rmSync(prepared.settingsPath);
+
+    expect(() => removeSettingsAfterTurn(prepared)).not.toThrow();
+  });
+});
+
+describe('prepareGeminiHome — login files', () => {
+  const writeLoginFilesInRepositoryHome = (names: string[]) => {
+    const repositoryGeminiDir = join(repositoryHomeFor({ sessionsRoot, repositoryName: REPOSITORY_NAME }), '.gemini');
+    mkdirSync(repositoryGeminiDir, { recursive: true });
+    names.forEach((name) => writeFileSync(join(repositoryGeminiDir, name), `content of ${name}`));
+    return repositoryGeminiDir;
+  };
+
+  it.each(LOGIN_FILES)('links %s to the repository home instead of copying it', (name) => {
+    const repositoryGeminiDir = writeLoginFilesInRepositoryHome(LOGIN_FILES);
+
+    const { geminiDir } = prepareGeminiHome(inputFor());
+
+    expect(lstatSync(join(geminiDir, name)).isSymbolicLink()).toBe(true);
+    expect(readlinkSync(join(geminiDir, name))).toBe(join(repositoryGeminiDir, name));
+  });
+
+  it('does not link a login file the repository home does not have', () => {
+    writeLoginFilesInRepositoryHome(['oauth_creds.json']);
+
+    const { geminiDir } = prepareGeminiHome(inputFor());
+
+    expect(existsSync(join(geminiDir, 'google_accounts.json'))).toBe(false);
+  });
+
+  it('never links gemini-credentials.json', () => {
+    writeLoginFilesInRepositoryHome(['oauth_creds.json', 'gemini-credentials.json']);
+
+    const { geminiDir } = prepareGeminiHome(inputFor());
+
+    expect(existsSync(join(geminiDir, 'gemini-credentials.json'))).toBe(false);
+  });
+
+  it('replaces a stale link left by an earlier spawn', () => {
+    const repositoryGeminiDir = writeLoginFilesInRepositoryHome(['oauth_creds.json']);
+    prepareGeminiHome(inputFor());
+
+    const { geminiDir } = prepareGeminiHome(inputFor());
+
+    expect(readlinkSync(join(geminiDir, 'oauth_creds.json'))).toBe(join(repositoryGeminiDir, 'oauth_creds.json'));
+  });
+});
+
+describe('the closed list of entries of the Gemini folder', () => {
+  const INTRUDERS = ['extensions', 'commands', 'skills', 'policies', 'GEMINI.md', 'gemini-credentials.json', 'something-else'];
+
+  it.each(INTRUDERS)('prepareGeminiHome refuses the intruding entry %s before writing anything', (intruder) => {
+    const sessionHome = inputFor().sessionHome;
+    const geminiDir = join(sessionHome, '.gemini');
+    mkdirSync(geminiDir, { recursive: true });
+    writeFileSync(join(geminiDir, intruder), 'planted');
+
+    expect(() => prepareGeminiHome(inputFor())).toThrow(new RegExp(`not allowed.*${intruder.replace('.', '\\.')}`));
+    expect(existsSync(join(geminiDir, 'settings.json'))).toBe(false);
+  });
+
+  it.each(INTRUDERS)('assertGeminiDirHoldsOnlyAllowedEntries names the intruder %s', (intruder) => {
+    const geminiDir = join(sandbox, 'dir-to-check');
+    mkdirSync(geminiDir);
+    mkdirSync(join(geminiDir, intruder));
+
+    expect(() => assertGeminiDirHoldsOnlyAllowedEntries(geminiDir)).toThrow(intruder);
+  });
+
+  it('accepts the settings, the policy, the login links and the conversations folder', () => {
+    const geminiDir = join(sandbox, 'dir-to-check');
+    mkdirSync(join(geminiDir, 'tmp'), { recursive: true });
+    ['settings.json', ...LOGIN_FILES].forEach((name) => writeFileSync(join(geminiDir, name), ''));
+    const { adminPolicyPath } = prepareGeminiHome(inputFor());
+    writeFileSync(join(geminiDir, adminPolicyPath.split('/').pop() as string), '');
+
+    expect(() => assertGeminiDirHoldsOnlyAllowedEntries(geminiDir)).not.toThrow();
+  });
+
+  it('accepts a conversations folder the tool created between two turns', () => {
+    const { geminiDir } = prepareGeminiHome(inputFor());
+    mkdirSync(join(geminiDir, 'tmp', 'abc123', 'chats'), { recursive: true });
+
+    expect(() => prepareGeminiHome(inputFor())).not.toThrow();
+  });
+
+  it('accepts a folder that does not exist yet', () => {
+    expect(() => assertGeminiDirHoldsOnlyAllowedEntries(join(sandbox, 'missing'))).not.toThrow();
+  });
+});
+
+const entryExists = (path: string) => {
+  try {
+    lstatSync(path);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+describe('prepareGeminiHome — no symbolic link on the managed paths', () => {
+  const sessionHome = () => inputFor().sessionHome;
+  const geminiDirOfSession = () => join(sessionHome(), '.gemini');
+
+  it('refuses a .gemini link to the Gemini folder of the user, before any write or chmod', () => {
+    const userGeminiDir = join(userHome, '.gemini');
+    chmodSync(userGeminiDir, 0o755);
+    mkdirSync(sessionHome(), { recursive: true });
+    symlinkSync(userGeminiDir, geminiDirOfSession());
+
+    expect(() => prepareGeminiHome(inputFor())).toThrow(/symbolic link/);
+    expect(permissionBitsOf(userGeminiDir)).toBe(0o755);
+    expect(entryExists(join(userGeminiDir, 'settings.json'))).toBe(false);
+    expect(entryExists(join(userGeminiDir, 'openfleet-deny-shell.toml'))).toBe(false);
+  });
+
+  it('refuses a .gemini link to the repository and writes nothing there', () => {
+    mkdirSync(sessionHome(), { recursive: true });
+    symlinkSync(repositoryDirectory, geminiDirOfSession());
+
+    expect(() => prepareGeminiHome(inputFor())).toThrow(/symbolic link/);
+    expect(entryExists(join(repositoryDirectory, 'settings.json'))).toBe(false);
+  });
+
+  it('refuses a dangling .gemini link and does not create its target', () => {
+    const missingTarget = join(sandbox, 'not-there-yet');
+    mkdirSync(sessionHome(), { recursive: true });
+    symlinkSync(missingTarget, geminiDirOfSession());
+
+    expect(() => prepareGeminiHome(inputFor())).toThrow(/symbolic link/);
+    expect(entryExists(missingTarget)).toBe(false);
+  });
+
+  it('refuses a tmp link to the repository', () => {
+    mkdirSync(geminiDirOfSession(), { recursive: true });
+    symlinkSync(repositoryDirectory, join(geminiDirOfSession(), 'tmp'));
+
+    expect(() => prepareGeminiHome(inputFor())).toThrow(/symbolic link/);
+    expect(entryExists(join(geminiDirOfSession(), 'settings.json'))).toBe(false);
+  });
+
+  it.each(['settings.json', 'openfleet-deny-shell.toml'])('refuses a link planted at %s and leaves its target untouched', (fileName) => {
+    const target = join(sandbox, 'victim.txt');
+    writeFileSync(target, 'precious');
+    mkdirSync(geminiDirOfSession(), { recursive: true });
+    symlinkSync(target, join(geminiDirOfSession(), fileName));
+
+    expect(() => prepareGeminiHome(inputFor())).toThrow(/symbolic link/);
+    expect(readFileSync(target, 'utf8')).toBe('precious');
+  });
+
+  it('refuses a session home that is itself a link to a folder', () => {
+    const realFolder = join(sandbox, 'real-folder');
+    mkdirSync(realFolder);
+    mkdirSync(join(sessionHome(), '..'), { recursive: true });
+    symlinkSync(realFolder, sessionHome());
+
+    expect(() => prepareGeminiHome(inputFor())).toThrow(/symbolic link/);
+    expect(entryExists(join(realFolder, '.gemini'))).toBe(false);
+  });
+});
+
+describe('absolute paths are required everywhere', () => {
+  it('refuses a relative sessions root when it builds the repository home', () => {
+    expect(() => repositoryHomeFor({ sessionsRoot: 'relative/sessions', repositoryName: REPOSITORY_NAME })).toThrow(/absolute/);
+  });
+
+  it('refuses a relative sessions root when it builds the session home', () => {
+    expect(() => sessionHomeFor({ sessionsRoot: 'relative/sessions', repositoryName: REPOSITORY_NAME, sessionId: SESSION_ID })).toThrow(/absolute/);
+  });
+
+  it.each(['repositoryHome', 'userHome', 'repositoryDirectory'] as const)('refuses a relative %s and writes nothing', (field) => {
+    expect(() => prepareGeminiHome(inputFor({ [field]: 'relative/path' }))).toThrow(/absolute/);
+    expect(entryExists(inputFor().sessionHome)).toBe(false);
+  });
+});
+
+describe('prepareGeminiHome — the repository home', () => {
+  const refusedWithNothingWritten = (repositoryHome: string, message: RegExp) => {
+    expect(() => prepareGeminiHome(inputFor({ repositoryHome }))).toThrow(message);
+    expect(entryExists(inputFor().sessionHome)).toBe(false);
+  };
+
+  it('refuses the home of the user', () => {
+    refusedWithNothingWritten(userHome, /repository home/);
+  });
+
+  it('refuses an alias of the home of the user', () => {
+    const aliasOfUserHome = join(sandbox, 'alias-of-user-home');
+    symlinkSync(userHome, aliasOfUserHome);
+
+    refusedWithNothingWritten(aliasOfUserHome, /repository home/);
+  });
+
+  it('refuses a folder that contains the Gemini folder of the user', () => {
+    refusedWithNothingWritten(sandbox, /repository home/);
+  });
+
+  it('refuses a folder inside the Gemini folder of the user', () => {
+    refusedWithNothingWritten(join(userHome, '.gemini', 'reserved'), /repository home/);
+  });
+
+  it('refuses the repository directory and a folder inside it', () => {
+    refusedWithNothingWritten(repositoryDirectory, /repository home/);
+    refusedWithNothingWritten(join(repositoryDirectory, 'reserved'), /repository home/);
+  });
+
+  it('refuses a repository home whose .gemini is a link', () => {
+    const repositoryHome = repositoryHomeFor({ sessionsRoot, repositoryName: REPOSITORY_NAME });
+    mkdirSync(repositoryHome, { recursive: true });
+    symlinkSync(join(userHome, '.gemini'), join(repositoryHome, '.gemini'));
+
+    refusedWithNothingWritten(repositoryHome, /symbolic link/);
+  });
+});
+
+describe('prepareGeminiHome — only a regular login file inside the repository home is linked', () => {
+  const repositoryGeminiDir = () => join(repositoryHomeFor({ sessionsRoot, repositoryName: REPOSITORY_NAME }), '.gemini');
+  const linkOfSession = () => join(inputFor().sessionHome, '.gemini', 'oauth_creds.json');
+
+  beforeEach(() => {
+    mkdirSync(repositoryGeminiDir(), { recursive: true });
+  });
+
+  it('does not link a source that is a link to the personal credentials of the user', () => {
+    writeFileSync(join(userHome, '.gemini', 'oauth_creds.json'), 'personal');
+    symlinkSync(join(userHome, '.gemini', 'oauth_creds.json'), join(repositoryGeminiDir(), 'oauth_creds.json'));
+
+    prepareGeminiHome(inputFor());
+
+    expect(entryExists(linkOfSession())).toBe(false);
+  });
+
+  it('does not link a source that is a hard link to the personal credentials of the user', () => {
+    const personalCreds = join(userHome, '.gemini', 'oauth_creds.json');
+    writeFileSync(personalCreds, 'personal');
+    linkSync(personalCreds, join(repositoryGeminiDir(), 'oauth_creds.json'));
+
+    prepareGeminiHome(inputFor());
+
+    expect(entryExists(linkOfSession())).toBe(false);
+  });
+
+  it('removes a link of an earlier spawn when its source became a hard link', () => {
+    const source = join(repositoryGeminiDir(), 'oauth_creds.json');
+    writeFileSync(source, 'creds');
+    prepareGeminiHome(inputFor());
+    linkSync(source, join(sandbox, 'second-name-of-the-creds'));
+
+    prepareGeminiHome(inputFor());
+
+    expect(entryExists(linkOfSession())).toBe(false);
+  });
+
+  it('does not link a dangling source', () => {
+    symlinkSync(join(sandbox, 'nowhere.json'), join(repositoryGeminiDir(), 'oauth_creds.json'));
+
+    prepareGeminiHome(inputFor());
+
+    expect(entryExists(linkOfSession())).toBe(false);
+  });
+
+  it('does not link a source that is a folder', () => {
+    mkdirSync(join(repositoryGeminiDir(), 'oauth_creds.json'));
+
+    prepareGeminiHome(inputFor());
+
+    expect(entryExists(linkOfSession())).toBe(false);
+  });
+
+  it('removes a link left by an earlier spawn when its source is gone', () => {
+    writeFileSync(join(repositoryGeminiDir(), 'oauth_creds.json'), 'creds');
+    prepareGeminiHome(inputFor());
+    rmSync(join(repositoryGeminiDir(), 'oauth_creds.json'));
+
+    prepareGeminiHome(inputFor());
+
+    expect(entryExists(linkOfSession())).toBe(false);
+  });
+
+  it('removes a pre-existing link that points anywhere else when the source is absent', () => {
+    const personalCreds = join(userHome, '.gemini', 'oauth_creds.json');
+    writeFileSync(personalCreds, 'personal');
+    mkdirSync(join(inputFor().sessionHome, '.gemini'), { recursive: true });
+    symlinkSync(personalCreds, linkOfSession());
+
+    prepareGeminiHome(inputFor());
+
+    expect(entryExists(linkOfSession())).toBe(false);
+    expect(readFileSync(personalCreds, 'utf8')).toBe('personal');
+  });
+});
+
+describe('prepareGeminiHome — the token is written last and only the turn that wrote it deletes it', () => {
+  const sessionHome = () => inputFor().sessionHome;
+  const settingsPathOfSession = () => join(sessionHome(), '.gemini', 'settings.json');
+
+  it('writes no settings file when the policy cannot be written', () => {
+    mkdirSync(join(sessionHome(), '.gemini', 'openfleet-deny-shell.toml'), { recursive: true });
+
+    expect(() => prepareGeminiHome(inputFor())).toThrow();
+    expect(entryExists(settingsPathOfSession())).toBe(false);
+  });
+
+  it('writes no settings file when a login link cannot be replaced', () => {
+    const blockingFolder = join(sessionHome(), '.gemini', 'oauth_creds.json');
+    mkdirSync(join(blockingFolder, 'not-empty'), { recursive: true });
+
+    expect(() => prepareGeminiHome(inputFor())).toThrow();
+    expect(entryExists(settingsPathOfSession())).toBe(false);
+  });
+
+  it('keeps the settings of turn B when the delayed cleanup of turn A runs during turn B', () => {
+    const turnA = prepareGeminiHome(inputFor({ mcpToken: 'token-of-turn-a' }));
+    const turnB = prepareGeminiHome(inputFor({ mcpToken: 'token-of-turn-b' }));
+
+    removeSettingsAfterTurn(turnA);
+
+    expect(readFileSync(turnB.settingsPath, 'utf8')).toContain('token-of-turn-b');
+    removeSettingsAfterTurn(turnB);
+    expect(entryExists(turnB.settingsPath)).toBe(false);
+  });
+
+  it('deletes nothing through a .gemini folder that was swapped for a link to the very folder that holds the file of the turn', () => {
+    const turn = prepareGeminiHome(inputFor({ mcpToken: 'token-of-the-witness' }));
+    const witnessFolder = join(sandbox, 'witness-folder');
+    renameSync(turn.geminiDir, witnessFolder);
+    symlinkSync(witnessFolder, turn.geminiDir);
+
+    removeSettingsAfterTurn(turn);
+
+    expect(readFileSync(join(witnessFolder, 'settings.json'), 'utf8')).toContain('token-of-the-witness');
+  });
+
+  it('deletes nothing in a .gemini folder that replaced the one of the turn, even when it holds another name of the same file', () => {
+    const turn = prepareGeminiHome(inputFor());
+    const movedFolder = join(sandbox, 'moved-folder');
+    renameSync(turn.geminiDir, movedFolder);
+    mkdirSync(turn.geminiDir);
+    linkSync(join(movedFolder, 'settings.json'), join(turn.geminiDir, 'settings.json'));
+
+    removeSettingsAfterTurn(turn);
+
+    expect(entryExists(join(turn.geminiDir, 'settings.json'))).toBe(true);
+  });
+
+  it('deletes nothing when the settings file was swapped for a file of someone else', () => {
+    const turn = prepareGeminiHome(inputFor());
+    rmSync(turn.settingsPath);
+    writeFileSync(turn.settingsPath, 'someone else');
+
+    removeSettingsAfterTurn(turn);
+
+    expect(readFileSync(turn.settingsPath, 'utf8')).toBe('someone else');
+  });
+});
+
+describe('prepareGeminiHome — features outside the closed list', () => {
+  it('turns the checkpointing of Gemini off, which would write a history folder', () => {
+    const { settingsPath } = prepareGeminiHome(inputFor());
+
+    const settings = JSON.parse(readFileSync(settingsPath, 'utf8')) as Record<string, any>;
+    expect(settings['general']['checkpointing']['enabled']).toBe(false);
+  });
+});

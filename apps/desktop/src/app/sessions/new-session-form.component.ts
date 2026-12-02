@@ -25,8 +25,10 @@ const NO_PROJECT_ID = '';
 const PROJECT_CREATED_NOTICE = 'Project created';
 const SESSION_DEFAULT_EMOJI = '🤖';
 const MANAGER_DEFAULT_EMOJI = '🧭';
+const NO_REPOSITORY_RESERVED_YET = 'no repository reserved yet';
 const HARNESS_CARDS: ReadonlyArray<ChoiceCard> = [
   { value: 'claude-cli', label: 'Claude Code' },
+  { value: 'gemini-cli', label: 'Gemini CLI', isAvailable: false, unavailableReason: NO_REPOSITORY_RESERVED_YET },
   { value: 'codex', label: 'Codex', isAvailable: false, unavailableReason: NOT_AVAILABLE_YET },
   { value: 'opencode', label: 'opencode', isAvailable: false, unavailableReason: NOT_AVAILABLE_YET },
   { value: 'generic-pty', label: 'Generic PTY', hint: 'any command', isAvailable: false, unavailableReason: NOT_AVAILABLE_YET },

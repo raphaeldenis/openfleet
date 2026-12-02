@@ -1,0 +1,258 @@
+import { chmodSync, closeSync, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync, type Stats } from 'node:fs';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+
+// Assumption: no process of the same account replaces a managed folder or a login source while a turn runs.
+// The checks and the operations resolve a path by name one after the other, so a parent swapped between two of
+// them is not detected; the guarantee against that belongs to the OS boundary the runner puts around a turn.
+// What the module does check: links and hard links present before a write, the identity of the settings file
+// (taken from the descriptor that wrote it) and of the `.gemini` folder before a delete.
+
+const GEMINI_DIR_NAME = '.gemini';
+const SETTINGS_FILE_NAME = 'settings.json';
+const ADMIN_POLICY_FILE_NAME = 'openfleet-deny-shell.toml';
+const CONVERSATIONS_DIR_NAME = 'tmp';
+const LOGIN_FILE_NAMES = ['oauth_creds.json', 'google_accounts.json', 'installation_id', 'projects.json', 'state.json', 'trustedFolders.json'];
+const ALLOWED_GEMINI_DIR_ENTRIES: ReadonlySet<string> = new Set([SETTINGS_FILE_NAME, ADMIN_POLICY_FILE_NAME, CONVERSATIONS_DIR_NAME, ...LOGIN_FILE_NAMES]);
+
+const OWNER_ONLY_DIRECTORY = 0o700;
+const OWNER_ONLY_FILE = 0o600;
+const SINGLE_FOLDER_NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+const EXCLUDED_TOOLS = ['write_file', 'replace', 'run_shell_command', 'web_fetch', 'google_web_search'];
+const DENY_SHELL_POLICY = ['[[rule]]', 'toolName = "run_shell_command"', 'decision = "deny"', 'priority = 999', ''].join('\n');
+
+export interface GeminiHomeInput {
+  sessionHome: string;
+  /** Holds the login files the session home links to. */
+  repositoryHome: string;
+  /** The home of the user: its `.gemini` folder is never touched. */
+  userHome: string;
+  repositoryDirectory: string;
+  mcpUrl: string;
+  mcpToken: string;
+}
+
+export interface FileIdentity {
+  device: number;
+  inode: number;
+}
+
+export interface PreparedGeminiHome {
+  geminiDir: string;
+  /** Tells the `.gemini` folder of this turn from a folder that replaced it. */
+  geminiDirIdentity: FileIdentity;
+  settingsPath: string;
+  /** Tells the settings file of this turn from the one a later turn writes at the same path. */
+  settingsIdentity: FileIdentity;
+  adminPolicyPath: string;
+}
+
+export function repositoryHomeFor({ sessionsRoot, repositoryName }: { sessionsRoot: string; repositoryName: string }): string {
+  requireAbsolutePath(sessionsRoot, 'sessions root');
+  requireSingleFolderName(repositoryName, 'repository name');
+  return join(sessionsRoot, 'gemini', repositoryName);
+}
+
+export function sessionHomeFor({ sessionsRoot, repositoryName, sessionId }: { sessionsRoot: string; repositoryName: string; sessionId: string }): string {
+  requireSingleFolderName(sessionId, 'session id');
+  return join(repositoryHomeFor({ sessionsRoot, repositoryName }), 'sessions', sessionId);
+}
+
+/** Refuses an unsafe home, then writes the settings, the deny policy and the login links the next Gemini turn reads. */
+export function prepareGeminiHome(input: GeminiHomeInput): PreparedGeminiHome {
+  requireAbsolutePaths(input);
+  refuseASessionHomeThatIsUnsafe(input);
+  refuseARepositoryHomeThatIsUnsafe(input);
+
+  const geminiDir = join(input.sessionHome, GEMINI_DIR_NAME);
+  refuseSymbolicLinksOnManagedPaths(input.sessionHome);
+  assertGeminiDirHoldsOnlyAllowedEntries(geminiDir);
+
+  createOwnerOnlyDirectory(input.sessionHome);
+  createOwnerOnlyDirectory(geminiDir);
+  const geminiDirIdentity = identityOfFolderAt(geminiDir);
+  const adminPolicyPath = writeOwnerOnlyFile(join(geminiDir, ADMIN_POLICY_FILE_NAME), DENY_SHELL_POLICY);
+  linkLoginFiles({ repositoryGeminiDir: join(input.repositoryHome, GEMINI_DIR_NAME), geminiDir });
+  assertGeminiDirHoldsOnlyAllowedEntries(geminiDir);
+
+  const { settingsPath, settingsIdentity } = writeSettingsHoldingTheToken({ geminiDir, input });
+  return { geminiDir, geminiDirIdentity, settingsPath, settingsIdentity, adminPolicyPath };
+}
+
+/** Deletes the settings file this turn wrote, the only file that holds the MCP token; a file or folder another turn put there since stays. */
+export function removeSettingsAfterTurn({ geminiDir, geminiDirIdentity, settingsPath, settingsIdentity }: PreparedGeminiHome): void {
+  const geminiDirEntry = lstatOrUndefined(geminiDir);
+  const isTheFolderOfThisTurn = geminiDirEntry?.isDirectory() === true && hasIdentity(geminiDirEntry, geminiDirIdentity);
+  if (!isTheFolderOfThisTurn) return;
+
+  const settingsEntry = lstatOrUndefined(settingsPath);
+  const isTheFileOfThisTurn = settingsEntry?.isFile() === true && hasIdentity(settingsEntry, settingsIdentity);
+  if (isTheFileOfThisTurn) rmSync(settingsPath, { force: true });
+}
+
+function hasIdentity(entry: Stats, identity: FileIdentity): boolean {
+  return entry.dev === identity.device && entry.ino === identity.inode;
+}
+
+function identityOfFolderAt(path: string): FileIdentity {
+  const { dev, ino } = lstatSync(path);
+  return { device: dev, inode: ino };
+}
+
+// The token is the last thing written, so a failure before this point leaves no file that holds it; a failure
+// inside removes the file before the error leaves. The identity comes from the descriptor that wrote the file.
+function writeSettingsHoldingTheToken({ geminiDir, input }: { geminiDir: string; input: GeminiHomeInput }): { settingsPath: string; settingsIdentity: FileIdentity } {
+  const settingsPath = join(geminiDir, SETTINGS_FILE_NAME);
+  rmSync(settingsPath, { force: true });
+  const descriptor = openSync(settingsPath, 'wx', OWNER_ONLY_FILE);
+  try {
+    writeFileSync(descriptor, JSON.stringify(settingsFor(input)));
+    const { dev, ino } = fstatSync(descriptor);
+    return { settingsPath, settingsIdentity: { device: dev, inode: ino } };
+  } catch (preparationError) {
+    return throwAfterRemovingTheSettingsFile({ settingsPath, preparationError });
+  } finally {
+    closeSync(descriptor);
+  }
+}
+
+function throwAfterRemovingTheSettingsFile({ settingsPath, preparationError }: { settingsPath: string; preparationError: unknown }): never {
+  try {
+    rmSync(settingsPath, { force: true });
+  } catch (removalError) {
+    throw new AggregateError([preparationError, removalError], `the Gemini settings file could not be prepared and could not be removed: "${settingsPath}"`);
+  }
+  throw preparationError;
+}
+
+/** Throws on the first entry of the Gemini folder that is not on the closed list; an absent folder holds nothing. */
+export function assertGeminiDirHoldsOnlyAllowedEntries(geminiDir: string): void {
+  if (!existsSync(geminiDir)) return;
+  const intruder = readdirSync(geminiDir).find((entryName) => !ALLOWED_GEMINI_DIR_ENTRIES.has(entryName));
+  if (intruder === undefined) return;
+  throw new Error(`the Gemini folder ${geminiDir} holds an entry that is not allowed: "${intruder}"`);
+}
+
+function settingsFor({ mcpUrl, mcpToken }: GeminiHomeInput): Record<string, unknown> {
+  return {
+    advanced: { ignoreLocalEnv: true },
+    general: { checkpointing: { enabled: false } },
+    privacy: { usageStatisticsEnabled: false },
+    telemetry: { enabled: false },
+    tools: { exclude: EXCLUDED_TOOLS },
+    mcpServers: { openfleet: { type: 'http', url: mcpUrl, headers: { Authorization: `Bearer ${mcpToken}` } } },
+  };
+}
+
+function requireAbsolutePaths({ sessionHome, repositoryHome, userHome, repositoryDirectory }: GeminiHomeInput): void {
+  requireAbsolutePath(sessionHome, 'session home');
+  requireAbsolutePath(repositoryHome, 'repository home');
+  requireAbsolutePath(userHome, 'user home');
+  requireAbsolutePath(repositoryDirectory, 'repository directory');
+}
+
+function requireAbsolutePath(path: string, label: string): void {
+  if (isAbsolute(path)) return;
+  throw new Error(`refusing a ${label} that is not an absolute path: "${path}"`);
+}
+
+function refuseASessionHomeThatIsUnsafe({ sessionHome, userHome, repositoryDirectory }: GeminiHomeInput): void {
+  const realSessionHome = resolveThroughSymlinks(sessionHome);
+  const realUserGeminiDir = resolveThroughSymlinks(join(userHome, GEMINI_DIR_NAME));
+  const realRepositoryDirectory = resolveThroughSymlinks(repositoryDirectory);
+
+  const isInsideUserGeminiDir = isSameOrInside({ path: realSessionHome, folder: realUserGeminiDir });
+  const containsUserGeminiDir = isSameOrInside({ path: realUserGeminiDir, folder: realSessionHome });
+  if (isInsideUserGeminiDir || containsUserGeminiDir) {
+    throw new Error(`refusing a Gemini session home that is, contains or sits inside the user gemini folder: "${sessionHome}"`);
+  }
+
+  const isInsideRepository = isSameOrInside({ path: realSessionHome, folder: realRepositoryDirectory });
+  if (isInsideRepository) throw new Error(`refusing a Gemini session home inside the repository: "${sessionHome}"`);
+}
+
+function refuseARepositoryHomeThatIsUnsafe({ repositoryHome, userHome, repositoryDirectory }: GeminiHomeInput): void {
+  const realRepositoryHome = resolveThroughSymlinks(repositoryHome);
+  const realUserGeminiDir = resolveThroughSymlinks(join(userHome, GEMINI_DIR_NAME));
+  const realRepositoryDirectory = resolveThroughSymlinks(repositoryDirectory);
+
+  const containsUserGeminiDir = isSameOrInside({ path: realUserGeminiDir, folder: realRepositoryHome });
+  const isInsideUserGeminiDir = isSameOrInside({ path: realRepositoryHome, folder: realUserGeminiDir });
+  const isInsideRepository = isSameOrInside({ path: realRepositoryHome, folder: realRepositoryDirectory });
+  if (containsUserGeminiDir || isInsideUserGeminiDir || isInsideRepository) {
+    throw new Error(`refusing a repository home that is, contains or sits inside the user gemini folder or the repository: "${repositoryHome}"`);
+  }
+
+  refuseASymbolicLinkAt(join(repositoryHome, GEMINI_DIR_NAME));
+}
+
+function refuseSymbolicLinksOnManagedPaths(sessionHome: string): void {
+  const geminiDir = join(sessionHome, GEMINI_DIR_NAME);
+  const managedPaths = [sessionHome, geminiDir, join(geminiDir, CONVERSATIONS_DIR_NAME), join(geminiDir, SETTINGS_FILE_NAME), join(geminiDir, ADMIN_POLICY_FILE_NAME)];
+  managedPaths.forEach(refuseASymbolicLinkAt);
+}
+
+function refuseASymbolicLinkAt(path: string): void {
+  const entry = lstatOrUndefined(path);
+  const isSymbolicLink = entry?.isSymbolicLink() === true;
+  if (isSymbolicLink) throw new Error(`refusing a symbolic link at a path the Gemini home manages: "${path}"`);
+}
+
+function lstatOrUndefined(path: string): Stats | undefined {
+  try {
+    return lstatSync(path);
+  } catch (error) {
+    const isAbsent = (error as NodeJS.ErrnoException).code === 'ENOENT';
+    if (isAbsent) return undefined;
+    throw error;
+  }
+}
+
+/** Follows the symlinks of the deepest existing ancestor, then appends the part that does not exist yet. */
+function resolveThroughSymlinks(path: string): string {
+  const absolutePath = resolve(path);
+  if (existsSync(absolutePath)) return realpathSync(absolutePath);
+  const parent = dirname(absolutePath);
+  const isRoot = parent === absolutePath;
+  if (isRoot) return absolutePath;
+  return join(resolveThroughSymlinks(parent), basename(absolutePath));
+}
+
+function isSameOrInside({ path, folder }: { path: string; folder: string }): boolean {
+  const pathFromFolder = relative(folder, path);
+  const isSame = pathFromFolder === '';
+  const isOutside = pathFromFolder === '..' || pathFromFolder.startsWith(`..${sep}`) || isAbsolute(pathFromFolder);
+  return isSame || !isOutside;
+}
+
+function requireSingleFolderName(name: string, label: string): void {
+  if (SINGLE_FOLDER_NAME_PATTERN.test(name)) return;
+  throw new Error(`refusing a ${label} that is not a single folder name: "${name}"`);
+}
+
+function createOwnerOnlyDirectory(directory: string): void {
+  mkdirSync(directory, { recursive: true, mode: OWNER_ONLY_DIRECTORY });
+  chmodSync(directory, OWNER_ONLY_DIRECTORY);
+}
+
+function writeOwnerOnlyFile(path: string, content: string): string {
+  rmSync(path, { force: true });
+  writeFileSync(path, content, { flag: 'wx', mode: OWNER_ONLY_FILE });
+  return path;
+}
+
+// A regular file with a single name: a file that has another name may be the same data as a file outside the repository home.
+function isTrustedLoginSource(source: string): boolean {
+  const entry = lstatOrUndefined(source);
+  const isRegularFile = entry?.isFile() === true;
+  const hasASingleName = entry?.nlink === 1;
+  return isRegularFile && hasASingleName;
+}
+
+function linkLoginFiles({ repositoryGeminiDir, geminiDir }: { repositoryGeminiDir: string; geminiDir: string }): void {
+  for (const fileName of LOGIN_FILE_NAMES) {
+    const source = join(repositoryGeminiDir, fileName);
+    const linkPath = join(geminiDir, fileName);
+    rmSync(linkPath, { force: true });
+    if (isTrustedLoginSource(source)) symlinkSync(source, linkPath);
+  }
+}

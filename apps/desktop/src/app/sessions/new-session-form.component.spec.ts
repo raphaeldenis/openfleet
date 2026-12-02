@@ -755,8 +755,20 @@ describe('NewSessionFormComponent', () => {
       const disabledCards = harnessCards.filter((card) => (card as HTMLInputElement).disabled);
 
       expect(enabledValues).toEqual(['claude-cli']);
-      expect(disabledCards.length).toBe(3);
-      disabledCards.forEach((card) => expect(card.closest('label')).toHaveAttribute('title', 'not available yet'));
+      expect(disabledCards.length).toBe(4);
+      const cardsNotYetBuilt = disabledCards.filter((card) => card.getAttribute('value') !== 'gemini-cli');
+      cardsNotYetBuilt.forEach((card) => expect(card.closest('label')).toHaveAttribute('title', 'not available yet'));
+    });
+
+    it('shows the gemini-cli card disabled while no repository is reserved for it', async () => {
+      await renderForm(fakeApi());
+
+      const harnessCards = within(screen.getByRole('radiogroup', { name: 'Harness' })).getAllByRole('radio');
+      const geminiCard = harnessCards.find((card) => card.getAttribute('value') === 'gemini-cli');
+
+      expect(geminiCard).toBeDefined();
+      expect(geminiCard).toBeDisabled();
+      expect(geminiCard?.closest('label')).toHaveAttribute('title', 'no repository reserved yet');
     });
 
     it.each([

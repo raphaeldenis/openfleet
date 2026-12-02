@@ -42,13 +42,15 @@ describe.each(THEMES)('new session form, %s theme', (theme) => {
   };
 
   describe('harness', () => {
-    it('is chosen among four named cards, Claude Code being selected', async () => {
+    it('is chosen among five named cards, Claude Code being selected and the only one that can be picked', async () => {
       await renderInTheme();
 
       const cards = within(harnessGroup()).getAllByRole('radio');
+      const pickableCards = cards.filter((card) => !(card as HTMLInputElement).disabled);
 
       expect(within(harnessGroup()).getByRole('radio', { name: /Claude Code/ })).toBeChecked();
-      expect(cards).toHaveLength(4);
+      expect(cards).toHaveLength(5);
+      expect(pickableCards).toHaveLength(1);
       expect(screen.queryByRole('combobox', { name: /harness/i })).toBeNull();
     });
 
@@ -59,6 +61,15 @@ describe.each(THEMES)('new session form, %s theme', (theme) => {
 
       expect(card).toBeDisabled();
       expect(card.closest('label')).toHaveAttribute('title', 'not available yet');
+    });
+
+    it('shows Gemini CLI as disabled until a repository is reserved', async () => {
+      await renderInTheme();
+
+      const card = within(harnessGroup()).getByRole('radio', { name: /Gemini CLI/ });
+
+      expect(card).toBeDisabled();
+      expect(card.closest('label')).toHaveAttribute('title', 'no repository reserved yet');
     });
   });
 
