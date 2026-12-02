@@ -105,24 +105,36 @@ function writeSettingsHoldingTheToken({ geminiDir, input }: { geminiDir: string;
   const settingsPath = join(geminiDir, SETTINGS_FILE_NAME);
   rmSync(settingsPath, { force: true });
   const descriptor = openSync(settingsPath, 'wx', OWNER_ONLY_FILE);
+  const preparationErrors: unknown[] = [];
+  let settingsIdentity: FileIdentity | undefined;
   try {
     writeFileSync(descriptor, JSON.stringify(settingsFor(input)));
     const { dev, ino } = fstatSync(descriptor);
-    return { settingsPath, settingsIdentity: { device: dev, inode: ino } };
-  } catch (preparationError) {
-    return throwAfterRemovingTheSettingsFile({ settingsPath, preparationError });
-  } finally {
-    closeSync(descriptor);
+    settingsIdentity = { device: dev, inode: ino };
+  } catch (writeError) {
+    preparationErrors.push(writeError);
   }
+  try {
+    closeSync(descriptor);
+  } catch (closeError) {
+    preparationErrors.push(closeError);
+  }
+  const hasNoPreparationError = preparationErrors.length === 0;
+  if (hasNoPreparationError && settingsIdentity !== undefined) return { settingsPath, settingsIdentity };
+  return throwAfterRemovingTheSettingsFile({ settingsPath, preparationErrors });
 }
 
-function throwAfterRemovingTheSettingsFile({ settingsPath, preparationError }: { settingsPath: string; preparationError: unknown }): never {
+// The write, the close and the removal each report their own error: one error leaves as it is, several leave together.
+function throwAfterRemovingTheSettingsFile({ settingsPath, preparationErrors }: { settingsPath: string; preparationErrors: unknown[] }): never {
+  const errors = [...preparationErrors];
   try {
     rmSync(settingsPath, { force: true });
   } catch (removalError) {
-    throw new AggregateError([preparationError, removalError], `the Gemini settings file could not be prepared and could not be removed: "${settingsPath}"`);
+    errors.push(removalError);
   }
-  throw preparationError;
+  const hasASingleError = errors.length === 1;
+  if (hasASingleError) throw errors[0];
+  throw new AggregateError(errors, `the Gemini settings file could not be prepared cleanly: "${settingsPath}"`);
 }
 
 /** Throws on the first entry of the Gemini folder that is not on the closed list; an absent folder holds nothing. */

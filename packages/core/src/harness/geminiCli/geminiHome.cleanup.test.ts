@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const failures = vi.hoisted(() => ({ identityOfTheWrittenFile: false, removalOfTheSettingsFile: false, removalsOfTheSettingsFile: 0 }));
+const failures = vi.hoisted(() => ({ identityOfTheWrittenFile: false, closeOfTheSettingsFile: false, removalOfTheSettingsFile: false, removalsOfTheSettingsFile: 0 }));
 
 vi.mock('node:fs', async (importOriginal) => {
   const actualFs = await importOriginal<typeof import('node:fs')>();
@@ -12,6 +12,10 @@ vi.mock('node:fs', async (importOriginal) => {
     fstatSync: (...args: Parameters<typeof actualFs.fstatSync>) => {
       if (failures.identityOfTheWrittenFile) throw new Error('disk failure after the settings file was written');
       return actualFs.fstatSync(...args);
+    },
+    closeSync: (...args: Parameters<typeof actualFs.closeSync>) => {
+      actualFs.closeSync(...args);
+      if (failures.closeOfTheSettingsFile) throw new Error('close failure after the settings file was written');
     },
     rmSync: (...args: Parameters<typeof actualFs.rmSync>) => {
       const isSettingsFile = String(args[0]).endsWith('settings.json');
@@ -54,6 +58,7 @@ const errorThrownBy = (action: () => unknown): unknown => {
 beforeEach(() => {
   sandbox = mkdtempSync(join(tmpdir(), 'gemini-home-cleanup-test-'));
   failures.identityOfTheWrittenFile = false;
+  failures.closeOfTheSettingsFile = false;
   failures.removalOfTheSettingsFile = false;
   failures.removalsOfTheSettingsFile = 0;
 });
@@ -81,5 +86,26 @@ describe('prepareGeminiHome — a failure after the settings file was written', 
     expect(error).toBeInstanceOf(AggregateError);
     const messages = (error as AggregateError).errors.map((cause: Error) => cause.message);
     expect(messages).toEqual(['disk failure after the settings file was written', 'removal failure of the settings file']);
+  });
+
+  it('removes the settings file when closing the descriptor fails', () => {
+    const { prepare, settingsPath } = prepareInSandbox();
+    failures.closeOfTheSettingsFile = true;
+
+    expect(prepare).toThrow(/close failure/);
+    expect(existsSync(settingsPath)).toBe(false);
+  });
+
+  it('keeps the write, close and removal errors together when all three fail', () => {
+    const { prepare } = prepareInSandbox();
+    failures.identityOfTheWrittenFile = true;
+    failures.closeOfTheSettingsFile = true;
+    failures.removalOfTheSettingsFile = true;
+
+    const error = errorThrownBy(prepare);
+
+    expect(error).toBeInstanceOf(AggregateError);
+    const messages = (error as AggregateError).errors.map((cause: Error) => cause.message);
+    expect(messages).toEqual(['disk failure after the settings file was written', 'close failure after the settings file was written', 'removal failure of the settings file']);
   });
 });
