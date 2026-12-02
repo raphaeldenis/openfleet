@@ -21,3 +21,29 @@ export function acceptedOwnerOf({ chosenValue, choices, openedWith }: { chosenVa
   const isOffered = choices.some((choice) => choice.id === chosenValue) || chosenValue === openedWith;
   return isOffered ? { owner: chosenValue } : undefined;
 }
+
+/** What the editor offers as the target of an action, and the names the review reads, for one project. */
+export interface ProjectTargets {
+  managers: OwnerChoice[];
+  sessions: OwnerChoice[];
+  nameById: ReadonlyMap<string, string>;
+}
+
+/** The open sessions of one project, in the order the daemon lists them. */
+export function sessionChoicesOf({ sessions, projectId }: { sessions: Session[]; projectId: string }): OwnerChoice[] {
+  const isOpenSessionOfProject = (session: Session) => session.state !== 'closed' && session.projectId === projectId;
+  return sessions.filter(isOpenSessionOfProject).map((session) => ({ id: session.id, label: escapedControlsOf(session.name) }));
+}
+
+/** Every session of the project, closed ones included, by id: a closed target still has a name the review can show. */
+export function projectTargetsOf({ sessions, projectId }: { sessions: Session[]; projectId: string }): ProjectTargets {
+  const sessionsOfProject = sessions.filter((session) => session.projectId === projectId);
+  const nameById = new Map(sessionsOfProject.map((session) => [session.id, escapedControlsOf(session.name)]));
+  return { managers: ownerChoicesOf({ sessions, projectId }), sessions: sessionChoicesOf({ sessions, projectId }), nameById };
+}
+
+/** The id as the review shows it: the name of the session when the project knows it, with the id the daemon uses; the raw id otherwise. */
+export function targetTextOf({ id, nameById }: { id: string; nameById: ReadonlyMap<string, string> | undefined }): string {
+  const name = nameById?.get(id);
+  return name === undefined ? escapedControlsOf(id) : `${name} (${escapedControlsOf(id)})`;
+}

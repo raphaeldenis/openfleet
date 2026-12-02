@@ -17,7 +17,7 @@ type UpdateCall = { triggerId: string; expectedRev: number; changes: { run?: unk
 const lastUpdate = (api: { updateTrigger: ReturnType<typeof vi.fn> }) => api.updateTrigger.mock.calls.at(-1)![0] as UpdateCall;
 
 async function openWith({ run, api, triggers }: { run?: TriggerRun; api?: FakeApi; triggers?: TriggerView[] } = {}) {
-  const rendered = await renderTriggers({ triggers: triggers ?? [trigger(run === undefined ? {} : { run })], ...(api && { api }) });
+  const rendered = await renderTriggers({ triggers: triggers ?? [trigger(run === undefined ? {} : { run })], sessions: [], ...(api && { api }) });
   await choose(FIRST);
   await openEditor();
   return rendered;
