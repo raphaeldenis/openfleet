@@ -11,6 +11,7 @@ const GEMINI_DIR_NAME = '.gemini';
 const SETTINGS_FILE_NAME = 'settings.json';
 const ADMIN_POLICY_FILE_NAME = 'openfleet-deny-shell.toml';
 const CONVERSATIONS_DIR_NAME = 'tmp';
+const LAUNCH_DIR_NAME = 'workspace';
 const LOGIN_FILE_NAMES = ['oauth_creds.json', 'google_accounts.json', 'installation_id', 'projects.json', 'state.json', 'trustedFolders.json'];
 const ALLOWED_GEMINI_DIR_ENTRIES: ReadonlySet<string> = new Set([SETTINGS_FILE_NAME, ADMIN_POLICY_FILE_NAME, CONVERSATIONS_DIR_NAME, ...LOGIN_FILE_NAMES]);
 
@@ -187,7 +188,7 @@ function refuseARepositoryHomeThatIsUnsafe({ repositoryHome, userHome, repositor
 
 function refuseSymbolicLinksOnManagedPaths(sessionHome: string): void {
   const geminiDir = join(sessionHome, GEMINI_DIR_NAME);
-  const managedPaths = [sessionHome, geminiDir, join(geminiDir, CONVERSATIONS_DIR_NAME), join(geminiDir, SETTINGS_FILE_NAME), join(geminiDir, ADMIN_POLICY_FILE_NAME)];
+  const managedPaths = [sessionHome, join(sessionHome, LAUNCH_DIR_NAME), geminiDir, join(geminiDir, CONVERSATIONS_DIR_NAME), join(geminiDir, SETTINGS_FILE_NAME), join(geminiDir, ADMIN_POLICY_FILE_NAME)];
   managedPaths.forEach(refuseASymbolicLinkAt);
 }
 

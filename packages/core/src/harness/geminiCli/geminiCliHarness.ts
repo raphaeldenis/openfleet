@@ -1,4 +1,3 @@
-import { mkdirSync } from 'node:fs';
 import { basename } from 'node:path';
 import type { Harness, HarnessHandle, HarnessLaunch } from '../harness.js';
 import { log } from '../../logger.js';
@@ -6,7 +5,7 @@ import { buildGeminiEnvironment } from './geminiEnvironment.js';
 import { prepareGeminiHome, removeSettingsAfterTurn, repositoryHomeFor, sessionHomeFor, type PreparedGeminiHome } from './geminiHome.js';
 import { createGeminiHookReporter, type GeminiHookReporter } from './geminiHookReporter.js';
 import { buildGeminiLaunchConfig, refuseAnUnsafeGeminiLaunch } from './geminiLaunchConfig.js';
-import { launchDirectoryFor } from './geminiLaunchDirectory.js';
+import { prepareLaunchDirectory } from './geminiLaunchDirectory.js';
 import { refuseAnAdminPolicyThatDoesNotDenyShell, refuseASystemPolicyFolderThatOverridesTheAdminPolicy } from './geminiPolicyCheck.js';
 import { runGeminiTurn, type GeminiTurnOutcome, type GeminiTurnRun } from './geminiTurnRunner.js';
 
@@ -158,10 +157,9 @@ class GeminiCliHandle implements HarnessHandle {
       const repositoryName = sanitizedFolderName(basename(launch.directory));
       const sessionHome = sessionHomeFor({ sessionsRoot: options.sessionsRoot, repositoryName, sessionId: launch.sessionId });
       const repositoryHome = repositoryHomeFor({ sessionsRoot: options.sessionsRoot, repositoryName });
-      const launchDirectory = launchDirectoryFor({ sessionHome, repositoryDirectory: launch.directory });
       const prepareHome = options.prepareHome ?? prepareGeminiHome;
       prepared = prepareHome({ sessionHome, repositoryHome, userHome: options.userHome, repositoryDirectory: launch.directory, mcpUrl: launch.mcpUrl, mcpToken: launch.mcpToken });
-      mkdirSync(launchDirectory, { recursive: true, mode: 0o700 });
+      const launchDirectory = prepareLaunchDirectory({ sessionHome, repositoryDirectory: launch.directory });
       refuseAnAdminPolicyThatDoesNotDenyShell(prepared.adminPolicyPath);
       refuseASystemPolicyFolderThatOverridesTheAdminPolicy(options.systemPoliciesDirectory);
       const config = buildGeminiLaunchConfig({
