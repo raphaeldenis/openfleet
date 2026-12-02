@@ -53,7 +53,8 @@ const hangForever = () => new Promise(() => setInterval(() => undefined, 1000));
 function finish(exitCode) {
   record.endedAtMs = Date.now();
   save();
-  process.exit(exitCode);
+  // A large write to a pipe may still be pending: exit only once both streams have flushed.
+  process.stdout.write('', () => process.stderr.write('', () => process.exit(exitCode)));
 }
 
 function answer(response) {

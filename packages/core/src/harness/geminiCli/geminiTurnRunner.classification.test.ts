@@ -1,6 +1,9 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createFakeGemini, createTestWorkspace, type FakeGeminiTurn, type TestWorkspace } from './geminiCli.testkit.js';
 import { runGeminiTurn, type GeminiTurnOutcome } from './geminiTurnRunner.js';
+
+/** Two streams, a few whole-stream reads and the answer: the cap of objects tried per stream stays well under this. */
+const MAX_PARSE_CALLS_FOR_ONE_TURN = 300;
 
 describe('runGeminiTurn classification of how a turn ended', () => {
   let workspace: TestWorkspace;
@@ -67,6 +70,35 @@ describe('runGeminiTurn classification of how a turn ended', () => {
       const outcome = await outcomeOf({ mode: 'crash', stderr: 'config {"a": "quota"} unreadable' });
 
       expect(outcome).toMatchObject({ kind: 'failed' });
+    });
+  });
+
+  describe('a stream that is expensive to scan for error documents', () => {
+    const quotaDocument = JSON.stringify({ error: { code: 429, message: 'Slow down' } }, null, 2);
+
+    it('finds the quota error that follows 200000 unclosed opening braces, in a time the test limit bounds', async () => {
+      const stderr = `${'{'.repeat(200_000)}\n${quotaDocument}\n`;
+
+      const outcome = await outcomeOf({ mode: 'crash', stderr });
+
+      expect(outcome).toMatchObject({ kind: 'quota' });
+    });
+
+    it('tries a bounded number of objects of a stream, the last ones first', async () => {
+      const manySmallObjects = '{"n":1}\n'.repeat(5000);
+      const parseCalls = vi.spyOn(JSON, 'parse');
+      let outcome: GeminiTurnOutcome;
+      let parseCallCount: number;
+      try {
+        outcome = await outcomeOf({ mode: 'crash', stderr: `${manySmallObjects}${quotaDocument}\n` });
+      } finally {
+        parseCallCount = parseCalls.mock.calls.length;
+        parseCalls.mockRestore();
+      }
+
+      expect(outcome).toMatchObject({ kind: 'quota' });
+      expect(parseCallCount).toBeGreaterThan(0);
+      expect(parseCallCount).toBeLessThanOrEqual(MAX_PARSE_CALLS_FOR_ONE_TURN);
     });
   });
 

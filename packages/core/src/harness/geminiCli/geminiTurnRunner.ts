@@ -5,6 +5,7 @@ const QUOTA_PATTERN = /quota|RESOURCE_EXHAUSTED|rate.?limit|\b429\b/i;
 const MAX_CAPTURED_CHARS = 8 * 1024 * 1024;
 const MAX_ERROR_MESSAGE_CHARS = 300;
 const MAX_SCANNED_STREAM_CHARS = 200_000;
+const MAX_PARSED_OBJECTS_PER_STREAM = 100;
 const GRACE_BEFORE_SIGKILL_MS = 3000;
 const CLOSE_WAIT_AFTER_LEADER_EXIT_MS = 5000;
 
@@ -29,6 +30,8 @@ export interface GeminiTurnInput {
   closeWaitAfterLeaderExitMs?: number;
   /** Delivers a signal to the process group led by the given id; defaults to `process.kill(-id, signal)`. Replaceable to inject a delivery failure. */
   signalProcessGroup?: (processGroupId: number, signal: NodeJS.Signals) => void;
+  /** Delivers a signal to the leader alone, the last resort when the group cannot be signalled; defaults to `process.kill`. Replaceable to inject a delivery failure. */
+  signalLeader?: (leaderId: number, signal: NodeJS.Signals) => void;
   /** Tells whether a process group still holds a live member; defaults to a bounded look at `/bin/ps`. Replaceable to inject an observation. */
   observeProcessGroup?: (processGroupId: number) => ProcessGroupObservation;
 }
@@ -43,16 +46,20 @@ export interface GeminiTurnRun {
 
 const signalTheWholeGroup = (processGroupId: number, signal: NodeJS.Signals): void => { process.kill(-processGroupId, signal); };
 
+const signalTheLeaderAlone = (leaderId: number, signal: NodeJS.Signals): void => { process.kill(leaderId, signal); };
+
 /**
  * Spawns one Gemini turn without a shell (the argv array goes to the process as it is), writes the message to stdin,
  * reads the JSON of standard output and classifies how the turn ended. A turn is never retried, a quota error included.
  * Every failure, a signal that cannot be delivered included, ends in the outcome: nothing is thrown outside the promise.
  *
- * The turn settles once: on `close`, or, when the leader exited and a descendant keeps the output open, after
- * `closeWaitAfterLeaderExitMs` as a failure that names the descendant, with the streams destroyed.
+ * The turn settles once: on `close`, or as a failure with the streams destroyed when the output stays open too long:
+ * `closeWaitAfterLeaderExitMs` after the leader exited (a descendant holds the output), or, when the leader is still
+ * alive after the stop was requested, `graceBeforeSigkillMs + closeWaitAfterLeaderExitMs` (the process could not be terminated).
  */
 export function runGeminiTurn(input: GeminiTurnInput): GeminiTurnRun {
   const sendSignal = input.signalProcessGroup ?? signalTheWholeGroup;
+  const sendSignalToTheLeader = input.signalLeader ?? signalTheLeaderAlone;
   const observe = input.observeProcessGroup ?? ((processGroupId: number) => observeProcessGroup({ processGroupId }));
   const graceBeforeSigkillMs = input.graceBeforeSigkillMs ?? GRACE_BEFORE_SIGKILL_MS;
   const closeWaitAfterLeaderExitMs = input.closeWaitAfterLeaderExitMs ?? CLOSE_WAIT_AFTER_LEADER_EXIT_MS;
@@ -64,7 +71,7 @@ export function runGeminiTurn(input: GeminiTurnInput): GeminiTurnRun {
   let settled = false;
   let resolveOutcome: (outcome: GeminiTurnOutcome) => void = () => undefined;
   const outcome = new Promise<GeminiTurnOutcome>((resolve) => { resolveOutcome = resolve; });
-  const timers: { timeout?: NodeJS.Timeout; escalation?: NodeJS.Timeout; closeWait?: NodeJS.Timeout } = {};
+  const timers: { timeout?: NodeJS.Timeout; escalation?: NodeJS.Timeout; closeWait?: NodeJS.Timeout; finalDeadline?: NodeJS.Timeout } = {};
 
   function settle(result: GeminiTurnOutcome): void {
     if (settled) return;
@@ -72,6 +79,7 @@ export function runGeminiTurn(input: GeminiTurnInput): GeminiTurnRun {
     clearTimeout(timers.timeout);
     clearTimeout(timers.escalation);
     clearTimeout(timers.closeWait);
+    clearTimeout(timers.finalDeadline);
     resolveOutcome(result);
   }
 
@@ -107,6 +115,7 @@ export function runGeminiTurn(input: GeminiTurnInput): GeminiTurnRun {
     leaderExited = true;
     clearTimeout(timers.timeout);
     clearTimeout(timers.escalation);
+    clearTimeout(timers.finalDeadline);
     signalGroup('SIGKILL');
     timers.closeWait = setTimeout(settleBecauseADescendantKeepsTheOutputOpen, closeWaitAfterLeaderExitMs).unref();
   }
@@ -118,6 +127,14 @@ export function runGeminiTurn(input: GeminiTurnInput): GeminiTurnRun {
     settle({ kind: 'failed', message: `the gemini process exited but a descendant kept its output open${signalNote}` });
   }
 
+  // The stop was requested and the leader is still alive after every escalation: the turn ends here, whatever exit or close do.
+  function settleBecauseTheProcessCannotBeTerminated(): void {
+    child!.stdout?.destroy();
+    child!.stderr?.destroy();
+    const signalNote = signalFailure === undefined ? '' : ` (${signalFailure.code ?? signalFailure.message})`;
+    settle({ kind: 'failed', message: `the gemini process could not be terminated${signalNote}` });
+  }
+
   // A process that never started has no group: nothing is signalled for it.
   function signalGroup(signal: NodeJS.Signals): void {
     const processGroupId = child!.pid;
@@ -127,7 +144,7 @@ export function runGeminiTurn(input: GeminiTurnInput): GeminiTurnRun {
     } catch (error) {
       if (hasNothingLeftToSignal(error as NodeJS.ErrnoException, processGroupId)) return;
       signalFailure ??= error as NodeJS.ErrnoException;
-      if (!leaderExited) stopTheLeaderDirectly(processGroupId);
+      if (!leaderExited) stopTheLeaderDirectly({ leaderId: processGroupId, sendSignal: sendSignalToTheLeader });
     }
   }
 
@@ -143,6 +160,8 @@ export function runGeminiTurn(input: GeminiTurnInput): GeminiTurnRun {
     signalGroup(signal);
     const isSoftStop = signal !== 'SIGKILL';
     const isEscalationArmed = timers.escalation !== undefined;
+    const isFinalDeadlineArmed = timers.finalDeadline !== undefined;
+    if (!isFinalDeadlineArmed) timers.finalDeadline = setTimeout(settleBecauseTheProcessCannotBeTerminated, graceBeforeSigkillMs + closeWaitAfterLeaderExitMs).unref();
     if (isSoftStop && !isEscalationArmed) timers.escalation = setTimeout(() => signalGroup('SIGKILL'), graceBeforeSigkillMs).unref();
   }
 
@@ -166,11 +185,11 @@ function isRealProcessId(processId: number | undefined): processId is number {
 }
 
 // Last resort when the group cannot be signalled while the leader still runs: the leader is stopped on its own so the turn still ends.
-function stopTheLeaderDirectly(leaderId: number): void {
+function stopTheLeaderDirectly({ leaderId, sendSignal }: { leaderId: number; sendSignal: (leaderId: number, signal: NodeJS.Signals) => void }): void {
   try {
-    process.kill(leaderId, 'SIGKILL');
+    sendSignal(leaderId, 'SIGKILL');
   } catch {
-    // The leader is already gone; the failure stays in the outcome.
+    // The leader is gone or cannot be signalled: the failure stays in the outcome and the final deadline ends the turn.
   }
 }
 
@@ -216,11 +235,13 @@ interface CliError {
 }
 
 // Only the `error` objects of the JSON documents the CLI printed count: the words of an answer or of plain text prove nothing.
-// A stream is read whole first; when diagnostic lines surround the document, every balanced `{...}` object of the stream is tried.
+// A stream is read whole first; when diagnostic lines surround the document, the objects of the end of the stream are tried
+// (the CLI prints its error last), at most `MAX_PARSED_OBJECTS_PER_STREAM` of them, found in one linear pass.
 function errorDocumentsIn(stream: string): CliError[] {
   const wholeStreamError = errorOfDocument(stream.trim());
   if (wholeStreamError !== undefined) return [wholeStreamError];
-  return balancedObjectsIn(stream.slice(0, MAX_SCANNED_STREAM_CHARS)).flatMap((objectText) => errorOfDocument(objectText) ?? []);
+  const scannedEnd = stream.slice(-MAX_SCANNED_STREAM_CHARS);
+  return balancedObjectsIn(scannedEnd).flatMap((objectText) => errorOfDocument(objectText) ?? []);
 }
 
 function errorOfDocument(documentText: string): CliError | undefined {
@@ -234,40 +255,63 @@ function errorOfDocument(documentText: string): CliError | undefined {
   }
 }
 
-/** The outermost `{...}` substrings that parse as JSON, braces inside strings ignored; an unparsable candidate is skipped one character on. */
+interface BracePair {
+  start: number;
+  end: number;
+  /** The pairs closed inside this one, in order: tried when the pair itself is not JSON. */
+  inner: BracePair[];
+}
+
+/**
+ * The outermost `{...}` substrings that parse as JSON (an unparsable one gives its inner objects), braces inside strings ignored.
+ * One linear pass finds the pairs; at most `MAX_PARSED_OBJECTS_PER_STREAM` are parsed, the last ones of the text first.
+ */
 function balancedObjectsIn(text: string): string[] {
+  const budget = { parsesLeft: MAX_PARSED_OBJECTS_PER_STREAM };
+  const parsedFromTheEnd = parsableObjectsOf({ pairs: outermostBracePairsIn(text), text, budget });
+  return parsedFromTheEnd.reverse();
+}
+
+function parsableObjectsOf({ pairs, text, budget }: { pairs: BracePair[]; text: string; budget: { parsesLeft: number } }): string[] {
   const objects: string[] = [];
-  let searchFrom = 0;
-  while (searchFrom < text.length) {
-    const start = text.indexOf('{', searchFrom);
-    if (start === -1) break;
-    const end = endOfBalancedObject(text, start);
-    const candidate = end === undefined ? undefined : text.slice(start, end + 1);
-    const isJsonObject = candidate !== undefined && isParsableJson(candidate);
-    objects.push(...(isJsonObject ? [candidate] : []));
-    searchFrom = isJsonObject ? end! + 1 : start + 1;
+  for (let index = pairs.length - 1; index >= 0 && budget.parsesLeft > 0; index -= 1) {
+    const pair = pairs[index]!;
+    budget.parsesLeft -= 1;
+    const candidate = text.slice(pair.start, pair.end + 1);
+    if (isParsableJson(candidate)) objects.push(candidate);
+    else objects.push(...parsableObjectsOf({ pairs: pair.inner, text, budget }));
   }
   return objects;
 }
 
-function endOfBalancedObject(text: string, start: number): number | undefined {
-  let depth = 0;
+// A string ends at a line end too: JSON never holds a raw newline in a string, and a stray quote must not swallow the rest of the stream.
+function outermostBracePairsIn(text: string): BracePair[] {
+  const outermost: BracePair[] = [];
+  const open: { start: number; inner: BracePair[] }[] = [];
   let insideString = false;
   let escaped = false;
-  for (let index = start; index < text.length; index += 1) {
+  for (let index = 0; index < text.length; index += 1) {
     const character = text[index];
+    if (character === '\n') insideString = false;
     if (insideString) {
       if (escaped) escaped = false;
       else if (character === '\\') escaped = true;
       else if (character === '"') insideString = false;
       continue;
     }
-    if (character === '"') insideString = true;
-    if (character === '{') depth += 1;
-    if (character === '}') depth -= 1;
-    if (depth === 0) return index;
+    const isInsideAnObject = open.length > 0;
+    if (character === '"' && isInsideAnObject) insideString = true;
+    if (character === '{') open.push({ start: index, inner: [] });
+    if (character === '}' && isInsideAnObject) {
+      const { start, inner } = open.pop()!;
+      const closedPair: BracePair = { start, end: index, inner };
+      const parent = open[open.length - 1];
+      (parent === undefined ? outermost : parent.inner).push(closedPair);
+    }
   }
-  return undefined;
+  // Braces never closed: the pairs closed inside them are outermost, and the outer frames come first in the text.
+  for (const unclosed of open) unclosed.inner.forEach((pair) => outermost.push(pair));
+  return outermost;
 }
 
 function isParsableJson(text: string): boolean {

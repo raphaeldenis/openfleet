@@ -156,6 +156,26 @@ describe('runGeminiTurn, observed through a fake gemini binary', () => {
     });
   });
 
+  describe('a leader that cannot be stopped at all', () => {
+    it('settles the turn as failed after a bounded wait when neither the group nor the leader can be signalled', async () => {
+      const fake = fakeWith([{ mode: 'hang-ignoring-signals' }]);
+      const refuseEverySignal = () => { throw Object.assign(new Error('refused'), { code: 'EINVAL' }); };
+      const run = runGeminiTurn(inputFor(fake.binaryPath, {
+        signalProcessGroup: refuseEverySignal, signalLeader: refuseEverySignal,
+        graceBeforeSigkillMs: 50, closeWaitAfterLeaderExitMs: 100,
+      }));
+      const leaderPid = await waitUntilStarted(fake);
+
+      run.kill({ force: false });
+      const outcome = await Promise.race([run.outcome, new Promise<'still waiting'>((resolveWait) => setTimeout(() => resolveWait('still waiting'), 5000))]);
+
+      expect(isProcessAlive(leaderPid)).toBe(true);
+      expect(outcome).toMatchObject({ kind: 'failed' });
+      expect((outcome as { message: string }).message).toContain('could not be terminated');
+      expect((outcome as { message: string }).message).toContain('EINVAL');
+    });
+  });
+
   describe('a turn that has settled', () => {
     it('ignores a late interrupt and a late kill', async () => {
       const fake = fakeWith([{ mode: 'success' }]);
