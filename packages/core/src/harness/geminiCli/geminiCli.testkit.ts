@@ -1,8 +1,9 @@
-import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { afterEach } from 'vitest';
 import type { HarnessLaunch } from '../harness.js';
 
 const FAKE_GEMINI_SCRIPT = join(dirname(fileURLToPath(import.meta.url)), 'fixtures', 'fake-gemini.mjs');
@@ -44,9 +45,26 @@ export interface TestWorkspace {
   absentSystemPoliciesDirectory: string;
 }
 
-/** A throwaway folder tree under the operating system temporary folder: sessions root, user home and a repository. */
+const createdRoots: string[] = [];
+
+// A test may leave a folder read-only to provoke a failure, and a fake token in a file: both go when the test ends.
+afterEach(() => {
+  createdRoots.splice(0).forEach((root) => {
+    makeEveryFolderWritable(root);
+    rmSync(root, { recursive: true, force: true });
+  });
+});
+
+function makeEveryFolderWritable(path: string): void {
+  chmodSync(path, 0o700);
+  const entries = readdirSync(path, { withFileTypes: true });
+  entries.filter((entry) => entry.isDirectory()).forEach((entry) => makeEveryFolderWritable(join(path, entry.name)));
+}
+
+/** A throwaway folder tree under the operating system temporary folder: sessions root, user home and a repository. It is removed after each test. */
 export function createTestWorkspace(): TestWorkspace {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'gemini-l4-')));
+  createdRoots.push(root);
   const workspace = { root, sessionsRoot: join(root, 'sessions'), userHome: join(root, 'user'), repositoryDirectory: join(root, 'repository'), absentSystemPoliciesDirectory: join(root, 'no-system-policies') };
   [workspace.sessionsRoot, workspace.userHome, workspace.repositoryDirectory].forEach((directory) => mkdirSync(directory, { recursive: true }));
   return workspace;

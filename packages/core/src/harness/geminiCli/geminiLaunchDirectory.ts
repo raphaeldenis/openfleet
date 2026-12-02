@@ -7,11 +7,9 @@ const OWNER_ONLY_DIRECTORY = 0o700;
 const ENVIRONMENT_FILE_PATHS_RELATIVE_TO_AN_ANCESTOR = ['.env', join('.gemini', '.env')];
 
 /**
- * The folder Gemini starts in: a folder of the launcher inside the session home, never the repository, a folder inside it
- * or one of its parents. The CLI reads the settings and the `.env` files of its working folder and of that folder's ancestors:
- * starting outside the repository keeps those of the repository out of reach, and the repository is given only through
- * `--include-directories`. NOT VERIFIED: the real CLI behaviour (that it reads no `.env` of an included directory, and that
- * its search of the ancestors stops at HOME, which is the session home); only the fake binary shows the folder it was started in.
+ * Returns the path of the folder Gemini starts in: a folder of the launcher inside the session home, never the repository, a
+ * folder inside it or one of its parents. It checks the path only; `prepareLaunchDirectory` makes the folder safe to start in.
+ * The repository is given to the CLI only through `--include-directories`.
  * Throws, before anything is written, when the folder would touch the repository.
  */
 export function launchDirectoryFor({ sessionHome, repositoryDirectory }: { sessionHome: string; repositoryDirectory: string }): string {
