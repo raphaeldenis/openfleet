@@ -39,6 +39,7 @@ export interface PreparedGeminiHome {
 }
 
 export function repositoryHomeFor({ sessionsRoot, repositoryName }: { sessionsRoot: string; repositoryName: string }): string {
+  requireAbsolutePath(sessionsRoot, 'sessions root');
   requireSingleFolderName(repositoryName, 'repository name');
   return join(sessionsRoot, 'gemini', repositoryName);
 }
@@ -50,6 +51,7 @@ export function sessionHomeFor({ sessionsRoot, repositoryName, sessionId }: { se
 
 /** Refuses an unsafe home, then writes the settings, the deny policy and the login links the next Gemini turn reads. */
 export function prepareGeminiHome(input: GeminiHomeInput): PreparedGeminiHome {
+  requireAbsolutePaths(input);
   refuseASessionHomeThatIsUnsafe(input);
   refuseARepositoryHomeThatIsUnsafe(input);
 
@@ -110,9 +112,19 @@ function settingsFor({ mcpUrl, mcpToken }: GeminiHomeInput): Record<string, unkn
   };
 }
 
-function refuseASessionHomeThatIsUnsafe({ sessionHome, userHome, repositoryDirectory }: GeminiHomeInput): void {
-  if (!isAbsolute(sessionHome)) throw new Error(`refusing a Gemini session home that is not an absolute path: "${sessionHome}"`);
+function requireAbsolutePaths({ sessionHome, repositoryHome, userHome, repositoryDirectory }: GeminiHomeInput): void {
+  requireAbsolutePath(sessionHome, 'session home');
+  requireAbsolutePath(repositoryHome, 'repository home');
+  requireAbsolutePath(userHome, 'user home');
+  requireAbsolutePath(repositoryDirectory, 'repository directory');
+}
 
+function requireAbsolutePath(path: string, label: string): void {
+  if (isAbsolute(path)) return;
+  throw new Error(`refusing a ${label} that is not an absolute path: "${path}"`);
+}
+
+function refuseASessionHomeThatIsUnsafe({ sessionHome, userHome, repositoryDirectory }: GeminiHomeInput): void {
   const realSessionHome = resolveThroughSymlinks(sessionHome);
   const realUserGeminiDir = resolveThroughSymlinks(join(userHome, GEMINI_DIR_NAME));
   const realRepositoryDirectory = resolveThroughSymlinks(repositoryDirectory);
@@ -197,12 +209,19 @@ function writeOwnerOnlyFile(path: string, content: string): string {
   return path;
 }
 
+// A regular file with a single name: a file that has another name may be the same data as a file outside the repository home.
+function isTrustedLoginSource(source: string): boolean {
+  const entry = lstatOrUndefined(source);
+  const isRegularFile = entry?.isFile() === true;
+  const hasASingleName = entry?.nlink === 1;
+  return isRegularFile && hasASingleName;
+}
+
 function linkLoginFiles({ repositoryGeminiDir, geminiDir }: { repositoryGeminiDir: string; geminiDir: string }): void {
   for (const fileName of LOGIN_FILE_NAMES) {
     const source = join(repositoryGeminiDir, fileName);
     const linkPath = join(geminiDir, fileName);
     rmSync(linkPath, { force: true });
-    const isRegularFile = lstatOrUndefined(source)?.isFile() === true;
-    if (isRegularFile) symlinkSync(source, linkPath);
+    if (isTrustedLoginSource(source)) symlinkSync(source, linkPath);
   }
 }

@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -380,6 +380,21 @@ describe('prepareGeminiHome — no symbolic link on the managed paths', () => {
   });
 });
 
+describe('absolute paths are required everywhere', () => {
+  it('refuses a relative sessions root when it builds the repository home', () => {
+    expect(() => repositoryHomeFor({ sessionsRoot: 'relative/sessions', repositoryName: REPOSITORY_NAME })).toThrow(/absolute/);
+  });
+
+  it('refuses a relative sessions root when it builds the session home', () => {
+    expect(() => sessionHomeFor({ sessionsRoot: 'relative/sessions', repositoryName: REPOSITORY_NAME, sessionId: SESSION_ID })).toThrow(/absolute/);
+  });
+
+  it.each(['repositoryHome', 'userHome', 'repositoryDirectory'] as const)('refuses a relative %s and writes nothing', (field) => {
+    expect(() => prepareGeminiHome(inputFor({ [field]: 'relative/path' }))).toThrow(/absolute/);
+    expect(entryExists(inputFor().sessionHome)).toBe(false);
+  });
+});
+
 describe('prepareGeminiHome — the repository home', () => {
   const refusedWithNothingWritten = (repositoryHome: string, message: RegExp) => {
     expect(() => prepareGeminiHome(inputFor({ repositoryHome }))).toThrow(message);
@@ -430,6 +445,27 @@ describe('prepareGeminiHome — only a regular login file inside the repository 
   it('does not link a source that is a link to the personal credentials of the user', () => {
     writeFileSync(join(userHome, '.gemini', 'oauth_creds.json'), 'personal');
     symlinkSync(join(userHome, '.gemini', 'oauth_creds.json'), join(repositoryGeminiDir(), 'oauth_creds.json'));
+
+    prepareGeminiHome(inputFor());
+
+    expect(entryExists(linkOfSession())).toBe(false);
+  });
+
+  it('does not link a source that is a hard link to the personal credentials of the user', () => {
+    const personalCreds = join(userHome, '.gemini', 'oauth_creds.json');
+    writeFileSync(personalCreds, 'personal');
+    linkSync(personalCreds, join(repositoryGeminiDir(), 'oauth_creds.json'));
+
+    prepareGeminiHome(inputFor());
+
+    expect(entryExists(linkOfSession())).toBe(false);
+  });
+
+  it('removes a link of an earlier spawn when its source became a hard link', () => {
+    const source = join(repositoryGeminiDir(), 'oauth_creds.json');
+    writeFileSync(source, 'creds');
+    prepareGeminiHome(inputFor());
+    linkSync(source, join(sandbox, 'second-name-of-the-creds'));
 
     prepareGeminiHome(inputFor());
 
