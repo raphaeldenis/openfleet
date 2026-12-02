@@ -107,7 +107,16 @@ const valueOf = (event: Event) => (event.target as HTMLInputElement).value;
           </label>
           @switch (run.kind) {
             @case ('prompt_manager') {
-              <label>Identifiant du manager (facultatif) <input data-focus-target type="text" [value]="run.managerId" [attr.aria-describedby]="describedBy()" (input)="runChange.emit({ managerId: valueOf($event) })" /></label>
+              @if (managerRunOptions(); as managerOptions) {
+                <label>Manager cible (facultatif)
+                  <select data-focus-target [attr.aria-describedby]="describedBy()" (change)="runChange.emit({ managerId: valueOf($event) })">
+                    <option value="" [selected]="run.managerId === ''">Aucun : le manager de l’événement ou le propriétaire</option>
+                    @for (choice of managerOptions; track choice.id) { <option [value]="choice.id" [selected]="choice.id === run.managerId">{{ choice.label }}</option> }
+                  </select>
+                </label>
+              } @else {
+                <label>Identifiant du manager (facultatif) <input data-focus-target type="text" [value]="run.managerId" [attr.aria-describedby]="describedBy()" (input)="runChange.emit({ managerId: valueOf($event) })" /></label>
+              }
               <label>Prompt <textarea [value]="run.prompt" [attr.aria-describedby]="describedBy()" (input)="runChange.emit({ prompt: valueOf($event) })"></textarea></label>
             }
             @case ('notify') {
@@ -115,11 +124,29 @@ const valueOf = (event: Event) => (event.target as HTMLInputElement).value;
               <label>Message <textarea [value]="run.message" [attr.aria-describedby]="describedBy()" (input)="runChange.emit({ message: valueOf($event) })"></textarea></label>
             }
             @case ('prompt_session') {
-              <label>Identifiant de la session <input data-focus-target type="text" [value]="run.sessionId" [attr.aria-describedby]="describedBy()" (input)="runChange.emit({ sessionId: valueOf($event) })" /></label>
+              @if (sessionRunOptions(); as sessionOptions) {
+                <label>Session cible
+                  <select data-focus-target [attr.aria-describedby]="describedBy()" (change)="runChange.emit({ sessionId: valueOf($event) })">
+                    <option value="" [selected]="run.sessionId === ''">Choisir une session</option>
+                    @for (choice of sessionOptions; track choice.id) { <option [value]="choice.id" [selected]="choice.id === run.sessionId">{{ choice.label }}</option> }
+                  </select>
+                </label>
+              } @else {
+                <label>Identifiant de la session <input data-focus-target type="text" [value]="run.sessionId" [attr.aria-describedby]="describedBy()" (input)="runChange.emit({ sessionId: valueOf($event) })" /></label>
+              }
               <label>Prompt <textarea [value]="run.prompt" [attr.aria-describedby]="describedBy()" (input)="runChange.emit({ prompt: valueOf($event) })"></textarea></label>
             }
             @case ('close_session') {
-              <label>Identifiant de la session <input data-focus-target type="text" [value]="run.sessionId" [attr.aria-describedby]="describedBy()" (input)="runChange.emit({ sessionId: valueOf($event) })" /></label>
+              @if (sessionRunOptions(); as sessionOptions) {
+                <label>Session cible
+                  <select data-focus-target [attr.aria-describedby]="describedBy()" (change)="runChange.emit({ sessionId: valueOf($event) })">
+                    <option value="" [selected]="run.sessionId === ''">Choisir une session</option>
+                    @for (choice of sessionOptions; track choice.id) { <option [value]="choice.id" [selected]="choice.id === run.sessionId">{{ choice.label }}</option> }
+                  </select>
+                </label>
+              } @else {
+                <label>Identifiant de la session <input data-focus-target type="text" [value]="run.sessionId" [attr.aria-describedby]="describedBy()" (input)="runChange.emit({ sessionId: valueOf($event) })" /></label>
+              }
             }
             @case ('run_playbook') {
               @switch (playbooks().status) {
@@ -191,6 +218,7 @@ export class TriggerEditorComponent {
   readonly draft = input.required<TriggerEditDraft>();
   readonly problem = input<string | undefined>(undefined);
   readonly managers = input.required<Load<OwnerChoice[]>>();
+  readonly sessions = input.required<Load<OwnerChoice[]>>();
   readonly playbooks = input.required<Load<PlaybookChoice[]>>();
   readonly isWriting = input(false);
 
@@ -233,6 +261,14 @@ export class TriggerEditorComponent {
     return [...choices, { id: openedOwner, label: `${escapedControlsOf(openedOwner)} — ${whyUnlisted}` }];
   });
 
+  /** The managers a RUN can target, or nothing when the list is empty or unavailable: the id is then typed. */
+  protected readonly managerRunOptions = computed<OwnerChoice[] | undefined>(() => this.targetOptionsOf({ listed: this.ownerChoices(), storedId: this.openedRun()?.managerId }));
+
+  /** The open sessions a RUN can target, or nothing when the list is empty or unavailable: the id is then typed. */
+  protected readonly sessionRunOptions = computed<OwnerChoice[] | undefined>(() => this.targetOptionsOf({ listed: loadedValueOf(this.sessions()), storedId: this.openedRun()?.sessionId }));
+
+  private readonly openedRun = computed(() => this.draft().openedWithRun);
+
   /** The playbooks of the project, then the playbook the form was opened with when the project does not list it, named as such. */
   protected readonly playbookOptions = computed<PlaybookChoice[]>(() => {
     const choices = loadedValueOf(this.playbooks()) ?? [];
@@ -242,6 +278,15 @@ export class TriggerEditorComponent {
     if (isOpenedPlaybookListed) return choices;
     return [...choices, { id: openedPlaybook, label: `${escapedControlsOf(openedPlaybook)} — introuvable parmi les playbooks du projet` }];
   });
+
+  /** The listed targets, then the stored one when the project does not list it, named as such; nothing when no target is listed. */
+  private targetOptionsOf({ listed, storedId }: { listed: OwnerChoice[] | undefined; storedId: string | undefined }): OwnerChoice[] | undefined {
+    const hasNoListedTarget = listed === undefined || listed.length === 0;
+    if (hasNoListedTarget) return undefined;
+    const isStoredIdListed = storedId === undefined || storedId === '' || listed.some((choice) => choice.id === storedId);
+    if (isStoredIdListed) return listed;
+    return [...listed, { id: storedId, label: `${escapedControlsOf(storedId)} — introuvable dans le projet` }];
+  }
 
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly injector = inject(Injector);
