@@ -3,16 +3,22 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const failures = vi.hoisted(() => ({ statOfSettingsFile: false }));
+const failures = vi.hoisted(() => ({ identityOfTheWrittenFile: false, removalOfTheSettingsFile: false, removalsOfTheSettingsFile: 0 }));
 
 vi.mock('node:fs', async (importOriginal) => {
   const actualFs = await importOriginal<typeof import('node:fs')>();
   return {
     ...actualFs,
-    statSync: (path: Parameters<typeof actualFs.statSync>[0], ...rest: unknown[]) => {
-      const isSettingsFile = String(path).endsWith('settings.json');
-      if (failures.statOfSettingsFile && isSettingsFile) throw new Error('disk failure after the settings file was written');
-      return (actualFs.statSync as (...args: unknown[]) => unknown)(path, ...rest);
+    fstatSync: (...args: Parameters<typeof actualFs.fstatSync>) => {
+      if (failures.identityOfTheWrittenFile) throw new Error('disk failure after the settings file was written');
+      return actualFs.fstatSync(...args);
+    },
+    rmSync: (...args: Parameters<typeof actualFs.rmSync>) => {
+      const isSettingsFile = String(args[0]).endsWith('settings.json');
+      if (isSettingsFile) failures.removalsOfTheSettingsFile += 1;
+      const isTheRemovalAfterTheFailure = failures.removalsOfTheSettingsFile >= 2;
+      if (failures.removalOfTheSettingsFile && isSettingsFile && isTheRemovalAfterTheFailure) throw new Error('removal failure of the settings file');
+      return actualFs.rmSync(...args);
     },
   };
 });
@@ -21,9 +27,35 @@ const { prepareGeminiHome, sessionHomeFor, repositoryHomeFor } = await import('.
 
 let sandbox: string;
 
+const prepareInSandbox = () => {
+  const sessionsRoot = join(sandbox, 'user-home', '.openfleet', 'sessions');
+  const sessionHome = sessionHomeFor({ sessionsRoot, repositoryName: 'repo', sessionId: 's1' });
+  const prepare = () =>
+    prepareGeminiHome({
+      sessionHome,
+      repositoryHome: repositoryHomeFor({ sessionsRoot, repositoryName: 'repo' }),
+      userHome: join(sandbox, 'user-home'),
+      repositoryDirectory: join(sandbox, 'repo'),
+      mcpUrl: 'http://127.0.0.1:7331/mcp',
+      mcpToken: 'tok-must-not-stay',
+    });
+  return { prepare, settingsPath: join(sessionHome, '.gemini', 'settings.json') };
+};
+
+const errorThrownBy = (action: () => unknown): unknown => {
+  try {
+    action();
+  } catch (error) {
+    return error;
+  }
+  throw new Error('the action did not throw');
+};
+
 beforeEach(() => {
   sandbox = mkdtempSync(join(tmpdir(), 'gemini-home-cleanup-test-'));
-  failures.statOfSettingsFile = false;
+  failures.identityOfTheWrittenFile = false;
+  failures.removalOfTheSettingsFile = false;
+  failures.removalsOfTheSettingsFile = 0;
 });
 
 afterEach(() => {
@@ -32,21 +64,22 @@ afterEach(() => {
 
 describe('prepareGeminiHome — a failure after the settings file was written', () => {
   it('removes the settings file that holds the token', () => {
-    const sessionsRoot = join(sandbox, 'user-home', '.openfleet', 'sessions');
-    const sessionHome = sessionHomeFor({ sessionsRoot, repositoryName: 'repo', sessionId: 's1' });
-    failures.statOfSettingsFile = true;
-
-    const prepare = () =>
-      prepareGeminiHome({
-        sessionHome,
-        repositoryHome: repositoryHomeFor({ sessionsRoot, repositoryName: 'repo' }),
-        userHome: join(sandbox, 'user-home'),
-        repositoryDirectory: join(sandbox, 'repo'),
-        mcpUrl: 'http://127.0.0.1:7331/mcp',
-        mcpToken: 'tok-must-not-stay',
-      });
+    const { prepare, settingsPath } = prepareInSandbox();
+    failures.identityOfTheWrittenFile = true;
 
     expect(prepare).toThrow(/disk failure/);
-    expect(existsSync(join(sessionHome, '.gemini', 'settings.json'))).toBe(false);
+    expect(existsSync(settingsPath)).toBe(false);
+  });
+
+  it('keeps both errors when the settings file cannot be removed either', () => {
+    const { prepare } = prepareInSandbox();
+    failures.identityOfTheWrittenFile = true;
+    failures.removalOfTheSettingsFile = true;
+
+    const error = errorThrownBy(prepare);
+
+    expect(error).toBeInstanceOf(AggregateError);
+    const messages = (error as AggregateError).errors.map((cause: Error) => cause.message);
+    expect(messages).toEqual(['disk failure after the settings file was written', 'removal failure of the settings file']);
   });
 });

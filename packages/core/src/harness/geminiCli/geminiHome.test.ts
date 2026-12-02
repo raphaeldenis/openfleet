@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -541,17 +541,27 @@ describe('prepareGeminiHome — the token is written last and only the turn that
     expect(entryExists(turnB.settingsPath)).toBe(false);
   });
 
-  it('deletes nothing through a .gemini folder that was swapped for a link after the turn started', () => {
-    const turn = prepareGeminiHome(inputFor());
-    const otherFolder = join(sandbox, 'other-folder');
-    mkdirSync(otherFolder);
-    writeFileSync(join(otherFolder, 'settings.json'), 'precious');
-    rmSync(turn.geminiDir, { recursive: true, force: true });
-    symlinkSync(otherFolder, turn.geminiDir);
+  it('deletes nothing through a .gemini folder that was swapped for a link to the very folder that holds the file of the turn', () => {
+    const turn = prepareGeminiHome(inputFor({ mcpToken: 'token-of-the-witness' }));
+    const witnessFolder = join(sandbox, 'witness-folder');
+    renameSync(turn.geminiDir, witnessFolder);
+    symlinkSync(witnessFolder, turn.geminiDir);
 
     removeSettingsAfterTurn(turn);
 
-    expect(readFileSync(join(otherFolder, 'settings.json'), 'utf8')).toBe('precious');
+    expect(readFileSync(join(witnessFolder, 'settings.json'), 'utf8')).toContain('token-of-the-witness');
+  });
+
+  it('deletes nothing in a .gemini folder that replaced the one of the turn, even when it holds another name of the same file', () => {
+    const turn = prepareGeminiHome(inputFor());
+    const movedFolder = join(sandbox, 'moved-folder');
+    renameSync(turn.geminiDir, movedFolder);
+    mkdirSync(turn.geminiDir);
+    linkSync(join(movedFolder, 'settings.json'), join(turn.geminiDir, 'settings.json'));
+
+    removeSettingsAfterTurn(turn);
+
+    expect(entryExists(join(turn.geminiDir, 'settings.json'))).toBe(true);
   });
 
   it('deletes nothing when the settings file was swapped for a file of someone else', () => {

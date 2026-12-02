@@ -1,5 +1,11 @@
-import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync, type Stats } from 'node:fs';
+import { chmodSync, closeSync, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync, type Stats } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+
+// Assumption: no process of the same account replaces a managed folder or a login source while a turn runs.
+// The checks and the operations resolve a path by name one after the other, so a parent swapped between two of
+// them is not detected; the guarantee against that belongs to the OS boundary the runner puts around a turn.
+// What the module does check: links and hard links present before a write, the identity of the settings file
+// (taken from the descriptor that wrote it) and of the `.gemini` folder before a delete.
 
 const GEMINI_DIR_NAME = '.gemini';
 const SETTINGS_FILE_NAME = 'settings.json';
@@ -32,6 +38,8 @@ export interface FileIdentity {
 
 export interface PreparedGeminiHome {
   geminiDir: string;
+  /** Tells the `.gemini` folder of this turn from a folder that replaced it. */
+  geminiDirIdentity: FileIdentity;
   settingsPath: string;
   /** Tells the settings file of this turn from the one a later turn writes at the same path. */
   settingsIdentity: FileIdentity;
@@ -61,36 +69,59 @@ export function prepareGeminiHome(input: GeminiHomeInput): PreparedGeminiHome {
 
   createOwnerOnlyDirectory(input.sessionHome);
   createOwnerOnlyDirectory(geminiDir);
+  const geminiDirIdentity = identityOfFolderAt(geminiDir);
   const adminPolicyPath = writeOwnerOnlyFile(join(geminiDir, ADMIN_POLICY_FILE_NAME), DENY_SHELL_POLICY);
   linkLoginFiles({ repositoryGeminiDir: join(input.repositoryHome, GEMINI_DIR_NAME), geminiDir });
   assertGeminiDirHoldsOnlyAllowedEntries(geminiDir);
 
   const { settingsPath, settingsIdentity } = writeSettingsHoldingTheToken({ geminiDir, input });
-  return { geminiDir, settingsPath, settingsIdentity, adminPolicyPath };
+  return { geminiDir, geminiDirIdentity, settingsPath, settingsIdentity, adminPolicyPath };
 }
 
-/** Deletes the settings file this turn wrote, the only file that holds the MCP token; a file another turn wrote since stays. */
-export function removeSettingsAfterTurn({ geminiDir, settingsPath, settingsIdentity }: PreparedGeminiHome): void {
-  const geminiDirIsStillARealFolder = lstatOrUndefined(geminiDir)?.isDirectory() === true;
-  if (!geminiDirIsStillARealFolder) return;
+/** Deletes the settings file this turn wrote, the only file that holds the MCP token; a file or folder another turn put there since stays. */
+export function removeSettingsAfterTurn({ geminiDir, geminiDirIdentity, settingsPath, settingsIdentity }: PreparedGeminiHome): void {
+  const geminiDirEntry = lstatOrUndefined(geminiDir);
+  const isTheFolderOfThisTurn = geminiDirEntry?.isDirectory() === true && hasIdentity(geminiDirEntry, geminiDirIdentity);
+  if (!isTheFolderOfThisTurn) return;
 
   const settingsEntry = lstatOrUndefined(settingsPath);
-  const isTheFileOfThisTurn = settingsEntry?.isFile() === true && settingsEntry.dev === settingsIdentity.device && settingsEntry.ino === settingsIdentity.inode;
+  const isTheFileOfThisTurn = settingsEntry?.isFile() === true && hasIdentity(settingsEntry, settingsIdentity);
   if (isTheFileOfThisTurn) rmSync(settingsPath, { force: true });
 }
 
+function hasIdentity(entry: Stats, identity: FileIdentity): boolean {
+  return entry.dev === identity.device && entry.ino === identity.inode;
+}
+
+function identityOfFolderAt(path: string): FileIdentity {
+  const { dev, ino } = lstatSync(path);
+  return { device: dev, inode: ino };
+}
+
 // The token is the last thing written, so a failure before this point leaves no file that holds it; a failure
-// inside removes the file before the error leaves.
+// inside removes the file before the error leaves. The identity comes from the descriptor that wrote the file.
 function writeSettingsHoldingTheToken({ geminiDir, input }: { geminiDir: string; input: GeminiHomeInput }): { settingsPath: string; settingsIdentity: FileIdentity } {
   const settingsPath = join(geminiDir, SETTINGS_FILE_NAME);
+  rmSync(settingsPath, { force: true });
+  const descriptor = openSync(settingsPath, 'wx', OWNER_ONLY_FILE);
   try {
-    writeOwnerOnlyFile(settingsPath, JSON.stringify(settingsFor(input)));
-    const { dev, ino } = statSync(settingsPath);
+    writeFileSync(descriptor, JSON.stringify(settingsFor(input)));
+    const { dev, ino } = fstatSync(descriptor);
     return { settingsPath, settingsIdentity: { device: dev, inode: ino } };
-  } catch (error) {
-    rmSync(settingsPath, { force: true });
-    throw error;
+  } catch (preparationError) {
+    return throwAfterRemovingTheSettingsFile({ settingsPath, preparationError });
+  } finally {
+    closeSync(descriptor);
   }
+}
+
+function throwAfterRemovingTheSettingsFile({ settingsPath, preparationError }: { settingsPath: string; preparationError: unknown }): never {
+  try {
+    rmSync(settingsPath, { force: true });
+  } catch (removalError) {
+    throw new AggregateError([preparationError, removalError], `the Gemini settings file could not be prepared and could not be removed: "${settingsPath}"`);
+  }
+  throw preparationError;
 }
 
 /** Throws on the first entry of the Gemini folder that is not on the closed list; an absent folder holds nothing. */
