@@ -51,6 +51,12 @@ describe('buildGeminiLaunchConfig', () => {
     expect(() => buildGeminiLaunchConfig({ ...firstTurn, model })).toThrow(/invalid model id/);
   });
 
+  it('refuses an admin policy path with a comma, which --admin-policy reads as a separator of several paths', () => {
+    const pathWithAComma = '/home/of/sessions/s1,/home/of/other/policy.toml';
+
+    expect(() => buildGeminiLaunchConfig({ ...firstTurn, adminPolicyPath: pathWithAComma })).toThrow(/comma/);
+  });
+
   it('starts the conversation with --session-id on the first turn', () => {
     const { args } = buildGeminiLaunchConfig(firstTurn);
 

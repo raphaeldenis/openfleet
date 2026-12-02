@@ -22,6 +22,7 @@ export interface GeminiLaunchConfig {
 export function buildGeminiLaunchConfig(turn: GeminiTurn): GeminiLaunchConfig {
   refuseAnyPermissionModeThatCouldWrite(turn.permissionMode);
   refuseAnInvalidModel(turn.model);
+  refuseAnAdminPolicyPathThatHoldsAComma(turn.adminPolicyPath);
 
   const stdinInstructionArgs = ['-p', STDIN_INSTRUCTION];
   const readOnlyArgs = ['-o', 'json', '--approval-mode', 'plan', '--admin-policy', turn.adminPolicyPath];
@@ -35,6 +36,13 @@ function startConversationArgs(conversationId: string): string[] {
   const isUuid = CONVERSATION_ID_PATTERN.test(conversationId);
   if (!isUuid) throw new Error(`refusing to start a Gemini conversation with a conversation id that is not a uuid: "${conversationId}"`);
   return ['--session-id', conversationId];
+}
+
+// `--admin-policy` reads a comma as the separator of several policy paths.
+function refuseAnAdminPolicyPathThatHoldsAComma(adminPolicyPath: string): void {
+  const holdsAComma = adminPolicyPath.includes(',');
+  if (!holdsAComma) return;
+  throw new Error(`refusing an admin policy path that holds a comma: "${adminPolicyPath}"`);
 }
 
 function refuseAnInvalidModel(model: string | undefined): void {
