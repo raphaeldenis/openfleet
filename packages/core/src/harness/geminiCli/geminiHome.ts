@@ -208,7 +208,7 @@ function lstatOrUndefined(path: string): Stats | undefined {
 }
 
 /** Follows the symlinks of the deepest existing ancestor, then appends the part that does not exist yet. */
-function resolveThroughSymlinks(path: string): string {
+export function resolveThroughSymlinks(path: string): string {
   const absolutePath = resolve(path);
   if (existsSync(absolutePath)) return realpathSync(absolutePath);
   const parent = dirname(absolutePath);
@@ -217,7 +217,7 @@ function resolveThroughSymlinks(path: string): string {
   return join(resolveThroughSymlinks(parent), basename(absolutePath));
 }
 
-function isSameOrInside({ path, folder }: { path: string; folder: string }): boolean {
+export function isSameOrInside({ path, folder }: { path: string; folder: string }): boolean {
   const pathFromFolder = relative(folder, path);
   const isSame = pathFromFolder === '';
   const isOutside = pathFromFolder === '..' || pathFromFolder.startsWith(`..${sep}`) || isAbsolute(pathFromFolder);

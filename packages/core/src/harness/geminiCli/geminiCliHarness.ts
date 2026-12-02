@@ -1,10 +1,13 @@
+import { mkdirSync } from 'node:fs';
 import { basename } from 'node:path';
 import type { Harness, HarnessHandle, HarnessLaunch } from '../harness.js';
 import { log } from '../../logger.js';
 import { buildGeminiEnvironment } from './geminiEnvironment.js';
 import { prepareGeminiHome, removeSettingsAfterTurn, repositoryHomeFor, sessionHomeFor, type PreparedGeminiHome } from './geminiHome.js';
 import { createGeminiHookReporter, type GeminiHookReporter } from './geminiHookReporter.js';
-import { buildGeminiLaunchConfig } from './geminiLaunchConfig.js';
+import { buildGeminiLaunchConfig, refuseAnUnsafeGeminiLaunch } from './geminiLaunchConfig.js';
+import { launchDirectoryFor } from './geminiLaunchDirectory.js';
+import { refuseAnAdminPolicyThatDoesNotDenyShell } from './geminiPolicyCheck.js';
 import { runGeminiTurn, type GeminiTurnOutcome, type GeminiTurnRun } from './geminiTurnRunner.js';
 
 const SUBMIT_KEY = '\r';
@@ -21,6 +24,8 @@ export interface GeminiCliHarnessOptions {
   userHome: string;
   googleCloudProject?: string;
   turnTimeoutMs?: number;
+  /** Writes the home of a turn; the default is `prepareGeminiHome`. */
+  prepareHome?: typeof prepareGeminiHome;
 }
 
 /**
@@ -38,6 +43,7 @@ export class GeminiCliHarness implements Harness {
   }
 
   start(launch: HarnessLaunch): HarnessHandle {
+    refuseAnUnsafeGeminiLaunch({ model: launch.model, permissionMode: launch.permissionMode });
     return new GeminiCliHandle({ launch, options: this.options });
   }
 }
@@ -136,14 +142,19 @@ class GeminiCliHandle implements HarnessHandle {
       const repositoryName = sanitizedFolderName(basename(launch.directory));
       const sessionHome = sessionHomeFor({ sessionsRoot: options.sessionsRoot, repositoryName, sessionId: launch.sessionId });
       const repositoryHome = repositoryHomeFor({ sessionsRoot: options.sessionsRoot, repositoryName });
-      const prepared = prepareGeminiHome({ sessionHome, repositoryHome, userHome: options.userHome, repositoryDirectory: launch.directory, mcpUrl: launch.mcpUrl, mcpToken: launch.mcpToken });
+      const launchDirectory = launchDirectoryFor({ sessionHome, repositoryDirectory: launch.directory });
+      const prepareHome = options.prepareHome ?? prepareGeminiHome;
+      const prepared = prepareHome({ sessionHome, repositoryHome, userHome: options.userHome, repositoryDirectory: launch.directory, mcpUrl: launch.mcpUrl, mcpToken: launch.mcpToken });
+      mkdirSync(launchDirectory, { recursive: true, mode: 0o700 });
+      refuseAnAdminPolicyThatDoesNotDenyShell(prepared.adminPolicyPath);
       const config = buildGeminiLaunchConfig({
+        includeDirectories: [launch.directory, ...(launch.readDirectories ?? [])],
         conversationId: launch.cliSessionId ?? launch.sessionId, isFirstTurn, model: launch.model,
         adminPolicyPath: prepared.adminPolicyPath, permissionMode: launch.permissionMode,
       });
       const run = runGeminiTurn({
         binaryPath: options.binaryPath, args: config.args, environment: buildGeminiEnvironment({ sessionHome, googleCloudProject: options.googleCloudProject }),
-        cwd: launch.directory, stdin: body, timeoutMs: options.turnTimeoutMs ?? DEFAULT_TURN_TIMEOUT_MS,
+        cwd: launchDirectory, stdin: body, timeoutMs: options.turnTimeoutMs ?? DEFAULT_TURN_TIMEOUT_MS,
       });
       this.currentRun = run;
       const outcome = await run.outcome;

@@ -134,3 +134,12 @@ export function isProcessAlive(pid: number): boolean {
     return false;
   }
 }
+
+/** The text of every regular file under a folder, to look for a secret a turn left behind. */
+export function textOfEveryFileUnder(root: string): { path: string; text: string }[] {
+  return readdirSync(root, { withFileTypes: true }).flatMap((entry) => {
+    const path = join(root, entry.name);
+    if (entry.isDirectory()) return textOfEveryFileUnder(path);
+    return entry.isFile() ? [{ path, text: readFileSync(path, 'utf8') }] : [];
+  });
+}
