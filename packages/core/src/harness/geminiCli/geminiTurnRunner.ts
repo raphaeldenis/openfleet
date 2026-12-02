@@ -149,17 +149,55 @@ function outcomeOfEndedProcess({ exitCode, signal, stopReason, signalFailure, st
   if (stopReason === 'timed_out') return { kind: 'timed_out', message: 'the gemini turn exceeded its time limit and was stopped' };
   if (stopReason !== undefined) return { kind: stopReason };
 
-  const failureText = `${stderr}\n${stdout}`;
-  const isQuotaError = QUOTA_PATTERN.test(failureText);
-  if (isQuotaError) return { kind: 'quota', message: `the Gemini quota is exhausted: ${firstErrorMessageIn(failureText)}` };
-
   const endedBySignal = signal !== null;
   if (endedBySignal) return { kind: 'failed', message: `the gemini process was ended by ${signal}` };
-  if (exitCode !== 0) return { kind: 'failed', message: `the gemini process exited with code ${exitCode}: ${firstErrorMessageIn(failureText)}` };
+
+  const cliError = cliErrorIn(`${stderr}\n${stdout}`);
+  const failureText = cliError?.message ?? firstErrorMessageIn(`${stderr}\n${stdout}`);
+  const isQuotaError = cliError !== undefined && isQuotaErrorOfTheCli(cliError);
+  if (exitCode !== 0) {
+    if (isQuotaError) return { kind: 'quota', message: `the Gemini quota is exhausted: ${failureText}` };
+    return { kind: 'failed', message: `the gemini process exited with code ${exitCode}: ${failureText}` };
+  }
 
   const answer = parseAnswer(stdout);
-  if (answer === undefined) return { kind: 'unreadable_output', message: 'the gemini output is not the expected JSON answer' };
-  return { kind: 'answered', response: answer };
+  if (answer !== undefined) return { kind: 'answered', response: answer };
+  if (isQuotaError) return { kind: 'quota', message: `the Gemini quota is exhausted: ${failureText}` };
+  return { kind: 'unreadable_output', message: 'the gemini output is not the expected JSON answer' };
+}
+
+interface CliError {
+  code?: unknown;
+  status?: unknown;
+  type?: unknown;
+  message: string;
+}
+
+// Only the `error` object of a JSON document the CLI printed counts: the words of an answer or of plain text prove nothing.
+function cliErrorIn(text: string): CliError | undefined {
+  const documents = text.split('\n').map((line) => line.trim()).filter((line) => line.startsWith('{'));
+  for (const documentText of [text.trim(), ...documents]) {
+    const error = errorObjectOf(documentText);
+    if (error !== undefined) return error;
+  }
+  return undefined;
+}
+
+function errorObjectOf(documentText: string): CliError | undefined {
+  try {
+    const error = (JSON.parse(documentText) as { error?: Record<string, unknown> | null } | null)?.error;
+    if (typeof error !== 'object' || error === null) return undefined;
+    const message = typeof error['message'] === 'string' ? error['message'] : '';
+    return { code: error['code'], status: error['status'], type: error['type'], message: message.replace(/\s+/g, ' ').trim().slice(0, MAX_ERROR_MESSAGE_CHARS) };
+  } catch {
+    return undefined;
+  }
+}
+
+function isQuotaErrorOfTheCli({ code, status, type, message }: CliError): boolean {
+  const isTooManyRequestsCode = code === 429 || code === '429';
+  const namesAQuotaStatus = [status, type].some((field) => typeof field === 'string' && QUOTA_PATTERN.test(field));
+  return isTooManyRequestsCode || namesAQuotaStatus || QUOTA_PATTERN.test(message);
 }
 
 function parseAnswer(stdout: string): string | undefined {
