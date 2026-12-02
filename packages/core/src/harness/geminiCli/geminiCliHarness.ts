@@ -37,8 +37,13 @@ export interface GeminiCliHarnessOptions {
  * - The MCP token is the one of the session (`launch.mcpToken`, renewed by the daemon at each resume). It is written to the
  *   `settings.json` of the session home at the start of every turn and removed on every outcome, but there is no token per turn
  *   and nothing revokes it on the daemon side: a process of the same account can read the file while a turn runs.
- * - The `.env` of the repository and of its parents stay out of reach only because the process starts in a launcher folder
- *   (see `launchDirectoryFor`); the real CLI behaviour is not verified, only the folder the fake binary was started in.
+ * - The `.env` of the repository and of its parents stay out of reach because the process starts in a launcher folder that is
+ *   empty and private, and because a turn is refused when an ancestor of that folder holds `.env` or `.gemini/.env` (see
+ *   `prepareLaunchDirectory`). That the real CLI reads no `.env` of an included directory is not verified: only the folder
+ *   the fake binary was started in is observed.
+ * - A diagnostic of the CLI is external data: its size is cut, but a secret it might quote is not masked.
+ * - After a process that started and failed early (before the CLI stored a conversation), the next turn asks to resume a
+ *   conversation that may not exist; to confirm against the real CLI in the live lot.
  * - Threat assumption of `geminiHome.ts` (no process of the same account replaces a managed folder during a turn) is kept as it is:
  *   the turns of a session run one after the other, and no further check is made at the start of a turn.
  * - Not covered here, left to lot 5 (daemon): one lock that serialises the turns of two handles started for the same session
@@ -77,6 +82,10 @@ class GeminiCliHandle implements HarnessHandle {
   private currentRun: GeminiTurnRun | undefined;
   private turnsStarted = 0;
   private closed = false;
+  /** The turn whose settings file (it holds the MCP token) is still on disk; no turn runs until it is removed. */
+  private unremovedSettings: PreparedGeminiHome | undefined;
+  /** What went wrong while the handle was closing: posted as Notifications before the SessionEnd. */
+  private readonly closingDiagnostics: string[] = [];
 
   constructor(private readonly context: { launch: HarnessLaunch; options: GeminiCliHarnessOptions }) {
     const { launch } = context;
@@ -154,6 +163,8 @@ class GeminiCliHandle implements HarnessHandle {
 
   private async runOneTurn(body: string): Promise<TurnReport> {
     if (this.closed) return 'closed';
+    const refusal = this.refusalWhileTheSettingsFileRemains();
+    if (refusal !== undefined) return refusal;
     const { launch, options } = this.context;
     const isFirstTurn = launch.resuming !== true && this.turnsStarted === 0;
     let prepared: PreparedGeminiHome | undefined;
@@ -180,6 +191,7 @@ class GeminiCliHandle implements HarnessHandle {
       const outcome = await run.outcome;
       const processWasSpawned = outcome.kind !== 'not_started';
       if (processWasSpawned) this.turnsStarted += 1;
+      if (this.closed && outcome.kind === 'failed') this.closingDiagnostics.push(outcome.message);
       report = this.closed ? 'closed' : reportOf(outcome);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -187,14 +199,32 @@ class GeminiCliHandle implements HarnessHandle {
     }
     this.currentRun = undefined;
     const removalFailure = prepared === undefined ? undefined : removeSettingsOf(prepared);
-    const mustReportTheRemovalFailure = removalFailure !== undefined && report !== 'closed';
-    if (!mustReportTheRemovalFailure) return report;
-    const message = `the settings file that holds the MCP token could not be removed: ${removalFailure.message}`;
+    if (removalFailure === undefined) return report;
+    this.unremovedSettings = prepared;
+    const message = settingsNotRemovedMessage(removalFailure);
+    if (report === 'closed') {
+      this.closingDiagnostics.push(message);
+      return report;
+    }
+    return { stopMessage: `${OPENFLEET_NOTICE_PREFIX} ${message}`, notification: message };
+  }
+
+  // The turn after a failed removal runs only if the file can be removed now; otherwise it is refused, named, without a spawn.
+  private refusalWhileTheSettingsFileRemains(): TurnReport | undefined {
+    const remaining = this.unremovedSettings;
+    if (remaining === undefined) return undefined;
+    const removalFailure = removeSettingsOf(remaining);
+    if (removalFailure === undefined) {
+      this.unremovedSettings = undefined;
+      return undefined;
+    }
+    const message = settingsNotRemovedMessage(removalFailure);
     return { stopMessage: `${OPENFLEET_NOTICE_PREFIX} ${message}`, notification: message };
   }
 
   private async finishClosing(exitCode: number): Promise<void> {
     await this.draining;
+    for (const diagnostic of this.closingDiagnostics) await this.report(() => this.reporter.notification(diagnostic));
     await this.report(() => this.reporter.sessionEnd('other'));
     this.exitListeners.forEach((listener) => listener(exitCode, { wasConversationNotFound: false }));
   }
@@ -227,6 +257,10 @@ function removeSettingsOf(prepared: PreparedGeminiHome): Error | undefined {
     log('error', 'gemini settings file could not be removed after a turn', error, { code: 'gemini_settings_not_removed' });
     return error instanceof Error ? error : new Error(String(error));
   }
+}
+
+function settingsNotRemovedMessage(removalFailure: Error): string {
+  return `settings_not_removed: the settings file that holds the MCP token could not be removed: ${removalFailure.message}`;
 }
 
 function sanitizedFolderName(name: string): string {

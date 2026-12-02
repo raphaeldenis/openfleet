@@ -50,6 +50,60 @@ describe('GeminiCliHarness state kept between turns and cleanup failures', () =>
     expect(hookServer.eventNames()).toContain('Notification');
   });
 
+  describe('while the settings file of a previous turn could not be removed', () => {
+    function unremovableOnTheFirstPreparation() {
+      const preparedHomes: ReturnType<typeof prepareGeminiHome>[] = [];
+      const prepareHome: GeminiCliHarnessOptions['prepareHome'] = (input) => {
+        const prepared = prepareGeminiHome(input);
+        preparedHomes.push(prepared);
+        if (preparedHomes.length === 1) chmodSync(prepared.geminiDir, 0o500);
+        return prepared;
+      };
+      return { prepareHome, firstGeminiDir: () => preparedHomes[0]!.geminiDir };
+    }
+
+    it('refuses the next turn with a named error, without spawning', async () => {
+      const { prepareHome } = unremovableOnTheFirstPreparation();
+      const { handle, fakeGemini } = startHarness({ turns: [{ mode: 'success' }], harnessOverrides: { prepareHome } });
+      await sendMessageAndWaitForStops(handle, 'first', 1);
+
+      await sendMessageAndWaitForStops(handle, 'second', 2);
+
+      expect(stopMessages()[1]).toContain('settings_not_removed');
+      expect(fakeGemini.calls()).toHaveLength(1);
+    });
+
+    it('runs the next turn again once the file can be removed', async () => {
+      const { prepareHome, firstGeminiDir } = unremovableOnTheFirstPreparation();
+      const { handle, fakeGemini } = startHarness({ turns: [{ mode: 'success', response: 'back' }], harnessOverrides: { prepareHome } });
+      await sendMessageAndWaitForStops(handle, 'first', 1);
+      chmodSync(firstGeminiDir(), 0o700);
+
+      await sendMessageAndWaitForStops(handle, 'second', 2);
+
+      expect(stopMessages()[1]).toBe('back');
+      expect(fakeGemini.calls()).toHaveLength(2);
+    });
+
+    it('keeps the diagnostic on the kill() path: a Notification precedes the SessionEnd', async () => {
+      const { prepareHome } = unremovableOnTheFirstPreparation();
+      const { handle, fakeGemini } = startHarness({ turns: [{ mode: 'hang' }], harnessOverrides: { prepareHome } });
+      const exits: number[] = [];
+      handle.onExit((code) => exits.push(code));
+      handle.typeMessage('long task');
+      handle.write('\r');
+      await waitFor(() => fakeGemini.calls().length === 1, 'the fake binary to start');
+
+      handle.kill();
+      await waitFor(() => exits.length === 1, 'the exit');
+
+      const notifications = hookServer.hooks.filter((hook) => hook.body['hook_event_name'] === 'Notification');
+      expect(String(notifications[0]?.body['message'])).toContain('could not be removed');
+      expect(hookServer.eventNames().at(-1)).toBe('SessionEnd');
+      expect(hookServer.eventNames().indexOf('Notification')).toBeLessThan(hookServer.eventNames().indexOf('SessionEnd'));
+    });
+  });
+
   it('starts the conversation, not a resume, on the first turn that spawns after a first turn refused before any spawn', async () => {
     let preparations = 0;
     const { handle, fakeGemini } = startHarness({
