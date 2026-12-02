@@ -83,8 +83,9 @@ function signalProcessGroup(processGroupId: number, signal: NodeJS.Signals): voi
   try {
     process.kill(-processGroupId, signal);
   } catch (error) {
-    const isEmptyGroup = (error as NodeJS.ErrnoException).code === 'ESRCH';
-    if (!isEmptyGroup) throw error;
+    // macOS answers EPERM, not ESRCH, when the only members left of the group are processes that already ended.
+    const isGroupWithNothingLeftToSignal = ['ESRCH', 'EPERM'].includes((error as NodeJS.ErrnoException).code ?? '');
+    if (!isGroupWithNothingLeftToSignal) throw error;
   }
 }
 

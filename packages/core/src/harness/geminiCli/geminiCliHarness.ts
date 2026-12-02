@@ -33,6 +33,16 @@ export interface GeminiCliHarnessOptions {
 /**
  * Runs Gemini one short process per message and keeps one handle alive for the whole session: the hooks the daemon
  * expects (SessionStart, UserPromptSubmit, Stop, SessionEnd) are posted by this adapter, and the end of a turn is never an exit.
+ *
+ * Known limits:
+ * - The MCP token is the one of the session (`launch.mcpToken`, renewed by the daemon at each resume). It is written to the
+ *   `settings.json` of the session home at the start of every turn and removed on every outcome, but there is no token per turn
+ *   and nothing revokes it on the daemon side: a process of the same account can read the file while a turn runs.
+ * - The `.env` of the repository and of its parents stay out of reach only because the process starts in a launcher folder
+ *   (see `launchDirectoryFor`); the real CLI behaviour is not verified, only the folder the fake binary was started in.
+ * - Threat assumption of `geminiHome.ts` (no process of the same account replaces a managed folder during a turn) is kept as it is:
+ *   the turns of a session run one after the other, and no further check is made at the start of a turn.
+ * - A quota error, like any other failure, ends the turn with a Notification and a Stop that carry the cause; it is never retried.
  */
 export class GeminiCliHarness implements Harness {
   readonly id = 'gemini-cli' as const;

@@ -3,6 +3,9 @@ import type { HarnessHandle } from '../harness.js';
 import { GeminiCliHarness, type GeminiCliHarnessOptions } from './geminiCliHarness.js';
 import { createFakeGemini, createTestWorkspace, isProcessAlive, launchFor, startHookServer, waitFor, type FakeGemini, type HookServer, type TestWorkspace } from './geminiCli.testkit.js';
 
+// The time limit must outlast the start of the fake binary and of its grandchild on a loaded machine, or no grandchild exists to check.
+const TIME_LIMIT_LONGER_THAN_A_LOADED_START_MS = 3000;
+
 describe('GeminiCliHarness leaves no process behind, grandchildren of the binary included', () => {
   let workspace: TestWorkspace;
   let hookServer: HookServer;
@@ -61,7 +64,7 @@ describe('GeminiCliHarness leaves no process behind, grandchildren of the binary
   });
 
   it('stops the binary and its grandchild when the turn exceeds its time limit', async () => {
-    const { pid, childPid } = await startATurnWithAGrandchild({ turnTimeoutMs: 400 });
+    const { pid, childPid } = await startATurnWithAGrandchild({ turnTimeoutMs: TIME_LIMIT_LONGER_THAN_A_LOADED_START_MS });
 
     await waitFor(() => hookServer.eventNames().includes('Stop'), 'the Stop hook');
 

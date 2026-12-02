@@ -92,7 +92,9 @@ export async function startHookServer(): Promise<HookServer> {
     const chunks: Buffer[] = [];
     request.on('data', (chunk: Buffer) => chunks.push(chunk));
     request.on('end', () => {
-      hooks.push({ path: request.url ?? '', body: JSON.parse(Buffer.concat(chunks).toString('utf8')) as Record<string, unknown> });
+      const body = Buffer.concat(chunks).toString('utf8');
+      const isCompleteJson = body.trim().startsWith('{') && body.trim().endsWith('}');
+      if (isCompleteJson) hooks.push({ path: request.url ?? '', body: JSON.parse(body) as Record<string, unknown> });
       response.writeHead(200, { 'content-type': 'application/json' }).end('{}');
     });
   });
@@ -102,7 +104,7 @@ export async function startHookServer(): Promise<HookServer> {
     url: `http://127.0.0.1:${port}/hooks/hook-token`,
     hooks,
     eventNames: () => hooks.map((hook) => String(hook.body['hook_event_name'])),
-    close: () => new Promise<void>((resolveClosed) => { server.closeAllConnections(); server.close(() => resolveClosed()); }),
+    close: () => new Promise<void>((resolveClosed) => { server.closeIdleConnections(); server.close(() => resolveClosed()); }),
   };
 }
 
