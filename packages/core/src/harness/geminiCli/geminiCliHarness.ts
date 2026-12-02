@@ -138,13 +138,14 @@ class GeminiCliHandle implements HarnessHandle {
     const { launch, options } = this.context;
     const isFirstTurn = launch.resuming !== true && this.turnsStarted === 0;
     this.turnsStarted += 1;
+    let prepared: PreparedGeminiHome | undefined;
     try {
       const repositoryName = sanitizedFolderName(basename(launch.directory));
       const sessionHome = sessionHomeFor({ sessionsRoot: options.sessionsRoot, repositoryName, sessionId: launch.sessionId });
       const repositoryHome = repositoryHomeFor({ sessionsRoot: options.sessionsRoot, repositoryName });
       const launchDirectory = launchDirectoryFor({ sessionHome, repositoryDirectory: launch.directory });
       const prepareHome = options.prepareHome ?? prepareGeminiHome;
-      const prepared = prepareHome({ sessionHome, repositoryHome, userHome: options.userHome, repositoryDirectory: launch.directory, mcpUrl: launch.mcpUrl, mcpToken: launch.mcpToken });
+      prepared = prepareHome({ sessionHome, repositoryHome, userHome: options.userHome, repositoryDirectory: launch.directory, mcpUrl: launch.mcpUrl, mcpToken: launch.mcpToken });
       mkdirSync(launchDirectory, { recursive: true, mode: 0o700 });
       refuseAnAdminPolicyThatDoesNotDenyShell(prepared.adminPolicyPath);
       const config = buildGeminiLaunchConfig({
@@ -158,12 +159,13 @@ class GeminiCliHandle implements HarnessHandle {
       });
       this.currentRun = run;
       const outcome = await run.outcome;
-      this.currentRun = undefined;
-      removeSettingsOf(prepared);
       return this.closed ? 'closed' : reportOf(outcome);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       return { stopMessage: `${OPENFLEET_NOTICE_PREFIX} ${message}`, notification: message };
+    } finally {
+      this.currentRun = undefined;
+      if (prepared !== undefined) removeSettingsOf(prepared);
     }
   }
 

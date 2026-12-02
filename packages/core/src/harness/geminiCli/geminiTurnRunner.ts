@@ -34,28 +34,37 @@ export interface GeminiTurnRun {
  */
 export function runGeminiTurn(input: GeminiTurnInput): GeminiTurnRun {
   let stopReason: 'interrupted' | 'killed' | 'timed_out' | undefined;
-  let child: ChildProcess;
+  let child: ChildProcess | undefined;
   const stdoutChunks = new BoundedText();
   const stderrChunks = new BoundedText();
 
   const outcome = new Promise<GeminiTurnOutcome>((resolveOutcome) => {
-    child = spawn(input.binaryPath, input.args, { cwd: input.cwd, env: input.environment, stdio: ['pipe', 'pipe', 'pipe'], shell: false });
-    child.stdout!.on('data', (chunk: Buffer) => stdoutChunks.add(chunk));
-    child.stderr!.on('data', (chunk: Buffer) => stderrChunks.add(chunk));
-    child.stdin!.on('error', () => undefined);
-    child.stdin!.end(input.stdin);
+    let started: ChildProcess;
+    try {
+      started = spawn(input.binaryPath, input.args, { cwd: input.cwd, env: input.environment, stdio: ['pipe', 'pipe', 'pipe'], shell: false });
+    } catch (error) {
+      resolveOutcome({ kind: 'not_started', message: `the gemini process could not be started: ${(error as Error).message}` });
+      return;
+    }
+    child = started;
+    started.stdout!.on('data', (chunk: Buffer) => stdoutChunks.add(chunk));
+    started.stderr!.on('data', (chunk: Buffer) => stderrChunks.add(chunk));
+    started.stdin!.on('error', () => undefined);
+    started.stdin!.end(input.stdin);
 
     const timeout = setTimeout(() => { stopReason ??= 'timed_out'; terminate('SIGTERM'); }, input.timeoutMs);
-    child.on('error', (error) => { clearTimeout(timeout); resolveOutcome({ kind: 'not_started', message: `the gemini process could not be started: ${error.message}` }); });
-    child.on('close', (exitCode, signal) => {
+    started.on('error', (error) => { clearTimeout(timeout); resolveOutcome({ kind: 'not_started', message: `the gemini process could not be started: ${error.message}` }); });
+    started.on('close', (exitCode, signal) => {
       clearTimeout(timeout);
       resolveOutcome(outcomeOfEndedProcess({ exitCode, signal, stopReason, stdout: stdoutChunks.text(), stderr: stderrChunks.text() }));
     });
   });
 
   function terminate(signal: NodeJS.Signals): void {
-    child.kill(signal);
-    if (signal !== 'SIGKILL') setTimeout(() => child.kill('SIGKILL'), GRACE_BEFORE_SIGKILL_MS).unref();
+    const processToStop = child;
+    if (processToStop === undefined) return;
+    processToStop.kill(signal);
+    if (signal !== 'SIGKILL') setTimeout(() => processToStop.kill('SIGKILL'), GRACE_BEFORE_SIGKILL_MS).unref();
   }
 
   return {
