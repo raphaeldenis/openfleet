@@ -275,7 +275,7 @@ describe('Trigger editor: the owner', () => {
   });
 
   it('lists the managers again when the human asks to retry', async () => {
-    const listSessions = vi.fn().mockRejectedValueOnce(new ApiError(500, 'boom')).mockResolvedValue(sessions);
+    const listSessions = vi.fn().mockRejectedValueOnce(new ApiError(500, 'boom')).mockRejectedValueOnce(new ApiError(500, 'boom')).mockResolvedValue(sessions);
     await renderTriggers({ api: { listSessions } });
     await choose(FIRST);
     await openEditor();

@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, ElementRef, Injector, afterNextRend
 import type { TriggerFireView } from '@openfleet/shared';
 import { withConditionAdded, withConditionChanged, withConditionRemoved, type ConditionChange } from './conditions-draft';
 import { playbookChoicesOf, type PlaybookChoice } from './playbook-choices';
-import { acceptedOwnerOf, ownerChoicesOf, type OwnerChoice } from './owner-choices';
+import { acceptedOwnerOf, projectTargetsOf, type OwnerChoice, type ProjectTargets } from './owner-choices';
 import { TriggerEditorComponent } from './trigger-editor.component';
 import type { RunDraft } from './run-draft';
 import type { WhenDraft } from './when-draft';
@@ -12,7 +12,7 @@ import { OperatorNonceMinter } from '../core/operator-nonce-minter';
 import type { TriggerView } from '../core/playbook-trigger-views';
 import { BannerComponent } from '../design/banner.component';
 import { approvalReviewOf, previewOf } from './approval-review';
-import { LOADING, failedLoadOf, loadedValueOf, type Load } from './load-state';
+import { LOADING, failedLoadOf, loadedValueOf, mapLoad, type Load } from './load-state';
 import { FIRE_REASON_LABELS, LEDGER_STATE_LABELS, conditionText, runText, whenText } from './rule-text';
 import { changesOf, draftOf, problemOfDraft, type TriggerEditDraft } from './trigger-edit-draft';
 
@@ -129,7 +129,7 @@ const reviewedRuleHasMoved = () => new ApiError(409, 'the reviewed rule changed 
 
           @if (draft(); as editing) {
             <of-trigger-editor
-              [draft]="editing" [problem]="draftProblem()" [managers]="managers()" [playbooks]="playbooks()" [isWriting]="isWriting()"
+              [draft]="editing" [problem]="draftProblem()" [managers]="managers()" [sessions]="sessionChoices()" [playbooks]="playbooks()" [isWriting]="isWriting()"
               (draftChange)="editDraft($event)" (whenChange)="editWhen($event)" (runChange)="editRun($event)"
               (conditionAdded)="addCondition()" (conditionRemoved)="removeCondition($event)" (conditionChange)="changeCondition($event)" (ownerChosen)="chooseOwner($event)" (managersRetried)="loadManagers()" (playbooksRetried)="loadPlaybooks()"
               (submitted)="submitEdit($event, trigger)" (cancelled)="cancelEdit()"
@@ -236,7 +236,9 @@ export class TriggersPanelComponent {
   protected readonly selectedId = signal<string | undefined>(undefined);
   protected readonly fires = signal<Load<TriggerFireView[]>>(LOADING);
   protected readonly draft = signal<TriggerEditDraft | undefined>(undefined);
-  protected readonly managers = signal<Load<OwnerChoice[]>>(LOADING);
+  private readonly projectTargets = signal<Load<ProjectTargets>>(LOADING);
+  protected readonly managers = computed<Load<OwnerChoice[]>>(() => mapLoad(this.projectTargets(), (targets) => targets.managers));
+  protected readonly sessionChoices = computed<Load<OwnerChoice[]>>(() => mapLoad(this.projectTargets(), (targets) => targets.sessions));
   protected readonly playbooks = signal<Load<PlaybookChoice[]>>(LOADING);
   private readonly savedTriggerId = signal<string | undefined>(undefined);
   protected readonly writeFailure = signal<WriteFailure | undefined>(undefined);
@@ -265,7 +267,7 @@ export class TriggersPanelComponent {
   });
   private readonly review = computed(() => {
     const trigger = this.selected();
-    return trigger === undefined ? { fields: [], unreadable: [] } : approvalReviewOf(trigger);
+    return trigger === undefined ? { fields: [], unreadable: [] } : approvalReviewOf(trigger, loadedValueOf(this.projectTargets())?.nameById);
   });
   protected readonly reviewRows = computed(() => {
     const readInFull = this.readInFullFieldIds();
@@ -331,6 +333,7 @@ export class TriggersPanelComponent {
     this.selectedId.set(triggerId);
     this.forgetWriteState();
     this.fires.set(LOADING);
+    void this.loadManagers();
     try {
       const fires = await this.api.listTriggerFires(triggerId);
       if (request === this.latestFiresRequest) this.fires.set({ status: 'loaded', value: fires });
@@ -355,12 +358,12 @@ export class TriggersPanelComponent {
 
   protected async loadManagers(): Promise<void> {
     const request = ++this.latestManagersRequest;
-    this.managers.set(LOADING);
+    this.projectTargets.set(LOADING);
     try {
       const sessions = await this.api.listSessions();
-      if (request === this.latestManagersRequest) this.managers.set({ status: 'loaded', value: ownerChoicesOf({ sessions, projectId: this.projectId() }) });
+      if (request === this.latestManagersRequest) this.projectTargets.set({ status: 'loaded', value: projectTargetsOf({ sessions, projectId: this.projectId() }) });
     } catch (error) {
-      if (request === this.latestManagersRequest) this.managers.set(failedLoadOf(error));
+      if (request === this.latestManagersRequest) this.projectTargets.set(failedLoadOf(error));
     }
   }
 

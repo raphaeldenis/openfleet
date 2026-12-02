@@ -19,7 +19,7 @@ export const trigger = (overrides: Partial<TriggerView> = {}): TriggerView => ({
 export const armed = (overrides: Partial<TriggerView> = {}) => trigger({ armedAt: '2026-11-05T12:00:00Z', approvedRev: 2, approvedGraphDigest: 'digest-2', ...overrides });
 
 /** A session as the daemon lists it; only what the owner choice reads is set. */
-export const sessionOf = ({ id, name, role, projectId = 'p1' }: { id: string; name: string; role?: string; projectId?: string }) => ({ id, name, role, projectId }) as Session;
+export const sessionOf = ({ id, name, role, projectId = 'p1', state }: { id: string; name: string; role?: string; projectId?: string; state?: string }) => ({ id, name, role, projectId, state }) as Session;
 export const managerOf = (id: string, name: string, projectId = 'p1') => sessionOf({ id, name, role: MANAGER_ROLE, projectId });
 
 export type FakeApi = Partial<Record<keyof FleetApiService, ReturnType<typeof vi.fn>>>;
