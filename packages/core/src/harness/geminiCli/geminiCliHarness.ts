@@ -97,9 +97,12 @@ class GeminiCliHandle implements HarnessHandle {
   resize(): void {}
 
   kill(options?: { force?: boolean }): void {
-    if (this.closed) return;
-    this.closed = true;
     const force = options?.force === true;
+    if (this.closed) {
+      if (force) this.currentRun?.kill({ force });
+      return;
+    }
+    this.closed = true;
     this.pendingBodies.length = 0;
     this.composer = '';
     this.currentRun?.kill({ force });

@@ -10,7 +10,7 @@ const POLL_INTERVAL_MS = 10;
 const DEFAULT_WAIT_MS = 8000;
 
 export interface FakeGeminiTurn {
-  mode: 'success' | 'slow' | 'quota' | 'garbage' | 'crash' | 'child' | 'hang' | 'hang-ignoring-sigint';
+  mode: 'success' | 'slow' | 'quota' | 'garbage' | 'crash' | 'child' | 'hang' | 'hang-ignoring-sigint' | 'hang-ignoring-signals';
   response?: string;
   delayMs?: number;
 }

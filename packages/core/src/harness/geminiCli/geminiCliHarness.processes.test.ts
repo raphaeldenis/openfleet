@@ -63,6 +63,26 @@ describe('GeminiCliHarness leaves no process behind, grandchildren of the binary
     expect([isProcessAlive(pid), isProcessAlive(childPid)]).toEqual([false, false]);
   });
 
+  it('honors kill({ force: true }) requested after a soft kill() on a binary that ignores SIGINT and SIGTERM', async () => {
+    const fakeGemini = createFakeGemini({ root: workspace.root, turns: [{ mode: 'hang-ignoring-signals' }] });
+    fakeGeminis.push(fakeGemini);
+    const harness = new GeminiCliHarness({ binaryPath: fakeGemini.binaryPath, sessionsRoot: workspace.sessionsRoot, userHome: workspace.userHome, systemPoliciesDirectory: workspace.absentSystemPoliciesDirectory });
+    const handle = harness.start(launchFor({ workspace, hookUrl: hookServer.url }));
+    handles.push(handle);
+    const exits: number[] = [];
+    handle.onExit((code) => exits.push(code));
+    handle.typeMessage('long task');
+    handle.write('\r');
+    await waitFor(() => fakeGemini.calls().length === 1, 'the fake binary to start');
+
+    handle.kill();
+    handle.kill({ force: true });
+
+    const SHORTER_THAN_THE_SOFT_GRACE_MS = 1500;
+    await waitFor(() => exits.length === 1, 'the exit', SHORTER_THAN_THE_SOFT_GRACE_MS);
+    expect(isProcessAlive(fakeGemini.calls()[0]!.pid)).toBe(false);
+  });
+
   it('stops the binary and its grandchild when the turn exceeds its time limit', async () => {
     const { pid, childPid } = await startATurnWithAGrandchild({ turnTimeoutMs: TIME_LIMIT_LONGER_THAN_A_LOADED_START_MS });
 

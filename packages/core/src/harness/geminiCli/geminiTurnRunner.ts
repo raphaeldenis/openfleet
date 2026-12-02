@@ -1,4 +1,4 @@
-import { spawn, type ChildProcess } from 'node:child_process';
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 
 const QUOTA_PATTERN = /quota|RESOURCE_EXHAUSTED|rate.?limit|\b429\b/i;
 const MAX_CAPTURED_CHARS = 8 * 1024 * 1024;
@@ -20,6 +20,10 @@ export interface GeminiTurnInput {
   /** The message body: it reaches the child on standard input only. */
   stdin: string;
   timeoutMs: number;
+  /** How long a soft stop may last before the single SIGKILL escalation; defaults to 3 seconds. */
+  graceBeforeSigkillMs?: number;
+  /** Delivers a signal to the process group led by the given id; defaults to `process.kill(-id, signal)`. Replaceable to inject a delivery failure. */
+  signalProcessGroup?: (processGroupId: number, signal: NodeJS.Signals) => void;
 }
 
 export interface GeminiTurnRun {
@@ -28,14 +32,20 @@ export interface GeminiTurnRun {
   kill(options: { force: boolean }): void;
 }
 
+const signalTheWholeGroup = (processGroupId: number, signal: NodeJS.Signals): void => { process.kill(-processGroupId, signal); };
+
 /**
  * Spawns one Gemini turn without a shell (the argv array goes to the process as it is), writes the message to stdin,
  * reads the JSON of standard output and classifies how the turn ended. A turn is never retried, a quota error included.
+ * Every failure, a signal that cannot be delivered included, ends in the outcome: nothing is thrown outside the promise.
  */
 export function runGeminiTurn(input: GeminiTurnInput): GeminiTurnRun {
+  const sendSignal = input.signalProcessGroup ?? signalTheWholeGroup;
+  const graceBeforeSigkillMs = input.graceBeforeSigkillMs ?? GRACE_BEFORE_SIGKILL_MS;
   let stopReason: 'interrupted' | 'killed' | 'timed_out' | undefined;
   let child: ChildProcess | undefined;
-  let graceTimer: NodeJS.Timeout | undefined;
+  let escalationTimer: NodeJS.Timeout | undefined;
+  let signalFailure: NodeJS.ErrnoException | undefined;
   const stdoutChunks = new BoundedText();
   const stderrChunks = new BoundedText();
 
@@ -57,17 +67,31 @@ export function runGeminiTurn(input: GeminiTurnInput): GeminiTurnRun {
     started.on('error', (error) => { clearTimeout(timeout); resolveOutcome({ kind: 'not_started', message: `the gemini process could not be started: ${error.message}` }); });
     started.on('close', (exitCode, signal) => {
       clearTimeout(timeout);
-      clearTimeout(graceTimer);
-      signalProcessGroup(started.pid!, 'SIGKILL');
-      resolveOutcome(outcomeOfEndedProcess({ exitCode, signal, stopReason, stdout: stdoutChunks.text(), stderr: stderrChunks.text() }));
+      clearTimeout(escalationTimer);
+      signalGroup('SIGKILL');
+      resolveOutcome(outcomeOfEndedProcess({ exitCode, signal, stopReason, signalFailure, stdout: stdoutChunks.text(), stderr: stderrChunks.text() }));
     });
   });
 
-  function terminate(signal: NodeJS.Signals): void {
+  // A process that never started has no group: `close` follows `error` for it, and must signal nothing.
+  function signalGroup(signal: NodeJS.Signals): void {
     const processGroupId = child?.pid;
-    if (processGroupId === undefined) return;
-    signalProcessGroup(processGroupId, signal);
-    if (signal !== 'SIGKILL') graceTimer = setTimeout(() => signalProcessGroup(processGroupId, 'SIGKILL'), GRACE_BEFORE_SIGKILL_MS).unref();
+    if (!isRealProcessId(processGroupId)) return;
+    try {
+      sendSignal(processGroupId, signal);
+    } catch (error) {
+      if (hasNothingLeftToSignal(error as NodeJS.ErrnoException, processGroupId)) return;
+      signalFailure ??= error as NodeJS.ErrnoException;
+      stopTheLeaderDirectly(processGroupId);
+    }
+  }
+
+  // One escalation per turn, however many soft stops were requested; `close` cancels it.
+  function terminate(signal: NodeJS.Signals): void {
+    signalGroup(signal);
+    const isSoftStop = signal !== 'SIGKILL';
+    const isEscalationArmed = escalationTimer !== undefined;
+    if (isSoftStop && !isEscalationArmed) escalationTimer = setTimeout(() => signalGroup('SIGKILL'), graceBeforeSigkillMs).unref();
   }
 
   return {
@@ -77,15 +101,36 @@ export function runGeminiTurn(input: GeminiTurnInput): GeminiTurnRun {
   };
 }
 
-// The child leads its own process group (`detached`), so one signal to the negative pid reaches its descendants too;
-// the group of a turn that ended may still hold a child the binary left running, and is killed with the same call.
-function signalProcessGroup(processGroupId: number, signal: NodeJS.Signals): void {
+function isRealProcessId(processId: number | undefined): processId is number {
+  return Number.isInteger(processId) && processId! > 0;
+}
+
+// ESRCH: the group does not exist. EPERM: macOS answers it for a group whose members all ended, so it is
+// ignored only when the process table shows no live member left in the group.
+function hasNothingLeftToSignal(error: NodeJS.ErrnoException, processGroupId: number): boolean {
+  if (error.code === 'ESRCH') return true;
+  return error.code === 'EPERM' && isProcessGroupEmpty(processGroupId);
+}
+
+function isProcessGroupEmpty(processGroupId: number): boolean {
   try {
-    process.kill(-processGroupId, signal);
-  } catch (error) {
-    // macOS answers EPERM, not ESRCH, when the only members left of the group are processes that already ended.
-    const isGroupWithNothingLeftToSignal = ['ESRCH', 'EPERM'].includes((error as NodeJS.ErrnoException).code ?? '');
-    if (!isGroupWithNothingLeftToSignal) throw error;
+    const processTable = execFileSync('ps', ['-A', '-o', 'pgid=,stat='], { encoding: 'utf8' });
+    const hasALiveMember = processTable.split('\n').some((line) => {
+      const [groupId, state] = line.trim().split(/\s+/);
+      return Number(groupId) === processGroupId && !state?.startsWith('Z');
+    });
+    return !hasALiveMember;
+  } catch {
+    return false;
+  }
+}
+
+// Last resort when the group cannot be signalled: the leader is stopped on its own so the turn still ends.
+function stopTheLeaderDirectly(leaderId: number): void {
+  try {
+    process.kill(leaderId, 'SIGKILL');
+  } catch {
+    // The leader is already gone; the failure stays in the outcome.
   }
 }
 
@@ -99,7 +144,8 @@ class BoundedText {
   }
 }
 
-function outcomeOfEndedProcess({ exitCode, signal, stopReason, stdout, stderr }: { exitCode: number | null; signal: NodeJS.Signals | null; stopReason: 'interrupted' | 'killed' | 'timed_out' | undefined; stdout: string; stderr: string }): GeminiTurnOutcome {
+function outcomeOfEndedProcess({ exitCode, signal, stopReason, signalFailure, stdout, stderr }: { exitCode: number | null; signal: NodeJS.Signals | null; stopReason: 'interrupted' | 'killed' | 'timed_out' | undefined; signalFailure: NodeJS.ErrnoException | undefined; stdout: string; stderr: string }): GeminiTurnOutcome {
+  if (signalFailure !== undefined) return { kind: 'failed', message: `the gemini process group could not be signalled (${signalFailure.code ?? signalFailure.message})` };
   if (stopReason === 'timed_out') return { kind: 'timed_out', message: 'the gemini turn exceeded its time limit and was stopped' };
   if (stopReason !== undefined) return { kind: stopReason };
 

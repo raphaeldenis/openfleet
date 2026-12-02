@@ -74,7 +74,7 @@ switch (turn.mode) {
     finish(0);
     break;
   case 'quota':
-    process.stderr.write(JSON.stringify({ error: { code: 429, message: 'RESOURCE_EXHAUSTED: quota exceeded for this user' } }));
+    process.stderr.write(JSON.stringify({ error: { code: 429, status: 'RESOURCE_EXHAUSTED', message: turn.response ?? 'Too many requests for this user' } }));
     finish(1);
     break;
   case 'garbage':
@@ -82,7 +82,7 @@ switch (turn.mode) {
     finish(0);
     break;
   case 'crash':
-    process.stderr.write('fake gemini crashed');
+    process.stderr.write(turn.response ?? 'fake gemini crashed');
     finish(1);
     break;
   case 'child': {
@@ -94,6 +94,11 @@ switch (turn.mode) {
   }
   case 'hang-ignoring-sigint':
     process.on('SIGINT', () => undefined);
+    await hangForever();
+    break;
+  case 'hang-ignoring-signals':
+    process.on('SIGINT', () => undefined);
+    process.on('SIGTERM', () => undefined);
     await hangForever();
     break;
   default:
