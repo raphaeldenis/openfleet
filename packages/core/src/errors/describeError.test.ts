@@ -150,9 +150,11 @@ describe('describeError: every Error subclass of core is mapped or internal on p
   // Refusal is thrown and caught inside the view query checker (viewConfigJql.ts), which answers with a typed result: it never leaves that module.
   // NaturalKeyMismatchError and ReadBudgetExceededError are caught by playbookStoreCells.ts, which answers the step codes store_natural_key_mismatch
   // and store_read_too_large; only the playbook runner reads or writes a store through them, so no REST route or MCP tool throws them.
+  // SettingsFileNotRemovedError is thrown by the Gemini home preparation and caught by the Gemini handle (geminiCliHarness.ts), which reports it
+  // as a Notification and a Stop of the turn: it never reaches a REST route or an MCP tool.
   const INTERNAL_ON_PURPOSE = [
     'Refusal', 'ConfigFileError', 'DatabaseOpenError', 'PortInUseError', 'DataStoreWriteError', 'BackupFailedError', 'MigrationFailedError', 'SchemaNewerThanCodeError', 'ScapeImportError', 'KernelError',
-    'NaturalKeyMismatchError', 'ReadBudgetExceededError',
+    'NaturalKeyMismatchError', 'ReadBudgetExceededError', 'SettingsFileNotRemovedError',
   ];
 
   const declaredErrorClasses = (): string[] =>
