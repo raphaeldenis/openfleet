@@ -11,6 +11,7 @@ const GEMINI_DIR_NAME = '.gemini';
 const SETTINGS_FILE_NAME = 'settings.json';
 const ADMIN_POLICY_FILE_NAME = 'openfleet-deny-shell.toml';
 const CONVERSATIONS_DIR_NAME = 'tmp';
+const LAUNCH_DIR_NAME = 'workspace';
 const LOGIN_FILE_NAMES = ['oauth_creds.json', 'google_accounts.json', 'installation_id', 'projects.json', 'state.json', 'trustedFolders.json'];
 const ALLOWED_GEMINI_DIR_ENTRIES: ReadonlySet<string> = new Set([SETTINGS_FILE_NAME, ADMIN_POLICY_FILE_NAME, CONVERSATIONS_DIR_NAME, ...LOGIN_FILE_NAMES]);
 
@@ -34,6 +35,20 @@ export interface GeminiHomeInput {
 export interface FileIdentity {
   device: number;
   inode: number;
+}
+
+/** What `removeSettingsAfterTurn` needs to find the settings file of a turn again. */
+export type SettingsFileToRemove = Pick<PreparedGeminiHome, 'geminiDir' | 'geminiDirIdentity' | 'settingsPath' | 'settingsIdentity'>;
+
+/** Thrown when a preparation failed after the token was written and the file could not be removed: it names the file that stays. */
+export class SettingsFileNotRemovedError extends AggregateError {
+  constructor({ errors, settingsPath, remaining }: { errors: unknown[]; settingsPath: string; remaining: SettingsFileToRemove }) {
+    super(errors, `the Gemini settings file could not be prepared cleanly and stays on disk: "${settingsPath}"`);
+    this.remaining = remaining;
+  }
+
+  /** The file left on disk, for a later removal. */
+  readonly remaining: SettingsFileToRemove;
 }
 
 export interface PreparedGeminiHome {
@@ -74,12 +89,12 @@ export function prepareGeminiHome(input: GeminiHomeInput): PreparedGeminiHome {
   linkLoginFiles({ repositoryGeminiDir: join(input.repositoryHome, GEMINI_DIR_NAME), geminiDir });
   assertGeminiDirHoldsOnlyAllowedEntries(geminiDir);
 
-  const { settingsPath, settingsIdentity } = writeSettingsHoldingTheToken({ geminiDir, input });
+  const { settingsPath, settingsIdentity } = writeSettingsHoldingTheToken({ geminiDir, geminiDirIdentity, input });
   return { geminiDir, geminiDirIdentity, settingsPath, settingsIdentity, adminPolicyPath };
 }
 
 /** Deletes the settings file this turn wrote, the only file that holds the MCP token; a file or folder another turn put there since stays. */
-export function removeSettingsAfterTurn({ geminiDir, geminiDirIdentity, settingsPath, settingsIdentity }: PreparedGeminiHome): void {
+export function removeSettingsAfterTurn({ geminiDir, geminiDirIdentity, settingsPath, settingsIdentity }: SettingsFileToRemove): void {
   const geminiDirEntry = lstatOrUndefined(geminiDir);
   const isTheFolderOfThisTurn = geminiDirEntry?.isDirectory() === true && hasIdentity(geminiDirEntry, geminiDirIdentity);
   if (!isTheFolderOfThisTurn) return;
@@ -99,29 +114,45 @@ function identityOfFolderAt(path: string): FileIdentity {
 }
 
 // The token is the last thing written, so a failure before this point leaves no file that holds it; a failure
-// inside removes the file before the error leaves. The identity comes from the descriptor that wrote the file.
-function writeSettingsHoldingTheToken({ geminiDir, input }: { geminiDir: string; input: GeminiHomeInput }): { settingsPath: string; settingsIdentity: FileIdentity } {
+// inside removes the file before the error leaves, or names the file that stays. The identity comes from the descriptor
+// and is taken before the token is written, so a file that holds the token is always one the caller can find again.
+function writeSettingsHoldingTheToken({ geminiDir, geminiDirIdentity, input }: { geminiDir: string; geminiDirIdentity: FileIdentity; input: GeminiHomeInput }): { settingsPath: string; settingsIdentity: FileIdentity } {
   const settingsPath = join(geminiDir, SETTINGS_FILE_NAME);
   rmSync(settingsPath, { force: true });
   const descriptor = openSync(settingsPath, 'wx', OWNER_ONLY_FILE);
+  const preparationErrors: unknown[] = [];
+  let settingsIdentity: FileIdentity | undefined;
   try {
-    writeFileSync(descriptor, JSON.stringify(settingsFor(input)));
     const { dev, ino } = fstatSync(descriptor);
-    return { settingsPath, settingsIdentity: { device: dev, inode: ino } };
-  } catch (preparationError) {
-    return throwAfterRemovingTheSettingsFile({ settingsPath, preparationError });
-  } finally {
-    closeSync(descriptor);
+    settingsIdentity = { device: dev, inode: ino };
+    writeFileSync(descriptor, JSON.stringify(settingsFor(input)));
+  } catch (writeError) {
+    preparationErrors.push(writeError);
   }
+  try {
+    closeSync(descriptor);
+  } catch (closeError) {
+    preparationErrors.push(closeError);
+  }
+  const hasNoPreparationError = preparationErrors.length === 0;
+  if (hasNoPreparationError && settingsIdentity !== undefined) return { settingsPath, settingsIdentity };
+  const remaining = settingsIdentity === undefined ? undefined : { geminiDir, geminiDirIdentity, settingsPath, settingsIdentity };
+  return throwAfterRemovingTheSettingsFile({ settingsPath, preparationErrors, remaining });
 }
 
-function throwAfterRemovingTheSettingsFile({ settingsPath, preparationError }: { settingsPath: string; preparationError: unknown }): never {
+// The write, the close and the removal each report their own error: one error leaves as it is, several leave together.
+// A file that could not be removed leaves as a SettingsFileNotRemovedError; with no identity (the descriptor was never read) no token was written.
+function throwAfterRemovingTheSettingsFile({ settingsPath, preparationErrors, remaining }: { settingsPath: string; preparationErrors: unknown[]; remaining: SettingsFileToRemove | undefined }): never {
+  const errors = [...preparationErrors];
   try {
     rmSync(settingsPath, { force: true });
   } catch (removalError) {
-    throw new AggregateError([preparationError, removalError], `the Gemini settings file could not be prepared and could not be removed: "${settingsPath}"`);
+    errors.push(removalError);
+    if (remaining !== undefined) throw new SettingsFileNotRemovedError({ errors, settingsPath, remaining });
   }
-  throw preparationError;
+  const hasASingleError = errors.length === 1;
+  if (hasASingleError) throw errors[0];
+  throw new AggregateError(errors, `the Gemini settings file could not be prepared cleanly: "${settingsPath}"`);
 }
 
 /** Throws on the first entry of the Gemini folder that is not on the closed list; an absent folder holds nothing. */
@@ -187,7 +218,7 @@ function refuseARepositoryHomeThatIsUnsafe({ repositoryHome, userHome, repositor
 
 function refuseSymbolicLinksOnManagedPaths(sessionHome: string): void {
   const geminiDir = join(sessionHome, GEMINI_DIR_NAME);
-  const managedPaths = [sessionHome, geminiDir, join(geminiDir, CONVERSATIONS_DIR_NAME), join(geminiDir, SETTINGS_FILE_NAME), join(geminiDir, ADMIN_POLICY_FILE_NAME)];
+  const managedPaths = [sessionHome, join(sessionHome, LAUNCH_DIR_NAME), geminiDir, join(geminiDir, CONVERSATIONS_DIR_NAME), join(geminiDir, SETTINGS_FILE_NAME), join(geminiDir, ADMIN_POLICY_FILE_NAME)];
   managedPaths.forEach(refuseASymbolicLinkAt);
 }
 
@@ -208,7 +239,7 @@ function lstatOrUndefined(path: string): Stats | undefined {
 }
 
 /** Follows the symlinks of the deepest existing ancestor, then appends the part that does not exist yet. */
-function resolveThroughSymlinks(path: string): string {
+export function resolveThroughSymlinks(path: string): string {
   const absolutePath = resolve(path);
   if (existsSync(absolutePath)) return realpathSync(absolutePath);
   const parent = dirname(absolutePath);
@@ -217,7 +248,7 @@ function resolveThroughSymlinks(path: string): string {
   return join(resolveThroughSymlinks(parent), basename(absolutePath));
 }
 
-function isSameOrInside({ path, folder }: { path: string; folder: string }): boolean {
+export function isSameOrInside({ path, folder }: { path: string; folder: string }): boolean {
   const pathFromFolder = relative(folder, path);
   const isSame = pathFromFolder === '';
   const isOutside = pathFromFolder === '..' || pathFromFolder.startsWith(`..${sep}`) || isAbsolute(pathFromFolder);

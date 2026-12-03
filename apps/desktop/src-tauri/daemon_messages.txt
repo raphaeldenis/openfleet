@@ -37,3 +37,4 @@ integration_poll_pass_failed an integration polling pass failed; the next pass r
 integration_poll_credential_unreadable the credential of an integration could not be read for polling
 integration_poll_stopped polling of an integration connection stopped after its credential was refused
 trigger_pending_fire_not_settled the outcome of a pending trigger fire could not be written to the ledger
+gemini_settings_not_removed gemini settings file could not be removed after a turn
