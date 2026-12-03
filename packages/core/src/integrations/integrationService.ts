@@ -18,7 +18,7 @@ export const MAX_CONCURRENT_REFRESHES = 4;
 export interface IntegrationServiceDeps {
   db: DatabaseSync;
   repository: IntegrationRepository;
-  secretRefs: Pick<SecretRefRepository, 'declare' | 'find'>;
+  secretRefs: Pick<SecretRefRepository, 'declare' | 'find' | 'markMissing'>;
   credentials: Pick<SecretService, 'resolve'>;
   providers: IntegrationProviderRegistry;
   probe: IntegrationProbe;
@@ -151,7 +151,7 @@ export class IntegrationService {
 
     this.connectionsBeingRefreshed.add(connection.id);
     try {
-      const credential = await this.deps.credentials.resolve(tokenScopeOf(connection.id), INTEGRATION_TOKEN_SECRET_NAME);
+      const credential = await this.credentialOrMarkMissing(connection.id);
       const host = connection.allowedHosts[0]!;
       const status = await this.deps.probe({
         scheme: provider.scheme, host, ...(provider.port !== undefined && { port: provider.port }), path: provider.healthPath,
@@ -165,6 +165,18 @@ export class IntegrationService {
       this.connectionsBeingRefreshed.delete(connection.id);
     }
     return this.integrationViewOf(profile, connection);
+  }
+
+  /** Reads the token from this device; when the keychain holds no value, the connection shows as missing here and the refusal is rethrown. */
+  private async credentialOrMarkMissing(connectionId: string): Promise<string> {
+    const scope = tokenScopeOf(connectionId);
+    try {
+      return await this.deps.credentials.resolve(scope, INTEGRATION_TOKEN_SECRET_NAME);
+    } catch (error) {
+      const isMissingOnThisDevice = error instanceof OpenFleetError && error.code === 'secret_not_connected_on_this_device';
+      if (isMissingOnThisDevice) this.deps.secretRefs.markMissing(scope, INTEGRATION_TOKEN_SECRET_NAME);
+      throw error;
+    }
   }
 
   private refuseUnlessRefreshIsAllowed(connectionId: string): void {

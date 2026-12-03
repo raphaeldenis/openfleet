@@ -225,6 +225,18 @@ describe('the integration tools of a manager', () => {
     expect(provider.seen).toEqual([]);
   });
 
+  it('report a token whose value is absent from this device keychain as not connected, though the database still says stored', async () => {
+    const { connection, integration } = await connectedIntegration();
+    await store.clear({ kind: 'connection', id: connection.id }, TOKEN_SECRET);
+
+    const refresh = await tool(lead, 'refresh_integration', { integration: integration.id });
+    const health = await tool(lead, 'get_integration_health', { integration: integration.id });
+
+    expect(refresh.text).toMatch(/^error secret_not_connected_on_this_device:/);
+    expect(health.json).toMatchObject({ credential: 'missing', health: 'unknown' });
+    expect(provider.seen).toEqual([]);
+  });
+
   it('are hidden from a reviewer and absent from the fixed tool set of an arbiter', async () => {
     const reviewer = await fixture.connect((await fixture.createSession('Reviewer', { role: 'reviewer' })).id);
 
