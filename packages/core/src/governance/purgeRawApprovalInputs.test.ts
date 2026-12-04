@@ -33,7 +33,7 @@ describe('purging the raw tool inputs already stored', () => {
 
     const report = purgeRawApprovalInputs(db, { apply: false });
 
-    expect(report).toEqual({ scanned: 3, affected: 2, unreadable: 0, rewritten: 0 });
+    expect(report).toEqual({ scanned: 3, affected: 2, unreadable: 0, roundedIntegers: 0, rewritten: 0 });
     expect(storedInputs()).toEqual(before);
   });
 
@@ -42,7 +42,7 @@ describe('purging the raw tool inputs already stored', () => {
 
     const report = purgeRawApprovalInputs(db, { apply: true });
 
-    expect(report).toEqual({ scanned: 3, affected: 2, unreadable: 0, rewritten: 2 });
+    expect(report).toEqual({ scanned: 3, affected: 2, unreadable: 0, roundedIntegers: 0, rewritten: 2 });
     expect(JSON.stringify(storedInputs())).not.toContain(RAW_VALUE);
     expect(storedInputs().find((row) => row.id === 'clean')!.tool_input_json).toBe(JSON.stringify({ command: READABLE_COMMAND }));
     expect(purgeRawApprovalInputs(db, { apply: false }).affected).toBe(0);
@@ -64,9 +64,32 @@ describe('purging the raw tool inputs already stored', () => {
 
     const report = purgeRawApprovalInputs(db, { apply: true });
 
-    expect(report).toEqual({ scanned: 4, affected: 2, unreadable: 1, rewritten: 2 });
+    expect(report).toEqual({ scanned: 4, affected: 2, unreadable: 1, roundedIntegers: 0, rewritten: 2 });
     expect(storedInputs().find((row) => row.id === 'broken')!.tool_input_json).toBe('{not json');
     expect(JSON.stringify(storedInputs())).not.toContain(RAW_VALUE);
+  });
+
+  it('neither counts nor rewrites a row without secret, whatever the spacing of its stored JSON', () => {
+    const { db, storedInputs } = databaseWithStoredRows();
+    db.prepare(INSERT_APPROVAL).run('spaced', '{ "count": 1 }');
+    const spacedBefore = storedInputs().find((row) => row.id === 'spaced')!.tool_input_json;
+
+    const report = purgeRawApprovalInputs(db, { apply: true });
+
+    expect(report.affected).toBe(2);
+    expect(storedInputs().find((row) => row.id === 'spaced')!.tool_input_json).toBe(spacedBefore);
+  });
+
+  it('keeps an integer beyond the JavaScript precision of a row without secret, and reports it when a masked row loses precision', () => {
+    const { db, storedInputs } = databaseWithStoredRows();
+    const BEYOND_PRECISION = '9007199254740993';
+    db.prepare(INSERT_APPROVAL).run('big-clean', `{"id":${BEYOND_PRECISION}}`);
+    db.prepare(INSERT_APPROVAL).run('big-raw', `{"id":${BEYOND_PRECISION},"command":"API_KEY=${RAW_VALUE} run"}`);
+
+    const report = purgeRawApprovalInputs(db, { apply: true });
+
+    expect(storedInputs().find((row) => row.id === 'big-clean')!.tool_input_json).toBe(`{"id":${BEYOND_PRECISION}}`);
+    expect(report).toMatchObject({ affected: 3, rewritten: 3, roundedIntegers: 1 });
   });
 
   describe('the command', () => {

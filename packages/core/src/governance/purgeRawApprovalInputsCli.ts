@@ -20,10 +20,11 @@ export function runPurgeRawApprovalInputsCli(args: string[]): { exitCode: number
   const apply = values.apply === true;
   const db = new DatabaseSync(databasePath, { readOnly: !apply });
   try {
-    const { scanned, affected, unreadable, rewritten } = purgeRawApprovalInputs(db, { apply });
+    const { scanned, affected, unreadable, roundedIntegers, rewritten } = purgeRawApprovalInputs(db, { apply });
     const outcome = apply ? `${rewritten} rewritten` : 'dry run, nothing written; pass --apply to mask them';
     const unreadableNote = unreadable > 0 ? `, ${unreadable} unreadable (invalid JSON, left as they are)` : '';
-    return { exitCode: EXIT_OK, output: `${affected} of ${scanned} stored approvals hold a secret${unreadableNote}: ${outcome}\n` };
+    const roundingNote = roundedIntegers > 0 ? `\n${roundedIntegers} of them hold an integer beyond the JavaScript precision that the rewrite rounds` : '';
+    return { exitCode: EXIT_OK, output: `${affected} of ${scanned} stored approvals hold a secret${unreadableNote}: ${outcome}${roundingNote}\n` };
   } catch {
     return { exitCode: EXIT_PURGE_FAILED, output: PURGE_FAILED };
   } finally {
