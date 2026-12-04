@@ -1,4 +1,5 @@
 import { DatabaseSync } from 'node:sqlite';
+import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { openDatabase } from '../db/database.js';
@@ -128,6 +129,20 @@ describe('purging the raw tool inputs already stored', () => {
       expect(output).toContain('purge failed, nothing was rewritten');
       expect(output).not.toContain(RAW_VALUE);
       expect(storedInputOf(home)).toContain(RAW_VALUE);
+    });
+
+    it('refuses a home without database file, and creates none', () => {
+      const emptyHome = tempDirs.make('of-purge-approvals-empty-');
+
+      const { exitCode, output } = runPurgeRawApprovalInputsCli(['--home', emptyHome]);
+
+      expect(exitCode).toBe(2);
+      expect(output).toContain('openfleet.db not found');
+      expect(readdirSync(emptyHome)).toEqual([]);
+    });
+
+    it('refuses an empty --home=', () => {
+      expect(runPurgeRawApprovalInputsCli(['--home=']).exitCode).toBe(2);
     });
 
     it('refuses a call without a home', () => {

@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -12,10 +13,13 @@ const PURGE_FAILED = 'purge failed, nothing was rewritten: the database refused 
 /** Opens the database file as it is: no migration runs. */
 export function runPurgeRawApprovalInputsCli(args: string[]): { exitCode: number; output: string } {
   const { values } = parseArgs({ args, options: { home: { type: 'string' }, apply: { type: 'boolean' } }, allowPositionals: false });
-  if (values.home === undefined) return { exitCode: EXIT_INVALID_ARGUMENTS, output: USAGE };
-  const db = new DatabaseSync(join(values.home, 'openfleet.db'));
+  const hasNoHome = values.home === undefined || values.home === '';
+  if (hasNoHome) return { exitCode: EXIT_INVALID_ARGUMENTS, output: USAGE };
+  const databasePath = join(values.home!, 'openfleet.db');
+  if (!existsSync(databasePath)) return { exitCode: EXIT_INVALID_ARGUMENTS, output: `openfleet.db not found in ${values.home}\n` };
+  const apply = values.apply === true;
+  const db = new DatabaseSync(databasePath, { readOnly: !apply });
   try {
-    const apply = values.apply === true;
     const { scanned, affected, unreadable, rewritten } = purgeRawApprovalInputs(db, { apply });
     const outcome = apply ? `${rewritten} rewritten` : 'dry run, nothing written; pass --apply to mask them';
     const unreadableNote = unreadable > 0 ? `, ${unreadable} unreadable (invalid JSON, left as they are)` : '';
