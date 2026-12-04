@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "tsx src/main.ts",
     "import:scape": "tsx src/import/cli.ts scape",
+    "purge:approval-inputs": "tsx src/governance/purgeRawApprovalInputsMain.ts",
     "test": "NODE_OPTIONS=--no-warnings=ExperimentalWarning vitest run",
     "test:live": "OPENFLEET_LIVE=1 NODE_OPTIONS=--no-warnings=ExperimentalWarning vitest run src/harness/claudeCli/claudeCliHarness.live.test.ts",
     "bundle": "node ../../scripts/release/bundle-daemon.mjs",

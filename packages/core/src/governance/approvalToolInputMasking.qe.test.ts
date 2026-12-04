@@ -1,0 +1,89 @@
+import { E2E_FLAG_ENV, E2E_FLAG_ON, type Approval } from '@openfleet/shared';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { loadConfig, type Config } from '../config.js';
+import { startDaemon, type Daemon } from '../daemon.js';
+import { FakeHarness } from '../harness/fakeHarness.js';
+import { createTempDirTracker } from '../tempDirTracker.js';
+
+const RAW_VALUE = 'hunter2plain';
+const COMMAND_WITH_SECRET = `API_KEY=${RAW_VALUE} node build.js --token ${RAW_VALUE}`;
+const COMMAND_MASKED = 'API_KEY=*** node build.js --token ***';
+
+const tempDirs = createTempDirTracker();
+let daemon: Daemon;
+let config: Config;
+
+const adminApi = (path: string, init: RequestInit = {}) => fetch(`${daemon.server.url}${path}`, { ...init, headers: { 'content-type': 'application/json', authorization: `Bearer ${config.adminToken}` } });
+const fakeHarness = () => daemon.harnesses.find((harness) => harness.id === 'fake') as FakeHarness;
+const pendingApprovals = async () => (await (await adminApi('/api/approvals')).json()) as Approval[];
+
+async function eventually<T>(read: () => Promise<T>, isReady: (value: T) => boolean): Promise<T> {
+  let value = await read();
+  for (let attempt = 0; attempt < 100 && !isReady(value); attempt += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    value = await read();
+  }
+  return value;
+}
+
+async function connectedClient(): Promise<{ frames: unknown[]; close: () => void }> {
+  const ticket = ((await (await adminApi('/api/ws-ticket', { method: 'POST' })).json()) as { ticket: string }).ticket;
+  const frames: unknown[] = [];
+  const socket = new WebSocket(`${daemon.server.url.replace('http', 'ws')}/ws?ticket=${ticket}`);
+  socket.addEventListener('message', (message) => frames.push(JSON.parse(String(message.data))));
+  await eventually(async () => frames, (received) => received.length > 0);
+  return { frames, close: () => socket.close() };
+}
+
+async function cliWaitingAtPermissionGateOn(command: string) {
+  await adminApi('/api/sessions', { method: 'POST', body: JSON.stringify({ directory: '/tmp', name: 'Gimli', harness: 'fake', emoji: '⚔️' }) });
+  const handle = fakeHarness().handles[0]!;
+  handle.hookUrl = `${daemon.server.url}${new URL(handle.hookUrl!).pathname}`;
+  await fetch(handle.hookUrl!, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ session_id: 'c', hook_event_name: 'SessionStart' }) });
+  const decision = handle.requestPermission({ sessionId: 'c', toolName: 'Bash', toolInput: { command } });
+  await eventually(pendingApprovals, (approvals) => approvals.length > 0);
+  return { decision };
+}
+
+beforeEach(async () => {
+  config = loadConfig({ OPENFLEET_HOME: tempDirs.make('of-qe-mask-'), OPENFLEET_PORT: '0', [E2E_FLAG_ENV]: E2E_FLAG_ON });
+  daemon = await startDaemon(config);
+});
+afterEach(async () => { await daemon.close(); tempDirs.removeAll(); });
+
+describe('QE — the raw tool input of a permission request reaches no client, on a booted daemon', () => {
+  it('lists the approval over REST with the command readable and its secrets masked', async () => {
+    await cliWaitingAtPermissionGateOn(COMMAND_WITH_SECRET);
+
+    const approvals = await pendingApprovals();
+
+    expect(approvals[0]).toMatchObject({ toolName: 'Bash', status: 'pending', toolInput: { command: COMMAND_MASKED } });
+    expect(JSON.stringify(approvals)).not.toContain(RAW_VALUE);
+  });
+
+  it('sends the approval masked to a client already connected and to one connecting later', async () => {
+    const liveClient = await connectedClient();
+    await cliWaitingAtPermissionGateOn(COMMAND_WITH_SECRET);
+    const lateClient = await connectedClient();
+    await eventually(async () => liveClient.frames, (frames) => JSON.stringify(frames).includes('approval.created'));
+
+    const everythingSent = JSON.stringify([liveClient.frames, lateClient.frames]);
+    liveClient.close();
+    lateClient.close();
+
+    expect(everythingSent).toContain('approval.created');
+    expect(everythingSent).toContain(COMMAND_MASKED.replaceAll('"', '\\"'));
+    expect(everythingSent).not.toContain(RAW_VALUE);
+  });
+
+  it('answers the decision masked and still settles the waiting CLI', async () => {
+    const { decision } = await cliWaitingAtPermissionGateOn(COMMAND_WITH_SECRET);
+    const [approval] = await pendingApprovals();
+
+    const response = await adminApi(`/api/approvals/${approval!.id}/decide`, { method: 'POST', body: JSON.stringify({ behavior: 'allow' }) });
+    const answer = (await (await decision).json()) as { hookSpecificOutput: { decision: { behavior: string } } };
+
+    expect(JSON.stringify(await response.json())).not.toContain(RAW_VALUE);
+    expect(answer.hookSpecificOutput.decision.behavior).toBe('allow');
+  });
+});

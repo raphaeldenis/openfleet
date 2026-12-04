@@ -2,6 +2,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import type { Approval } from '@openfleet/shared';
 import { EventBus } from '../events/eventBus.js';
 import { newId } from '../ids.js';
+import { maskedToolInput } from './maskedToolInput.js';
 
 export type ApprovalDecision = 'allow' | 'deny' | 'ask';
 
@@ -27,7 +28,7 @@ export class ApprovalService {
   }
 
   request(input: { sessionId: string; toolName: string; toolInput: unknown }): Promise<ApprovalDecision> {
-    const approval: Approval = { id: newId(), sessionId: input.sessionId, toolName: input.toolName, toolInput: input.toolInput, status: 'pending', createdAt: new Date().toISOString() };
+    const approval: Approval = { id: newId(), sessionId: input.sessionId, toolName: input.toolName, toolInput: maskedToolInput(input.toolInput), status: 'pending', createdAt: new Date().toISOString() };
     this.lastId = approval.id;
     this.deps.db.prepare('INSERT INTO approvals (id, session_id, tool_name, tool_input_json, status, created_at) VALUES (?, ?, ?, ?, ?, ?)')
       .run(approval.id, approval.sessionId, approval.toolName, JSON.stringify(approval.toolInput ?? null), approval.status, approval.createdAt);

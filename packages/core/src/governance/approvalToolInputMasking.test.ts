@@ -1,0 +1,100 @@
+import type { Approval, ServerEvent } from '@openfleet/shared';
+import { describe, expect, it } from 'vitest';
+import { openDatabase } from '../db/database.js';
+import { EventBus } from '../events/eventBus.js';
+import { syntheticToken } from '../syntheticTokens.js';
+import { ApprovalService } from './approvalService.js';
+
+const RAW_VALUE = 'hunter2plain';
+const GITHUB_TOKEN = syntheticToken({ shape: 'github', bodyLength: 36 });
+const GITLAB_TOKEN = syntheticToken({ shape: 'gitlab', bodyLength: 20 });
+const AWS_ACCESS_KEY = syntheticToken({ shape: 'aws', bodyLength: 16 });
+
+function setup() {
+  const db = openDatabase(':memory:');
+  db.prepare(`INSERT INTO sessions (id, name, directory, harness, state, state_since, hook_token, mcp_token, created_at) VALUES ('s1','G','/tmp','fake','generating','t','h','m','t')`).run();
+  const bus = new EventBus();
+  const events: ServerEvent[] = [];
+  bus.subscribe((event) => events.push(event));
+  const service = new ApprovalService({ db, bus, timeoutMs: 5_000 });
+  const storedRows = () => db.prepare('SELECT tool_input_json FROM approvals').all() as { tool_input_json: string }[];
+  return { service, events, storedRows };
+}
+
+/** Everything the approval reaches: the created event, the pending list, the decision answer, the resolved event, the stored rows. */
+function everythingReachedAfterRequestAndDecision(toolInput: unknown): string {
+  const { service, events, storedRows } = setup();
+  void service.request({ sessionId: 's1', toolName: 'Bash', toolInput });
+  const pendingBeforeDecision = service.listPending();
+  const decided = service.decide({ approvalId: pendingBeforeDecision[0]!.id, behavior: 'allow' });
+  return JSON.stringify({ events, pendingBeforeDecision, decided, storedRows: storedRows() });
+}
+
+const pendingToolInputOf = (toolInput: unknown): unknown => {
+  const { service } = setup();
+  void service.request({ sessionId: 's1', toolName: 'Bash', toolInput });
+  return service.listPending()[0]!.toolInput;
+};
+
+describe('an approval never carries the secrets of its tool input', () => {
+  it.each([
+    ['an environment assignment named like a secret', `API_KEY=${RAW_VALUE} node build.js`, `API_KEY=*** node build.js`],
+    ['a variable named *PASSWORD*', `DB_PASSWORD=${RAW_VALUE} psql`, `DB_PASSWORD=*** psql`],
+    ['a variable named *SECRET*', `export CLIENT_SECRET=${RAW_VALUE}`, `export CLIENT_SECRET=***`],
+    ['a variable named *TOKEN*', `NPM_TOKEN=${RAW_VALUE} npm publish`, `NPM_TOKEN=*** npm publish`],
+    ['a --token option', `deploy --token ${RAW_VALUE} --env prod`, `deploy --token *** --env prod`],
+    ['a bearer authorization header', `curl -H "Authorization: Bearer ${RAW_VALUE}" https://example.com/api`, `curl -H "Authorization: Bearer ***" https://example.com/api`],
+    ['credentials inside a URL', `git clone https://alice:${RAW_VALUE}@example.com/repo.git`, `git clone https://***@example.com/repo.git`],
+    ['a GitHub token', `gh auth login --with-token <<< ${GITHUB_TOKEN}`, `gh auth login --with-token <<< ***`],
+    ['a GitLab token', `curl https://gitlab.com/api -H "PRIVATE-TOKEN: ${GITLAB_TOKEN}"`, `curl https://gitlab.com/api -H "PRIVATE-TOKEN: ***"`],
+    ['an AWS access key', `aws s3 ls --profile x # ${AWS_ACCESS_KEY}`, `aws s3 ls --profile x # ***`],
+  ])('masks %s and keeps the rest of the command readable', (_pattern, command, expectedCommand) => {
+    const toolInput = pendingToolInputOf({ command, description: 'run it' });
+
+    expect(toolInput).toEqual({ command: expectedCommand, description: 'run it' });
+  });
+
+  it('masks the value of a field named like a secret, whatever the tool', () => {
+    const toolInput = pendingToolInputOf({ url: 'https://example.com', headers: { Authorization: RAW_VALUE, Accept: 'json' }, apiKey: RAW_VALUE });
+
+    expect(toolInput).toEqual({ url: 'https://example.com', headers: { Authorization: '***', Accept: 'json' }, apiKey: '***' });
+  });
+
+  it('masks a secret in a bare string tool input and inside lists', () => {
+    expect(pendingToolInputOf(`TOKEN=${RAW_VALUE} run`)).toBe('TOKEN=*** run');
+    expect(pendingToolInputOf({ command: ['sh', '-c', `PASSWORD=${RAW_VALUE} run`] })).toEqual({ command: ['sh', '-c', 'PASSWORD=*** run'] });
+  });
+
+  it('leaves a command without secret readable and unchanged', () => {
+    const command = 'git commit -m "feat: add the masking" && pnpm test -- --reporter=dot';
+
+    expect(pendingToolInputOf({ command })).toEqual({ command });
+  });
+
+  it('never reveals the raw value in the created event, the pending list, the decision, the resolved event or the stored row', () => {
+    const everything = everythingReachedAfterRequestAndDecision({
+      command: `API_KEY=${RAW_VALUE} curl -H "Authorization: Bearer ${RAW_VALUE}" https://u:${RAW_VALUE}@example.com --token ${RAW_VALUE} ${GITHUB_TOKEN} ${GITLAB_TOKEN} ${AWS_ACCESS_KEY}`,
+      env: { SECRET: RAW_VALUE },
+    });
+
+    for (const raw of [RAW_VALUE, GITHUB_TOKEN, GITLAB_TOKEN, AWS_ACCESS_KEY]) expect(everything).not.toContain(raw);
+  });
+
+  it('still settles the waiting hook with the human decision', async () => {
+    const { service } = setup();
+    const waitingHook = service.request({ sessionId: 's1', toolName: 'Bash', toolInput: { command: `TOKEN=${RAW_VALUE} run` } });
+
+    service.decide({ approvalId: service.listPending()[0]!.id, behavior: 'deny' });
+
+    await expect(waitingHook).resolves.toBe('deny');
+  });
+
+  it('keeps an approval without tool input as it is', () => {
+    const { service } = setup();
+    void service.request({ sessionId: 's1', toolName: 'Bash', toolInput: undefined });
+
+    const [approval] = service.listPending() as Approval[];
+
+    expect(approval!.toolInput).toBeNull();
+  });
+});

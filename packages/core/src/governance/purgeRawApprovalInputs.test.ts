@@ -1,0 +1,90 @@
+import { DatabaseSync } from 'node:sqlite';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { openDatabase } from '../db/database.js';
+import { createTempDirTracker } from '../tempDirTracker.js';
+import { runPurgeRawApprovalInputsCli } from './purgeRawApprovalInputsCli.js';
+import { purgeRawApprovalInputs } from './purgeRawApprovalInputs.js';
+
+const RAW_VALUE = 'hunter2plain';
+const READABLE_COMMAND = 'ls -la src';
+const tempDirs = createTempDirTracker();
+afterEach(() => tempDirs.removeAll());
+
+const INSERT_SESSION = `INSERT INTO sessions (id, name, directory, harness, state, state_since, hook_token, mcp_token, created_at) VALUES ('s1','G','/tmp','fake','generating','t','h','m','t')`;
+const INSERT_APPROVAL = `INSERT INTO approvals (id, session_id, tool_name, tool_input_json, status, created_at) VALUES (?, 's1', 'Bash', ?, 'allowed', 't')`;
+
+function databaseWithStoredRows() {
+  const db = openDatabase(':memory:');
+  db.prepare(INSERT_SESSION).run();
+  const insert = db.prepare(INSERT_APPROVAL);
+  insert.run('raw', JSON.stringify({ command: `API_KEY=${RAW_VALUE} node build.js` }));
+  insert.run('clean', JSON.stringify({ command: READABLE_COMMAND }));
+  insert.run('raw-field', JSON.stringify({ headers: { Authorization: RAW_VALUE } }));
+  const storedInputs = () => db.prepare('SELECT id, tool_input_json FROM approvals ORDER BY id').all() as { id: string; tool_input_json: string }[];
+  return { db, storedInputs };
+}
+
+describe('purging the raw tool inputs already stored', () => {
+  it('counts the rows that hold a secret and writes nothing by default', () => {
+    const { db, storedInputs } = databaseWithStoredRows();
+    const before = storedInputs();
+
+    const report = purgeRawApprovalInputs(db, { apply: false });
+
+    expect(report).toEqual({ scanned: 3, affected: 2, rewritten: 0 });
+    expect(storedInputs()).toEqual(before);
+  });
+
+  it('masks the affected rows only, once the apply flag is given', () => {
+    const { db, storedInputs } = databaseWithStoredRows();
+
+    const report = purgeRawApprovalInputs(db, { apply: true });
+
+    expect(report).toEqual({ scanned: 3, affected: 2, rewritten: 2 });
+    expect(JSON.stringify(storedInputs())).not.toContain(RAW_VALUE);
+    expect(storedInputs().find((row) => row.id === 'clean')!.tool_input_json).toBe(JSON.stringify({ command: READABLE_COMMAND }));
+    expect(purgeRawApprovalInputs(db, { apply: false }).affected).toBe(0);
+  });
+
+  describe('the command', () => {
+    const homeWithOneRawRow = () => {
+      const home = tempDirs.make('of-purge-approvals-');
+      const db = openDatabase(join(home, 'openfleet.db'));
+      db.prepare(INSERT_SESSION).run();
+      db.prepare(INSERT_APPROVAL).run('a', JSON.stringify({ command: `TOKEN=${RAW_VALUE} run` }));
+      db.close();
+      return home;
+    };
+    const storedInputOf = (home: string) => {
+      const db = new DatabaseSync(join(home, 'openfleet.db'));
+      const row = db.prepare('SELECT tool_input_json FROM approvals').get() as { tool_input_json: string };
+      db.close();
+      return row.tool_input_json;
+    };
+
+    it('is a dry run without the --apply flag: it reports the count and leaves the row', () => {
+      const home = homeWithOneRawRow();
+
+      const { exitCode, output } = runPurgeRawApprovalInputsCli(['--home', home]);
+
+      expect(exitCode).toBe(0);
+      expect(output).toContain('1 of 1');
+      expect(output).toContain('dry run');
+      expect(storedInputOf(home)).toContain(RAW_VALUE);
+    });
+
+    it('rewrites the row with --apply', () => {
+      const home = homeWithOneRawRow();
+
+      const { exitCode } = runPurgeRawApprovalInputsCli(['--home', home, '--apply']);
+
+      expect(exitCode).toBe(0);
+      expect(storedInputOf(home)).not.toContain(RAW_VALUE);
+    });
+
+    it('refuses a call without a home', () => {
+      expect(runPurgeRawApprovalInputsCli([]).exitCode).toBe(2);
+    });
+  });
+});
