@@ -266,6 +266,19 @@ describe('the repository an arbiter reads', () => {
     expect(secondBoot.get(arbiter.id)?.state).not.toBe('closed');
   });
 
+  it('hands the repository it reads to the harness again when its launch stalls and is retried, and when it resumes at boot', async () => {
+    vi.useFakeTimers();
+    const workspace = realpathSync.native(tempDirs.make('of-arbiter-workspace-'));
+    const repository = realpathSync.native(tempDirs.make('of-arbiter-repository-'));
+    const harness = new HarnessThatRefuses();
+    const { service } = bootService({ harness, launchOutputTimeoutMs: LAUNCH_OUTPUT_TIMEOUT_MS });
+    await service.create(arbiterIn({ workspace, repository }));
+
+    await vi.advanceTimersByTimeAsync(LAUNCH_OUTPUT_TIMEOUT_MS);
+
+    expect(harness.launches.map((launch) => launch.readDirectories)).toEqual([[repository], [repository]]);
+  });
+
   it('closes the resumed arbiter when its repository left the list', async () => {
     const workspace = realpathSync.native(tempDirs.make('of-arbiter-workspace-'));
     const repository = realpathSync.native(tempDirs.make('of-arbiter-repository-'));

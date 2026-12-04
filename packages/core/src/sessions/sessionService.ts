@@ -638,6 +638,12 @@ export class SessionService {
     return harness.refusalOf?.({ directory });
   }
 
+  /** The stored read directories a launch of this session still carries: the ones that are still real directories, reached without a link. */
+  private readDirectoriesToResumeOf(sessionId: string): { readDirectories?: string[] } {
+    const stillReadable = stillReadableDirectories(this.repo.readDirectoriesOf(sessionId));
+    return stillReadable.length > 0 ? { readDirectories: stillReadable } : {};
+  }
+
   private findHarness(harnessId: string): Harness | undefined {
     try {
       return this.harnessFor(harnessId);
@@ -2275,8 +2281,7 @@ export class SessionService {
     let handle: HarnessHandle;
     let isNewConversationAnnounced = false;
     let freshStartNotice: string | undefined;
-    const stillReadable = stillReadableDirectories(this.repo.readDirectoriesOf(session.id));
-    const readDirectoriesToResume = stillReadable.length > 0 ? { readDirectories: stillReadable } : {};
+    const readDirectoriesToResume = this.readDirectoriesToResumeOf(session.id);
     try {
       const conversation = isConversationFresh ? { cliSessionId: newId(), isResumed: false, isNewConversationAnnounced: false } : this.conversationToLaunch(session, harness);
       const freshStart = isConversationFresh ? this.freshStartSeedOf(session) : undefined;
@@ -2538,7 +2543,7 @@ export class SessionService {
     let handle: HarnessHandle;
     try {
       handle = harness.start({
-        sessionId: session.id, directory: launchDirectory, model: session.model, effort: session.effort,
+        sessionId: session.id, directory: launchDirectory, ...this.readDirectoriesToResumeOf(session.id), model: session.model, effort: session.effort,
         seededPrompt: this.seededPromptBySessionId.get(session.id),
         hookUrl: `${this.deps.baseUrl}/hooks/${hookToken}`, mcpUrl: `${this.deps.baseUrl}/mcp`, mcpToken,
         displayName: `${session.emoji} ${session.name}`, permissionMode: this.resolveResumePermissionMode(session),

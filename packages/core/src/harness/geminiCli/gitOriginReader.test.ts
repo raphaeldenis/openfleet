@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { appendFileSync, mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createTempDirTracker } from '../../tempDirTracker.js';
@@ -119,5 +119,81 @@ describe('the origin read from the Git config file, without a process', () => {
     writeFileSync(configOf(repository), `[remote "origin"]\n\turl = ${ORIGIN}\t\n`);
 
     expect(readOriginUrl(repository)).toBe(`${ORIGIN}`);
+  });
+});
+
+describe('the origin read refuses what it cannot read like Git', () => {
+  it('refuses a folder whose .git is a symbolic link instead of reading the repository above it', () => {
+    const outer = repositoryWithOrigin();
+    const other = repositoryWithOrigin('git@example.test:acme/other.git');
+    const nested = join(outer, 'nested');
+    mkdirSync(nested);
+    symlinkSync(join(other, '.git'), join(nested, '.git'));
+
+    expect(readOriginUrl(nested)).toBeUndefined();
+  });
+
+  it('refuses a .git that is neither a folder nor a regular file', () => {
+    const outer = repositoryWithOrigin();
+    const nested = join(outer, 'nested');
+    mkdirSync(nested);
+    execFileSync('mkfifo', [join(nested, '.git')], { timeout: GIT_TIMEOUT_MS });
+
+    expect(readOriginUrl(nested)).toBeUndefined();
+  });
+
+  it('refuses a config whose section header it does not read exactly, instead of attributing the lines below to origin', () => {
+    const repository = repositoryWithOrigin(null);
+    writeFileSync(configOf(repository), `[remote "origin"]\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n[remote "x\\"y"]\n\turl = ${ORIGIN}\n`);
+
+    expect(readOriginUrl(repository)).toBeUndefined();
+  });
+
+  it.each([
+    { description: 'a boolean without a value', line: '\tworktreeConfig' },
+    { description: 'the value false', line: '\tworktreeConfig = false' },
+    { description: 'the value true', line: '\tworktreeConfig = true' },
+  ])('refuses a config that mentions extensions.worktreeConfig as $description', ({ line }) => {
+    const repository = repositoryWithOrigin();
+    appendFileSync(configOf(repository), `[extensions]\n${line}\n`);
+
+    expect(readOriginUrl(repository)).toBeUndefined();
+  });
+
+  it.each([
+    { description: 'a hash comment', comment: ' # the main one' },
+    { description: 'a semicolon comment', comment: ' ; the main one' },
+  ])('refuses an origin url followed by $description', ({ comment }) => {
+    const repository = repositoryWithOrigin(null);
+    writeFileSync(configOf(repository), `[remote "origin"]\n\turl = ${ORIGIN}${comment}\n`);
+
+    expect(readOriginUrl(repository)).toBeUndefined();
+  });
+
+  it.each([
+    { description: 'a no-break space', blank: '\u00a0' },
+    { description: 'an ideographic space', blank: '\u3000' },
+    { description: 'a zero-width space', blank: '\u200b' },
+  ])('refuses an origin url with $description at its edge, which Git does not trim', ({ blank }) => {
+    const repository = repositoryWithOrigin(null);
+    writeFileSync(configOf(repository), `[remote "origin"]\n\turl = ${ORIGIN}${blank}\n`);
+
+    expect(readOriginUrl(repository)).toBeUndefined();
+  });
+
+  it('refuses a config file that is exactly at the cap, because a file that grew could have been cut', () => {
+    const repository = repositoryWithOrigin(null);
+    const head = `[remote "origin"]\n\turl = ${ORIGIN}\n# `;
+    writeFileSync(configOf(repository), head + 'x'.repeat(MEBIBYTE - head.length));
+
+    expect(readOriginUrl(repository)).toBeUndefined();
+  });
+
+  it('does not block on a config that is a named pipe, and refuses it', () => {
+    const repository = repositoryWithOrigin(null);
+    rmSync(configOf(repository), { force: true });
+    execFileSync('mkfifo', [configOf(repository)], { timeout: GIT_TIMEOUT_MS });
+
+    expect(readOriginUrl(repository)).toBeUndefined();
   });
 });

@@ -27,18 +27,20 @@ The adapter reads the origin from the Git config file itself. **No process runs*
 1. The directory is resolved once to its real path. That path is the one the harness starts in.
 2. `.git` is looked for upward from it. A `.git` folder is the Git directory; a `.git` file `gitdir: <path>` (linked worktree, submodule) points to it, a relative path being resolved from the file.
 3. A linked worktree names the shared directory in `commondir`; the `config` read is the one of that shared directory.
-4. The `config` is read whole through one descriptor, at most 1 MiB. The first `url` of `[remote "origin"]` is the origin, **as written**: no `url.<base>.insteadOf` rewrite applies, and the system, global and environment configuration are not read.
+4. The `config` is opened without blocking and read through one descriptor, only when it is a regular file smaller than 1 MiB. A short read, a file at or above the cap, or a named pipe refuses. The first `url` of `[remote "origin"]` is the origin, **as written**: no `url.<base>.insteadOf` rewrite applies, and the system, global and environment configuration are not read.
 
 The read refuses (the session is refused) whenever it cannot be certain:
 
-- no repository, no `origin`, no `url`, a missing or unreadable file, a file above 1 MiB;
-- an `[include]` or `[includeIf]` section, an `extensions.worktreeConfig` switch, a legacy `[remote.x]` section;
-- a quote, a backslash, a `;` or `#`, a control character or a continued line in the value;
+- no repository, no `origin`, no `url`, a missing or unreadable file, a file at or above 1 MiB, a `config` or `commondir` that is not a regular file;
+- a `.git` that is a symbolic link or any entry that is neither a folder nor a regular `gitdir:` file: the walk upward does not continue past it;
+- a line that opens with `[` and is not exactly `[section]` or `[section "subsection"]`, any line that is neither `key = value`, `key` nor a comment;
+- an `[include]` or `[includeIf]` section, any mention of `worktreeConfig` (with a value or without), a legacy `[remote.x]` section;
+- a quote, a backslash, a `;` or `#` (a comment after the url included), a control character, any character outside printable ASCII, or a continued line in the url value;
 - a `config.worktree` file in the Git directory. It is a leftover of a per-worktree configuration that Git would read after the shared one. The refusal message is the usual "this repository is not reserved for Gemini CLI"; an operator who knows the repository is reserved deletes that `config.worktree` file (and unsets `extensions.worktreeConfig`).
 
 ## What identifies a repository
 
-The origin is cut to its **last two path segments**: organisation and name. The comparison is case-sensitive and the `.git` suffix is required. Blanks at the edge of the config value are ignored by Git itself; any other blank in the URL refuses it.
+The origin is cut to its **last two path segments**: organisation and name. The comparison is case-sensitive and the `.git` suffix is required. Only a space or a tab at the edge of the config value is trimmed, as Git does; any other blank (a no-break space, for example) refuses it.
 
 Accepted origin forms (each gives `acme/example-app.git`):
 
@@ -62,7 +64,7 @@ Where the check runs:
 
 The judged path is the resolved real path, and the same one is given to the harness to start. `create` judges it before the binary probe, then again in the synchronous stretch that inserts the row and starts the harness.
 
-A refused create inserts no row, writes no file under the sessions root or the user home, creates no branch, worktree or directory, and never starts or probes the binary. One exception: a worktree made for a repository that is reserved at the check, whose origin changes while its post-create hook runs, is refused after the worktree exists.
+A create refused by the first check inserts no row, writes no file under the sessions root or the user home, creates no branch, worktree or directory, and never starts or probes the binary. That promise stops there: a refusal at the second check (after the binary probe) has probed the binary; MCP `create_session` may have journaled a note warning before such a late refusal; the arbiter runner creates its temporary workspace after the first check and removes it when the second check refuses.
 
 ## Limits
 
@@ -70,3 +72,7 @@ A refused create inserts no row, writes no file under the sessions root or the u
 - A `url.<base>.insteadOf` rewrite is not applied: the origin as written in the config is judged.
 - Names are compared as written: `Acme/App.git` and `acme/app.git` are two repositories.
 - A folder inside a repository is judged as that repository, as Git does.
+- Out of scope: another process of the same account that moves or replaces the repository or its link while a session is created, or between the creation and the first message, is not detected. The check holds on the path resolved at the moment of the check, and the Gemini runner does not check again at the first turn.
+- An arbiter resumed with a read path that became a link after the fact: the stored path is no longer canonical and is not followed.
+- `git rev-parse` and `git worktree add` open the repository path again after the check: a narrow window of the same nature.
+- A post-create hook of a worktree that changes the origin is refused after the worktree exists.

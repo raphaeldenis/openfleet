@@ -52,10 +52,11 @@ function readConfigText(configPath: string): string | 'missing' | 'too_large' {
   }
   try {
     const { size } = fstatSync(descriptor);
-    if (size > MAXIMUM_CONFIG_BYTES) return 'too_large';
+    if (size >= MAXIMUM_CONFIG_BYTES) return 'too_large';
     const buffer = Buffer.alloc(size);
     const bytesRead = readSync(descriptor, buffer, 0, size, 0);
-    return buffer.subarray(0, bytesRead).toString('utf8');
+    if (bytesRead !== size) return 'too_large';
+    return buffer.toString('utf8');
   } finally {
     closeSync(descriptor);
   }

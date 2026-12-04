@@ -1,24 +1,32 @@
-import { closeSync, existsSync, fstatSync, lstatSync, openSync, readSync, realpathSync } from 'node:fs';
+import { closeSync, constants, existsSync, fstatSync, lstatSync, openSync, readSync, realpathSync, type Stats } from 'node:fs';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 
 const CONFIG_MAXIMUM_BYTES = 1024 * 1024;
 const POINTER_FILE_MAXIMUM_BYTES = 4_096;
 const GITDIR_POINTER = /^gitdir: (?<path>.+)$/;
-const SECTION_HEADER = /^\[\s*(?<name>[A-Za-z0-9.-]+)(?:\s+"(?<subsection>[^"\\]*)")?\s*\](?<rest>.*)$/;
-const KEY_VALUE = /^(?<key>[A-Za-z][A-Za-z0-9-]*)\s*=\s*(?<value>.*)$/;
-const UNSAFE_IN_VALUE = /["\\;#\u0000-\u0008\u000a-\u001f\u007f]/;
+const STRICT_SECTION_HEADER = /^\[(?<name>[A-Za-z][A-Za-z0-9.-]*)(?: "(?<subsection>[^"\\\u0000-\u001f\u007f]*)")?\]$/;
+const KEY_WITH_VALUE = /^(?<key>[A-Za-z][A-Za-z0-9-]*)[ \t]*=[ \t]*(?<value>.*)$/;
+const KEY_WITHOUT_VALUE = /^(?<key>[A-Za-z][A-Za-z0-9-]*)$/;
+const NOT_PRINTABLE_ASCII = /[^\u0020-\u007e]/;
+const COMMENT_OR_QUOTE_OR_BACKSLASH = /["\\;#]/;
 const INCLUDE_SECTIONS = new Set(['include', 'includeif']);
+const BLANKS_GIT_TRIMS = /^[ \t]+|[ \t]+$/g;
 
-/** Reads a whole file of at most `maximumBytes` through one descriptor; undefined when it is missing, not a file, larger or unreadable. */
-function readSmallFile({ path, maximumBytes }: { path: string; maximumBytes: number }): string | undefined {
+const trimLikeGit = (text: string): string => text.replace(BLANKS_GIT_TRIMS, '');
+
+/**
+ * Reads a whole file of fewer than `capBytes` through one descriptor, opened without blocking; undefined when it is missing, not a regular
+ * file, at or above the cap, or read short (a file that changed while it was read).
+ */
+function readWholeSmallFile({ path, capBytes }: { path: string; capBytes: number }): string | undefined {
   let descriptor: number | undefined;
   try {
-    descriptor = openSync(path, 'r');
+    descriptor = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK);
     const status = fstatSync(descriptor);
-    if (!status.isFile() || status.size > maximumBytes) return undefined;
+    if (!status.isFile() || status.size >= capBytes) return undefined;
     const buffer = Buffer.alloc(status.size);
     const bytesRead = readSync(descriptor, buffer, 0, status.size, 0);
-    return buffer.subarray(0, bytesRead).toString('utf8');
+    return bytesRead === status.size ? buffer.toString('utf8') : undefined;
   } catch {
     return undefined;
   } finally {
@@ -26,79 +34,94 @@ function readSmallFile({ path, maximumBytes }: { path: string; maximumBytes: num
   }
 }
 
-/** The Git directory of the repository `directory` belongs to: a `.git` folder, or the target of a `.git` file (linked worktree, submodule). */
-function gitDirectoryOf(directory: string): string | undefined {
+type GitDirectoryFound = { gitDirectory: string } | 'refused' | 'none';
+
+/** The Git directory of the repository `directory` belongs to: a `.git` folder, or the target of a regular `.git` file (linked worktree, submodule). */
+function gitDirectoryOf(directory: string): GitDirectoryFound {
   for (let current = directory; ; current = dirname(current)) {
     const dotGit = join(current, '.git');
-    const entry = existsSync(dotGit) ? lstatSync(dotGit) : undefined;
-    if (entry?.isDirectory()) return dotGit;
+    const entry = lstatOrUndefined(dotGit);
+    if (entry?.isDirectory()) return { gitDirectory: dotGit };
     if (entry?.isFile()) {
-      const pointer = readSmallFile({ path: dotGit, maximumBytes: POINTER_FILE_MAXIMUM_BYTES })?.trim();
+      const pointer = readWholeSmallFile({ path: dotGit, capBytes: POINTER_FILE_MAXIMUM_BYTES })?.trim();
       const target = pointer === undefined ? undefined : GITDIR_POINTER.exec(pointer)?.groups?.['path'];
-      return target === undefined ? undefined : resolve(current, target);
+      return target === undefined ? 'refused' : { gitDirectory: resolve(current, target) };
     }
+    if (entry !== undefined) return 'refused';
     const isRoot = dirname(current) === current;
-    if (isRoot) return undefined;
+    if (isRoot) return 'none';
+  }
+}
+
+function lstatOrUndefined(path: string): Stats | undefined {
+  try {
+    return lstatSync(path);
+  } catch {
+    return undefined;
   }
 }
 
 /** The directory that holds the shared `config`: the `commondir` of a linked worktree, otherwise the Git directory itself. */
 function commonDirectoryOf(gitDirectory: string): string | undefined {
   const commondirFile = join(gitDirectory, 'commondir');
-  if (!existsSync(commondirFile)) return gitDirectory;
-  const target = readSmallFile({ path: commondirFile, maximumBytes: POINTER_FILE_MAXIMUM_BYTES })?.trim();
+  const hasCommondir = lstatOrUndefined(commondirFile) !== undefined;
+  if (!hasCommondir) return gitDirectory;
+  const target = readWholeSmallFile({ path: commondirFile, capBytes: POINTER_FILE_MAXIMUM_BYTES })?.trim();
   if (target === undefined || target === '') return undefined;
   return isAbsolute(target) ? target : resolve(gitDirectory, target);
 }
 
 /**
  * The first `url` of `[remote "origin"]` in the text of a config file, or undefined when the file holds anything this reader does not read
- * the way Git does: an include, a per-worktree config switch, a legacy `[remote.x]` section, a quote, a backslash, a comment sign or a
- * control character in the value, a continued line.
+ * exactly the way Git does: a line that opens with `[` and is not a strict section header, an include, any mention of `worktreeConfig` (with
+ * a value or without), a legacy `[remote.x]` section, a quote, backslash, comment sign, control, non-ASCII or edge character other than
+ * a space or tab in the url, a continued line.
  */
 function originUrlOfConfig(configText: string): string | undefined {
   let isInOrigin = false;
   let originUrl: string | undefined;
   for (const rawLine of configText.split('\n')) {
-    const line = rawLine.trim();
+    const line = trimLikeGit(rawLine);
     const isBlankOrComment = line === '' || line.startsWith('#') || line.startsWith(';');
     if (isBlankOrComment) continue;
     if (line.endsWith('\\')) return undefined;
-    const section = SECTION_HEADER.exec(line)?.groups;
-    if (section !== undefined) {
+    if (line.startsWith('[')) {
+      const section = STRICT_SECTION_HEADER.exec(line)?.groups;
+      if (section === undefined) return undefined;
       const name = section['name']!.toLowerCase();
-      const rest = section['rest']!.trim();
-      const hasEntryAfterHeader = rest !== '' && !rest.startsWith('#') && !rest.startsWith(';');
-      const isUnreadableSection = INCLUDE_SECTIONS.has(name) || name.startsWith('remote.') || hasEntryAfterHeader;
+      const isUnreadableSection = INCLUDE_SECTIONS.has(name) || name.startsWith('remote.');
       if (isUnreadableSection) return undefined;
       isInOrigin = name === 'remote' && section['subsection'] === 'origin';
       continue;
     }
-    const entry = KEY_VALUE.exec(line)?.groups;
-    const key = entry?.['key']?.toLowerCase();
+    const entry = (KEY_WITH_VALUE.exec(line) ?? KEY_WITHOUT_VALUE.exec(line))?.groups;
+    if (entry === undefined) return undefined;
+    const key = entry['key']!.toLowerCase();
     if (key === 'worktreeconfig') return undefined;
     const isFirstOriginUrl = isInOrigin && key === 'url' && originUrl === undefined;
     if (!isFirstOriginUrl) continue;
-    const value = entry!['value']!.trim();
-    if (UNSAFE_IN_VALUE.test(value)) return undefined;
+    const value = trimLikeGit(entry['value'] ?? '');
+    const isUnsafe = value === '' || NOT_PRINTABLE_ASCII.test(value) || COMMENT_OR_QUOTE_OR_BACKSLASH.test(value);
+    if (isUnsafe) return undefined;
     originUrl = value;
   }
-  return originUrl === '' ? undefined : originUrl;
+  return originUrl;
 }
 
 /**
  * Returns the `url` of the `origin` remote declared in the Git config file of the repository `directory` belongs to, as written there, or
- * undefined when it cannot be read with certainty. No process runs and no `url.<base>.insteadOf` rewrite applies. A per-worktree
- * `config.worktree` makes the answer undefined: Git would read it after the shared config.
+ * undefined when it cannot be read with certainty. No process runs and no `url.<base>.insteadOf` rewrite applies. A `.git` that is a link or
+ * a special file, a `config.worktree`, or a file that is not read whole and regular makes the answer undefined.
  */
 export function readOriginUrl(directory: string): string | undefined {
   try {
-    const gitDirectory = gitDirectoryOf(realpathSync.native(directory));
-    const commonDirectory = gitDirectory === undefined ? undefined : commonDirectoryOf(gitDirectory);
-    if (gitDirectory === undefined || commonDirectory === undefined) return undefined;
-    const hasPerWorktreeConfig = [gitDirectory, commonDirectory].some((folder) => existsSync(join(folder, 'config.worktree')));
+    const found = gitDirectoryOf(realpathSync.native(directory));
+    if (found === 'refused' || found === 'none') return undefined;
+    const commonDirectory = commonDirectoryOf(found.gitDirectory);
+    if (commonDirectory === undefined) return undefined;
+    const hasPerWorktreeConfig = [found.gitDirectory, commonDirectory].some((folder) => existsSync(join(folder, 'config.worktree')));
     if (hasPerWorktreeConfig) return undefined;
-    const configText = readSmallFile({ path: join(commonDirectory, 'config'), maximumBytes: CONFIG_MAXIMUM_BYTES });
+    const configText = readWholeSmallFile({ path: join(commonDirectory, 'config'), capBytes: CONFIG_MAXIMUM_BYTES });
     return configText === undefined ? undefined : originUrlOfConfig(configText);
   } catch {
     return undefined;
