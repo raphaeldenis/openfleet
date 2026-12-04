@@ -1,4 +1,6 @@
 import { execFileSync } from 'node:child_process';
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { SessionSpec } from '@openfleet/shared';
 import { createFakeGemini, createTestWorkspace, type TestWorkspace } from './geminiCli.testkit.js';
@@ -47,6 +49,20 @@ describe('the repository reservation of the Gemini adapter', () => {
     const refusal = harness.refusalOf(specIn(directory));
 
     expect(refusal).toBeUndefined();
+  });
+
+  it('refuses when the origin cannot be read: a folder that is not a repository, a repository without origin, a folder that does not exist', () => {
+    const workspace = createTestWorkspace();
+    const harness = harnessReserving({ workspace, reservedRepositories: [RESERVED_REPOSITORY] });
+    const folderThatIsNotARepository = workspace.repositoryDirectory;
+    const repositoryWithoutOrigin = join(workspace.root, 'without-origin');
+    mkdirSync(repositoryWithoutOrigin);
+    execFileSync('git', ['init', '--quiet'], { cwd: repositoryWithoutOrigin, timeout: GIT_SETUP_TIMEOUT_MS, stdio: 'ignore' });
+    const folderThatDoesNotExist = join(workspace.root, 'missing');
+
+    const refusals = [folderThatIsNotARepository, repositoryWithoutOrigin, folderThatDoesNotExist].map((directory) => harness.refusalOf(specIn(directory)));
+
+    expect(refusals.map((refusal) => refusal?.code)).toEqual(['gemini_repo_not_reserved', 'gemini_repo_not_reserved', 'gemini_repo_not_reserved']);
   });
 
   it('refuses an origin whose name only ends with the reserved name', () => {
