@@ -121,6 +121,15 @@ export function hooksHandler(deps: { managers?: Pick<ManagerService, 'forgetBase
     }
   };
 
+  /** The answer to the CLI never depends on the state write: a failed release is logged, the decision still goes out. */
+  const releaseSessionFromPermissionWait = (sessionId: string): void => {
+    try {
+      deps.sessions.applyInput(sessionId, { kind: 'permission_resolved' });
+    } catch {
+      log('warn', 'a session could not leave waiting_permission after its permission answer', undefined, { code: 'permission_release_failed', sessionId });
+    }
+  };
+
   const handleHook: Handler = async ({ res, params, body }) => {
     const session = deps.sessions.byHookToken(params.hookToken ?? '');
     const parsed = ClaudeHookEventSchema.safeParse(body);
@@ -159,7 +168,7 @@ export function hooksHandler(deps: { managers?: Pick<ManagerService, 'forgetBase
     const decision = await requestApprovalFailingClosed({ sessionId: session.id, toolName: event.tool_name, toolInput: event.tool_input });
     const leavesCliAskingInItsTerminal = decision === 'ask';
     if (leavesCliAskingInItsTerminal) return json(res, 200, {});
-    deps.sessions.applyInput(session.id, { kind: 'permission_resolved' });
+    releaseSessionFromPermissionWait(session.id);
     const refusalMessages = { deny: 'denied in OpenFleet', unavailable: 'approval unavailable in OpenFleet' } as const;
     const message = decision === 'allow' ? undefined : refusalMessages[decision];
     const behavior = decision === 'allow' ? 'allow' : 'deny';
