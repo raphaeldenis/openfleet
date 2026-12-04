@@ -1,7 +1,7 @@
 import { maskedCommandSecrets } from '../policy/commandSecrets.js';
 import { MASK, SECRET_KEY } from '../redact.js';
 
-export const MAX_DEPTH = 32;
+const MAX_DEPTH = 32;
 const PASSWORD_ABBREVIATION_KEY = /passwd|pwd|passphrase/i;
 
 /** A field named like a credential holds one whatever its type: a number under `password` is a PIN, not a counter. */

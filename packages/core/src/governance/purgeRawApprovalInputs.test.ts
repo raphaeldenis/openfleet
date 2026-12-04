@@ -33,7 +33,7 @@ describe('purging the raw tool inputs already stored', () => {
 
     const report = purgeRawApprovalInputs(db, { apply: false });
 
-    expect(report).toEqual({ scanned: 3, affected: 2, unreadable: 0, roundedIntegers: 0, rewritten: 0 });
+    expect(report).toEqual({ scanned: 3, affected: 2, unreadable: 0, roundedIntegers: 0, tooDeep: 0, rewritten: 0 });
     expect(storedInputs()).toEqual(before);
   });
 
@@ -42,7 +42,7 @@ describe('purging the raw tool inputs already stored', () => {
 
     const report = purgeRawApprovalInputs(db, { apply: true });
 
-    expect(report).toEqual({ scanned: 3, affected: 2, unreadable: 0, roundedIntegers: 0, rewritten: 2 });
+    expect(report).toEqual({ scanned: 3, affected: 2, unreadable: 0, roundedIntegers: 0, tooDeep: 0, rewritten: 2 });
     expect(JSON.stringify(storedInputs())).not.toContain(RAW_VALUE);
     expect(storedInputs().find((row) => row.id === 'clean')!.tool_input_json).toBe(JSON.stringify({ command: READABLE_COMMAND }));
     expect(purgeRawApprovalInputs(db, { apply: false }).affected).toBe(0);
@@ -64,7 +64,7 @@ describe('purging the raw tool inputs already stored', () => {
 
     const report = purgeRawApprovalInputs(db, { apply: true });
 
-    expect(report).toEqual({ scanned: 4, affected: 2, unreadable: 1, roundedIntegers: 0, rewritten: 2 });
+    expect(report).toEqual({ scanned: 4, affected: 2, unreadable: 1, roundedIntegers: 0, tooDeep: 0, rewritten: 2 });
     expect(storedInputs().find((row) => row.id === 'broken')!.tool_input_json).toBe('{not json');
     expect(JSON.stringify(storedInputs())).not.toContain(RAW_VALUE);
   });
@@ -91,6 +91,22 @@ describe('purging the raw tool inputs already stored', () => {
 
     expect(report.affected).toBe(2);
     expect(storedInputs().find((row) => row.id === 'deep')!.tool_input_json).toBe(storedJson);
+  });
+
+  it('leaves a row too deep to inspect as it is and counts it apart, whether or not it holds a secret deeper down', () => {
+    const { db, storedInputs } = databaseWithStoredRows();
+    const nestedAround = (leaf: unknown, levels: number): string => {
+      let nested: unknown = leaf;
+      for (let level = 0; level < levels; level += 1) nested = { inner: nested };
+      return JSON.stringify(nested);
+    };
+    const cleanAndTooDeep = nestedAround({ leaf: READABLE_COMMAND }, 1_001);
+    db.prepare(INSERT_APPROVAL).run('too-deep', cleanAndTooDeep);
+
+    const report = purgeRawApprovalInputs(db, { apply: true });
+
+    expect(report).toMatchObject({ affected: 2, tooDeep: 1, rewritten: 2 });
+    expect(storedInputs().find((row) => row.id === 'too-deep')!.tool_input_json).toBe(cleanAndTooDeep);
   });
 
   it('keeps an integer beyond the JavaScript precision of a row without secret, and reports it when a masked row loses precision', () => {
@@ -120,6 +136,18 @@ describe('purging the raw tool inputs already stored', () => {
       db.close();
       return row.tool_input_json;
     };
+
+    it('promises no more than "no row is modified" in its usage and in the dry run report', () => {
+      const home = homeWithOneRawRow();
+
+      const { output: dryRunReport } = runPurgeRawApprovalInputsCli(['--home', home]);
+      const { output: usage } = runPurgeRawApprovalInputsCli([]);
+
+      expect(dryRunReport).toContain('dry run, no row is modified');
+      expect(usage).toContain('no row is modified');
+      expect(`${dryRunReport}${usage}`).not.toContain('nothing written');
+      expect(`${dryRunReport}${usage}`).not.toContain('writes nothing');
+    });
 
     it('is a dry run without the --apply flag: it reports the count and leaves the row', () => {
       const home = homeWithOneRawRow();
@@ -162,7 +190,7 @@ describe('purging the raw tool inputs already stored', () => {
       const { exitCode, output } = runPurgeRawApprovalInputsCli(['--home', home, '--apply']);
 
       expect(exitCode).toBe(1);
-      expect(output).toContain('purge failed, nothing was rewritten');
+      expect(output).toBe('purge failed, nothing was rewritten: the database refused the batch\n');
       expect(output).not.toContain(RAW_VALUE);
       expect(storedInputOf(home)).toContain(RAW_VALUE);
     });
@@ -173,7 +201,8 @@ describe('purging the raw tool inputs already stored', () => {
       const { exitCode, output } = runPurgeRawApprovalInputsCli(['--home', emptyHome]);
 
       expect(exitCode).toBe(2);
-      expect(output).toContain('openfleet.db not found');
+      expect(output).toBe('openfleet.db not found in the given home\n');
+      expect(output).not.toContain(emptyHome);
       expect(readdirSync(emptyHome)).toEqual([]);
     });
 
@@ -186,6 +215,7 @@ describe('purging the raw tool inputs already stored', () => {
 
       expect(run).not.toThrow();
       expect(run().exitCode).toBe(2);
+      expect(run().output).toContain('usage: purge-approval-inputs --home <OPENFLEET_HOME> [--apply]');
     });
 
     it('refuses a database file SQLite cannot open, with a fixed message and no content of the file', () => {
