@@ -35,4 +35,27 @@ describe('the repository reservation of the Gemini adapter', () => {
     expect(refusal?.message).not.toContain('other-app');
     expect(refusal?.message).not.toContain('example.test');
   });
+
+  it.each([
+    { description: 'an ssh origin', origin: 'git@example.test:acme/reserved-app.git' },
+    { description: 'an https origin', origin: 'https://example.test/acme/reserved-app.git' },
+  ])('accepts $description whose last segment is the reserved repository', ({ origin }) => {
+    const workspace = createTestWorkspace();
+    const directory = repositoryWithOrigin({ workspace, origin });
+    const harness = harnessReserving({ workspace, reservedRepositories: [RESERVED_REPOSITORY] });
+
+    const refusal = harness.refusalOf(specIn(directory));
+
+    expect(refusal).toBeUndefined();
+  });
+
+  it('refuses an origin whose name only ends with the reserved name', () => {
+    const workspace = createTestWorkspace();
+    const directory = repositoryWithOrigin({ workspace, origin: 'git@example.test:acme/not-reserved-app.git' });
+    const harness = harnessReserving({ workspace, reservedRepositories: [RESERVED_REPOSITORY] });
+
+    const refusal = harness.refusalOf(specIn(directory));
+
+    expect(refusal?.code).toBe('gemini_repo_not_reserved');
+  });
 });

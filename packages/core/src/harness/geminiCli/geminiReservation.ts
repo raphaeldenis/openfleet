@@ -11,5 +11,11 @@ export function readOriginUrl(directory: string): string | undefined {
 }
 
 export function isReservedOrigin({ originUrl, reservedRepositories }: { originUrl: string; reservedRepositories: readonly string[] }): boolean {
-  return reservedRepositories.some((reservedRepository) => originUrl.endsWith(reservedRepository));
+  const repositoryName = lastSegmentOf(originUrl);
+  return reservedRepositories.some((reservedRepository) => repositoryName === reservedRepository);
+}
+
+function lastSegmentOf(originUrl: string): string {
+  const segments = originUrl.split(/[/:]/);
+  return segments[segments.length - 1] ?? '';
 }
