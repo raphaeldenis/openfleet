@@ -26,6 +26,8 @@ async function eventually<T>(read: () => Promise<T>, isReady: (value: T) => bool
   return value;
 }
 
+const framesOfType = (frames: unknown[], type: string) => frames.filter((frame) => (frame as { type?: string }).type === type);
+
 async function connectedClient(): Promise<{ frames: unknown[]; close: () => void }> {
   const ticket = ((await (await adminApi('/api/ws-ticket', { method: 'POST' })).json()) as { ticket: string }).ticket;
   const frames: unknown[] = [];
@@ -61,18 +63,34 @@ describe('QE — the raw tool input of a permission request reaches no client, o
     expect(JSON.stringify(approvals)).not.toContain(RAW_VALUE);
   });
 
-  it('sends the approval masked to a client already connected and to one connecting later', async () => {
+  it('sends the approval masked to a client already connected, and in the snapshot of one connecting later', async () => {
     const liveClient = await connectedClient();
     await cliWaitingAtPermissionGateOn(COMMAND_WITH_SECRET);
     const lateClient = await connectedClient();
-    await eventually(async () => liveClient.frames, (frames) => JSON.stringify(frames).includes('approval.created'));
-
+    await eventually(async () => liveClient.frames, (frames) => framesOfType(frames, 'approval.created').length > 0);
+    const [created] = framesOfType(liveClient.frames, 'approval.created');
+    const snapshotApprovals = framesOfType(lateClient.frames, 'snapshot').flatMap((snapshot) => (snapshot as { approvals: Approval[] }).approvals);
     const everythingSent = JSON.stringify([liveClient.frames, lateClient.frames]);
     liveClient.close();
     lateClient.close();
 
-    expect(everythingSent).toContain('approval.created');
-    expect(everythingSent).toContain(COMMAND_MASKED.replaceAll('"', '\\"'));
+    expect((created as { approval: Approval }).approval.toolInput).toEqual({ command: COMMAND_MASKED });
+    expect(snapshotApprovals.map((approval) => approval.toolInput)).toEqual([{ command: COMMAND_MASKED }]);
+    expect(everythingSent).not.toContain(RAW_VALUE);
+  });
+
+  it('sends the decided approval masked, with its decision, to a connected client', async () => {
+    const liveClient = await connectedClient();
+    await cliWaitingAtPermissionGateOn(COMMAND_WITH_SECRET);
+    const [approval] = await pendingApprovals();
+
+    await adminApi(`/api/approvals/${approval!.id}/decide`, { method: 'POST', body: JSON.stringify({ behavior: 'deny' }) });
+    await eventually(async () => liveClient.frames, (frames) => framesOfType(frames, 'approval.resolved').length > 0);
+    const [resolved] = framesOfType(liveClient.frames, 'approval.resolved');
+    const everythingSent = JSON.stringify(liveClient.frames);
+    liveClient.close();
+
+    expect((resolved as { approval: Approval }).approval).toMatchObject({ id: approval!.id, status: 'denied', toolInput: { command: COMMAND_MASKED } });
     expect(everythingSent).not.toContain(RAW_VALUE);
   });
 
@@ -81,9 +99,12 @@ describe('QE — the raw tool input of a permission request reaches no client, o
     const [approval] = await pendingApprovals();
 
     const response = await adminApi(`/api/approvals/${approval!.id}/decide`, { method: 'POST', body: JSON.stringify({ behavior: 'allow' }) });
+    const answeredApproval = (await response.json()) as Approval;
     const answer = (await (await decision).json()) as { hookSpecificOutput: { decision: { behavior: string } } };
 
-    expect(JSON.stringify(await response.json())).not.toContain(RAW_VALUE);
+    expect(response.status).toBe(200);
+    expect(answeredApproval).toMatchObject({ id: approval!.id, status: 'allowed', toolInput: { command: COMMAND_MASKED } });
+    expect(JSON.stringify(answeredApproval)).not.toContain(RAW_VALUE);
     expect(answer.hookSpecificOutput.decision.behavior).toBe('allow');
   });
 });
