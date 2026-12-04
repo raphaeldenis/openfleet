@@ -123,6 +123,8 @@ export interface IntegrationConnectionView {
   credentialKind: IntegrationCredentialKind;
   allowedHosts: string[];
   credential: SecretStatus;
+  /** Present, and `false`, only when `credential` is the status shared by the database because the secret store of this device did not answer: it was not checked on this device. */
+  credentialChecked?: false;
   credentialSetAt?: string;
 }
 
@@ -135,6 +137,7 @@ export interface IntegrationView {
   provider: string;
   resource?: string;
   credential: SecretStatus;
+  credentialChecked?: false;
   health: IntegrationHealthStatus | typeof INTEGRATION_HEALTH_UNKNOWN;
   healthDetail?: string;
   checkedAt?: string;

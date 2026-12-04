@@ -20,8 +20,8 @@ export function registerIntegrationRoutes(router: Router, deps: {
 }): void {
   router.add('GET', '/api/integration-connections', async ({ res }) => json(res, 200, await deps.integrations.listConnections()));
 
-  router.add('POST', '/api/integration-connections', async ({ res, body }) => {
-    json(res, 201, await deps.integrations.createConnection(CreateIntegrationConnectionBodySchema.parse(body)));
+  router.add('POST', '/api/integration-connections', ({ res, body }) => {
+    json(res, 201, deps.integrations.createConnection(CreateIntegrationConnectionBodySchema.parse(body)));
   });
 
   router.add('GET', '/api/integrations', async ({ req, res }) => {

@@ -9,6 +9,7 @@ import type { IntegrationProvider } from '../integrations/integrationProviders.j
 import { recentLogLines } from '../logger.js';
 import { createFakeTauriParent, type FakeTauriParent } from '../secrets/fakeTauriParent.testkit.js';
 import { createInMemorySecretStore, type InMemorySecretStore } from '../secrets/inMemorySecretStore.js';
+import { secretStoreUnavailable } from '../secrets/secretStore.js';
 import { syntheticToken } from '../syntheticTokens.js';
 import { ARBITER_TOOL_NAMES } from './arbiterTools.js';
 
@@ -23,6 +24,7 @@ const MAX_CONCURRENT_REFRESHES = 4;
 const START_OF_TEST_TIME = Date.parse('2026-11-06T10:00:00.000Z');
 const START_OF_MONOTONIC_TIME = 5_000;
 const TOKEN_SECRET = 'TOKEN';
+const CREDENTIAL_STATUS_TIMEOUT_MS = 50;
 
 const makeCanary = () => ['canary', randomUUID()].join('-');
 
@@ -78,7 +80,7 @@ beforeEach(async () => {
   monotonicNow = START_OF_MONOTONIC_TIME;
   fixture = await startGovernanceFixture({
     secrets: { store, parent: parent.link },
-    integrations: { providers: [providerOn(provider.port)], clock: () => now, monotonicClock: () => monotonicNow, refreshCooldownMs: COOLDOWN_MS },
+    integrations: { providers: [providerOn(provider.port)], clock: () => now, monotonicClock: () => monotonicNow, refreshCooldownMs: COOLDOWN_MS, credentialStatusTimeoutMs: CREDENTIAL_STATUS_TIMEOUT_MS },
   });
   lead = await fixture.connect(fixture.lead.id);
 });
@@ -113,6 +115,18 @@ const connectedIntegration = async (value = makeCanary(), { connectionName = 'Fa
   const integration = await createIntegration(connection.id, { name: integrationName });
   await setTokenAsHuman(connection.id, value);
   return { connection, integration, value };
+};
+
+const sharedStatusOf = async (connectionId: string) => (await rest('GET', `/api/secrets/connection/${connectionId}/${TOKEN_SECRET}`)).json as { status: string; setAt?: string; setBy?: string };
+const setByOf = (connectionId: string) => (fixture.db.prepare("SELECT set_by FROM secret_refs WHERE scope_kind = 'connection' AND scope_id = ? AND name = ?").get(connectionId, TOKEN_SECRET) as { set_by: string | null }).set_by;
+/** The other device clears its own (empty) keychain through the authorised route: the shared status turns missing while the owner device still holds its value. */
+const clearFromOtherDevice = async (connectionId: string) => {
+  const previousKeychain = activeKeychain;
+  activeKeychain = deviceKeychains.other;
+  const nonce = parent.mintOperatorNonce({ action: 'clear', scope: { kind: 'connection', id: connectionId }, name: TOKEN_SECRET });
+  const response = await fixture.api(`/api/secrets/connection/${connectionId}/${TOKEN_SECRET}`, { method: 'DELETE', headers: { [OPERATOR_NONCE_HEADER]: nonce } });
+  activeKeychain = previousKeychain;
+  return response.status;
 };
 
 describe('creating a connection and an integration (REST, admin token)', () => {
@@ -251,6 +265,8 @@ describe('the integration tools of a manager', () => {
     const { connection, integration } = await connectedIntegration();
     const credentialSetAt = async () => ((await rest('GET', '/api/integration-connections')).json as { id: string; credentialSetAt?: string }[]).find((candidate) => candidate.id === connection.id)?.credentialSetAt;
     const setAtBefore = await credentialSetAt();
+    const sharedStatusBefore = await sharedStatusOf(connection.id);
+    const setByBefore = setByOf(connection.id);
 
     activeKeychain = deviceKeychains.other;
     const listOnOtherDevice = await tool(lead, 'list_integrations');
@@ -263,6 +279,37 @@ describe('the integration tools of a manager', () => {
     expect(refreshOnOtherDevice.text).toMatch(/^error secret_not_connected_on_this_device:/);
     expect(refreshOnOwnerDevice.json).toMatchObject({ credential: 'stored', health: 'ok' });
     expect(await credentialSetAt()).toBe(setAtBefore);
+    expect(await sharedStatusOf(connection.id)).toEqual(sharedStatusBefore);
+    expect(setByOf(connection.id)).toBe(setByBefore);
+    expect(setByBefore).toEqual(expect.any(String));
+  });
+
+  it('shows the owner device its own value when the shared status already reads missing, and its refresh succeeds', async () => {
+    const { connection, integration } = await connectedIntegration();
+    const clearStatus = await clearFromOtherDevice(connection.id);
+    const sharedStatusAfterClear = await sharedStatusOf(connection.id);
+
+    const listOnOwnerDevice = await tool(lead, 'list_integrations');
+    const refreshOnOwnerDevice = await tool(lead, 'refresh_integration', { integration: integration.id });
+
+    expect(clearStatus).toBe(200);
+    expect(sharedStatusAfterClear.status).toBe('missing');
+    expect(listOnOwnerDevice.json.integrations[0]).toMatchObject({ credential: 'stored' });
+    expect(refreshOnOwnerDevice.json).toMatchObject({ credential: 'stored', health: 'ok' });
+  });
+
+  it('answers from the shared status when the keychain does not answer in time, asks it once per connection, and says the status was not checked', async () => {
+    const { connection } = await connectedIntegration();
+    await createIntegration(connection.id, { name: 'Second' });
+    let keychainAsks = 0;
+    store.status = () => { keychainAsks++; return new Promise<never>(() => undefined); };
+
+    const listed = await tool(lead, 'list_integrations');
+    const connections = (await rest('GET', '/api/integration-connections')).json as Record<string, unknown>[];
+
+    expect(listed.json.integrations.map((integration: Record<string, unknown>) => [integration.credential, integration.credential_checked])).toEqual([['stored', false], ['stored', false]]);
+    expect(connections[0]).toMatchObject({ credential: 'stored', credentialChecked: false });
+    expect(keychainAsks).toBe(2);
   });
 
   it('are hidden from a reviewer and absent from the fixed tool set of an arbiter', async () => {
@@ -539,17 +586,34 @@ describe('the free text of a connection and of an integration (REST, admin token
     expect((await integrationsOfOwnProject()).map((integration) => integration.name)).toEqual(['Backlog']);
   });
 
-  it('refuses an integration whose name is the credential this device holds, even when another device marked the shared status missing', async () => {
+  it.each([
+    ['name', (value: string) => ({ name: value })],
+    ['resource', (value: string) => ({ name: 'Second', resource: value })],
+  ])('refuses an integration whose %s is the credential this device holds, even when another device marked the shared status missing', async (_label, labelsOf) => {
     const { connection, value } = await connectedIntegration();
-    activeKeychain = deviceKeychains.other;
-    const nonce = parent.mintOperatorNonce({ action: 'clear', scope: { kind: 'connection', id: connection.id }, name: TOKEN_SECRET });
-    await fixture.api(`/api/secrets/connection/${connection.id}/${TOKEN_SECRET}`, { method: 'DELETE', headers: { [OPERATOR_NONCE_HEADER]: nonce } });
-    activeKeychain = deviceKeychains.owner;
+    const clearStatus = await clearFromOtherDevice(connection.id);
+    const sharedStatus = await sharedStatusOf(connection.id);
+
+    const answer = await rest('POST', '/api/integrations', { projectId: OWN_PROJECT_ID, connectionId: connection.id, ...labelsOf(value) });
+
+    expect(clearStatus).toBe(200);
+    expect(sharedStatus.status).toBe('missing');
+    expect(answer.status).toBe(400);
+    expect(answer.json).toMatchObject({ error: 'integration_label_is_secret' });
+    expect(answer.text.includes(value)).toBe(false);
+    expect((await integrationsOfOwnProject()).map((integration) => integration.name)).toEqual(['Backlog']);
+  });
+
+  it('refuses to record a label while the secret store of this device cannot be reached, whatever the shared status says', async () => {
+    const { connection, value } = await connectedIntegration();
+    await clearFromOtherDevice(connection.id);
+    store.status = () => Promise.reject(secretStoreUnavailable('the keychain is locked.'));
+    store.read = () => Promise.reject(secretStoreUnavailable('the keychain is locked.'));
 
     const answer = await rest('POST', '/api/integrations', { projectId: OWN_PROJECT_ID, connectionId: connection.id, name: 'Second', resource: value });
 
-    expect(answer.status).toBe(400);
-    expect(answer.json).toMatchObject({ error: 'integration_label_is_secret' });
+    expect(answer.status).toBe(503);
+    expect(answer.json).toMatchObject({ error: 'secret_store_unavailable' });
     expect(answer.text.includes(value)).toBe(false);
     expect((await integrationsOfOwnProject()).map((integration) => integration.name)).toEqual(['Backlog']);
   });
