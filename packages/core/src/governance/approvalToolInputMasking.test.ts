@@ -111,6 +111,22 @@ describe('an approval never carries the secrets of its tool input', () => {
       expect(pendingToolInputOf({ command: ['deploy', '--token', '--env', 'prod'] })).toEqual({ command: ['deploy', '--token', '***', 'prod'] });
     });
 
+    it.each([
+      ['a curl user and password', ['curl', '--user=alice:first words'], ['curl', '--user=***']],
+      ['a curl user and password with trailing words', ['curl', '--user=alice:first words suffix'], ['curl', '--user=***']],
+      ['a spaced value of a token option', ['deploy', '--token=a b'], ['deploy', '--token=***']],
+    ])('masks all that follows the equals sign of %s', (_case, command, expectedCommand) => {
+      expect(pendingToolInputOf({ command })).toEqual({ command: expectedCommand });
+    });
+
+    it.each([
+      ['a line break first', ['mysql', '-p\nfirst words'], ['mysql', '-p***']],
+      ['a carriage return and a line break first', ['redis-cli', '-a\r\nfirst words'], ['redis-cli', '-a***']],
+      ['a line break inside', ['mysql', '-pfirst\nsecond'], ['mysql', '-p***']],
+    ])('masks a password stuck to a short option whole, with %s', (_case, command, expectedCommand) => {
+      expect(pendingToolInputOf({ command })).toEqual({ command: expectedCommand });
+    });
+
     it('keeps the arguments around the masked one readable', () => {
       expect(pendingToolInputOf({ command: ['deploy', '--token', SPACED_VALUE, '--env', 'prod'] })).toEqual({ command: ['deploy', '--token', '***', '--env', 'prod'] });
     });
