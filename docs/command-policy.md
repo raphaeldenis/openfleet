@@ -63,6 +63,7 @@ It cannot replace what it cannot tell from ordinary text. These stay readable in
 - an arbitrary base64 string whose format no rule knows;
 - an assignment whose name holds no credential word (`X=value`, `env X=value cmd`, `export X=value`);
 - a secret behind a program the rules do not know, or written with another case: the program names (`mysql`, `sshpass`, `redis-cli`, `curl`, `wget`) are recognised in lower case only, so `SSHPASS -p hunter2` is not masked;
+- what follows a line break inside one value: for the headers (`-H`, `--header`, `--header=`), as for any value that itself holds a line break, the masking covers the value up to the line break, and what follows the line break in the same value can stay readable (a real token holds no line break); the general rule is tracked in the backlog as SEC-APPROVAL-MULTILINE01;
 - in an argument list, anything further back than the program and the option just before an argument: `['deploy', '--token', '--env', 'prod']` masks `--env` (read as the value) and leaves `prod`.
 
 How an argument list is read: argument by argument, the first one being the program. The argument after a sensitive option (`--token`, `curl --user`, `sshpass -p`, `redis-cli -a`, …) is masked whole whatever its type: a number, a text with spaces, `user:password`, or one that starts with a dash. A secret stuck to a short option (`-pSECRET`, `-aSECRET`) of the program in view is masked after the option (`-p***`). An `--option=value` argument masks all that follows the `=`.
