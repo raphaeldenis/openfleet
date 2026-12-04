@@ -93,4 +93,4 @@ export class ApprovalService {
 }
 
 interface Row { id: string; session_id: string; tool_name: string; tool_input_json: string; status: Approval['status']; reason: string | null; created_at: string; resolved_at: string | null }
-const toApproval = (r: Row): Approval => ({ id: r.id, sessionId: r.session_id, toolName: r.tool_name, toolInput: JSON.parse(r.tool_input_json), status: r.status, reason: r.reason ?? undefined, createdAt: r.created_at, resolvedAt: r.resolved_at ?? undefined });
+const toApproval = (r: Row): Approval => ({ id: r.id, sessionId: r.session_id, toolName: r.tool_name, toolInput: maskedToolInput(JSON.parse(r.tool_input_json)), status: r.status, reason: r.reason ?? undefined, createdAt: r.created_at, resolvedAt: r.resolved_at ?? undefined });

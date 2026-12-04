@@ -18,7 +18,7 @@ function setup() {
   bus.subscribe((event) => events.push(event));
   const service = new ApprovalService({ db, bus, timeoutMs: 5_000 });
   const storedRows = () => db.prepare('SELECT tool_input_json FROM approvals').all() as { tool_input_json: string }[];
-  return { service, events, storedRows };
+  return { service, events, storedRows, db };
 }
 
 /** Everything the approval reaches: the created event, the pending list, the decision answer, the resolved event, the stored rows. */
@@ -70,6 +70,32 @@ describe('an approval never carries the secrets of its tool input', () => {
 
     expect(everything).not.toContain(RAW_VALUE);
     expect(pendingToolInputOf({ command: ['deploy', '--token', RAW_VALUE, '--env', 'prod'] })).toEqual({ command: ['deploy', '--token', '***', '--env', 'prod'] });
+  });
+
+  it('masks a row stored raw before the masking existed, on every read of it', () => {
+    const { service, events, db } = setup();
+    db.prepare(`INSERT INTO approvals (id, session_id, tool_name, tool_input_json, status, created_at) VALUES ('old', 's1', 'Bash', ?, 'pending', 't')`)
+      .run(JSON.stringify({ command: `API_KEY=${RAW_VALUE} run` }));
+
+    const listedPending = service.listPending();
+    const decided = service.decide({ approvalId: 'old', behavior: 'allow' });
+    db.prepare(`INSERT INTO approvals (id, session_id, tool_name, tool_input_json, status, created_at) VALUES ('old2', 's1', 'Bash', ?, 'pending', 't')`)
+      .run(JSON.stringify({ command: `API_KEY=${RAW_VALUE} run` }));
+    service.expireAllPending('restart');
+
+    expect(JSON.stringify({ listedPending, decided, events })).not.toContain(RAW_VALUE);
+    expect(events.map((event) => event.type)).toEqual(['approval.resolved', 'approval.resolved']);
+    expect(listedPending[0]!.toolInput).toEqual({ command: 'API_KEY=*** run' });
+  });
+
+  it.each([
+    ['a numeric password', { password: 123456 }, { password: '***' }],
+    ['a numeric pin held by a token field', { apiToken: 42 }, { apiToken: '***' }],
+    ['a passwd field', { passwd: RAW_VALUE }, { passwd: '***' }],
+    ['a pwd field', { user: 'bob', pwd: RAW_VALUE }, { user: 'bob', pwd: '***' }],
+    ['a passphrase field', { passphrase: RAW_VALUE }, { passphrase: '***' }],
+  ])('masks the value of %s whatever its type', (_field, toolInput, expectedToolInput) => {
+    expect(pendingToolInputOf(toolInput)).toEqual(expectedToolInput);
   });
 
   it('leaves a command without secret readable and unchanged', () => {
