@@ -33,12 +33,12 @@ export function registerIntegrationTools(server: McpServer, { integrations, call
   server.registerTool('list_integrations', {
     description: 'The integrations of your project: id, name, provider, whether its credential is "stored" or "missing" on this device, and its last recorded health (ok, auth_failed, unreachable, rate_limited, not_found, or unknown before any refresh; not_found comes with health_detail "repository or scope missing"). Never returns a credential.',
     inputSchema: {},
-  }, async () => ok({ integrations: integrations.list(projectIdOfCaller()).map(integrationToolView) }));
+  }, async () => ok({ integrations: (await integrations.list(projectIdOfCaller())).map(integrationToolView) }));
 
   server.registerTool('get_integration_health', {
     description: 'The last recorded health of one integration and the time it was checked. Reads what the last refresh stored and calls no provider.',
     inputSchema: { integration: integrationParameter },
-  }, async ({ integration }) => ok(integrationToolView(integrations.healthOf(projectIdOfCaller(), integration))));
+  }, async ({ integration }) => ok(integrationToolView(await integrations.healthOf(projectIdOfCaller(), integration))));
 
   server.registerTool('refresh_integration', {
     description: 'Asks the provider once whether the credential still works and records the typed result (ok, auth_failed, unreachable, rate_limited, not_found). Refused during the cooldown of the previous refresh. The answer of the provider is never returned.',

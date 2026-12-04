@@ -1,6 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite';
 import {
-  INTEGRATION_HEALTH_UNKNOWN, INTEGRATION_TOKEN_SECRET_NAME, OpenFleetError, integrationHealthDetailOf, type CreateIntegrationBody, type CreateIntegrationConnectionBody, type IntegrationConnectionView, type IntegrationIssueItem, type IntegrationItemsView, type IntegrationPollingState, type IntegrationView,
+  INTEGRATION_HEALTH_UNKNOWN, INTEGRATION_TOKEN_SECRET_NAME, OpenFleetError, integrationHealthDetailOf, type CreateIntegrationBody, type CreateIntegrationConnectionBody, type IntegrationConnectionView, type IntegrationIssueItem, type IntegrationItemsView, type IntegrationPollingState, type IntegrationView, type SecretStatus,
 } from '@openfleet/shared';
 import { inTransaction } from '../db/transaction.js';
 import { maskedSecrets } from '../redact.js';
@@ -18,8 +18,8 @@ export const MAX_CONCURRENT_REFRESHES = 4;
 export interface IntegrationServiceDeps {
   db: DatabaseSync;
   repository: IntegrationRepository;
-  secretRefs: Pick<SecretRefRepository, 'declare' | 'find' | 'markMissing'>;
-  credentials: Pick<SecretService, 'resolve'>;
+  secretRefs: Pick<SecretRefRepository, 'declare' | 'find'>;
+  credentials: Pick<SecretService, 'resolve' | 'statusOnThisDevice'>;
   providers: IntegrationProviderRegistry;
   probe: IntegrationProbe;
   projectExists: (projectId: string) => boolean;
@@ -63,7 +63,7 @@ export class IntegrationService {
   }
 
   /** Records a connection and declares the secret its token will be set under; a human sets the value. */
-  createConnection(body: CreateIntegrationConnectionBody): IntegrationConnectionView {
+  async createConnection(body: CreateIntegrationConnectionBody): Promise<IntegrationConnectionView> {
     this.refuseLabelsShapedLikeCredentials([body.name]);
     const provider = this.providerNamed(body.provider);
     const allowedHosts = [...new Set(body.allowedHosts.map((host) => allowedHostOf(provider, host)))];
@@ -77,8 +77,8 @@ export class IntegrationService {
     return this.connectionViewOf(connection);
   }
 
-  listConnections(): IntegrationConnectionView[] {
-    return this.deps.repository.listConnections().map((connection) => this.connectionViewOf(connection));
+  listConnections(): Promise<IntegrationConnectionView[]> {
+    return Promise.all(this.deps.repository.listConnections().map((connection) => this.connectionViewOf(connection)));
   }
 
   async createIntegration(body: CreateIntegrationBody): Promise<IntegrationView> {
@@ -94,12 +94,12 @@ export class IntegrationService {
     return this.integrationViewOf(profile, connection);
   }
 
-  list(projectId: string): IntegrationView[] {
-    return this.deps.repository.listProfilesOfProject(projectId).map((profile) => this.integrationViewOf(profile, this.connectionNamed(profile.connectionId)));
+  list(projectId: string): Promise<IntegrationView[]> {
+    return Promise.all(this.deps.repository.listProfilesOfProject(projectId).map((profile) => this.integrationViewOf(profile, this.connectionNamed(profile.connectionId))));
   }
 
   /** Reads the health recorded by the last refresh. It makes no call to the provider. */
-  healthOf(projectId: string, integrationId: string): IntegrationView {
+  healthOf(projectId: string, integrationId: string): Promise<IntegrationView> {
     const profile = this.profileOf(projectId, integrationId);
     return this.integrationViewOf(profile, this.connectionNamed(profile.connectionId));
   }
@@ -151,7 +151,7 @@ export class IntegrationService {
 
     this.connectionsBeingRefreshed.add(connection.id);
     try {
-      const credential = await this.credentialOrMarkMissing(connection.id);
+      const credential = await this.deps.credentials.resolve(tokenScopeOf(connection.id), INTEGRATION_TOKEN_SECRET_NAME);
       const host = connection.allowedHosts[0]!;
       const status = await this.deps.probe({
         scheme: provider.scheme, host, ...(provider.port !== undefined && { port: provider.port }), path: provider.healthPath,
@@ -165,18 +165,6 @@ export class IntegrationService {
       this.connectionsBeingRefreshed.delete(connection.id);
     }
     return this.integrationViewOf(profile, connection);
-  }
-
-  /** Reads the token from this device; when the keychain holds no value, the connection shows as missing here and the refusal is rethrown. */
-  private async credentialOrMarkMissing(connectionId: string): Promise<string> {
-    const scope = tokenScopeOf(connectionId);
-    try {
-      return await this.deps.credentials.resolve(scope, INTEGRATION_TOKEN_SECRET_NAME);
-    } catch (error) {
-      const isMissingOnThisDevice = error instanceof OpenFleetError && error.code === 'secret_not_connected_on_this_device';
-      if (isMissingOnThisDevice) this.deps.secretRefs.markMissing(scope, INTEGRATION_TOKEN_SECRET_NAME);
-      throw error;
-    }
   }
 
   private refuseUnlessRefreshIsAllowed(connectionId: string): void {
@@ -197,22 +185,41 @@ export class IntegrationService {
     if (labels.some(looksLikeACredential)) throw refusedLabel();
   }
 
-  /** Compares in memory and answers with a typed refusal that carries neither value. A connection with no value on this device has nothing to be equal to. */
+  /** Compares in memory and answers with a typed refusal that carries neither value. The comparison runs whenever this device can read the value, whatever the shared status says; a device with no value has nothing to be equal to. */
   private async refuseLabelsEqualToStoredCredential(connection: ConnectionRecord, labels: string[]): Promise<void> {
-    const isCredentialStored = this.deps.secretRefs.find(tokenScopeOf(connection.id), INTEGRATION_TOKEN_SECRET_NAME)?.status === 'stored';
-    if (!isCredentialStored) return;
     const credential = await this.storedCredentialOrUndefined(connection.id);
     if (credential === undefined) return;
     const isLabelTheCredential = labels.some((label) => label.trim() === credential.trim());
     if (isLabelTheCredential) throw refusedLabel();
   }
 
+  /** The value this device holds, or nothing when it holds none. A store that cannot be reached refuses the call when the shared status says a value exists, since the comparison cannot be made. */
   private async storedCredentialOrUndefined(connectionId: string): Promise<string | undefined> {
+    const scope = tokenScopeOf(connectionId);
     try {
-      return await this.deps.credentials.resolve(tokenScopeOf(connectionId), INTEGRATION_TOKEN_SECRET_NAME);
+      const isHeldOnThisDevice = (await this.deps.credentials.statusOnThisDevice(scope, INTEGRATION_TOKEN_SECRET_NAME)) === 'stored';
+      if (!isHeldOnThisDevice) return undefined;
+      return await this.deps.credentials.resolve(scope, INTEGRATION_TOKEN_SECRET_NAME);
     } catch (error) {
       const isMissingOnThisDevice = error instanceof OpenFleetError && error.code === 'secret_not_connected_on_this_device';
       if (isMissingOnThisDevice) return undefined;
+      const isStoreUnreachable = error instanceof OpenFleetError && error.code === 'secret_store_unavailable';
+      const isRecordedAsStored = this.deps.secretRefs.find(tokenScopeOf(connectionId), INTEGRATION_TOKEN_SECRET_NAME)?.status === 'stored';
+      if (isStoreUnreachable && !isRecordedAsStored) return undefined;
+      throw error;
+    }
+  }
+
+  /** `stored` only when the shared status says so and this device's secret store holds the value; when the store cannot be reached, the shared status is the best knowledge there is. */
+  private async credentialOnThisDevice(connectionId: string): Promise<SecretStatus> {
+    const scope = tokenScopeOf(connectionId);
+    const recordedStatus = this.deps.secretRefs.find(scope, INTEGRATION_TOKEN_SECRET_NAME)?.status ?? 'missing';
+    if (recordedStatus !== 'stored') return 'missing';
+    try {
+      return await this.deps.credentials.statusOnThisDevice(scope, INTEGRATION_TOKEN_SECRET_NAME);
+    } catch (error) {
+      const isStoreUnreachable = error instanceof OpenFleetError && error.code === 'secret_store_unavailable';
+      if (isStoreUnreachable) return recordedStatus;
       throw error;
     }
   }
@@ -235,17 +242,18 @@ export class IntegrationService {
     return provider;
   }
 
-  private connectionViewOf(connection: ConnectionRecord): IntegrationConnectionView {
+  private async connectionViewOf(connection: ConnectionRecord): Promise<IntegrationConnectionView> {
+    const credential = await this.credentialOnThisDevice(connection.id);
     const tokenRef = this.deps.secretRefs.find(tokenScopeOf(connection.id), INTEGRATION_TOKEN_SECRET_NAME);
     return {
       id: connection.id, name: connection.name, provider: connection.provider, credentialKind: connection.credentialKind, allowedHosts: connection.allowedHosts,
-      credential: tokenRef?.status ?? 'missing', ...(tokenRef?.setAt !== undefined && { credentialSetAt: tokenRef.setAt }),
+      credential, ...(tokenRef?.setAt !== undefined && { credentialSetAt: tokenRef.setAt }),
     };
   }
 
-  private integrationViewOf(profile: ProfileRecord, connection: ConnectionRecord): IntegrationView {
+  private async integrationViewOf(profile: ProfileRecord, connection: ConnectionRecord): Promise<IntegrationView> {
     const health = this.deps.repository.healthOf(profile.id);
-    const { credential } = this.connectionViewOf(connection);
+    const { credential } = await this.connectionViewOf(connection);
     const healthDetail = health === undefined ? undefined : integrationHealthDetailOf(health.status);
     return {
       id: profile.id, projectId: profile.projectId, connectionId: connection.id, name: profile.name, provider: connection.provider, ...(profile.resource !== undefined && { resource: profile.resource }),

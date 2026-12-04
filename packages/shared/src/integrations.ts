@@ -12,7 +12,7 @@ export const INTEGRATION_TOKEN_SECRET_NAME = 'TOKEN';
 export const INTEGRATION_HEALTH_STATUSES = ['ok', 'auth_failed', 'unreachable', 'rate_limited', 'not_found'] as const;
 export type IntegrationHealthStatus = (typeof INTEGRATION_HEALTH_STATUSES)[number];
 
-/** What a `not_found` health says: the provider answered 404, so the repository or the scope the integration names does not exist for this credential. */
+/** How a `not_found` health reads: the provider answered 404 to the health probe, which OpenFleet interprets as a repository or a scope that is missing for this credential. A 404 does not prove it (a provider can answer 404 for a probe path it does not serve), so the text is an interpretation of the status code. */
 export const INTEGRATION_NOT_FOUND_DETAIL = 'repository or scope missing';
 
 /** The sentence that goes with a health, or nothing for a health that needs none. */

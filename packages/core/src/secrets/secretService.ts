@@ -1,4 +1,4 @@
-import { INTEGRATION_TOKEN_SECRET_NAME, OpenFleetError, type SecretScope, type SecretStatusAnswer } from '@openfleet/shared';
+import { INTEGRATION_TOKEN_SECRET_NAME, OpenFleetError, type SecretScope, type SecretStatus, type SecretStatusAnswer } from '@openfleet/shared';
 import { tokenAloneOf } from '../integrations/credentialEchoMasker.js';
 import { MIN_SECRET_LENGTH } from '../playbooks/kernel/secretMasker.js';
 import type { SecretRef, SecretRefRepository } from './secretRefRepository.js';
@@ -43,6 +43,12 @@ export class SecretService {
     await this.deps.store.clear(scope, name);
     this.deps.refs.markMissing(scope, name);
     return this.statusOf(scope, name);
+  }
+
+  /** Asks the secret store of this device whether it holds the value, whatever the shared status says. Throws secret_store_unavailable when the holder cannot be reached. */
+  async statusOnThisDevice(scope: SecretScope, name: string): Promise<SecretStatus> {
+    this.declared(scope, name);
+    return this.deps.store.status(scope, name);
   }
 
   /** Reads the value from the secret store for the caller that runs with it; nothing is kept here. Throws secret_not_connected_on_this_device when this device holds no value. */
