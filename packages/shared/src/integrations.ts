@@ -9,8 +9,15 @@ export type IntegrationCredentialKind = (typeof INTEGRATION_CREDENTIAL_KINDS)[nu
 export const INTEGRATION_TOKEN_SECRET_NAME = 'TOKEN';
 
 /** What a probe of a provider ends with: a type only, never a word of the provider's answer. */
-export const INTEGRATION_HEALTH_STATUSES = ['ok', 'auth_failed', 'unreachable', 'rate_limited'] as const;
+export const INTEGRATION_HEALTH_STATUSES = ['ok', 'auth_failed', 'unreachable', 'rate_limited', 'not_found'] as const;
 export type IntegrationHealthStatus = (typeof INTEGRATION_HEALTH_STATUSES)[number];
+
+/** What a `not_found` health says: the provider answered 404, so the repository or the scope the integration names does not exist for this credential. */
+export const INTEGRATION_NOT_FOUND_DETAIL = 'repository or scope missing';
+
+/** The sentence that goes with a health, or nothing for a health that needs none. */
+export const integrationHealthDetailOf = (health: IntegrationHealthStatus | typeof INTEGRATION_HEALTH_UNKNOWN): string | undefined =>
+  health === 'not_found' ? INTEGRATION_NOT_FOUND_DETAIL : undefined;
 
 /** The health of an integration that no refresh has probed yet. */
 export const INTEGRATION_HEALTH_UNKNOWN = 'unknown';
@@ -129,5 +136,6 @@ export interface IntegrationView {
   resource?: string;
   credential: SecretStatus;
   health: IntegrationHealthStatus | typeof INTEGRATION_HEALTH_UNKNOWN;
+  healthDetail?: string;
   checkedAt?: string;
 }

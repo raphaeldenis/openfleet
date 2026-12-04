@@ -95,7 +95,15 @@ describe('reading a provider through a pinned address', () => {
     expect(withDate).toEqual({ kind: 'rate_limited' });
   });
 
-  it.each([404, 500, 503])('answers unreachable to a %i and nothing of its body', async (status) => {
+  it('answers not_found to a 404 and nothing of its body', async () => {
+    server.answerWith({ status: 404, body: `echo ${CREDENTIAL_HEADER}` });
+
+    const answer = await readerOver()(getOf());
+
+    expect(answer).toEqual({ kind: 'not_found' });
+  });
+
+  it.each([500, 503])('answers unreachable to a %i and nothing of its body', async (status) => {
     server.answerWith({ status, body: `echo ${CREDENTIAL_HEADER}` });
 
     const answer = await readerOver()(getOf());

@@ -10,7 +10,7 @@ const MAX_ID_CHARS = 128;
 export const integrationToolView = (integration: IntegrationView) => ({
   id: integration.id, project_id: integration.projectId, connection_id: integration.connectionId, name: integration.name, provider: integration.provider,
   ...(integration.resource !== undefined && { resource: integration.resource }),
-  credential: integration.credential, health: integration.health, ...(integration.checkedAt !== undefined && { checked_at: integration.checkedAt }),
+  credential: integration.credential, health: integration.health, ...(integration.healthDetail !== undefined && { health_detail: integration.healthDetail }), ...(integration.checkedAt !== undefined && { checked_at: integration.checkedAt }),
 });
 
 const integrationParameter = z.string().min(1).max(MAX_ID_CHARS).describe('The integration id (id in list_integrations)');
@@ -31,7 +31,7 @@ export function registerIntegrationTools(server: McpServer, { integrations, call
   };
 
   server.registerTool('list_integrations', {
-    description: 'The integrations of your project: id, name, provider, whether its credential is "stored" or "missing" on this device, and its last recorded health (ok, auth_failed, unreachable, rate_limited, or unknown before any refresh). Never returns a credential.',
+    description: 'The integrations of your project: id, name, provider, whether its credential is "stored" or "missing" on this device, and its last recorded health (ok, auth_failed, unreachable, rate_limited, not_found, or unknown before any refresh; not_found comes with health_detail "repository or scope missing"). Never returns a credential.',
     inputSchema: {},
   }, async () => ok({ integrations: integrations.list(projectIdOfCaller()).map(integrationToolView) }));
 
@@ -41,7 +41,7 @@ export function registerIntegrationTools(server: McpServer, { integrations, call
   }, async ({ integration }) => ok(integrationToolView(integrations.healthOf(projectIdOfCaller(), integration))));
 
   server.registerTool('refresh_integration', {
-    description: 'Asks the provider once whether the credential still works and records the typed result (ok, auth_failed, unreachable, rate_limited). Refused during the cooldown of the previous refresh. The answer of the provider is never returned.',
+    description: 'Asks the provider once whether the credential still works and records the typed result (ok, auth_failed, unreachable, rate_limited, not_found). Refused during the cooldown of the previous refresh. The answer of the provider is never returned.',
     inputSchema: { integration: integrationParameter },
   }, async ({ integration }) => ok(integrationToolView(await integrations.refresh(projectIdOfCaller(), integration))));
 }

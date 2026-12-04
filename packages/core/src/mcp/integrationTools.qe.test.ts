@@ -264,7 +264,7 @@ describe('refresh_integration', () => {
     [200, 'ok'], [204, 'ok'],
     [401, 'auth_failed'], [403, 'auth_failed'],
     [429, 'rate_limited'],
-    [404, 'unreachable'], [500, 'unreachable'], [503, 'unreachable'],
+    [404, 'not_found'], [500, 'unreachable'], [503, 'unreachable'],
   ])('types the answer %i of the provider as %s', async (status, expectedHealth) => {
     const { integration } = await connectedIntegration();
     provider.behaviour.status = status;
@@ -272,6 +272,23 @@ describe('refresh_integration', () => {
     const { json } = await tool(lead, 'refresh_integration', { integration: integration.id });
 
     expect(json.health).toBe(expectedHealth);
+  });
+
+  it('says "repository or scope missing" for a 404 of the provider, and nothing of the kind for a refused credential or a real outage', async () => {
+    const { integration } = await connectedIntegration();
+    const detailAfter = async (status: number) => {
+      provider.behaviour.status = status;
+      monotonicNow += COOLDOWN_MS;
+      return (await tool(lead, 'refresh_integration', { integration: integration.id })).json.health_detail;
+    };
+
+    const detailOfNotFound = await detailAfter(404);
+    const detailOfRefusedCredential = await detailAfter(401);
+    const detailOfRateLimit = await detailAfter(429);
+    const detailOfOutage = await detailAfter(503);
+
+    expect(detailOfNotFound).toBe('repository or scope missing');
+    expect([detailOfRefusedCredential, detailOfRateLimit, detailOfOutage]).toEqual([undefined, undefined, undefined]);
   });
 
   it('production guard: without the cut-off reserved to tests, the probe refuses the loopback address of the provider and sends it nothing', async () => {

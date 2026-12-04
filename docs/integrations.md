@@ -6,7 +6,7 @@
 
 | Piece | Where |
 |---|---|
-| Tables `integration_connections`, `integration_profiles`, `integration_health` (migration 070, down file alongside) | `packages/core/src/db/migrations/070_integrations.sql` |
+| Tables `integration_connections`, `integration_profiles`, `integration_health` (migration 070, down file alongside; migration 077 adds the `not_found` health, and its down file reads a `not_found` row as `unreachable`) | `packages/core/src/db/migrations/070_integrations.sql` |
 | Provider registry: hosts a provider may reach, its probe path, how it presents a credential | `packages/core/src/integrations/integrationProviders.ts` |
 | Probe port and its adapter over the pinned reader of the poller | `packages/core/src/integrations/integrationProbe.ts` |
 | Service: create, list, health, refresh | `packages/core/src/integrations/integrationService.ts` |
@@ -38,7 +38,7 @@ None of the three tools is in the reviewer set or the arbiter set. Their input i
 
 ## Health
 
-`ok` (a 2xx whose body is JSON, or a 204 with no body), `auth_failed` (401, 403), `rate_limited` (429), `unreachable` (any other status, a 2xx that is not JSON, a redirect, an address the provider's policy refuses, a network failure, a timeout of 15 s that counts the resolution of the name), or `unknown` before the first refresh. It is a type: no byte of the provider's answer, no error text, leaves the probe.
+`ok` (a 2xx whose body is JSON, or a 204 with no body), `auth_failed` (401, 403), `rate_limited` (429), `not_found` (404: the repository or the scope the integration names is missing for this credential; the tool answers `health_detail: "repository or scope missing"` next to it, and no other health carries a `health_detail`), `unreachable` (any other status, a 2xx that is not JSON, a redirect, an address the provider's policy refuses, a network failure, a timeout of 15 s that counts the resolution of the name), or `unknown` before the first refresh. It is a type: no byte of the provider's answer, no error text, leaves the probe.
 
 `refresh_integration` is bounded, and the bound follows the credential: it belongs to the **connection**, so every integration of a connection shares one cooldown and one place in flight. A second refresh of the same connection (through any of its integrations, in any project) within 60 seconds, or while one is running, is refused `integration_refresh_cooldown` (retry later) before the credential is read. At most 4 refreshes are in flight at once across all connections (`MAX_CONCURRENT_REFRESHES`); a fifth is refused with the same code. A loop, or many profiles of one connection, cannot hammer a provider or lock out an account. A connection with no value on this device answers `secret_not_connected_on_this_device` and calls nobody.
 

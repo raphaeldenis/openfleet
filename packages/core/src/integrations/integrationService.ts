@@ -1,6 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite';
 import {
-  INTEGRATION_HEALTH_UNKNOWN, INTEGRATION_TOKEN_SECRET_NAME, OpenFleetError, type CreateIntegrationBody, type CreateIntegrationConnectionBody, type IntegrationConnectionView, type IntegrationIssueItem, type IntegrationItemsView, type IntegrationPollingState, type IntegrationView,
+  INTEGRATION_HEALTH_UNKNOWN, INTEGRATION_TOKEN_SECRET_NAME, OpenFleetError, integrationHealthDetailOf, type CreateIntegrationBody, type CreateIntegrationConnectionBody, type IntegrationConnectionView, type IntegrationIssueItem, type IntegrationItemsView, type IntegrationPollingState, type IntegrationView,
 } from '@openfleet/shared';
 import { inTransaction } from '../db/transaction.js';
 import { maskedSecrets } from '../redact.js';
@@ -246,9 +246,10 @@ export class IntegrationService {
   private integrationViewOf(profile: ProfileRecord, connection: ConnectionRecord): IntegrationView {
     const health = this.deps.repository.healthOf(profile.id);
     const { credential } = this.connectionViewOf(connection);
+    const healthDetail = health === undefined ? undefined : integrationHealthDetailOf(health.status);
     return {
       id: profile.id, projectId: profile.projectId, connectionId: connection.id, name: profile.name, provider: connection.provider, ...(profile.resource !== undefined && { resource: profile.resource }),
-      credential, health: health?.status ?? INTEGRATION_HEALTH_UNKNOWN, ...(health !== undefined && { checkedAt: health.checkedAt }),
+      credential, health: health?.status ?? INTEGRATION_HEALTH_UNKNOWN, ...(healthDetail !== undefined && { healthDetail }), ...(health !== undefined && { checkedAt: health.checkedAt }),
     };
   }
 
