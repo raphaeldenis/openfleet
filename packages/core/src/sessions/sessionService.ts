@@ -1,7 +1,7 @@
 import { accessSync, closeSync, constants, existsSync, lstatSync, openSync, readSync, realpathSync, statSync, type Stats } from 'node:fs';
 import { basename, dirname, isAbsolute, join, normalize, sep } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
-import { MANAGER_ROLE, MAX_MISSION_BYTES, OpenFleetError, type HeldMessage, type NotificationTrigger, type ReopenMode, type ErrorCode, type ErrorEnvelope, type PermissionMode, type RuntimeAttention, type Session, type SessionCloseReason, type SessionSpec, type WorktreeWarning } from '@openfleet/shared';
+import { ARBITER_ROLE, MANAGER_ROLE, MAX_MISSION_BYTES, OpenFleetError, type HeldMessage, type NotificationTrigger, type ReopenMode, type ErrorCode, type ErrorEnvelope, type PermissionMode, type RuntimeAttention, type Session, type SessionCloseReason, type SessionSpec, type WorktreeWarning } from '@openfleet/shared';
 import { carryLoggedRef, rememberLoggedRef } from '../errors/loggedRef.js';
 import { EventBus } from '../events/eventBus.js';
 import { createWorktreeWithHook, overlayOf, postCreateHookOf } from '../git/worktreeCreation.js';
@@ -533,20 +533,16 @@ export class SessionService {
     return this.handoffSeed.build({ projectId, file: handoffFile, seededPrompt });
   }
 
-  /**
-   * `refusalDirectory` is the directory the harness judges when it differs from the one the session runs in (an arbiter runs in a
-   * workspace of its own and reads the repository of its manager).
-   */
-  async create(spec: SessionSpec, options?: { branch?: string; refusalDirectory?: string }): Promise<Session> {
+  async create(spec: SessionSpec, options?: { branch?: string }): Promise<Session> {
     this.assertNotShuttingDown();
     const harness = this.harnessFor(spec.harness);
-    const judgedDirectory = harness.refusalOf ? this.realDirectoryOf(options?.refusalDirectory ?? spec.directory) : undefined;
-    const startDirectory = judgedDirectory === undefined ? spec.directory : this.realDirectoryOf(spec.directory);
-    const pendingRefusal = this.pendingRefusalOf(harness, { directory: judgedDirectory ?? spec.directory });
-    const refusal = pendingRefusal && await pendingRefusal;
-    if (refusal) throw refusal;
+    const startDirectory = this.realDirectoryOf(spec.directory);
+    const judgedDirectory = this.judgedDirectoryOf({ directory: startDirectory, role: spec.role, readDirectories: spec.readDirectories });
+    this.throwIfRefused({ harness, directory: judgedDirectory });
     const binaryProbe = this.preflightBinary(harness);
     if (binaryProbe) await binaryProbe;
+    // The refusal and the launch share one synchronous stretch from here: no await separates this check from harness.start.
+    this.throwIfRefused({ harness, directory: judgedDirectory });
     this.assertProjectExists(spec.projectId);
     this.assertBriefFitsFirstPrompt(spec.seededPrompt);
     const seededPrompt = this.seededPromptWithHandoff(spec);
@@ -602,32 +598,53 @@ export class SessionService {
 
   /** The session carries `warnings` (never stored) when the project's post-create hook failed: the worktree and the session exist regardless. */
   async createInWorktree(spec: SessionSpec & { repoPath: string; branchName: string }): Promise<Session & { warnings?: WorktreeWarning[] }> {
-    await this.assertHarnessAccepts({ harness: spec.harness, directory: spec.repoPath });
+    const repoPath = this.realDirectoryOf(spec.repoPath);
+    this.assertHarnessAccepts({ harness: spec.harness, directory: repoPath });
     this.assertProjectExists(spec.projectId);
     const project = spec.projectId === undefined ? undefined : this.projects.get(spec.projectId);
     const hook = postCreateHookOf(project);
     const overlay = overlayOf(project, this.deps.worktreesRoot);
-    const worktree = await createWorktreeWithHook({ repoPath: spec.repoPath, branchName: spec.branchName, worktreesRoot: this.deps.worktreesRoot, env: this.deps.env, hook, overlay });
-    const session = await this.create({ ...spec, directory: worktree.path }, { branch: worktree.branch, refusalDirectory: spec.repoPath });
+    const worktree = await createWorktreeWithHook({ repoPath, branchName: spec.branchName, worktreesRoot: this.deps.worktreesRoot, env: this.deps.env, hook, overlay });
+    const session = await this.create({ ...spec, directory: worktree.path }, { branch: worktree.branch });
     return worktree.warnings ? { ...session, warnings: worktree.warnings } : session;
   }
 
-  /** The answer of the harness about a session in this directory, or undefined at once when the harness refuses nothing (no await, so the synchronous window of create stays). */
-  private pendingRefusalOf(harness: Harness, request: { directory: string }): Promise<OpenFleetError | undefined> | undefined {
-    return harness.refusalOf?.(request);
+  /** Throws the refusal of the harness for a session judged on `directory`; asked before anything is written, probed or run. */
+  assertHarnessAccepts({ harness: harnessId, directory }: { harness: string; directory: string }): void {
+    this.throwIfRefused({ harness: this.harnessFor(harnessId), directory: this.realDirectoryOf(directory) });
   }
 
-  /** Throws the refusal of the harness for a session in `directory`; asked before anything is written, probed or run. */
-  async assertHarnessAccepts({ harness: harnessId, directory }: { harness: string; directory: string }): Promise<void> {
-    const harness = this.harnessFor(harnessId);
-    const pendingRefusal = this.pendingRefusalOf(harness, { directory: this.realDirectoryOf(directory) });
-    const refusal = pendingRefusal && await pendingRefusal;
+  private throwIfRefused({ harness, directory }: { harness: Harness; directory: string }): void {
+    const refusal = harness.refusalOf?.({ directory });
     if (refusal) throw refusal;
   }
 
   /** The real path of a directory, or the path itself when it does not resolve. */
   private realDirectoryOf(directory: string): string {
     return existsSync(directory) ? realpathSync.native(directory) : directory;
+  }
+
+  /** The directory the harness judges: the repository an arbiter reads (it runs in a temporary workspace), otherwise the one the session runs in. */
+  private judgedDirectoryOf({ directory, role, readDirectories }: { directory: string; role?: string; readDirectories?: readonly string[] }): string {
+    const repositoryRead = role === ARBITER_ROLE ? readDirectories?.[0] : undefined;
+    return repositoryRead === undefined ? directory : this.realDirectoryOf(repositoryRead);
+  }
+
+  /** The refusal of the harness for starting this stored session again, judged on the real path the launch uses, or undefined. */
+  private refusalOfRestart({ session, launchDirectory }: { session: Session; launchDirectory: string }): OpenFleetError | undefined {
+    const harness = this.findHarness(session.harness);
+    if (harness === undefined) return undefined;
+    const directory = this.judgedDirectoryOf({ directory: launchDirectory, role: session.role, readDirectories: this.repo.readDirectoriesOf(session.id) });
+    return harness.refusalOf?.({ directory });
+  }
+
+  private findHarness(harnessId: string): Harness | undefined {
+    try {
+      return this.harnessFor(harnessId);
+    } catch (error) {
+      if (error instanceof UnknownHarnessError) return undefined;
+      throw error;
+    }
   }
 
   private assertProjectExists(projectId: string | undefined): void {
@@ -872,36 +889,6 @@ export class SessionService {
     return session;
   }
 
-  /** Reopens a closed session after the harness has judged its directory again: a directory removed from the allowed ones is refused, and nothing is launched. */
-  async reopenChecked(sessionId: string, options: { mode?: ReopenMode } = {}): Promise<Session> {
-    this.assertNotShuttingDown();
-    const session = this.require(sessionId);
-    const pendingRefusal = this.pendingRestartRefusalOf(session);
-    const refusal = pendingRefusal && await pendingRefusal;
-    if (refusal) throw refusal;
-    return this.reopen(sessionId, options);
-  }
-
-  /** The answer of the harness about starting this session again, or undefined at once when its harness is unknown or refuses nothing. A check that fails refuses. */
-  private pendingRestartRefusalOf(session: Session): Promise<OpenFleetError | undefined> | undefined {
-    const harness = this.findHarness(session.harness);
-    if (harness === undefined) return undefined;
-    const pendingRefusal = this.pendingRefusalOf(harness, { directory: this.realDirectoryOf(session.directory) });
-    return pendingRefusal?.catch(() => {
-      log('warn', `session ${session.id}: the harness could not judge it before it started again, so it is refused`);
-      return new OpenFleetError('launch_failed', 'the harness could not check this session before it started again.');
-    });
-  }
-
-  private findHarness(harnessId: string): Harness | undefined {
-    try {
-      return this.harnessFor(harnessId);
-    } catch (error) {
-      if (error instanceof UnknownHarnessError) return undefined;
-      throw error;
-    }
-  }
-
   // Resumes a closed session through the same --resume path a daemon restart uses (resumeOne): fresh
   // tokens, same model, same directory. Refuses a session that is not closed, whose directory has since
   // been removed (e.g. its worktree was cleaned up) rather than launching into a missing cwd, whose
@@ -916,6 +903,8 @@ export class SessionService {
     const isFresh = mode === 'fresh';
     if (isFresh && session.role === MANAGER_ROLE) this.assertMissionSeedable(session);
     this.assertDirectoryLaunchable(session);
+    const refusal = this.refusalOfRestart({ session, launchDirectory: this.realDirectoryOf(session.directory) });
+    if (refusal) throw refusal; // before any state change: the closure of the session stays as it was
     // Consumed with the 'starting' transition, like a boot resume: a failed launch then closes the row afresh and no boot retries it.
     const isClosedByShutdown = this.repo.wasClosedByDaemonShutdown(sessionId);
     const reopenedAt = new Date().toISOString();
@@ -1019,15 +1008,6 @@ export class SessionService {
         this.rememberResolvedModelOfSameAlias(session);
         this.repo.clearResolvedModel(sessionId);
         this.deps.bus.emit({ type: 'session.updated', session: this.repo.get(sessionId)! });
-      }
-      const pendingRefusal = this.pendingRestartRefusalOf(session);
-      const refusal = pendingRefusal && await pendingRefusal;
-      const isClosedMeanwhile = this.repo.get(sessionId)?.state === 'closed';
-      if (isClosedMeanwhile) return;
-      if (refusal) {
-        log('warn', `relaunch: session ${sessionId} is closed instead of relaunched: its harness refuses it`, undefined, { code: refusal.code, sessionId });
-        this.closeAfterFailedLaunch(sessionId, { reason: 'launch_failed', failure: refusal });
-        return;
       }
       const outcome = this.resumeOne(this.repo.get(sessionId)!);
       // A failed launch already marked the session closed (and stopped its delivery) inside resumeOne:
@@ -1686,13 +1666,6 @@ export class SessionService {
       try {
         if (wasInterruptedByShutdown) this.repo.resumeFromShutdownClose(session.id, new Date().toISOString());
         this.assertDirectoryLaunchable(session);
-        const pendingRefusal = this.pendingRestartRefusalOf(session);
-        const refusal = pendingRefusal && await pendingRefusal;
-        if (refusal) {
-          log('warn', `resume: session ${session.id} is closed instead of resumed: its harness refuses it`, undefined, { code: refusal.code, sessionId: session.id });
-          this.closeAfterFailedLaunch(session.id, { reason: 'launch_failed', failure: refusal });
-          continue;
-        }
         const outcome = this.resumeOne(session);
         if (outcome.launched) onResumed?.(session);
       } catch (err) {
@@ -2278,6 +2251,13 @@ export class SessionService {
       this.closeAfterFailedLaunch(session.id, { reason: 'launch_failed', failure: err });
       return { launched: false, reason: err.message, failure: err };
     }
+    const launchDirectory = this.realDirectoryOf(session.directory);
+    const refusal = this.refusalOfRestart({ session, launchDirectory });
+    if (refusal) {
+      this.logLaunchFailure(`resumeOne: session ${session.id} is refused by its harness`, refusal);
+      this.closeAfterFailedLaunch(session.id, { reason: 'launch_failed', failure: refusal });
+      return { launched: false, reason: refusal.message, failure: refusal };
+    }
     this.warnIfPermissiveSettings(harness, session.directory);
     const permissionMode = this.resolveResumePermissionMode(session);
     // A daemon crash can leave the pre-restart process alive for a moment in its orphaned PTY (ponytail:
@@ -2305,7 +2285,7 @@ export class SessionService {
         sessionId: session.id,
         cliSessionId: conversation.cliSessionId,
         seededPrompt,
-        directory: session.directory,
+        directory: launchDirectory,
         ...readDirectoriesToResume,
         model: session.model,
         effort: session.effort,
@@ -2521,7 +2501,7 @@ export class SessionService {
     this.deps.bus.emit({ type: 'session.updated', session: this.repo.get(sessionId)! });
     log('warn', `session ${sessionId} produced no output at launch`, undefined, { code: 'no_output_at_launch', sessionId, willRetry });
     this.notifyParentOfStalledLaunch(session, willRetry);
-    if (willRetry) this.relaunchUnlessRefused(session, stalledHandle);
+    if (willRetry) this.relaunchStalledLaunch(session, stalledHandle);
   }
 
   private notifyParentOfStalledLaunch(session: Session, willRetry: boolean): void {
@@ -2538,21 +2518,6 @@ export class SessionService {
     }
   }
 
-  /** Relaunches the stalled session unless its harness refuses it now; a refusal kills the stalled process and closes the session. Never leaves a rejected promise. */
-  private relaunchUnlessRefused(session: Session, stalledHandle: HarnessHandle): void {
-    const pendingRefusal = this.pendingRestartRefusalOf(session);
-    if (pendingRefusal === undefined) return this.relaunchStalledLaunch(session, stalledHandle);
-    void pendingRefusal.then((refusal) => {
-      const isStillThisLaunch = activeHandleBySessionId.get(session.id) === stalledHandle;
-      if (!isStillThisLaunch) return;
-      if (refusal === undefined) return this.relaunchStalledLaunch(session, stalledHandle);
-      log('warn', `relaunch: session ${session.id} is closed instead of relaunched: its harness refuses it`, undefined, { code: refusal.code, sessionId: session.id });
-      activeHandleBySessionId.delete(session.id);
-      void this.killWithEscalation({ handle: stalledHandle, escalateAfterMs: DEFAULT_CLOSE_ESCALATE_MS, sessionId: session.id });
-      this.closeAfterFailedLaunch(session.id, { reason: 'launch_failed', failure: refusal });
-    }).catch((error) => log('warn', `relaunch: session ${session.id} could not be judged or relaunched`, error));
-  }
-
   // The retry is this session launching again, not a second spawn: it never goes through create_session's duplicate guard.
   private relaunchStalledLaunch(session: Session, stalledHandle: HarnessHandle): void {
     this.repo.incrementLaunchRetries(session.id);
@@ -2560,13 +2525,20 @@ export class SessionService {
     void this.killWithEscalation({ handle: stalledHandle, escalateAfterMs: DEFAULT_CLOSE_ESCALATE_MS, sessionId: session.id });
     this.clearResumeTimer(session.id);
     const harness = this.harnessFor(session.harness);
+    const launchDirectory = this.realDirectoryOf(session.directory);
+    const refusal = this.refusalOfRestart({ session, launchDirectory });
+    if (refusal) {
+      this.logLaunchFailure(`relaunch: session ${session.id} is refused by its harness`, refusal);
+      this.closeAfterFailedLaunch(session.id, { reason: 'launch_failed', failure: refusal });
+      return;
+    }
     const hookToken = newToken();
     const mcpToken = newToken();
     this.repo.setTokens(session.id, hookToken, mcpToken);
     let handle: HarnessHandle;
     try {
       handle = harness.start({
-        sessionId: session.id, directory: session.directory, model: session.model, effort: session.effort,
+        sessionId: session.id, directory: launchDirectory, model: session.model, effort: session.effort,
         seededPrompt: this.seededPromptBySessionId.get(session.id),
         hookUrl: `${this.deps.baseUrl}/hooks/${hookToken}`, mcpUrl: `${this.deps.baseUrl}/mcp`, mcpToken,
         displayName: `${session.emoji} ${session.name}`, permissionMode: this.resolveResumePermissionMode(session),

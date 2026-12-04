@@ -37,7 +37,7 @@ class HarnessWithBinaryThatMayRefuse extends FakeHarness {
   refusal: OpenFleetError | undefined;
   pinnedBinary: string | undefined;
   binaryPath(): string | undefined { return this.pinnedBinary; }
-  async refusalOf(): Promise<OpenFleetError | undefined> { return this.refusal; }
+  refusalOf(): OpenFleetError | undefined { return this.refusal; }
 }
 
 let server: Awaited<ReturnType<typeof startServer>>;

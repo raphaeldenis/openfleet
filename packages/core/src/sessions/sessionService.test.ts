@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { appendFileSync, chmodSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmdirSync, symlinkSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, renameSync, rmdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { describe, expect, it, beforeEach, afterEach, vi, type MockInstance } from 'vitest';
@@ -3210,7 +3210,7 @@ describe('SessionService.reopen', () => {
 
     expect(reopened.state).toBe('starting');
     expect(harness.launches[1]!.resuming).toBe(true);
-    expect(harness.launches[1]!.directory).toBe('/tmp');
+    expect(harness.launches[1]!.directory).toBe(realpathSync.native('/tmp'));
     expect(harness.launches[1]!.model).toBe('claude-opus-5-5');
     const rotated = service.tokens(session.id)!;
     expect(rotated.hookToken).not.toBe(originalTokens.hookToken);

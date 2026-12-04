@@ -128,10 +128,10 @@ export function registerRestRoutes(router: Router, deps: { sessions: SessionServ
     json(res, 200, {});
   });
 
-  router.add('POST', '/api/sessions/:id/reopen', async ({ res, params, body }) => {
+  router.add('POST', '/api/sessions/:id/reopen', ({ res, params, body }) => {
     requireSession(params.id!);
     const { mode } = ReopenRequestSchema.parse(body ?? {});
-    json(res, 200, await deps.sessions.reopenChecked(params.id!, { mode }));
+    json(res, 200, deps.sessions.reopen(params.id!, { mode }));
   });
 
   router.add('POST', '/api/sessions/:id/permission-mode', ({ res, params, body }) => {

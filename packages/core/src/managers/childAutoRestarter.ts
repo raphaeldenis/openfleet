@@ -11,7 +11,7 @@ import { modeOf, type ManagerRepository } from './managerRepository.js';
 export const CHILD_RESTART_DELAYS_MS = [5_000, 30_000, 120_000] as const;
 export const CHILD_RESTART_WINDOW_MS = 30 * 60_000;
 
-type ChildRestartSessions = Pick<SessionService, 'get' | 'reopenChecked' | 'sendMessage' | 'lastProcessExitOf' | 'setRestartPending' | 'onCloseRequested'>;
+type ChildRestartSessions = Pick<SessionService, 'get' | 'reopen' | 'sendMessage' | 'lastProcessExitOf' | 'setRestartPending' | 'onCloseRequested'>;
 type SessionClosedEvent = Extract<ServerEvent, { type: 'session.closed' }>;
 
 export interface ChildAutoRestarterDeps {
@@ -135,13 +135,13 @@ export class ChildAutoRestarter {
 
     const label = this.labelOf(child);
     this.deps.ledger.record(childId, new Date(this.deps.clock()).toISOString());
-    void this.deps.sessions.reopenChecked(childId, { mode: 'resume' }).then(
-      () => this.tell(managerId, `${CHILD_RESTARTED_PREFIX} ${label} was restarted after a crash (restart ${attempt} of ${CHILD_RESTART_DELAYS_MS.length}).`),
-      (error: unknown) => {
-        log('warn', `child restart: ${childId} could not be reopened`, error);
-        this.tell(managerId, `${HARNESS_EXITED_PREFIX} ${label} crashed and could not be restarted: it stays closed.`);
-      },
-    );
+    try {
+      this.deps.sessions.reopen(childId, { mode: 'resume' });
+      this.tell(managerId, `${CHILD_RESTARTED_PREFIX} ${label} was restarted after a crash (restart ${attempt} of ${CHILD_RESTART_DELAYS_MS.length}).`);
+    } catch (error) {
+      log('warn', `child restart: ${childId} could not be reopened`, error);
+      this.tell(managerId, `${HARNESS_EXITED_PREFIX} ${label} crashed and could not be restarted: it stays closed.`);
+    }
   }
 
   private rememberMissed(managerId: string, childId: string): void {

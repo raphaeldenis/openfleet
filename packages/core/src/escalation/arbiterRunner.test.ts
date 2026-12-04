@@ -43,11 +43,11 @@ function aRunner({ batchesWithOpenQuestions = [BATCH_ID] }: { batchesWithOpenQue
   const acceptanceRequests: { harness: string; directory: string }[] = [];
   const deps = {
     sessions: {
-      assertHarnessAccepts: async (request: { harness: string; directory: string }) => {
+      assertHarnessAccepts: (request: { harness: string; directory: string }) => {
         acceptanceRequests.push(request);
         if (state.refusal) throw state.refusal;
       },
-      create: async (spec: Record<string, unknown>, _options?: unknown) => {
+      create: async (spec: Record<string, unknown>) => {
         state.createAttempts += 1;
         const isGated = gatedAttempt === undefined || gatedAttempt === state.createAttempts;
         if (isGated) await createGate;
@@ -98,10 +98,9 @@ function aRunner({ batchesWithOpenQuestions = [BATCH_ID] }: { batchesWithOpenQue
   const addLiveArbiter = (id: string, name = `Arbiter CCM-1 ${BATCH_TAG}`) =>
     sessionsById.set(id, { id, name, role: 'arbiter', parentId: MANAGER_ID, state: 'running', directory: '/work', harness: 'fake' });
   const createSpecs: Record<string, unknown>[] = [];
-  const createOptions: unknown[] = [];
   const createdBySession = deps.sessions.create;
-  deps.sessions.create = async (spec: Record<string, unknown>, options?: unknown) => { createSpecs.push(spec); createOptions.push(options); return createdBySession(spec); };
-  return { acceptanceRequests, createOptions, runner, state, created, closeCalls, scheduled, escalateBatchToHuman, journalMissingEarlierDecision, repository: deps.repository, addLiveArbiter, emitClosed, sessionsById, workspaces, realPaths, createSpecs };
+  deps.sessions.create = async (spec: Record<string, unknown>) => { createSpecs.push(spec); return createdBySession(spec); };
+  return { acceptanceRequests, runner, state, created, closeCalls, scheduled, escalateBatchToHuman, journalMissingEarlierDecision, repository: deps.repository, addLiveArbiter, emitClosed, sessionsById, workspaces, realPaths, createSpecs };
 }
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -119,13 +118,12 @@ describe('ArbiterRunner — the repository its harness has to accept', () => {
     expect(createSpecs).toEqual([]);
   });
 
-  it('creates the arbiter in its workspace and has the repository of the manager judged, not the workspace', async () => {
-    const { runner, createSpecs, createOptions } = aRunner();
+  it('creates the arbiter in its workspace and reads the repository of the manager', async () => {
+    const { runner, createSpecs } = aRunner();
 
     await runner.launch(BATCH_ID);
 
     expect(createSpecs[0]).toMatchObject({ directory: '/arbiter-workspaces/w1', readDirectories: ['/work'] });
-    expect(createOptions[0]).toEqual({ refusalDirectory: '/work' });
   });
 });
 

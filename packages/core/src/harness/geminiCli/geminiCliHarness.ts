@@ -8,7 +8,8 @@ import { createGeminiHookReporter, type GeminiHookReporter } from './geminiHookR
 import { buildGeminiLaunchConfig, refuseAnUnsafeGeminiLaunch } from './geminiLaunchConfig.js';
 import { prepareLaunchDirectory } from './geminiLaunchDirectory.js';
 import { refuseAnAdminPolicyThatDoesNotDenyShell, refuseASystemPolicyFolderThatOverridesTheAdminPolicy } from './geminiPolicyCheck.js';
-import { isReservedOrigin, readOriginUrl } from './geminiReservation.js';
+import { isReservedOrigin } from './geminiReservation.js';
+import { readOriginUrl } from './gitOriginReader.js';
 import { runGeminiTurn, type GeminiTurnOutcome, type GeminiTurnRun } from './geminiTurnRunner.js';
 
 const SUBMIT_KEY = '\r';
@@ -67,8 +68,8 @@ export class GeminiCliHarness implements Harness {
     return this.options.binaryPath;
   }
 
-  async refusalOf({ directory }: HarnessRefusalRequest): Promise<OpenFleetError | undefined> {
-    const originUrl = await readOriginUrl(directory);
+  refusalOf({ directory }: HarnessRefusalRequest): OpenFleetError | undefined {
+    const originUrl = readOriginUrl(directory);
     const reservedRepositories = this.options.reservedRepositories ?? [];
     const isReserved = originUrl !== undefined && isReservedOrigin({ originUrl, reservedRepositories });
     if (isReserved) return undefined;

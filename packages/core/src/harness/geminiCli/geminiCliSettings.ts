@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { closeSync, fstatSync, openSync, readSync } from 'node:fs';
 import { isAbsolute } from 'node:path';
 import { z } from 'zod';
 import { readableConfigReason } from '../../configReason.js';
@@ -23,13 +23,14 @@ const BinaryPathSchema = z.string().min(1).refine(isAbsolute, 'the path is absol
  */
 export function loadGeminiCliSettings(configPath: string): GeminiCliSettings {
   const nothingReserved: GeminiCliSettings = { reservedRepositories: [] };
-  if (!existsSync(configPath)) return nothingReserved;
-  if (statSync(configPath).size > MAXIMUM_CONFIG_BYTES) {
-    log('warn', `geminiCli config at ${configPath} is ignored, nothing is reserved: the file is above 1 MiB`);
-    return nothingReserved;
-  }
   try {
-    const rawSection = JSON.parse(readFileSync(configPath, 'utf8'))?.geminiCli;
+    const config = readConfigText(configPath);
+    if (config === 'missing') return nothingReserved;
+    if (config === 'too_large') {
+      log('warn', `geminiCli config at ${configPath} is ignored, nothing is reserved: the file is above 1 MiB`);
+      return nothingReserved;
+    }
+    const rawSection = JSON.parse(config)?.geminiCli;
     if (rawSection === undefined) return nothingReserved;
     const section = GeminiCliObjectSchema.safeParse(rawSection);
     if (section.success) return settingsFrom(section.data, configPath);
@@ -38,6 +39,26 @@ export function loadGeminiCliSettings(configPath: string): GeminiCliSettings {
     log('warn', `geminiCli config at ${configPath} is ignored, nothing is reserved: ${readableConfigReason(error)}`);
   }
   return nothingReserved;
+}
+
+/** Reads the whole file through one descriptor, so a file that grows or is replaced after the size check cannot exceed the cap. */
+function readConfigText(configPath: string): string | 'missing' | 'too_large' {
+  let descriptor: number;
+  try {
+    descriptor = openSync(configPath, 'r');
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return 'missing';
+    throw error;
+  }
+  try {
+    const { size } = fstatSync(descriptor);
+    if (size > MAXIMUM_CONFIG_BYTES) return 'too_large';
+    const buffer = Buffer.alloc(size);
+    const bytesRead = readSync(descriptor, buffer, 0, size, 0);
+    return buffer.subarray(0, bytesRead).toString('utf8');
+  } finally {
+    closeSync(descriptor);
+  }
 }
 
 function settingsFrom(section: Record<string, unknown>, configPath: string): GeminiCliSettings {

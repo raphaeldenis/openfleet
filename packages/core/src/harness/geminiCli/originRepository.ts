@@ -1,7 +1,7 @@
 const CONTROL_OR_SPACE_CHARACTER = /[\u0000- \u007f]/;
 const QUERY_OR_FRAGMENT_MARK = /[?#]/;
 const SCP_FORM = /^[A-Za-z0-9._-]+@[A-Za-z0-9.-]+:(?<path>.+)$/;
-const SSH_OR_HTTPS_FORM = /^(?:ssh|https):\/\/[^/]+(?<path>\/.+)$/;
+const SSH_OR_HTTPS_FORM = /^(?:ssh|https):\/\/(?:[^/@]+@)?(?:[A-Za-z0-9.-]+|\[[0-9A-Fa-f:]+\])(?::[0-9]{1,5})?(?<path>\/.+)$/;
 const ABSOLUTE_LOCAL_PATH_FORM = /^(?<path>\/.+)$/;
 const FORMS_WITH_A_PATH = [SCP_FORM, SSH_OR_HTTPS_FORM, ABSOLUTE_LOCAL_PATH_FORM];
 const INVALID_SEGMENTS = new Set(['', '.', '..']);

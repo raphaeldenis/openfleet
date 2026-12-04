@@ -61,7 +61,7 @@ export interface Harness {
   /** How long a new session may wait for the harness's start signal (its SessionStart hook) before it fails; absent: the daemon's default. */
   readonly startSignalTimeoutMs?: number;
   // The reason this harness refuses to run a session for this directory, as the error the caller gets; asked before anything is written, and again before a session starts again. A harness that refuses nothing omits it.
-  refusalOf?(request: HarnessRefusalRequest): Promise<OpenFleetError | undefined>;
+  refusalOf?(request: HarnessRefusalRequest): OpenFleetError | undefined;
   start(launch: HarnessLaunch): HarnessHandle;
   // The executable `start` runs, when it is one file the daemon can probe with `--version`. A harness without one omits it.
   binaryPath?(): string | undefined;
