@@ -94,6 +94,44 @@ describe('QE — the raw tool input of a permission request reaches no client, o
     expect(everythingSent).not.toContain(RAW_VALUE);
   });
 
+  describe('an approval stored raw before the masking existed', () => {
+    async function sessionWithAHistoricalRawApproval(): Promise<{ sessionId: string; approvalId: string }> {
+      const created = await adminApi('/api/sessions', { method: 'POST', body: JSON.stringify({ directory: '/tmp', name: 'Gimli', harness: 'fake', emoji: '⚔️' }) });
+      const sessionId = ((await created.json()) as { id: string }).id;
+      daemon.db.prepare(`INSERT INTO approvals (id, session_id, tool_name, tool_input_json, status, created_at) VALUES ('historical', ?, 'Bash', ?, 'pending', '2026-01-01T00:00:00.000Z')`)
+        .run(sessionId, JSON.stringify({ command: COMMAND_WITH_SECRET }));
+      return { sessionId, approvalId: 'historical' };
+    }
+
+    it('is listed masked over REST and in the snapshot of a connecting client', async () => {
+      await sessionWithAHistoricalRawApproval();
+
+      const listed = await pendingApprovals();
+      const client = await connectedClient();
+      const snapshotApprovals = framesOfType(client.frames, 'snapshot').flatMap((snapshot) => (snapshot as { approvals: Approval[] }).approvals);
+      const everythingSent = JSON.stringify([listed, client.frames]);
+      client.close();
+
+      expect(listed.map((approval) => approval.toolInput)).toEqual([{ command: COMMAND_MASKED }]);
+      expect(snapshotApprovals.map((approval) => approval.toolInput)).toEqual([{ command: COMMAND_MASKED }]);
+      expect(everythingSent).not.toContain(RAW_VALUE);
+    });
+
+    it('is expired with a masked input in the event a connected client receives', async () => {
+      const { sessionId, approvalId } = await sessionWithAHistoricalRawApproval();
+      const liveClient = await connectedClient();
+
+      await adminApi(`/api/sessions/${sessionId}/close`, { method: 'POST', body: JSON.stringify({}) });
+      await eventually(async () => liveClient.frames, (frames) => framesOfType(frames, 'approval.resolved').length > 0);
+      const [resolved] = framesOfType(liveClient.frames, 'approval.resolved');
+      const everythingSent = JSON.stringify(liveClient.frames);
+      liveClient.close();
+
+      expect((resolved as { approval: Approval }).approval).toMatchObject({ id: approvalId, status: 'expired', toolInput: { command: COMMAND_MASKED } });
+      expect(everythingSent).not.toContain(RAW_VALUE);
+    });
+  });
+
   it('answers the decision masked and still settles the waiting CLI', async () => {
     const { decision } = await cliWaitingAtPermissionGateOn(COMMAND_WITH_SECRET);
     const [approval] = await pendingApprovals();
