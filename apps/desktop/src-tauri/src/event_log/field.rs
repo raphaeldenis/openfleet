@@ -641,7 +641,7 @@ const KNOWN_CODES: &[&str] = &[
   "mission_missing", "mission_too_large", "base_not_read", "note_not_read", "findings_required", "verdict_stale",
   "directory_in_use", "duplicate_child", "no_parent", "spawn_raced", "store_has_rows", "duplicate_id", "no_docs_folder", "not_file_backed",
   "docs_folder_not_writable", "docs_folder_already_used", "docs_root_invalid", "docs_root_forbidden", "docs_root_not_writable", "payload_too_large", "note_too_large", "row_cap", "row_guard_violation", "state_too_large", "daemon_shutting_down", "daemon_degraded",
-  "delivery_failed", "message_held_for_review", "harness_exited", "claude_not_found", "git_unavailable", "internal_error", "launch_failed", "resume_timeout",
+  "delivery_failed", "message_held_for_review", "harness_exited", "claude_not_found", "gemini_repo_not_reserved", "git_unavailable", "internal_error", "launch_failed", "resume_timeout",
   "db_stuck", "proposal_not_found", "governance_queue_full", "law_not_found", "law_revision_conflict", "law_withdrawn",
   "harness_binary_broken", "directory_not_in_project", "question_unclassified", "escalation_open", "criteria_stale", "escalation_not_found",
   "gh_unavailable", "gh_not_authenticated", "gh_bad_output", "gh_timeout", "too_many_watched_prs",

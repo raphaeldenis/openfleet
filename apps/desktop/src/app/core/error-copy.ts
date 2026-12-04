@@ -153,6 +153,7 @@ const COPY_BY_CODE: Record<ErrorCode, CodeCopy> = {
   message_held_for_review: { what: 'The message was not sent: the CLI held it because it contains invisible characters', fix: 'resend it without them' },
   harness_exited: { what: 'The agent process ended', fix: 'resume the session' },
   claude_not_found: { what: 'The claude command is not on the daemon’s PATH', fix: 'install it, or start the daemon from a shell that has it' },
+  gemini_repo_not_reserved: { what: 'This repository is not reserved for Gemini CLI', fix: 'add it to geminiCli.reservedRepositories in config.json' },
   git_unavailable: { what: 'Git is not available to the daemon', fix: 'install it' },
   gh_unavailable: { what: 'The GitHub CLI is not available to the daemon', fix: 'install gh' },
   gh_not_authenticated: { what: 'The GitHub CLI is not signed in', fix: 'run gh auth login' },
