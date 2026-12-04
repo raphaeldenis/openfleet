@@ -536,6 +536,8 @@ export class SessionService {
   async create(spec: SessionSpec, options?: { branch?: string }): Promise<Session> {
     this.assertNotShuttingDown();
     const harness = this.harnessFor(spec.harness);
+    const refusal = harness.refusalOf?.(spec);
+    if (refusal) throw refusal;
     const binaryProbe = this.preflightBinary(harness);
     if (binaryProbe) await binaryProbe;
     this.assertProjectExists(spec.projectId);
