@@ -2,9 +2,10 @@ import type { DatabaseSync } from 'node:sqlite';
 import {
   INTEGRATION_HEALTH_UNKNOWN, INTEGRATION_TOKEN_SECRET_NAME, OpenFleetError, integrationHealthDetailOf, type CreateIntegrationBody, type CreateIntegrationConnectionBody, type IntegrationConnectionView, type IntegrationIssueItem, type IntegrationItemsView, type IntegrationPollingState, type IntegrationView, type SecretStatus,
 } from '@openfleet/shared';
+import { tokenAloneOf } from './credentialEchoMasker.js';
 import { inTransaction } from '../db/transaction.js';
 import { maskedSecrets } from '../redact.js';
-import type { SecretRefRepository } from '../secrets/secretRefRepository.js';
+import type { SecretRef, SecretRefRepository } from '../secrets/secretRefRepository.js';
 import type { SecretService } from '../secrets/secretService.js';
 import { allowedHostOf, isAddressAllowedFor, type IntegrationProvider, type IntegrationProviderRegistry } from './integrationProviders.js';
 import type { IntegrationProbe } from './integrationProbe.js';
@@ -37,9 +38,11 @@ export interface IntegrationServiceDeps {
 export interface IntegrationIssuePage { items: IntegrationIssueItem[]; total: number; polling: IntegrationPollingState }
 
 /** What a view knows of the token of a connection on this device: its status, and whether that status is the shared one used because this device's secret store did not answer. */
-interface CredentialReading { credential: SecretStatus; isSharedFallback: boolean }
+interface CredentialReading { credential: SecretStatus; isSharedFallback: boolean; setAt?: string }
 
 const NO_VALUE_YET: CredentialReading = { credential: 'missing', isSharedFallback: false };
+
+const readingOfSharedRef = ({ status, setAt }: SecretRef): CredentialReading => ({ credential: status, isSharedFallback: true, ...(setAt !== undefined && { setAt }) });
 
 const tokenScopeOf =(connectionId: string) => ({ kind: 'connection' as const, id: connectionId });
 
@@ -204,7 +207,8 @@ export class IntegrationService {
   private async refuseLabelsEqualToStoredCredential(connection: ConnectionRecord, labels: string[]): Promise<void> {
     const credential = await this.storedCredentialOrUndefined(connection.id);
     if (credential === undefined) return;
-    const isLabelTheCredential = labels.some((label) => label.trim() === credential.trim());
+    const secretSpellings = [credential, tokenAloneOf(credential)].filter((spelling): spelling is string => spelling !== undefined && spelling.trim() !== '');
+    const isLabelTheCredential = labels.some((label) => secretSpellings.some((spelling) => label.trim() === spelling.trim()));
     if (isLabelTheCredential) throw refusedLabel();
   }
 
@@ -234,22 +238,22 @@ export class IntegrationService {
     const scope = tokenScopeOf(connectionId);
     const recordedRef = this.deps.secretRefs.find(scope, INTEGRATION_TOKEN_SECRET_NAME);
     if (recordedRef === undefined) return Promise.resolve(NO_VALUE_YET);
-    const sharedStatusAsFallback: CredentialReading = { credential: recordedRef.status, isSharedFallback: true };
-    const asking = this.deps.credentials.statusOnThisDevice(scope, INTEGRATION_TOKEN_SECRET_NAME).then(
-      (credential): CredentialReading => ({ credential, isSharedFallback: false }),
+    const sharedStatusAsFallback = readingOfSharedRef(recordedRef);
+    const pendingStatusRequest = this.deps.credentials.statusOnThisDevice(scope, INTEGRATION_TOKEN_SECRET_NAME).then(
+      (credential): CredentialReading => ({ credential, isSharedFallback: false, ...(recordedRef.setAt !== undefined && { setAt: recordedRef.setAt }) }),
       (error: unknown) => {
         const isStoreUnreachable = error instanceof OpenFleetError && error.code === 'secret_store_unavailable';
         if (isStoreUnreachable) return sharedStatusAsFallback;
         throw error;
       },
     );
-    return this.withinCredentialStatusTimeout(asking, sharedStatusAsFallback);
+    return this.withinCredentialStatusTimeout(pendingStatusRequest, sharedStatusAsFallback);
   }
 
-  private withinCredentialStatusTimeout(asking: Promise<CredentialReading>, fallback: CredentialReading): Promise<CredentialReading> {
+  private withinCredentialStatusTimeout(pendingStatusRequest: Promise<CredentialReading>, fallback: CredentialReading): Promise<CredentialReading> {
     return new Promise<CredentialReading>((resolve, reject) => {
       const timer = setTimeout(() => resolve(fallback), this.credentialStatusTimeoutMs);
-      asking.then(
+      pendingStatusRequest.then(
         (reading) => { clearTimeout(timer); resolve(reading); },
         (error: unknown) => { clearTimeout(timer); reject(error); },
       );
@@ -274,17 +278,16 @@ export class IntegrationService {
     return provider;
   }
 
-  private connectionViewOf(connection: ConnectionRecord, { credential, isSharedFallback }: CredentialReading): IntegrationConnectionView {
-    const tokenRef = this.deps.secretRefs.find(tokenScopeOf(connection.id), INTEGRATION_TOKEN_SECRET_NAME);
+  private connectionViewOf(connection: ConnectionRecord, { credential, isSharedFallback, setAt }: CredentialReading): IntegrationConnectionView {
     return {
       id: connection.id, name: connection.name, provider: connection.provider, credentialKind: connection.credentialKind, allowedHosts: connection.allowedHosts,
-      credential, ...(isSharedFallback && { credentialChecked: false as const }), ...(tokenRef?.setAt !== undefined && { credentialSetAt: tokenRef.setAt }),
+      credential, ...(isSharedFallback && { credentialChecked: false as const }), ...(setAt !== undefined && { credentialSetAt: setAt }),
     };
   }
 
   private async integrationViewOfProfile(profile: ProfileRecord, connection: ConnectionRecord): Promise<IntegrationView> {
-    const readings = await this.credentialReadingsOf([connection.id]);
-    return this.integrationViewOf(profile, connection, readings.get(connection.id)!);
+    const reading = await this.credentialReadingOf(connection.id);
+    return this.integrationViewOf(profile, connection, reading);
   }
 
   private integrationViewOf(profile: ProfileRecord, connection: ConnectionRecord, reading: CredentialReading): IntegrationView {

@@ -36,12 +36,12 @@ export function registerIntegrationTools(server: McpServer, { integrations, call
   }, async () => ok({ integrations: (await integrations.list(projectIdOfCaller())).map(integrationToolView) }));
 
   server.registerTool('get_integration_health', {
-    description: 'The last recorded health of one integration and the time it was checked. Reads what the last refresh stored and calls no provider.',
+    description: 'The last recorded health of one integration and the time it was checked; credential_checked is false when the keychain of this device did not answer and the credential status is the shared one. Reads what the last refresh stored and calls no provider.',
     inputSchema: { integration: integrationParameter },
   }, async ({ integration }) => ok(integrationToolView(await integrations.healthOf(projectIdOfCaller(), integration))));
 
   server.registerTool('refresh_integration', {
-    description: 'Asks the provider once whether the credential still works and records the typed result (ok, auth_failed, unreachable, rate_limited, not_found). Refused during the cooldown of the previous refresh. The answer of the provider is never returned.',
+    description: 'Asks the provider once whether the credential still works and records the typed result (ok, auth_failed, unreachable, rate_limited, not_found); credential_checked is false when the keychain of this device did not answer and the credential status is the shared one. Refused during the cooldown of the previous refresh. The answer of the provider is never returned.',
     inputSchema: { integration: integrationParameter },
   }, async ({ integration }) => ok(integrationToolView(await integrations.refresh(projectIdOfCaller(), integration))));
 }

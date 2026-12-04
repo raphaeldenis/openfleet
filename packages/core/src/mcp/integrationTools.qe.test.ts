@@ -278,6 +278,8 @@ describe('the integration tools of a manager', () => {
     expect(listOnOtherDevice.json.integrations[0]).toMatchObject({ credential: 'missing' });
     expect(refreshOnOtherDevice.text).toMatch(/^error secret_not_connected_on_this_device:/);
     expect(refreshOnOwnerDevice.json).toMatchObject({ credential: 'stored', health: 'ok' });
+    expect(refreshOnOwnerDevice.json).not.toHaveProperty('credential_checked');
+    expect(listOnOtherDevice.json.integrations[0]).not.toHaveProperty('credential_checked');
     expect(await credentialSetAt()).toBe(setAtBefore);
     expect(await sharedStatusOf(connection.id)).toEqual(sharedStatusBefore);
     expect(setByOf(connection.id)).toBe(setByBefore);
@@ -296,6 +298,8 @@ describe('the integration tools of a manager', () => {
     expect(sharedStatusAfterClear.status).toBe('missing');
     expect(listOnOwnerDevice.json.integrations[0]).toMatchObject({ credential: 'stored' });
     expect(refreshOnOwnerDevice.json).toMatchObject({ credential: 'stored', health: 'ok' });
+    expect(listOnOwnerDevice.json.integrations[0]).not.toHaveProperty('credential_checked');
+    expect(refreshOnOwnerDevice.json).not.toHaveProperty('credential_checked');
   });
 
   it('answers from the shared status when the keychain does not answer in time, asks it once per connection, and says the status was not checked', async () => {
@@ -310,6 +314,18 @@ describe('the integration tools of a manager', () => {
     expect(listed.json.integrations.map((integration: Record<string, unknown>) => [integration.credential, integration.credential_checked])).toEqual([['stored', false], ['stored', false]]);
     expect(connections[0]).toMatchObject({ credential: 'stored', credentialChecked: false });
     expect(keychainAsks).toBe(2);
+  });
+
+  it('builds a connection view from one snapshot of the shared reference: a token set while the keychain was being asked shows in no field of the fallback view', async () => {
+    const connection = await createConnection();
+    store.status = () => new Promise<never>(() => undefined);
+
+    const pendingList = rest('GET', '/api/integration-connections');
+    await setTokenAsHuman(connection.id, makeCanary());
+    const listed = (await pendingList).json as Record<string, unknown>[];
+
+    expect(listed[0]).toMatchObject({ credential: 'missing', credentialChecked: false });
+    expect(listed[0]).not.toHaveProperty('credentialSetAt');
   });
 
   it('are hidden from a reviewer and absent from the fixed tool set of an arbiter', async () => {
@@ -606,8 +622,23 @@ describe('the free text of a connection and of an integration (REST, admin token
 
   it('refuses to record a label while the secret store of this device cannot be reached, whatever the shared status says', async () => {
     const { connection, value } = await connectedIntegration();
-    await clearFromOtherDevice(connection.id);
+    const clearStatus = await clearFromOtherDevice(connection.id);
+    const sharedStatus = await sharedStatusOf(connection.id);
     store.status = () => Promise.reject(secretStoreUnavailable('the keychain is locked.'));
+    store.read = () => Promise.reject(secretStoreUnavailable('the keychain is locked.'));
+
+    const answer = await rest('POST', '/api/integrations', { projectId: OWN_PROJECT_ID, connectionId: connection.id, name: 'Second', resource: value });
+
+    expect(clearStatus).toBe(200);
+    expect(sharedStatus.status).toBe('missing');
+    expect(answer.status).toBe(503);
+    expect(answer.json).toMatchObject({ error: 'secret_store_unavailable' });
+    expect(answer.text.includes(value)).toBe(false);
+    expect((await integrationsOfOwnProject()).map((integration) => integration.name)).toEqual(['Backlog']);
+  });
+
+  it('refuses to record a label when the keychain confirms the value is there and then cannot read it', async () => {
+    const { connection, value } = await connectedIntegration();
     store.read = () => Promise.reject(secretStoreUnavailable('the keychain is locked.'));
 
     const answer = await rest('POST', '/api/integrations', { projectId: OWN_PROJECT_ID, connectionId: connection.id, name: 'Second', resource: value });
@@ -615,6 +646,18 @@ describe('the free text of a connection and of an integration (REST, admin token
     expect(answer.status).toBe(503);
     expect(answer.json).toMatchObject({ error: 'secret_store_unavailable' });
     expect(answer.text.includes(value)).toBe(false);
+    expect((await integrationsOfOwnProject()).map((integration) => integration.name)).toEqual(['Backlog']);
+  });
+
+  it('refuses a label equal to the token alone of an email:token credential', async () => {
+    const token = makeCanary();
+    const { connection } = await connectedIntegration(`utilisateur@exemple.test:${token}`);
+
+    const answer = await rest('POST', '/api/integrations', { projectId: OWN_PROJECT_ID, connectionId: connection.id, name: 'Second', resource: token });
+
+    expect(answer.status).toBe(400);
+    expect(answer.json).toMatchObject({ error: 'integration_label_is_secret' });
+    expect(answer.text.includes(token)).toBe(false);
     expect((await integrationsOfOwnProject()).map((integration) => integration.name)).toEqual(['Backlog']);
   });
 
