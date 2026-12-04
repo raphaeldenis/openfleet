@@ -36,7 +36,8 @@ function maskedAtDepth(toolInput: unknown, depth: number): unknown {
 }
 
 /**
- * Returns the tool input with every credential replaced by a mask and the rest left as written:
+ * Returns the tool input with the credentials the rules recognise replaced by a mask and the rest left as written
+ * (what no rule can tell from ordinary text stays readable: see "what stays readable in an approval" in docs/command-policy.md):
  * a string is read as a command line (assignments, options, headers, URL credentials, typed tokens),
  * the value of a field whose name holds a secret word (`token`, `password`, `apiKey`, `Authorization`, …) is masked whole,
  * a subtree nested deeper than the depth limit (which also cuts a cycle) is replaced by a mask,

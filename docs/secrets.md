@@ -50,6 +50,19 @@ The mechanics the code supports:
 - The desktop log and the support bundle (Settings → Diagnostics) are rebuilt from an allowlist; free text becomes `[text:<len>:<tag>]` with a bucketed length (`CHANGELOG.md:20-24`).
 - A `redaction-audit` check does not exist in this repository: no script, workflow job or document of this repo carries that name. The rule of `redaction-audit : pass` belongs to the manager of openfleet-kb and is not visible here. UNVERIFIED for this repository; the masking tests run with `pnpm test`, which `ci.yml:75` runs.
 
+## Purging the approvals stored before the masking
+
+The daemon masks the tool input of an approval when it stores it and every time it reads the row, so a row written before the masking never leaves the daemon raw. `pnpm --filter @openfleet/core purge:approval-inputs --home <OPENFLEET_HOME> [--apply]` also rewrites those rows in the database.
+
+**What the purge reaches.** The logical rows of the `approvals` table of `<OPENFLEET_HOME>/openfleet.db`, and nothing else. Without `--apply` it is a dry run: the database opens read-only, nothing is written, and a home without `openfleet.db` ends with exit code 2 without creating a file. With `--apply` the rewrites of the batch run in one transaction: all of them, or none (exit code 1).
+
+**What the purge does not reach.**
+- The snapshots a migration copied before an upgrade: they keep the raw rows.
+- Backups of the database or of the home, wherever they live.
+- The free pages, the write-ahead log (`openfleet.db-wal`) and the other bytes SQLite keeps after an `UPDATE`: the purge asks for no checkpoint, no `VACUUM` and no physical erase, so bytes of the old value can stay in the file. Whether they do on a given file is UNVERIFIED.
+
+**Before `--apply`.** Make a backup of the home, run the dry run, read the count (`N of M stored approvals hold a secret`, and the rows reported unreadable or rounded), then run `--apply`. A row whose JSON cannot be read is counted apart and left as it is. A row that holds both a secret and an integer beyond the JavaScript precision is rewritten with that integer rounded; the report says how many rows that concerns. A row without secret is never rewritten. A secret already written into a snapshot or a backup stays there until that copy is deleted or the secret is rotated.
+
 ## UNVERIFIED, with the command a human can run
 
 | Question | Command |
