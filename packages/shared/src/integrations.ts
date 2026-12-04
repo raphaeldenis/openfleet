@@ -9,8 +9,15 @@ export type IntegrationCredentialKind = (typeof INTEGRATION_CREDENTIAL_KINDS)[nu
 export const INTEGRATION_TOKEN_SECRET_NAME = 'TOKEN';
 
 /** What a probe of a provider ends with: a type only, never a word of the provider's answer. */
-export const INTEGRATION_HEALTH_STATUSES = ['ok', 'auth_failed', 'unreachable', 'rate_limited'] as const;
+export const INTEGRATION_HEALTH_STATUSES = ['ok', 'auth_failed', 'unreachable', 'rate_limited', 'not_found'] as const;
 export type IntegrationHealthStatus = (typeof INTEGRATION_HEALTH_STATUSES)[number];
+
+/** How a `not_found` health reads: the provider answered 404 to the health probe, which OpenFleet interprets as a repository or a scope that is missing for this credential. A 404 does not prove it (a provider can answer 404 for a probe path it does not serve), so the text is an interpretation of the status code. */
+export const INTEGRATION_NOT_FOUND_DETAIL = 'repository or scope missing';
+
+/** The sentence that goes with a health, or nothing for a health that needs none. */
+export const integrationHealthDetailOf = (health: IntegrationHealthStatus | typeof INTEGRATION_HEALTH_UNKNOWN): string | undefined =>
+  health === 'not_found' ? INTEGRATION_NOT_FOUND_DETAIL : undefined;
 
 /** The health of an integration that no refresh has probed yet. */
 export const INTEGRATION_HEALTH_UNKNOWN = 'unknown';
@@ -116,6 +123,8 @@ export interface IntegrationConnectionView {
   credentialKind: IntegrationCredentialKind;
   allowedHosts: string[];
   credential: SecretStatus;
+  /** Present, and `false`, only when `credential` is the status shared by the database because the secret store of this device did not answer: it was not checked on this device. */
+  credentialChecked?: false;
   credentialSetAt?: string;
 }
 
@@ -128,6 +137,8 @@ export interface IntegrationView {
   provider: string;
   resource?: string;
   credential: SecretStatus;
+  credentialChecked?: false;
   health: IntegrationHealthStatus | typeof INTEGRATION_HEALTH_UNKNOWN;
+  healthDetail?: string;
   checkedAt?: string;
 }

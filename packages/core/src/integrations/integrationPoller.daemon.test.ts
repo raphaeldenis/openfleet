@@ -909,7 +909,7 @@ describe('the health probe of a refresh', () => {
     ['a 401', 401, 'auth_failed'],
     ['a 403', 403, 'auth_failed'],
     ['a 429', 429, 'rate_limited'],
-    ['a 404', 404, 'unreachable'],
+    ['a 404', 404, 'not_found'],
     ['a 500', 500, 'unreachable'],
     ['a 304', 304, 'unreachable'],
   ])('reads %s as %s', async (_label, status, expected) => {

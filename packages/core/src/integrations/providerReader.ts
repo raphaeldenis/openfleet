@@ -22,6 +22,7 @@ export type ProviderAnswer =
   | { kind: 'ok'; body: unknown; etag?: string }
   | { kind: 'not_modified' }
   | { kind: 'auth_failed' }
+  | { kind: 'not_found' }
   | { kind: 'rate_limited'; retryAfterSeconds?: number }
   | { kind: 'unreachable' };
 
@@ -37,6 +38,7 @@ export type StartTimer = (onElapsed: () => void, delayMs: number) => () => void;
 const NO_CONTENT_STATUS = 204;
 const UNREACHABLE: ProviderAnswer = { kind: 'unreachable' };
 const AUTH_REFUSED_STATUSES: ReadonlySet<number> = new Set([401, 403]);
+const NOT_FOUND_STATUS = 404;
 const RATE_LIMITED_STATUS = 429;
 const NOT_MODIFIED_STATUS = 304;
 const MAX_ETAG_CHARS = 256;
@@ -102,6 +104,7 @@ const sendTo = ({ get, pinned, limits, settle }: { get: ProviderGet; pinned: Res
     const status = response.statusCode ?? 0;
     if (status === NOT_MODIFIED_STATUS) return settle({ kind: 'not_modified' });
     if (AUTH_REFUSED_STATUSES.has(status)) return settle({ kind: 'auth_failed' });
+    if (status === NOT_FOUND_STATUS) return settle({ kind: 'not_found' });
     if (status === RATE_LIMITED_STATUS) {
       const retryAfterSeconds = retryAfterSecondsOf(response);
       return settle({ kind: 'rate_limited', ...(retryAfterSeconds !== undefined && { retryAfterSeconds }) });
