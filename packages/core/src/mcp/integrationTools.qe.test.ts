@@ -9,6 +9,7 @@ import type { IntegrationProvider } from '../integrations/integrationProviders.j
 import { recentLogLines } from '../logger.js';
 import { createFakeTauriParent, type FakeTauriParent } from '../secrets/fakeTauriParent.testkit.js';
 import { createInMemorySecretStore, type InMemorySecretStore } from '../secrets/inMemorySecretStore.js';
+import { secretStoreUnavailable } from '../secrets/secretStore.js';
 import { syntheticToken } from '../syntheticTokens.js';
 import { ARBITER_TOOL_NAMES } from './arbiterTools.js';
 
@@ -23,6 +24,7 @@ const MAX_CONCURRENT_REFRESHES = 4;
 const START_OF_TEST_TIME = Date.parse('2026-11-06T10:00:00.000Z');
 const START_OF_MONOTONIC_TIME = 5_000;
 const TOKEN_SECRET = 'TOKEN';
+const CREDENTIAL_STATUS_TIMEOUT_MS = 50;
 
 const makeCanary = () => ['canary', randomUUID()].join('-');
 
@@ -56,19 +58,29 @@ let provider: FakeProvider;
 let bystander: FakeProvider;
 let parent: FakeTauriParent;
 let store: InMemorySecretStore;
+let deviceKeychains: { owner: InMemorySecretStore; other: InMemorySecretStore };
+let activeKeychain: InMemorySecretStore;
 let now: number;
 let monotonicNow: number;
 
 beforeEach(async () => {
   provider = await startFakeProvider();
   bystander = await startFakeProvider();
-  store = createInMemorySecretStore();
+  deviceKeychains = { owner: createInMemorySecretStore(), other: createInMemorySecretStore() };
+  activeKeychain = deviceKeychains.owner;
+  store = {
+    set: (scope, name, value) => activeKeychain.set(scope, name, value),
+    clear: (scope, name) => activeKeychain.clear(scope, name),
+    status: (scope, name) => activeKeychain.status(scope, name),
+    read: (scope, name) => activeKeychain.read(scope, name),
+    valueOf: (scope, name) => activeKeychain.valueOf(scope, name),
+  };
   parent = createFakeTauriParent();
   now = START_OF_TEST_TIME;
   monotonicNow = START_OF_MONOTONIC_TIME;
   fixture = await startGovernanceFixture({
     secrets: { store, parent: parent.link },
-    integrations: { providers: [providerOn(provider.port)], clock: () => now, monotonicClock: () => monotonicNow, refreshCooldownMs: COOLDOWN_MS },
+    integrations: { providers: [providerOn(provider.port)], clock: () => now, monotonicClock: () => monotonicNow, refreshCooldownMs: COOLDOWN_MS, credentialStatusTimeoutMs: CREDENTIAL_STATUS_TIMEOUT_MS },
   });
   lead = await fixture.connect(fixture.lead.id);
 });
@@ -103,6 +115,18 @@ const connectedIntegration = async (value = makeCanary(), { connectionName = 'Fa
   const integration = await createIntegration(connection.id, { name: integrationName });
   await setTokenAsHuman(connection.id, value);
   return { connection, integration, value };
+};
+
+const sharedStatusOf = async (connectionId: string) => (await rest('GET', `/api/secrets/connection/${connectionId}/${TOKEN_SECRET}`)).json as { status: string; setAt?: string; setBy?: string };
+const setByOf = (connectionId: string) => (fixture.db.prepare("SELECT set_by FROM secret_refs WHERE scope_kind = 'connection' AND scope_id = ? AND name = ?").get(connectionId, TOKEN_SECRET) as { set_by: string | null }).set_by;
+/** The other device clears its own (empty) keychain through the authorised route: the shared status turns missing while the owner device still holds its value. */
+const clearFromOtherDevice = async (connectionId: string) => {
+  const previousKeychain = activeKeychain;
+  activeKeychain = deviceKeychains.other;
+  const nonce = parent.mintOperatorNonce({ action: 'clear', scope: { kind: 'connection', id: connectionId }, name: TOKEN_SECRET });
+  const response = await fixture.api(`/api/secrets/connection/${connectionId}/${TOKEN_SECRET}`, { method: 'DELETE', headers: { [OPERATOR_NONCE_HEADER]: nonce } });
+  activeKeychain = previousKeychain;
+  return response.status;
 };
 
 describe('creating a connection and an integration (REST, admin token)', () => {
@@ -225,6 +249,85 @@ describe('the integration tools of a manager', () => {
     expect(provider.seen).toEqual([]);
   });
 
+  it('report a token whose value is absent from this device keychain as not connected, though the database still says stored', async () => {
+    const { connection, integration } = await connectedIntegration();
+    await store.clear({ kind: 'connection', id: connection.id }, TOKEN_SECRET);
+
+    const refresh = await tool(lead, 'refresh_integration', { integration: integration.id });
+    const health = await tool(lead, 'get_integration_health', { integration: integration.id });
+
+    expect(refresh.text).toMatch(/^error secret_not_connected_on_this_device:/);
+    expect(health.json).toMatchObject({ credential: 'missing', health: 'unknown' });
+    expect(provider.seen).toEqual([]);
+  });
+
+  it('shows each device its own credential status over one shared database, and a refresh on one device never changes what the other sees', async () => {
+    const { connection, integration } = await connectedIntegration();
+    const credentialSetAt = async () => ((await rest('GET', '/api/integration-connections')).json as { id: string; credentialSetAt?: string }[]).find((candidate) => candidate.id === connection.id)?.credentialSetAt;
+    const setAtBefore = await credentialSetAt();
+    const sharedStatusBefore = await sharedStatusOf(connection.id);
+    const setByBefore = setByOf(connection.id);
+
+    activeKeychain = deviceKeychains.other;
+    const listOnOtherDevice = await tool(lead, 'list_integrations');
+    const refreshOnOtherDevice = await tool(lead, 'refresh_integration', { integration: integration.id });
+    activeKeychain = deviceKeychains.owner;
+    monotonicNow += COOLDOWN_MS;
+    const refreshOnOwnerDevice = await tool(lead, 'refresh_integration', { integration: integration.id });
+
+    expect(listOnOtherDevice.json.integrations[0]).toMatchObject({ credential: 'missing' });
+    expect(refreshOnOtherDevice.text).toMatch(/^error secret_not_connected_on_this_device:/);
+    expect(refreshOnOwnerDevice.json).toMatchObject({ credential: 'stored', health: 'ok' });
+    expect(refreshOnOwnerDevice.json).not.toHaveProperty('credential_checked');
+    expect(listOnOtherDevice.json.integrations[0]).not.toHaveProperty('credential_checked');
+    expect(await credentialSetAt()).toBe(setAtBefore);
+    expect(await sharedStatusOf(connection.id)).toEqual(sharedStatusBefore);
+    expect(setByOf(connection.id)).toBe(setByBefore);
+    expect(setByBefore).toEqual(expect.any(String));
+  });
+
+  it('shows the owner device its own value when the shared status already reads missing, and its refresh succeeds', async () => {
+    const { connection, integration } = await connectedIntegration();
+    const clearStatus = await clearFromOtherDevice(connection.id);
+    const sharedStatusAfterClear = await sharedStatusOf(connection.id);
+
+    const listOnOwnerDevice = await tool(lead, 'list_integrations');
+    const refreshOnOwnerDevice = await tool(lead, 'refresh_integration', { integration: integration.id });
+
+    expect(clearStatus).toBe(200);
+    expect(sharedStatusAfterClear.status).toBe('missing');
+    expect(listOnOwnerDevice.json.integrations[0]).toMatchObject({ credential: 'stored' });
+    expect(refreshOnOwnerDevice.json).toMatchObject({ credential: 'stored', health: 'ok' });
+    expect(listOnOwnerDevice.json.integrations[0]).not.toHaveProperty('credential_checked');
+    expect(refreshOnOwnerDevice.json).not.toHaveProperty('credential_checked');
+  });
+
+  it('answers from the shared status when the keychain does not answer in time, asks it once per connection, and says the status was not checked', async () => {
+    const { connection } = await connectedIntegration();
+    await createIntegration(connection.id, { name: 'Second' });
+    let keychainAsks = 0;
+    store.status = () => { keychainAsks++; return new Promise<never>(() => undefined); };
+
+    const listed = await tool(lead, 'list_integrations');
+    const connections = (await rest('GET', '/api/integration-connections')).json as Record<string, unknown>[];
+
+    expect(listed.json.integrations.map((integration: Record<string, unknown>) => [integration.credential, integration.credential_checked])).toEqual([['stored', false], ['stored', false]]);
+    expect(connections[0]).toMatchObject({ credential: 'stored', credentialChecked: false });
+    expect(keychainAsks).toBe(2);
+  });
+
+  it('builds a connection view from one snapshot of the shared reference: a token set while the keychain was being asked shows in no field of the fallback view', async () => {
+    const connection = await createConnection();
+    store.status = () => new Promise<never>(() => undefined);
+
+    const pendingList = rest('GET', '/api/integration-connections');
+    await setTokenAsHuman(connection.id, makeCanary());
+    const listed = (await pendingList).json as Record<string, unknown>[];
+
+    expect(listed[0]).toMatchObject({ credential: 'missing', credentialChecked: false });
+    expect(listed[0]).not.toHaveProperty('credentialSetAt');
+  });
+
   it('are hidden from a reviewer and absent from the fixed tool set of an arbiter', async () => {
     const reviewer = await fixture.connect((await fixture.createSession('Reviewer', { role: 'reviewer' })).id);
 
@@ -252,7 +355,7 @@ describe('refresh_integration', () => {
     [200, 'ok'], [204, 'ok'],
     [401, 'auth_failed'], [403, 'auth_failed'],
     [429, 'rate_limited'],
-    [404, 'unreachable'], [500, 'unreachable'], [503, 'unreachable'],
+    [404, 'not_found'], [500, 'unreachable'], [503, 'unreachable'],
   ])('types the answer %i of the provider as %s', async (status, expectedHealth) => {
     const { integration } = await connectedIntegration();
     provider.behaviour.status = status;
@@ -260,6 +363,27 @@ describe('refresh_integration', () => {
     const { json } = await tool(lead, 'refresh_integration', { integration: integration.id });
 
     expect(json.health).toBe(expectedHealth);
+  });
+
+  it('says "repository or scope missing" for a 404 of the provider, and nothing of the kind for a refused credential or a real outage', async () => {
+    const { integration } = await connectedIntegration();
+    const detailAfter = async (status: number) => {
+      provider.behaviour.status = status;
+      monotonicNow += COOLDOWN_MS;
+      return (await tool(lead, 'refresh_integration', { integration: integration.id })).json.health_detail;
+    };
+
+    const detailOfNotFound = await detailAfter(404);
+    const listedAfterNotFound = (await tool(lead, 'list_integrations')).json.integrations[0];
+    const readAfterNotFound = (await tool(lead, 'get_integration_health', { integration: integration.id })).json;
+    const detailOfRefusedCredential = await detailAfter(401);
+    const detailOfRateLimit = await detailAfter(429);
+    const detailOfOutage = await detailAfter(503);
+
+    expect(detailOfNotFound).toBe('repository or scope missing');
+    expect(listedAfterNotFound).toMatchObject({ health: 'not_found', health_detail: 'repository or scope missing' });
+    expect(readAfterNotFound).toMatchObject({ health: 'not_found', health_detail: 'repository or scope missing' });
+    expect([detailOfRefusedCredential, detailOfRateLimit, detailOfOutage]).toEqual([undefined, undefined, undefined]);
   });
 
   it('production guard: without the cut-off reserved to tests, the probe refuses the loopback address of the provider and sends it nothing', async () => {
@@ -475,6 +599,65 @@ describe('the free text of a connection and of an integration (REST, admin token
     expect(answer.status).toBe(400);
     expect(answer.json).toMatchObject({ error: 'integration_label_is_secret' });
     expect(answer.text.includes(value)).toBe(false);
+    expect((await integrationsOfOwnProject()).map((integration) => integration.name)).toEqual(['Backlog']);
+  });
+
+  it.each([
+    ['name', (value: string) => ({ name: value })],
+    ['resource', (value: string) => ({ name: 'Second', resource: value })],
+  ])('refuses an integration whose %s is the credential this device holds, even when another device marked the shared status missing', async (_label, labelsOf) => {
+    const { connection, value } = await connectedIntegration();
+    const clearStatus = await clearFromOtherDevice(connection.id);
+    const sharedStatus = await sharedStatusOf(connection.id);
+
+    const answer = await rest('POST', '/api/integrations', { projectId: OWN_PROJECT_ID, connectionId: connection.id, ...labelsOf(value) });
+
+    expect(clearStatus).toBe(200);
+    expect(sharedStatus.status).toBe('missing');
+    expect(answer.status).toBe(400);
+    expect(answer.json).toMatchObject({ error: 'integration_label_is_secret' });
+    expect(answer.text.includes(value)).toBe(false);
+    expect((await integrationsOfOwnProject()).map((integration) => integration.name)).toEqual(['Backlog']);
+  });
+
+  it('refuses to record a label while the secret store of this device cannot be reached, whatever the shared status says', async () => {
+    const { connection, value } = await connectedIntegration();
+    const clearStatus = await clearFromOtherDevice(connection.id);
+    const sharedStatus = await sharedStatusOf(connection.id);
+    store.status = () => Promise.reject(secretStoreUnavailable('the keychain is locked.'));
+    store.read = () => Promise.reject(secretStoreUnavailable('the keychain is locked.'));
+
+    const answer = await rest('POST', '/api/integrations', { projectId: OWN_PROJECT_ID, connectionId: connection.id, name: 'Second', resource: value });
+
+    expect(clearStatus).toBe(200);
+    expect(sharedStatus.status).toBe('missing');
+    expect(answer.status).toBe(503);
+    expect(answer.json).toMatchObject({ error: 'secret_store_unavailable' });
+    expect(answer.text.includes(value)).toBe(false);
+    expect((await integrationsOfOwnProject()).map((integration) => integration.name)).toEqual(['Backlog']);
+  });
+
+  it('refuses to record a label when the keychain confirms the value is there and then cannot read it', async () => {
+    const { connection, value } = await connectedIntegration();
+    store.read = () => Promise.reject(secretStoreUnavailable('the keychain is locked.'));
+
+    const answer = await rest('POST', '/api/integrations', { projectId: OWN_PROJECT_ID, connectionId: connection.id, name: 'Second', resource: value });
+
+    expect(answer.status).toBe(503);
+    expect(answer.json).toMatchObject({ error: 'secret_store_unavailable' });
+    expect(answer.text.includes(value)).toBe(false);
+    expect((await integrationsOfOwnProject()).map((integration) => integration.name)).toEqual(['Backlog']);
+  });
+
+  it('refuses a label equal to the token alone of an email:token credential', async () => {
+    const token = makeCanary();
+    const { connection } = await connectedIntegration(`utilisateur@exemple.test:${token}`);
+
+    const answer = await rest('POST', '/api/integrations', { projectId: OWN_PROJECT_ID, connectionId: connection.id, name: 'Second', resource: token });
+
+    expect(answer.status).toBe(400);
+    expect(answer.json).toMatchObject({ error: 'integration_label_is_secret' });
+    expect(answer.text.includes(token)).toBe(false);
     expect((await integrationsOfOwnProject()).map((integration) => integration.name)).toEqual(['Backlog']);
   });
 

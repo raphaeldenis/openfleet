@@ -1,10 +1,11 @@
 import type { DatabaseSync } from 'node:sqlite';
 import {
-  INTEGRATION_HEALTH_UNKNOWN, INTEGRATION_TOKEN_SECRET_NAME, OpenFleetError, type CreateIntegrationBody, type CreateIntegrationConnectionBody, type IntegrationConnectionView, type IntegrationIssueItem, type IntegrationItemsView, type IntegrationPollingState, type IntegrationView,
+  INTEGRATION_HEALTH_UNKNOWN, INTEGRATION_TOKEN_SECRET_NAME, OpenFleetError, integrationHealthDetailOf, type CreateIntegrationBody, type CreateIntegrationConnectionBody, type IntegrationConnectionView, type IntegrationIssueItem, type IntegrationItemsView, type IntegrationPollingState, type IntegrationView, type SecretStatus,
 } from '@openfleet/shared';
+import { tokenAloneOf } from './credentialEchoMasker.js';
 import { inTransaction } from '../db/transaction.js';
 import { maskedSecrets } from '../redact.js';
-import type { SecretRefRepository } from '../secrets/secretRefRepository.js';
+import type { SecretRef, SecretRefRepository } from '../secrets/secretRefRepository.js';
 import type { SecretService } from '../secrets/secretService.js';
 import { allowedHostOf, isAddressAllowedFor, type IntegrationProvider, type IntegrationProviderRegistry } from './integrationProviders.js';
 import type { IntegrationProbe } from './integrationProbe.js';
@@ -15,11 +16,14 @@ export const DEFAULT_REFRESH_COOLDOWN_MS = 60_000;
 /** The refreshes that may be in flight at once, whatever their connections: a burst of agents cannot fan out into a burst of provider calls. */
 export const MAX_CONCURRENT_REFRESHES = 4;
 
+/** How long a view waits for the secret store of this device to say whether it holds a token, before it shows the shared status instead. */
+export const DEFAULT_CREDENTIAL_STATUS_TIMEOUT_MS = 3_000;
+
 export interface IntegrationServiceDeps {
   db: DatabaseSync;
   repository: IntegrationRepository;
   secretRefs: Pick<SecretRefRepository, 'declare' | 'find'>;
-  credentials: Pick<SecretService, 'resolve'>;
+  credentials: Pick<SecretService, 'resolve' | 'statusOnThisDevice'>;
   providers: IntegrationProviderRegistry;
   probe: IntegrationProbe;
   projectExists: (projectId: string) => boolean;
@@ -27,10 +31,18 @@ export interface IntegrationServiceDeps {
   monotonicClock: () => number;
   newId: () => string;
   refreshCooldownMs?: number;
+  credentialStatusTimeoutMs?: number;
 }
 
 /** A page of kept issues, the number of issues that match, and whether the connection still polls. */
 export interface IntegrationIssuePage { items: IntegrationIssueItem[]; total: number; polling: IntegrationPollingState }
+
+/** What a view knows of the token of a connection on this device: its status, and whether that status is the shared one used because this device's secret store did not answer. */
+interface CredentialReading { credential: SecretStatus; isSharedFallback: boolean; setAt?: string }
+
+const NO_VALUE_YET: CredentialReading = { credential: 'missing', isSharedFallback: false };
+
+const readingOfSharedRef = ({ status, setAt }: SecretRef): CredentialReading => ({ credential: status, isSharedFallback: true, ...(setAt !== undefined && { setAt }) });
 
 const tokenScopeOf =(connectionId: string) => ({ kind: 'connection' as const, id: connectionId });
 
@@ -51,11 +63,13 @@ const refusedLabel = () => new OpenFleetError('integration_label_is_secret', 'a 
  */
 export class IntegrationService {
   private readonly refreshCooldownMs: number;
+  private readonly credentialStatusTimeoutMs: number;
   private readonly connectionsBeingRefreshed = new Set<string>();
   private readonly lastProbeEndedAtByConnection = new Map<string, number>();
 
   constructor(private readonly deps: IntegrationServiceDeps) {
     this.refreshCooldownMs = deps.refreshCooldownMs ?? DEFAULT_REFRESH_COOLDOWN_MS;
+    this.credentialStatusTimeoutMs = deps.credentialStatusTimeoutMs ?? DEFAULT_CREDENTIAL_STATUS_TIMEOUT_MS;
   }
 
   providerIds(): string[] {
@@ -74,11 +88,13 @@ export class IntegrationService {
       this.deps.repository.insertConnection(connection, { createdAt: this.nowIso() });
       this.deps.secretRefs.declare(tokenScopeOf(connection.id), INTEGRATION_TOKEN_SECRET_NAME);
     });
-    return this.connectionViewOf(connection);
+    return this.connectionViewOf(connection, NO_VALUE_YET);
   }
 
-  listConnections(): IntegrationConnectionView[] {
-    return this.deps.repository.listConnections().map((connection) => this.connectionViewOf(connection));
+  async listConnections(): Promise<IntegrationConnectionView[]> {
+    const connections = this.deps.repository.listConnections();
+    const readings = await this.credentialReadingsOf(connections.map((connection) => connection.id));
+    return connections.map((connection) => this.connectionViewOf(connection, readings.get(connection.id)!));
   }
 
   async createIntegration(body: CreateIntegrationBody): Promise<IntegrationView> {
@@ -91,17 +107,19 @@ export class IntegrationService {
     const hasSameName = this.deps.repository.listProfilesOfProject(body.projectId).some((existing) => existing.name === profile.name);
     if (hasSameName) throw new OpenFleetError('duplicate_name', 'an integration of that name exists in this project.');
     this.deps.repository.insertProfile(profile, { createdAt: this.nowIso() });
-    return this.integrationViewOf(profile, connection);
+    return this.integrationViewOfProfile(profile, connection);
   }
 
-  list(projectId: string): IntegrationView[] {
-    return this.deps.repository.listProfilesOfProject(projectId).map((profile) => this.integrationViewOf(profile, this.connectionNamed(profile.connectionId)));
+  async list(projectId: string): Promise<IntegrationView[]> {
+    const profiles = this.deps.repository.listProfilesOfProject(projectId);
+    const readings = await this.credentialReadingsOf(profiles.map((profile) => profile.connectionId));
+    return profiles.map((profile) => this.integrationViewOf(profile, this.connectionNamed(profile.connectionId), readings.get(profile.connectionId)!));
   }
 
   /** Reads the health recorded by the last refresh. It makes no call to the provider. */
-  healthOf(projectId: string, integrationId: string): IntegrationView {
+  healthOf(projectId: string, integrationId: string): Promise<IntegrationView> {
     const profile = this.profileOf(projectId, integrationId);
-    return this.integrationViewOf(profile, this.connectionNamed(profile.connectionId));
+    return this.integrationViewOfProfile(profile, this.connectionNamed(profile.connectionId));
   }
 
   /** The issues the poller kept for an integration, cleaned and under `untrusted`, and whether its connection still polls. It makes no call to the provider. */
@@ -164,7 +182,7 @@ export class IntegrationService {
     } finally {
       this.connectionsBeingRefreshed.delete(connection.id);
     }
-    return this.integrationViewOf(profile, connection);
+    return this.integrationViewOfProfile(profile, connection);
   }
 
   private refuseUnlessRefreshIsAllowed(connectionId: string): void {
@@ -185,24 +203,61 @@ export class IntegrationService {
     if (labels.some(looksLikeACredential)) throw refusedLabel();
   }
 
-  /** Compares in memory and answers with a typed refusal that carries neither value. A connection with no value on this device has nothing to be equal to. */
+  /** Compares in memory and answers with a typed refusal that carries neither value. The comparison runs whenever this device can read the value, whatever the shared status says; a device with no value has nothing to be equal to. */
   private async refuseLabelsEqualToStoredCredential(connection: ConnectionRecord, labels: string[]): Promise<void> {
-    const isCredentialStored = this.deps.secretRefs.find(tokenScopeOf(connection.id), INTEGRATION_TOKEN_SECRET_NAME)?.status === 'stored';
-    if (!isCredentialStored) return;
     const credential = await this.storedCredentialOrUndefined(connection.id);
     if (credential === undefined) return;
-    const isLabelTheCredential = labels.some((label) => label.trim() === credential.trim());
+    const secretSpellings = [credential, tokenAloneOf(credential)].filter((spelling): spelling is string => spelling !== undefined && spelling.trim() !== '');
+    const isLabelTheCredential = labels.some((label) => secretSpellings.some((spelling) => label.trim() === spelling.trim()));
     if (isLabelTheCredential) throw refusedLabel();
   }
 
+  /** The value this device holds, or nothing when it holds none. A store that cannot be reached refuses the call (secret_store_unavailable, retryable): the comparison cannot be made, and the shared status does not tell whether this device holds a value. */
   private async storedCredentialOrUndefined(connectionId: string): Promise<string | undefined> {
+    const scope = tokenScopeOf(connectionId);
     try {
-      return await this.deps.credentials.resolve(tokenScopeOf(connectionId), INTEGRATION_TOKEN_SECRET_NAME);
+      const isHeldOnThisDevice = (await this.deps.credentials.statusOnThisDevice(scope, INTEGRATION_TOKEN_SECRET_NAME)) === 'stored';
+      if (!isHeldOnThisDevice) return undefined;
+      return await this.deps.credentials.resolve(scope, INTEGRATION_TOKEN_SECRET_NAME);
     } catch (error) {
       const isMissingOnThisDevice = error instanceof OpenFleetError && error.code === 'secret_not_connected_on_this_device';
       if (isMissingOnThisDevice) return undefined;
       throw error;
     }
+  }
+
+  /** One reading per connection, asked together: a connection shared by several integrations is asked once, and a slow secret store delays the answer by `credentialStatusTimeoutMs` at most. */
+  private async credentialReadingsOf(connectionIds: readonly string[]): Promise<Map<string, CredentialReading>> {
+    const distinctConnectionIds = [...new Set(connectionIds)];
+    const readings = await Promise.all(distinctConnectionIds.map((connectionId) => this.credentialReadingOf(connectionId)));
+    return new Map(distinctConnectionIds.map((connectionId, index) => [connectionId, readings[index]!]));
+  }
+
+  /** What this device's secret store says of the token of a connection, whatever the shared status says; the shared status is only the fallback when the store cannot be reached or does not answer in time. */
+  private credentialReadingOf(connectionId: string): Promise<CredentialReading> {
+    const scope = tokenScopeOf(connectionId);
+    const recordedRef = this.deps.secretRefs.find(scope, INTEGRATION_TOKEN_SECRET_NAME);
+    if (recordedRef === undefined) return Promise.resolve(NO_VALUE_YET);
+    const sharedStatusAsFallback = readingOfSharedRef(recordedRef);
+    const pendingStatusRequest = this.deps.credentials.statusOnThisDevice(scope, INTEGRATION_TOKEN_SECRET_NAME).then(
+      (credential): CredentialReading => ({ credential, isSharedFallback: false, ...(recordedRef.setAt !== undefined && { setAt: recordedRef.setAt }) }),
+      (error: unknown) => {
+        const isStoreUnreachable = error instanceof OpenFleetError && error.code === 'secret_store_unavailable';
+        if (isStoreUnreachable) return sharedStatusAsFallback;
+        throw error;
+      },
+    );
+    return this.withinCredentialStatusTimeout(pendingStatusRequest, sharedStatusAsFallback);
+  }
+
+  private withinCredentialStatusTimeout(pendingStatusRequest: Promise<CredentialReading>, fallback: CredentialReading): Promise<CredentialReading> {
+    return new Promise<CredentialReading>((resolve, reject) => {
+      const timer = setTimeout(() => resolve(fallback), this.credentialStatusTimeoutMs);
+      pendingStatusRequest.then(
+        (reading) => { clearTimeout(timer); resolve(reading); },
+        (error: unknown) => { clearTimeout(timer); reject(error); },
+      );
+    });
   }
 
   private profileOf(projectId: string, integrationId: string): ProfileRecord {
@@ -223,20 +278,25 @@ export class IntegrationService {
     return provider;
   }
 
-  private connectionViewOf(connection: ConnectionRecord): IntegrationConnectionView {
-    const tokenRef = this.deps.secretRefs.find(tokenScopeOf(connection.id), INTEGRATION_TOKEN_SECRET_NAME);
+  private connectionViewOf(connection: ConnectionRecord, { credential, isSharedFallback, setAt }: CredentialReading): IntegrationConnectionView {
     return {
       id: connection.id, name: connection.name, provider: connection.provider, credentialKind: connection.credentialKind, allowedHosts: connection.allowedHosts,
-      credential: tokenRef?.status ?? 'missing', ...(tokenRef?.setAt !== undefined && { credentialSetAt: tokenRef.setAt }),
+      credential, ...(isSharedFallback && { credentialChecked: false as const }), ...(setAt !== undefined && { credentialSetAt: setAt }),
     };
   }
 
-  private integrationViewOf(profile: ProfileRecord, connection: ConnectionRecord): IntegrationView {
+  private async integrationViewOfProfile(profile: ProfileRecord, connection: ConnectionRecord): Promise<IntegrationView> {
+    const reading = await this.credentialReadingOf(connection.id);
+    return this.integrationViewOf(profile, connection, reading);
+  }
+
+  private integrationViewOf(profile: ProfileRecord, connection: ConnectionRecord, reading: CredentialReading): IntegrationView {
     const health = this.deps.repository.healthOf(profile.id);
-    const { credential } = this.connectionViewOf(connection);
+    const { credential, credentialChecked } = this.connectionViewOf(connection, reading);
+    const healthDetail = health === undefined ? undefined : integrationHealthDetailOf(health.status);
     return {
       id: profile.id, projectId: profile.projectId, connectionId: connection.id, name: profile.name, provider: connection.provider, ...(profile.resource !== undefined && { resource: profile.resource }),
-      credential, health: health?.status ?? INTEGRATION_HEALTH_UNKNOWN, ...(health !== undefined && { checkedAt: health.checkedAt }),
+      credential, ...(credentialChecked !== undefined && { credentialChecked }), health: health?.status ?? INTEGRATION_HEALTH_UNKNOWN, ...(healthDetail !== undefined && { healthDetail }), ...(health !== undefined && { checkedAt: health.checkedAt }),
     };
   }
 

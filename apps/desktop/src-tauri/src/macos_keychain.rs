@@ -4,6 +4,8 @@
 //! of the items (whether a rebuilt, ad hoc signed app is prompted again) and the behaviour of a locked keychain. See docs/secrets.md.
 
 use crate::secret_channel::{KeychainUnavailable, SecretKeychain, KEYCHAIN_SERVICE};
+#[cfg(target_os = "macos")]
+use security_framework::item::{ItemClass, ItemSearchOptions, Limit};
 
 /// `errSecItemNotFound`: no item under that service and account.
 const ITEM_NOT_FOUND: i32 = -25300;
@@ -31,6 +33,22 @@ impl SecretKeychain for MacKeychain {
       Err(_) => Err(KeychainUnavailable),
     }
   }
+
+  /// Asks for the attributes of the item and never for its data (no `kSecReturnData`): the value is not retrieved.
+  fn contains(&self, account: &str) -> Result<bool, KeychainUnavailable> {
+    let search = ItemSearchOptions::new()
+      .class(ItemClass::generic_password())
+      .service(KEYCHAIN_SERVICE)
+      .account(account)
+      .limit(Limit::Max(1))
+      .load_attributes(true)
+      .search();
+    match search {
+      Ok(found) => Ok(!found.is_empty()),
+      Err(error) if error.code() == ITEM_NOT_FOUND => Ok(false),
+      Err(_) => Err(KeychainUnavailable),
+    }
+  }
 }
 
 /// Off macOS there is no keychain to use: every operation is unavailable.
@@ -46,6 +64,10 @@ impl SecretKeychain for MacKeychain {
   }
 
   fn read(&self, _account: &str) -> Result<Option<String>, KeychainUnavailable> {
+    Err(KeychainUnavailable)
+  }
+
+  fn contains(&self, _account: &str) -> Result<bool, KeychainUnavailable> {
     Err(KeychainUnavailable)
   }
 }

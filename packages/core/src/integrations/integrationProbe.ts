@@ -8,6 +8,7 @@ const healthOfAnswer = (answer: ProviderAnswer): IntegrationHealthStatus => {
   if (answer.kind === 'ok') return 'ok';
   if (answer.kind === 'auth_failed') return 'auth_failed';
   if (answer.kind === 'rate_limited') return 'rate_limited';
+  if (answer.kind === 'not_found') return 'not_found';
   return 'unreachable';
 };
 

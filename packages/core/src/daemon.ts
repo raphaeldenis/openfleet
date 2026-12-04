@@ -277,7 +277,7 @@ export interface DaemonOptions {
    * `resolveAddress` replaces the DNS lookup of the reader, `reader` the reader itself; the poller and the default probe read through the same one.
    */
   integrations?: {
-    providers?: IntegrationProvider[]; probe?: IntegrationProbe; clock?: () => number; monotonicClock?: () => number; refreshCooldownMs?: number;
+    providers?: IntegrationProvider[]; probe?: IntegrationProbe; clock?: () => number; monotonicClock?: () => number; refreshCooldownMs?: number; credentialStatusTimeoutMs?: number;
     resolveAddress?: (host: string) => Promise<ResolvedAddress>; reader?: ProviderReader;
   };
 }
@@ -566,6 +566,7 @@ export async function startDaemon(config: Config, options: DaemonOptions = {}): 
     probe: options.integrations?.probe ?? createHttpIntegrationProbe({ reader: integrationReader }),
     projectExists: (projectId) => projects.get(projectId) !== undefined, clock: integrationClock, monotonicClock: options.integrations?.monotonicClock ?? (() => performance.now()), newId,
     ...(options.integrations?.refreshCooldownMs !== undefined && { refreshCooldownMs: options.integrations.refreshCooldownMs }),
+    ...(options.integrations?.credentialStatusTimeoutMs !== undefined && { credentialStatusTimeoutMs: options.integrations.credentialStatusTimeoutMs }),
   });
   const integrationViews = new IntegrationViewService({ repository: integrationRepository, providers: integrationProviders, approvalProof: createOperatorViewApprovalProof(secretNonces), clock: integrationClock });
   const integrationPoller = new IntegrationPoller({

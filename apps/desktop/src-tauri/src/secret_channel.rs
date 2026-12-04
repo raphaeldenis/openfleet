@@ -57,6 +57,8 @@ pub trait SecretKeychain {
   /// Removes the item; an item that is not there is a success.
   fn clear(&self, account: &str) -> Result<(), KeychainUnavailable>;
   fn read(&self, account: &str) -> Result<Option<String>, KeychainUnavailable>;
+  /// Whether an item exists, without retrieving its value: the answer to a status.
+  fn contains(&self, account: &str) -> Result<bool, KeychainUnavailable>;
 }
 
 /// The line after the prefix, read as a request; `None` for any line that is not one (ordinary log, another message type, broken JSON).
@@ -99,9 +101,9 @@ pub fn answer_request(request: &SecretRequest, keychain: &impl SecretKeychain) -
       None => unavailable(),
     },
     SecretOperation::Clear => keychain.clear(&account).map_or_else(|_| unavailable(), |()| succeeded()),
-    SecretOperation::Status => keychain.read(&account).map_or_else(
+    SecretOperation::Status => keychain.contains(&account).map_or_else(
       |_| unavailable(),
-      |found| json!({ "outcome": if found.is_some() { "stored" } else { "missing" } }),
+      |is_present| json!({ "outcome": if is_present { "stored" } else { "missing" } }),
     ),
     SecretOperation::Read => keychain.read(&account).map_or_else(
       |_| unavailable(),
@@ -286,6 +288,53 @@ mod tests {
       }
       Ok(self.items.borrow().get(account).cloned())
     }
+    fn contains(&self, account: &str) -> Result<bool, KeychainUnavailable> {
+      if self.locked {
+        return Err(KeychainUnavailable);
+      }
+      Ok(self.items.borrow().contains_key(account))
+    }
+  }
+
+  /// A keychain that counts how many times a value is read from it.
+  #[derive(Default)]
+  struct CountingKeychain {
+    items: RefCell<HashMap<String, String>>,
+    value_reads: std::cell::Cell<usize>,
+  }
+
+  impl SecretKeychain for CountingKeychain {
+    fn set(&self, account: &str, value: &str) -> Result<(), KeychainUnavailable> {
+      self.items.borrow_mut().insert(account.to_string(), value.to_string());
+      Ok(())
+    }
+    fn clear(&self, account: &str) -> Result<(), KeychainUnavailable> {
+      self.items.borrow_mut().remove(account);
+      Ok(())
+    }
+    fn read(&self, account: &str) -> Result<Option<String>, KeychainUnavailable> {
+      self.value_reads.set(self.value_reads.get() + 1);
+      Ok(self.items.borrow().get(account).cloned())
+    }
+    fn contains(&self, account: &str) -> Result<bool, KeychainUnavailable> {
+      Ok(self.items.borrow().contains_key(account))
+    }
+  }
+
+  #[test]
+  fn a_status_request_checks_presence_and_never_reads_the_value() {
+    let request = request_of("status", None);
+    let keychain = CountingKeychain::default();
+    keychain.items.borrow_mut().insert(keychain_account_of(&request.scope, &request.name), CANARY.to_string());
+    let empty = CountingKeychain::default();
+
+    let present = answer_request(&request, &keychain);
+    let absent = answer_request(&request, &empty);
+
+    assert_eq!(answer_of(&present)["outcome"], json!("stored"));
+    assert_eq!(answer_of(&absent)["outcome"], json!("missing"));
+    assert_eq!(keychain.value_reads.get() + empty.value_reads.get(), 0);
+    assert!(!present.contains(CANARY));
   }
 
   /// A keychain whose every call waits until the test lets it go, as a keychain does behind a prompt nobody answers.
@@ -305,6 +354,10 @@ mod tests {
     fn read(&self, _account: &str) -> Result<Option<String>, KeychainUnavailable> {
       let _ = self.release.lock().unwrap().recv();
       Ok(Some(CANARY.to_string()))
+    }
+    fn contains(&self, _account: &str) -> Result<bool, KeychainUnavailable> {
+      let _ = self.release.lock().unwrap().recv();
+      Ok(true)
     }
   }
 
@@ -448,6 +501,9 @@ mod tests {
     }
     fn read(&self, account: &str) -> Result<Option<String>, KeychainUnavailable> {
       Ok(self.lock().unwrap().0.get(account).cloned())
+    }
+    fn contains(&self, account: &str) -> Result<bool, KeychainUnavailable> {
+      Ok(self.lock().unwrap().0.contains_key(account))
     }
   }
 
