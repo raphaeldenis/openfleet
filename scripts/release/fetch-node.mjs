@@ -17,6 +17,8 @@ const NODE_PLATFORM_BY_TARGET = { 'aarch64-apple-darwin': 'darwin-arm64', 'x86_6
 const PLAIN_SEMVER = /^\d+\.\d+\.\d+$/;
 const EXECUTABLE_MODE = 0o755;
 const FETCH_TIMEOUT_MS = 60_000;
+/** Extracting one member of a local archive of about 40 MB takes seconds; a minute matches the download bound above. */
+const EXTRACT_TIMEOUT_MS = 60_000;
 const RECORD_LINE = /^(tarball|binary|version|target) (\S+)$/;
 const SHA256_HEX = /^[0-9a-f]{64}$/;
 const MAXIMUM_RECORD_LINE_BYTES = 512;
@@ -61,10 +63,12 @@ function refuseSymlink(path) {
   if (lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink()) throw new FetchNodeError(`${path} is a symlink; remove it first`);
 }
 
-export function extractNodeBinary({ tarball, packageName, scratchFolder }) {
+export function extractNodeBinary({ tarball, packageName, scratchFolder, timeoutMilliseconds = EXTRACT_TIMEOUT_MS }) {
   const tarballPath = join(scratchFolder, 'node.tar.gz');
   writeFileSync(tarballPath, tarball);
-  const extraction = spawnSync('tar', ['-xzf', tarballPath, '-C', scratchFolder, `${packageName}/bin/node`]);
+  const extraction = spawnSync('tar', ['-xzf', tarballPath, '-C', scratchFolder, `${packageName}/bin/node`], { timeout: timeoutMilliseconds });
+  const hasTimedOut = extraction.error?.code === 'ETIMEDOUT';
+  if (hasTimedOut) throw new FetchNodeError(`tar timed out after ${timeoutMilliseconds} ms while extracting ${packageName}/bin/node`);
   if (extraction.status !== 0) throw new FetchNodeError(`could not extract ${packageName}/bin/node: ${extraction.stderr}`);
   return join(scratchFolder, packageName, 'bin/node');
 }

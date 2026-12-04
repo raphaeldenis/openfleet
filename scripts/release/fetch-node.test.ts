@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -576,6 +576,33 @@ describe('runInstalledVersion', () => {
 
   it('returns nothing when there is no binary', () => {
     expect(runInstalledVersion(join(binariesFolder, 'missing'))).toBeUndefined();
+  });
+});
+
+describe('extractNodeBinary when tar outlives its timeout', () => {
+  let previousPath: string | undefined;
+  let fakeBinFolder: string;
+
+  beforeEach(() => {
+    previousPath = process.env.PATH;
+    fakeBinFolder = mkdtempSync(join(tmpdir(), 'fake-tar-'));
+    const fakeTarPath = join(fakeBinFolder, 'tar');
+    writeFileSync(fakeTarPath, '#!/bin/sh\nexec sleep 30\n');
+    chmodSync(fakeTarPath, 0o755);
+    process.env.PATH = `${fakeBinFolder}:${previousPath}`;
+  });
+  afterEach(() => {
+    process.env.PATH = previousPath;
+    rmSync(fakeBinFolder, { recursive: true, force: true });
+  });
+
+  it('fails with the command name and the delay', () => {
+    const shortTimeoutMilliseconds = 200;
+    const scratchFolder = mkdtempSync(join(workFolder, 'scratch-'));
+
+    const extract = () => extractNodeBinaryFor({ tarball: Buffer.from('not read'), packageName: 'node-v1.0.0-darwin-arm64', scratchFolder, timeoutMilliseconds: shortTimeoutMilliseconds });
+
+    expect(extract).toThrow('tar timed out after 200 ms');
   });
 });
 

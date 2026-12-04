@@ -25,10 +25,8 @@ function lintSource(source: string, fileName = 'subject.ts'): LintVerdict {
 function expectFlagged(source: string, ruleName: string): void {
   const verdict = lintSource(source);
   expect(verdict.report).toContain(`of(${ruleName})`);
-  expect(verdict.isBlocked).toBe(ruleName !== WARNING_ONLY_RULE);
+  expect(verdict.isBlocked).toBe(true);
 }
-
-const WARNING_ONLY_RULE = 'exec-needs-timeout';
 
 function expectAccepted(source: string, fileName?: string): void {
   const verdict = lintSource(source, fileName);
@@ -38,11 +36,11 @@ function expectAccepted(source: string, fileName?: string): void {
 }
 
 describe('of/exec-needs-timeout', () => {
-  it('flags a synchronous child process started without options', () => {
+  it('blocks a synchronous child process started without options', () => {
     expectFlagged(`import { execFileSync } from 'node:child_process';\nexecFileSync('git', ['status']);\n`, 'exec-needs-timeout');
   });
 
-  it('flags a synchronous child process whose options carry no timeout', () => {
+  it('blocks a synchronous child process whose options carry no timeout', () => {
     expectFlagged(`import { spawnSync } from 'node:child_process';\nspawnSync('git', ['status'], { encoding: 'utf8' });\n`, 'exec-needs-timeout');
   });
 
