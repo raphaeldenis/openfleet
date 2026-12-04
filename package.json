@@ -10,6 +10,7 @@
   "scripts": {
     "test": "vitest run",
     "typecheck": "pnpm -r --filter './packages/*' exec tsc --noEmit && pnpm --filter @openfleet/desktop exec tsc -p tsconfig.app.json --noEmit && pnpm --filter @openfleet/desktop exec tsc -p tsconfig.spec.json --noEmit && tsc -p scripts/tsconfig.json",
+    "lint": "oxlint -c .oxlintrc.json packages apps/desktop/src scripts",
     "arch": "depcruise packages/core/src packages/shared/src apps/desktop/src --config .dependency-cruiser.cjs --ts-pre-compilation-deps --ignore-known .dependency-cruiser-known-violations.json",
     "docs:errors": "pnpm --filter @openfleet/core exec tsx ../../scripts/errors/generateErrorReference.ts",
     "dev:core": "pnpm --filter @openfleet/core exec tsx ../../scripts/dev/dev-core.ts",
@@ -27,6 +28,7 @@
     "concurrently": "^10.0.5",
     "dependency-cruiser": "^18.5.0",
     "husky": "^9.1.7",
+    "oxlint": "1.96.0",
     "typescript": "^5.9.0",
     "vitest": "^4.0.0"
   }
