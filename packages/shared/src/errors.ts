@@ -194,6 +194,8 @@ export const ERROR_CODES = {
   harness_exited: { kind: 'unavailable', retry: 'never' },
   // A missing binary on the daemon PATH: only installing it, or starting the daemon from a shell that has it, helps.
   claude_not_found: { kind: 'unavailable', retry: 'never' },
+  // The repository of the session is not on the list the human reserved for Gemini CLI: only adding it to the list helps.
+  gemini_repo_not_reserved: { kind: 'invalid_request', retry: 'never' },
   git_unavailable: { kind: 'unavailable', retry: 'never' },
   // The GitHub CLI is missing from the daemon PATH, or not logged in: only installing it or running `gh auth login` helps.
   gh_unavailable: { kind: 'unavailable', retry: 'never' },

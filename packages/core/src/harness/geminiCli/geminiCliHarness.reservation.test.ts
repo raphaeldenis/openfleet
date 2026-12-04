@@ -1,0 +1,38 @@
+import { execFileSync } from 'node:child_process';
+import { describe, expect, it } from 'vitest';
+import type { SessionSpec } from '@openfleet/shared';
+import { createFakeGemini, createTestWorkspace, type TestWorkspace } from './geminiCli.testkit.js';
+import { GeminiCliHarness } from './geminiCliHarness.js';
+
+const GIT_SETUP_TIMEOUT_MS = 10_000;
+const RESERVED_REPOSITORY = 'reserved-app.git';
+
+function repositoryWithOrigin({ workspace, origin }: { workspace: TestWorkspace; origin: string }): string {
+  const run = (args: string[]) => execFileSync('git', args, { cwd: workspace.repositoryDirectory, timeout: GIT_SETUP_TIMEOUT_MS, stdio: 'ignore' });
+  run(['init', '--quiet']);
+  run(['remote', 'add', 'origin', origin]);
+  return workspace.repositoryDirectory;
+}
+
+function harnessReserving({ workspace, reservedRepositories }: { workspace: TestWorkspace; reservedRepositories: string[] }): GeminiCliHarness {
+  const { binaryPath } = createFakeGemini({ root: workspace.root, turns: [] });
+  return new GeminiCliHarness({ binaryPath, sessionsRoot: workspace.sessionsRoot, userHome: workspace.userHome, systemPoliciesDirectory: workspace.absentSystemPoliciesDirectory, reservedRepositories });
+}
+
+function specIn(directory: string): SessionSpec {
+  return { name: 'worker', emoji: '🤖', directory, harness: 'gemini-cli' };
+}
+
+describe('the repository reservation of the Gemini adapter', () => {
+  it('refuses a directory whose origin is not reserved, without quoting the origin', () => {
+    const workspace = createTestWorkspace();
+    const directory = repositoryWithOrigin({ workspace, origin: 'git@example.test:acme/other-app.git' });
+    const harness = harnessReserving({ workspace, reservedRepositories: [RESERVED_REPOSITORY] });
+
+    const refusal = harness.refusalOf(specIn(directory));
+
+    expect(refusal?.code).toBe('gemini_repo_not_reserved');
+    expect(refusal?.message).not.toContain('other-app');
+    expect(refusal?.message).not.toContain('example.test');
+  });
+});

@@ -1,4 +1,5 @@
 import { basename } from 'node:path';
+import { OpenFleetError, type SessionSpec } from '@openfleet/shared';
 import type { Harness, HarnessHandle, HarnessLaunch } from '../harness.js';
 import { log } from '../../logger.js';
 import { buildGeminiEnvironment } from './geminiEnvironment.js';
@@ -7,6 +8,7 @@ import { createGeminiHookReporter, type GeminiHookReporter } from './geminiHookR
 import { buildGeminiLaunchConfig, refuseAnUnsafeGeminiLaunch } from './geminiLaunchConfig.js';
 import { prepareLaunchDirectory } from './geminiLaunchDirectory.js';
 import { refuseAnAdminPolicyThatDoesNotDenyShell, refuseASystemPolicyFolderThatOverridesTheAdminPolicy } from './geminiPolicyCheck.js';
+import { isReservedOrigin, readOriginUrl } from './geminiReservation.js';
 import { runGeminiTurn, type GeminiTurnOutcome, type GeminiTurnRun } from './geminiTurnRunner.js';
 
 const SUBMIT_KEY = '\r';
@@ -24,6 +26,8 @@ export interface GeminiCliHarnessOptions {
   /** The folder the CLI reads system policies from; `defaultSystemPoliciesDirectory()` in production, a folder of its own in a test. */
   systemPoliciesDirectory: string;
   googleCloudProject?: string;
+  /** The origin suffixes of the repositories reserved for Gemini (`example-app.git`); absent or empty reserves none. */
+  reservedRepositories?: string[];
   turnTimeoutMs?: number;
   /** Writes the home of a turn; the default is `prepareGeminiHome`. */
   prepareHome?: typeof prepareGeminiHome;
@@ -61,6 +65,14 @@ export class GeminiCliHarness implements Harness {
 
   binaryPath(): string {
     return this.options.binaryPath;
+  }
+
+  refusalOf(spec: SessionSpec): OpenFleetError | undefined {
+    const originUrl = readOriginUrl(spec.directory);
+    const reservedRepositories = this.options.reservedRepositories ?? [];
+    const isReserved = originUrl !== undefined && isReservedOrigin({ originUrl, reservedRepositories });
+    if (isReserved) return undefined;
+    return new OpenFleetError('gemini_repo_not_reserved', 'this repository is not reserved for Gemini CLI.', { hint: 'Add the origin suffix of the repository to geminiCli.reservedRepositories in config.json.' });
   }
 
   start(launch: HarnessLaunch): HarnessHandle {
