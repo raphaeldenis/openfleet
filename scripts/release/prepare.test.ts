@@ -234,3 +234,32 @@ describe('prepare: a failing check', () => {
     expect(existsSync(join(root, 'release-notes-v0.2.0.md'))).toBe(false);
   });
 });
+
+describe('prepare: a command that outlives its timeout stops the release with a readable error', () => {
+  const writeSleepingCommand = (folder: string, name: string) => {
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, name), '#!/bin/sh\nexec sleep 30\n');
+    chmodSync(join(folder, name), 0o755);
+  };
+
+  it('names the pre-push check and the delay, and writes nothing', () => {
+    writeSleepingCommand(fakeBin, 'pnpm');
+
+    const result = runPrepare(['0.2.0'], { OPENFLEET_PREPARE_STEP_TIMEOUT_MS: '2000' });
+
+    expect(result.status).toBe(2);
+    expect(result.stderr).toContain('pnpm timed out after 2000 ms');
+    expect(existsSync(join(root, 'release-notes-v0.2.0.md'))).toBe(false);
+  });
+
+  it('names git and the delay when a git call hangs', () => {
+    const slowGitFolder = join(dirname(root), 'slow-git');
+    writeSleepingCommand(slowGitFolder, 'git');
+
+    const result = runPrepare(['0.2.0'], { OPENFLEET_PREPARE_GIT_TIMEOUT_MS: '300', PATH: `${slowGitFolder}:${fakeBin}:${process.env.PATH}` });
+
+    expect(result.status).toBe(2);
+    expect(result.stderr).toContain('git timed out after 300 ms');
+    expect(read(TAURI_CONF_PATH)).toBe(TAURI_CONF);
+  });
+});

@@ -1,6 +1,6 @@
 import { createServer, type Server } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
-import { findFreePort, isPortFree, preferPortOrFindFree } from './freePort.js';
+import { findFreePort, findFreePortsSync, isPortFree, preferPortOrFindFree } from './freePort.js';
 
 const openListeners: Server[] = [];
 
@@ -53,5 +53,21 @@ describe('preferPortOrFindFree', () => {
 
     expect(port).not.toBe(heldPort);
     expect(await isPortFree(port)).toBe(true);
+  });
+});
+
+describe('findFreePortsSync', () => {
+  it('returns the requested number of distinct loopback ports', () => {
+    const ports = findFreePortsSync(3);
+
+    expect(new Set(ports).size).toBe(3);
+  });
+
+  it('fails with the command name and the delay when the probe outlives its timeout', () => {
+    const oneMillisecondIsShorterThanANodeStartup = 1;
+
+    const probe = () => findFreePortsSync(2, { timeoutMilliseconds: oneMillisecondIsShorterThanANodeStartup });
+
+    expect(probe).toThrow('node timed out after 1 ms while probing free ports');
   });
 });

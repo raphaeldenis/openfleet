@@ -5,7 +5,7 @@
 // Exit codes: 0 prepared (or dry run complete), 1 refused before touching anything, 2 a step failed.
 import { spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { compareVersions, groupCommits, parseSemver, renderReleaseNotes } from './release-lib.mjs';
 
@@ -16,6 +16,32 @@ const SCRIPT_DIRECTORY = dirname(fileURLToPath(import.meta.url));
 const SET_VERSION_SCRIPT = join(SCRIPT_DIRECTORY, 'set-version.mjs');
 const USAGE = 'usage: node scripts/release/prepare.mjs <semver> [--dry-run] [--skip-checks] [--allow-non-main] [--root <repo dir>]';
 const MAX_LISTED_FILES = 5;
+/** A git query on a local repository answers in milliseconds; thirty seconds only absorbs a cold disk. */
+const DEFAULT_GIT_TIMEOUT_MILLISECONDS = 30_000;
+/** A step is set-version or one pre-push check (arch, typecheck, a whole test suite): half an hour bounds a stuck one. */
+const DEFAULT_STEP_TIMEOUT_MILLISECONDS = 30 * 60_000;
+const GIT_TIMEOUT_VARIABLE = 'OPENFLEET_PREPARE_GIT_TIMEOUT_MS';
+const STEP_TIMEOUT_VARIABLE = 'OPENFLEET_PREPARE_STEP_TIMEOUT_MS';
+
+/** Reads a positive whole number of milliseconds from the environment, so a test can shorten a bound; anything else keeps the default. */
+function readTimeoutMilliseconds({ variableName, defaultMilliseconds }) {
+  const value = Number(process.env[variableName]);
+  const isPositiveWholeNumber = Number.isInteger(value) && value > 0;
+  return isPositiveWholeNumber ? value : defaultMilliseconds;
+}
+
+class CommandTimeoutError extends Error {}
+
+/** Runs a command to its end, or throws a CommandTimeoutError that names the command (never its arguments) and the delay. */
+function spawnWithinTimeout(command, args, { timeoutMilliseconds, ...spawnOptions }) {
+  const result = spawnSync(command, args, { ...spawnOptions, timeout: timeoutMilliseconds });
+  const hasTimedOut = result.error?.code === 'ETIMEDOUT';
+  if (hasTimedOut) throw new CommandTimeoutError(`${basename(command)} timed out after ${timeoutMilliseconds} ms`);
+  return result;
+}
+
+const gitTimeoutMilliseconds = () => readTimeoutMilliseconds({ variableName: GIT_TIMEOUT_VARIABLE, defaultMilliseconds: DEFAULT_GIT_TIMEOUT_MILLISECONDS });
+const stepTimeoutMilliseconds = () => readTimeoutMilliseconds({ variableName: STEP_TIMEOUT_VARIABLE, defaultMilliseconds: DEFAULT_STEP_TIMEOUT_MILLISECONDS });
 
 const PRE_PUSH_CHECKS = [
   { name: 'architecture', command: 'pnpm', args: ['arch'] },
@@ -59,14 +85,15 @@ let cachedGitEnvironment;
 /** The environment minus the GIT_DIR & co. that git exports to hooks, which would redirect every git call to another repository. */
 function gitEnvironment() {
   if (!cachedGitEnvironment) {
-    const localVariableNames = new Set(spawnSync('git', ['rev-parse', '--local-env-vars'], { encoding: 'utf8' }).stdout.split('\n'));
+    const probe = spawnWithinTimeout('git', ['rev-parse', '--local-env-vars'], { encoding: 'utf8', timeoutMilliseconds: gitTimeoutMilliseconds() });
+    const localVariableNames = new Set(probe.stdout.split('\n'));
     cachedGitEnvironment = Object.fromEntries(Object.entries(process.env).filter(([name]) => !localVariableNames.has(name)));
   }
   return cachedGitEnvironment;
 }
 
 function git(root, args) {
-  const result = spawnSync('git', ['-C', root, ...args], { encoding: 'utf8', env: gitEnvironment() });
+  const result = spawnWithinTimeout('git', ['-C', root, ...args], { encoding: 'utf8', env: gitEnvironment(), timeoutMilliseconds: gitTimeoutMilliseconds() });
   return { isSuccess: result.status === 0, output: (result.stdout ?? '').trim() };
 }
 
@@ -122,7 +149,7 @@ function readCommitsSinceLastTag(root) {
 }
 
 function run(command, args, { cwd }) {
-  return spawnSync(command, args, { cwd, stdio: 'inherit' }).status === 0;
+  return spawnWithinTimeout(command, args, { cwd, stdio: 'inherit', timeoutMilliseconds: stepTimeoutMilliseconds() }).status === 0;
 }
 
 function say(message) {
@@ -214,4 +241,13 @@ function main() {
   return EXIT.prepared;
 }
 
-process.exitCode = main();
+function runMain() {
+  try {
+    return main();
+  } catch (error) {
+    if (error instanceof CommandTimeoutError) return fail(EXIT.stepFailed, `${error.message}; nothing was committed, tagged or pushed. Check the stuck command, then run this again`);
+    throw error;
+  }
+}
+
+process.exitCode = runMain();

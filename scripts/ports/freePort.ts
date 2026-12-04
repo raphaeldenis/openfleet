@@ -3,6 +3,8 @@ import { createServer } from 'node:net';
 
 const LOOPBACK_HOST = '127.0.0.1';
 const ANY_FREE_PORT = 0;
+/** A throwaway `node -e` that binds and prints ports answers in well under a second; ten seconds only absorbs a loaded machine. */
+const PORT_PROBE_TIMEOUT_MILLISECONDS = 10_000;
 
 /** Resolves with the port the OS hands out on loopback, released again before returning. */
 export function findFreePort(): Promise<number> {
@@ -25,10 +27,23 @@ Promise.all(holders.map((holder) => new Promise((resolve) => holder.listen({ por
   .then(() => { console.log(JSON.stringify(holders.map((holder) => holder.address().port))); holders.forEach((holder) => holder.close()); });
 `;
 
-/** Returns `count` distinct free loopback ports; synchronous because Playwright evaluates its config synchronously. */
-export function findFreePortsSync(count: number): number[] {
-  const printedPorts = execFileSync(process.execPath, ['-e', HOLD_THEN_PRINT_PORTS_SCRIPT, String(count)], { encoding: 'utf8' });
-  return JSON.parse(printedPorts) as number[];
+interface PortProbeOptions {
+  readonly timeoutMilliseconds?: number;
+}
+
+function hasTimedOut(error: unknown): boolean {
+  return (error as NodeJS.ErrnoException).code === 'ETIMEDOUT';
+}
+
+/** Returns `count` distinct free loopback ports; synchronous because Playwright evaluates its config synchronously. Throws a readable error when the probe outlives `timeoutMilliseconds`. */
+export function findFreePortsSync(count: number, { timeoutMilliseconds = PORT_PROBE_TIMEOUT_MILLISECONDS }: PortProbeOptions = {}): number[] {
+  try {
+    const printedPorts = execFileSync(process.execPath, ['-e', HOLD_THEN_PRINT_PORTS_SCRIPT, String(count)], { encoding: 'utf8', timeout: timeoutMilliseconds });
+    return JSON.parse(printedPorts) as number[];
+  } catch (error) {
+    if (hasTimedOut(error)) throw new Error(`node timed out after ${timeoutMilliseconds} ms while probing free ports`);
+    throw error;
+  }
 }
 
 /** True when nothing listens on `port` at loopback or on any interface. */

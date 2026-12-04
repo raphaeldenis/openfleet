@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { chmodSync, existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -28,4 +28,31 @@ describe('ensureE2eSeed', () => {
     expect(existsSync(join(foreignHome, 'openfleet.db'))).toBe(false);
     expect(process.env[E2E_SEEDED_ENV]).toBeUndefined();
   }, SEED_WRITER_TIMEOUT_IN_MS);
+
+  describe('when the seed writer outlives its timeout', () => {
+    let previousPath: string | undefined;
+    let fakeBinFolder: string;
+
+    beforeEach(() => {
+      previousPath = process.env.PATH;
+      fakeBinFolder = mkdtempSync(join(tmpdir(), 'fake-pnpm-'));
+      const fakePnpmPath = join(fakeBinFolder, 'pnpm');
+      writeFileSync(fakePnpmPath, '#!/bin/sh\nexec sleep 30\n');
+      chmodSync(fakePnpmPath, 0o755);
+      process.env.PATH = `${fakeBinFolder}:${previousPath}`;
+    });
+    afterEach(() => {
+      process.env.PATH = previousPath;
+      rmSync(fakeBinFolder, { recursive: true, force: true });
+    });
+
+    it('fails with the command name and the delay, and leaves the run unseeded', () => {
+      const shortTimeoutMilliseconds = 200;
+
+      const seed = () => ensureE2eSeed(foreignHome, { timeoutMilliseconds: shortTimeoutMilliseconds });
+
+      expect(seed).toThrow('pnpm timed out after 200 ms while seeding the e2e home');
+      expect(process.env[E2E_SEEDED_ENV]).toBeUndefined();
+    });
+  });
 });
