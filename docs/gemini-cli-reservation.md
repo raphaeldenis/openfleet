@@ -76,3 +76,6 @@ A create refused by the first check inserts no row, writes no file under the ses
 - An arbiter resumed with a read path that became a link after the fact: the stored path is no longer canonical and is not followed.
 - `git rev-parse` and `git worktree add` open the repository path again after the check: a narrow window of the same nature.
 - A post-create hook of a worktree that changes the origin is refused after the worktree exists.
+- The reader validates the syntax of the value of `remote.origin.url` only. The values of the other keys are not validated: a config that Git rejects (`fatal: bad config line`) can be accepted by the reader when its origin url is readable. The repository is unusable for Git anyway, and the origin read is the one the repository declares.
+- A section header whose comment ends with a backslash (`[user] # see C:\`) is refused by the reader although Git accepts it. The refusal is conservative and has no security effect.
+- The rule of one final carriage return applies to the lines read as keys, headers or the origin url. An inner carriage return in a comment line or in the value of another key is ignored, as Git does.
