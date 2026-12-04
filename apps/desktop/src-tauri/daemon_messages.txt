@@ -38,3 +38,4 @@ integration_poll_credential_unreadable the credential of an integration could no
 integration_poll_stopped polling of an integration connection stopped after its credential was refused
 trigger_pending_fire_not_settled the outcome of a pending trigger fire could not be written to the ledger
 gemini_settings_not_removed gemini settings file could not be removed after a turn
+permission_release_failed a session could not leave waiting_permission after its permission answer

@@ -50,6 +50,19 @@ The mechanics the code supports:
 - The desktop log and the support bundle (Settings → Diagnostics) are rebuilt from an allowlist; free text becomes `[text:<len>:<tag>]` with a bucketed length (`CHANGELOG.md:20-24`).
 - A `redaction-audit` check does not exist in this repository: no script, workflow job or document of this repo carries that name. The rule of `redaction-audit : pass` belongs to the manager of openfleet-kb and is not visible here. UNVERIFIED for this repository; the masking tests run with `pnpm test`, which `ci.yml:75` runs.
 
+## Purging the approvals stored before the masking
+
+The daemon masks the tool input of an approval when it stores it and every time it reads the row, so a row written before the masking leaves the daemon masked by the same patterns and contexts as described in `docs/command-policy.md`, and no more. A stored input that is not valid JSON is read as the fixed text `[unreadable stored input]`. `pnpm --filter @openfleet/core purge:approval-inputs --home <OPENFLEET_HOME> [--apply]` also rewrites those rows in the database.
+
+**What the purge reaches.** The logical rows of the `approvals` table of `<OPENFLEET_HOME>/openfleet.db`, and nothing else. Without `--apply` it is a dry run: the database opens read-only and no row is modified; SQLite may create or touch its `-wal`/`-shm` auxiliary files when it opens a database in WAL mode (not checked by a test). A home without `openfleet.db`, a `--home` without value and a file SQLite cannot open end with exit code 2 and a fixed message, without creating a file. With `--apply` the rewrites of the batch run in one transaction: all of them, or none (exit code 1).
+
+**What the purge does not reach.**
+- The snapshots a migration copied before an upgrade: they keep the raw rows.
+- Backups of the database or of the home, wherever they live.
+- The free pages, the write-ahead log (`openfleet.db-wal`) and the other bytes SQLite keeps after an `UPDATE`: the purge asks for no checkpoint, no `VACUUM` and no physical erase, so bytes of the old value can stay in the file. Whether they do on a given file is UNVERIFIED.
+
+**Before `--apply`.** Make a backup of the home, run the dry run, read the count (`N of M stored approvals hold a secret`, and the rows reported unreadable or rounded), then run `--apply`. A row whose JSON cannot be read is counted apart and left as it is. So is a row nested deeper than 256 levels (`too deep to inspect`): the purge neither judges nor rewrites it, whatever it holds. A row that holds both a secret and an integer beyond the JavaScript precision is rewritten with that integer rounded; the report says how many rows that concerns. A row without secret is never rewritten. A secret already written into a snapshot or a backup stays there until that copy is deleted or the secret is rotated.
+
 ## UNVERIFIED, with the command a human can run
 
 | Question | Command |

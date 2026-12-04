@@ -53,6 +53,28 @@ A manager reads the refusals of its own lineage (its children and every descenda
 
 **Safety net.** A child that stays in `waiting_permission` longer than `permissions.unattendedSilentBlockSeconds` (config.json, default 30, 1 to 3600) raises `permission.silent_blocks` and the daemon queues a message to its manager. It never types into the terminal. The net applies to a child whose dialogs are refused (`askBecomesDeny` true); a session a person watches, a manager, and a child on the approval flow keep `permissions.silentBlockMinutes`.
 
+## Command policy: what stays readable in an approval
+
+The tool input of an approval is masked by a heuristic, at storage and on every read, before REST, the WebSocket, the Inbox and the MCP views carry it. It replaces what it recognises: a field named like a credential (`token`, `password`, `passwd`, `pwd`, `passphrase`, `secret`, `authorization`, `cookie`, `ticket`, `api key`, whatever its type), the value of a credential option or assignment (`--token x`, `API_KEY=x`), an `Authorization` header, `user:pass@` in a URL, and the known token formats.
+
+It cannot replace what it cannot tell from ordinary text. These stay readable in the storage, the REST answers and the WebSocket events:
+
+- a bare password given as a plain argument after a generic executable (`mytool hunter2`);
+- an arbitrary base64 string whose format no rule knows;
+- an assignment whose name holds no credential word (`X=value`, `env X=value cmd`, `export X=value`);
+- a secret behind a program the rules do not know, or written with another case: the program names (`mysql`, `sshpass`, `redis-cli`, `curl`, `wget`) are recognised in lower case only, so `SSHPASS -p hunter2` is not masked;
+- what follows a line break inside one value: for the headers (`-H`, `--header`, `--header=`), as for any value that itself holds a line break, the masking covers the value up to the line break, and what follows the line break in the same value can stay readable (a real token holds no line break); the general rule is tracked in the backlog as SEC-APPROVAL-MULTILINE01;
+- in an argument list, anything further back than the program and the option just before an argument: `['deploy', '--token', '--env', 'prod']` masks `--env` (read as the value) and leaves `prod`.
+
+How an argument list is read: argument by argument, the first one being the program. The argument after a sensitive option (`--token`, `curl --user`, `sshpass -p`, `redis-cli -a`, …) is masked whole whatever its type: a number, a text with spaces, `user:password`, or one that starts with a dash. A secret stuck to a short option (`-pSECRET`, `-aSECRET`) of the program in view is masked after the option (`-p***`). An `--option=value` argument masks all that follows the `=`.
+
+What changes type or disappears from the view, whatever it holds:
+- a field whose name holds a credential word (`token`, `password`, `passwd`, `pwd`, `passphrase`, …) is masked whole by name alone, so what is not a credential changes too: `{maxTokens: 4096, pwd: '/tmp/work', ticketCount: 3}` shows three `***`;
+- with the root at depth 0, an object or an array found at depth 32 (thirty-two levels below the root) is replaced whole by `***`, while a string at that same depth still goes through the text masking;
+- an input the masking cannot walk is replaced whole by `***`.
+
+What it masks in a command line follows `maskedCommandSecrets` (`packages/core/src/policy/commandSecrets.ts`), whose own list of limits stands. The masking lowers the exposure; it is not a guarantee that no secret reaches a client.
+
 ## Command policy: the findings gate on `gh pr create`
 
 The delivered rule `findings-gate-pr-create` (profile `default`, so every role) matches the commands that open a pull or merge request for a child of a manager: `gh pr create`, `glab mr create|new` and a write to `gh api …/pulls` (a POST, explicit or implied by `-f`, `-F` or `--input`; the endpoint may end in `pulls`, `pulls/`, `pulls?query`, `pulls/?query` or `pulls#fragment`; `pulls/12`, `pulls/12/comments`, `pulls-foo` and a GET read such as `pulls?state=open` or `-X GET -f` are never judged as a creation). A repository option before the subcommand (`gh -R o/r`, `glab -R o/r`, `--repo o/r`, `-R=o/r`, `--repo=o/r`) or between the group and the action (`gh pr -R o/r create`, `glab mr -R o/r create`) does not hide the command. The rule only recognises the call; the answer comes from the findings gate, which the Claude hook consults for that rule alone. It reads the branch and the head commit of the session directory (the `cwd` of the hook), takes the ticket from the branch name and opens when the ticket has:

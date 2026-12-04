@@ -2,6 +2,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import type { Approval } from '@openfleet/shared';
 import { EventBus } from '../events/eventBus.js';
 import { newId } from '../ids.js';
+import { maskedToolInput } from './maskedToolInput.js';
 
 export type ApprovalDecision = 'allow' | 'deny' | 'ask';
 
@@ -27,7 +28,7 @@ export class ApprovalService {
   }
 
   request(input: { sessionId: string; toolName: string; toolInput: unknown }): Promise<ApprovalDecision> {
-    const approval: Approval = { id: newId(), sessionId: input.sessionId, toolName: input.toolName, toolInput: input.toolInput, status: 'pending', createdAt: new Date().toISOString() };
+    const approval: Approval = { id: newId(), sessionId: input.sessionId, toolName: input.toolName, toolInput: maskedToolInput(input.toolInput), status: 'pending', createdAt: new Date().toISOString() };
     this.lastId = approval.id;
     this.deps.db.prepare('INSERT INTO approvals (id, session_id, tool_name, tool_input_json, status, created_at) VALUES (?, ?, ?, ?, ?, ?)')
       .run(approval.id, approval.sessionId, approval.toolName, JSON.stringify(approval.toolInput ?? null), approval.status, approval.createdAt);
@@ -92,4 +93,15 @@ export class ApprovalService {
 }
 
 interface Row { id: string; session_id: string; tool_name: string; tool_input_json: string; status: Approval['status']; reason: string | null; created_at: string; resolved_at: string | null }
-const toApproval = (r: Row): Approval => ({ id: r.id, sessionId: r.session_id, toolName: r.tool_name, toolInput: JSON.parse(r.tool_input_json), status: r.status, reason: r.reason ?? undefined, createdAt: r.created_at, resolvedAt: r.resolved_at ?? undefined });
+const UNREADABLE_STORED_INPUT = '[unreadable stored input]';
+
+/** A stored input that is not valid JSON gives a fixed placeholder, never its text and never an error that would stop a list or the expiry. */
+function maskedStoredToolInput(toolInputJson: string): unknown {
+  try {
+    return maskedToolInput(JSON.parse(toolInputJson));
+  } catch {
+    return UNREADABLE_STORED_INPUT;
+  }
+}
+
+const toApproval = (r: Row): Approval => ({ id: r.id, sessionId: r.session_id, toolName: r.tool_name, toolInput: maskedStoredToolInput(r.tool_input_json), status: r.status, reason: r.reason ?? undefined, createdAt: r.created_at, resolvedAt: r.resolved_at ?? undefined });
