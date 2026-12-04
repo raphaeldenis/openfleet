@@ -121,7 +121,10 @@ export function hooksHandler(deps: { managers?: Pick<ManagerService, 'forgetBase
     }
   };
 
-  /** The answer to the CLI never depends on the state write: a failed release is logged, the decision still goes out. */
+  /**
+   * The answer to the CLI never depends on the state write: a failed release is logged, the decision still goes out.
+   * The catch covers the whole release, so a bus subscriber that throws after a successful state write is logged the same way.
+   */
   const releaseSessionFromPermissionWait = (sessionId: string): void => {
     try {
       deps.sessions.applyInput(sessionId, { kind: 'permission_resolved' });

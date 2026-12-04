@@ -141,16 +141,21 @@ describe('POST /hooks/:token', () => {
     db.exec(`CREATE TRIGGER refuse_approvals BEFORE INSERT ON approvals BEGIN SELECT RAISE(ABORT, 'disk refused'); END`);
     db.exec(`CREATE TRIGGER refuse_release BEFORE UPDATE OF state ON sessions WHEN NEW.state = 'generating' BEGIN SELECT RAISE(ABORT, 'disk refused'); END`);
 
-    const res = await post(`/hooks/${hookToken}`, { session_id: 'c', hook_event_name: 'PermissionRequest', tool_name: 'Bash', tool_input: { command: 'ls' } });
+    const releaseLogsBefore = recentLogLines().filter((line) => line.includes('permission_release_failed')).length;
+
+    const res = await post(`/hooks/${hookToken}`, { session_id: 'c', hook_event_name: 'PermissionRequest', tool_name: 'Bash', tool_input: { command: 'echo COMMAND-MARKER' } });
 
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ hookSpecificOutput: { hookEventName: 'PermissionRequest', decision: { behavior: 'deny', message: 'approval unavailable in OpenFleet' } } });
     expect(approvals.listPending()).toEqual([]);
     const sessionId = sessions.list()[0]!.id;
     const releaseLogs = recentLogLines().filter((line) => line.includes('permission_release_failed'));
-    expect(releaseLogs.at(-1)).toContain(sessionId);
-    expect(releaseLogs.at(-1)).toContain('a session could not leave waiting_permission after its permission answer');
-    expect(releaseLogs.at(-1)).not.toContain('ls');
+    expect(releaseLogs).toHaveLength(releaseLogsBefore + 1);
+    const releaseLog = releaseLogs.at(-1)!;
+    expect(releaseLog).toContain('"a session could not leave waiting_permission after its permission answer"');
+    expect(releaseLog).toContain(sessionId);
+    expect(releaseLog).not.toContain('disk refused');
+    expect(releaseLog).not.toContain('COMMAND-MARKER');
   });
 
   it('PermissionRequest still answers allow for a working state tool when the session cannot leave waiting_permission', async () => {
