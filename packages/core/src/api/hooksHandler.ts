@@ -161,7 +161,7 @@ export function hooksHandler(deps: { managers?: Pick<ManagerService, 'forgetBase
 
     const isWorkingStateTool = (WORKING_STATE_TOOL_NAMES as readonly string[]).includes(event.tool_name);
     if (isWorkingStateTool) {
-      deps.sessions.applyInput(session.id, { kind: 'permission_resolved' });
+      releaseSessionFromPermissionWait(session.id);
       return json(res, 200, { hookSpecificOutput: { hookEventName: 'PermissionRequest', decision: { behavior: 'allow' } } });
     }
 
