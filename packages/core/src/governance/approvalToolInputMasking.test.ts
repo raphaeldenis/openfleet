@@ -117,6 +117,39 @@ describe('an approval never carries the secrets of its tool input', () => {
     expect(listedPending[0]!.toolInput).toEqual({ command: 'API_KEY=*** run' });
   });
 
+  describe('a stored row whose input is not valid JSON', () => {
+    const INVALID_JSON = `{invalid ${RAW_VALUE}`;
+
+    function setupWithOneUnreadableAndOneValidRow() {
+      const fixture = setup();
+      const insertPending = (id: string, toolInputJson: string) => fixture.db
+        .prepare(`INSERT INTO approvals (id, session_id, tool_name, tool_input_json, status, created_at) VALUES (?, 's1', 'Bash', ?, 'pending', ?)`)
+        .run(id, toolInputJson, id);
+      insertPending('a-unreadable', INVALID_JSON);
+      insertPending('b-valid', JSON.stringify({ command: 'ls' }));
+      return fixture;
+    }
+
+    it('is listed with a fixed placeholder next to the valid rows, never with its text', () => {
+      const { service } = setupWithOneUnreadableAndOneValidRow();
+
+      const listed = service.listPending();
+
+      expect(listed.map((approval) => approval.toolInput)).toEqual(['[unreadable stored input]', { command: 'ls' }]);
+      expect(JSON.stringify(listed)).not.toContain(RAW_VALUE);
+    });
+
+    it('does not stop the expiry of the pending approvals at startup', () => {
+      const { service, events } = setupWithOneUnreadableAndOneValidRow();
+
+      expect(() => service.expireAllPending('restart')).not.toThrow();
+
+      expect(events.map((event) => event.type)).toEqual(['approval.resolved', 'approval.resolved']);
+      expect(JSON.stringify(events)).not.toContain(RAW_VALUE);
+      expect(service.listPending()).toEqual([]);
+    });
+  });
+
   it.each([
     ['a numeric password', { password: 123456 }, { password: '***' }],
     ['a numeric pin held by a token field', { apiToken: 42 }, { apiToken: '***' }],
