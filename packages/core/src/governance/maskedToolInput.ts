@@ -9,7 +9,6 @@ const holdsCredential = (key: string): boolean => SECRET_KEY.test(key) || PASSWO
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 
-const VALUE_PROBE = 'probe';
 /** Shaped `user:password`, so the rules of `curl --user` see the credential they wait for. */
 const CREDENTIAL_PROBE = 'user:probe';
 
@@ -18,10 +17,10 @@ const LETTER = /[A-Za-z]/;
 /** `-pSECRET`: a dash, a letter, then anything at all (line breaks included) up to the end of the argument. */
 const hasValueStuckToShortOption = (argument: string): boolean => argument.length > 2 && argument.startsWith('-') && LETTER.test(argument[1]!);
 
-/** True when the program masks the value stuck to the short option (`mysql -pSECRET`, `redis-cli -aSECRET`). */
+/** True when the program masks the value stuck to the short option (`mysql -pSECRET`, `redis-cli -aSECRET`, `curl -uUSER:SECRET`): the probe only decides that, the whole rest of the argument is masked. */
 function holdsAttachedSecret({ program, shortOption }: { program: string; shortOption: string }): boolean {
-  const probed = maskedCommandSecrets(`${program} ${shortOption}${VALUE_PROBE}`);
-  return !probed.endsWith(`${shortOption}${VALUE_PROBE}`);
+  const probed = maskedCommandSecrets(`${program} ${shortOption}${CREDENTIAL_PROBE}`);
+  return !probed.endsWith(`${shortOption}${CREDENTIAL_PROBE}`);
 }
 
 /** The command words an argument is read after: the program, which the rules of `sshpass -p`, `mysql -p…` and the like need in view. */
