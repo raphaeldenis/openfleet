@@ -1,5 +1,5 @@
 import { execFileSync, spawn } from 'node:child_process';
-import { writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { recentLogLines } from '../../logger.js';
@@ -74,6 +74,21 @@ describe('the geminiCli section of config.json', () => {
 
     expect(settings).toEqual({ reservedRepositories: [] });
     expect(recentLogLines().slice(logLinesBefore).join('\n')).toContain('1 MiB or more');
+  });
+
+  it.each([
+    { description: 'invalid JSON', prepare: (configPath: string) => writeFileSync(configPath, '{ not json') },
+    { description: 'a directory', prepare: (configPath: string) => mkdirSync(configPath) },
+    { description: 'a file nobody can read', prepare: (configPath: string) => { writeFileSync(configPath, '{}'); chmodSync(configPath, 0o000); } },
+  ])('writes no line about a config.json that is $description, the main config check refuses the boot with its own single line', ({ prepare }) => {
+    const configPath = join(tempDirs.make('of-gemini-settings-'), 'config.json');
+    prepare(configPath);
+    const logLinesBefore = recentLogLines().length;
+
+    const settings = loadGeminiCliSettings(configPath);
+
+    expect(settings).toEqual({ reservedRepositories: [] });
+    expect(recentLogLines().slice(logLinesBefore)).toEqual([]);
   });
 
   it('does not wait for a writer on a config.json that is a named pipe, and reserves nothing', () => {

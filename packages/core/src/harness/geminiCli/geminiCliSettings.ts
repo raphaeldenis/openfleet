@@ -19,7 +19,8 @@ const BinaryPathSchema = z.string().min(1).refine(isAbsolute, 'the path is absol
 
 /**
  * Reads the `geminiCli` key of config.json. Each field is validated on its own: an invalid field is ignored with a
- * warning and the other keeps its valid value. An unreadable file or a section that is not an object reserves nothing.
+ * warning and the other keeps its valid value. A section that is not an object reserves nothing, with a warning. A file that is
+ * unreadable, not a regular file or not valid JSON reserves nothing and writes no line: the main config check refuses that boot.
  */
 export function loadGeminiCliSettings(configPath: string): GeminiCliSettings {
   const nothingReserved: GeminiCliSettings = { reservedRepositories: [] };
@@ -35,8 +36,9 @@ export function loadGeminiCliSettings(configPath: string): GeminiCliSettings {
     const section = GeminiCliObjectSchema.safeParse(rawSection);
     if (section.success) return settingsFrom(section.data, configPath);
     log('warn', `geminiCli config at ${configPath} is ignored, nothing is reserved: ${readableConfigReason(section.error)}`);
-  } catch (error) {
-    log('warn', `geminiCli config at ${configPath} is ignored, nothing is reserved: ${readableConfigReason(error)}`);
+  } catch {
+    // A file that cannot be read or parsed is refused by the main config check, which owns the single line of a refused boot.
+    return nothingReserved;
   }
   return nothingReserved;
 }

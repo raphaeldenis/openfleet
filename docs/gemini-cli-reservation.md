@@ -12,7 +12,7 @@ The Gemini CLI adapter runs only in repositories the human reserved for it. A se
 
 - `reservedRepositories`: entries of the form `organisation/name.git`, with exactly one `/`, no `:`, no space and no control character. Default: empty. Any other entry (a name alone, three segments, no `.git`, a trailing `/`, a `..`) is ignored with the warning "must be organisation/name.git"; the warning never quotes the entry.
 - `binaryPath`: the absolute path of the pinned Gemini executable, never the `gemini` of the `PATH`. No default. A relative or empty path is ignored with a warning. At registration the path must also hold no `..` segment, exist, be a file and be executable; otherwise the adapter is not registered and a warning says why.
-- There is no environment variable: the list is read from `config.json` at boot only. The file is opened without blocking and read through one descriptor, only when it is a regular file smaller than 1 MiB; a file of 1 MiB or more, a short read or a named pipe is ignored with a warning (nothing reserved, no binary pinned).
+- There is no environment variable: the list is read from `config.json` at boot only. The file is opened without blocking and read through one descriptor, only when it is a regular file smaller than 1 MiB; a file of 1 MiB or more or a short read is ignored with a warning (nothing reserved, no binary pinned). A file that is unreadable, not a regular file (a named pipe, a folder) or not valid JSON reserves nothing and writes no line: the main config check refuses that boot with its own single line.
 
 Each field is checked on its own: an invalid field is ignored with a warning, and the other keeps its valid value. A section that is not an object reserves nothing.
 
