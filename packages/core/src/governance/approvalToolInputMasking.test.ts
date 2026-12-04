@@ -65,6 +65,13 @@ describe('an approval never carries the secrets of its tool input', () => {
     expect(pendingToolInputOf({ command: ['sh', '-c', `PASSWORD=${RAW_VALUE} run`] })).toEqual({ command: ['sh', '-c', 'PASSWORD=*** run'] });
   });
 
+  it('masks the value that follows a sensitive option in an argument list, in every output', () => {
+    const everything = everythingReachedAfterRequestAndDecision({ command: ['deploy', '--token', RAW_VALUE] });
+
+    expect(everything).not.toContain(RAW_VALUE);
+    expect(pendingToolInputOf({ command: ['deploy', '--token', RAW_VALUE, '--env', 'prod'] })).toEqual({ command: ['deploy', '--token', '***', '--env', 'prod'] });
+  });
+
   it('leaves a command without secret readable and unchanged', () => {
     const command = 'git commit -m "feat: add the masking" && pnpm test -- --reporter=dot';
 
