@@ -1,0 +1,18 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "jsPlugins": ["./scripts/lint/openfleetPlugin.mjs"],
+  "categories": { "correctness": "off" },
+  "ignorePatterns": ["**/node_modules/**", "**/dist/**", "**/.angular/**", "**/coverage/**", "apps/desktop/src-tauri/**", "scripts/lint/**"],
+  "rules": {
+    "of/exec-needs-timeout": "warn",
+    "of/kill-needs-validated-pid": "error",
+    "of/no-empty-catch": "error",
+    "of/no-secret-logging": "error"
+  },
+  "overrides": [
+    {
+      "files": ["**/*.test.ts", "**/*.testkit.ts", "**/testRepo.ts", "**/testing/**", "**/__testing__/**", "**/__fixtures__/**"],
+      "rules": { "of/exec-needs-timeout": "off" }
+    }
+  ]
+}

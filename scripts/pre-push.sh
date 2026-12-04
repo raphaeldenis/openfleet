@@ -109,6 +109,7 @@ warn_about_uncommitted_test_inputs
 started_at=$(date +%s)
 
 run_step "architecture" pnpm arch
+run_step "lint" pnpm lint
 run_step "typecheck" pnpm typecheck
 if is_planned desktop-build; then
   run_step "desktop build" pnpm --filter @openfleet/desktop build
