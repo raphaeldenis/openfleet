@@ -55,14 +55,22 @@ A manager reads the refusals of its own lineage (its children and every descenda
 
 ## Command policy: what stays readable in an approval
 
-The tool input of an approval is masked by a heuristic, at storage and on every read, before REST, the WebSocket, the Inbox and the MCP views carry it. It replaces what it recognises: a field named like a credential (`token`, `password`, `passwd`, `pwd`, `passphrase`, `secret`, `authorization`, `cookie`, `ticket`, `api key`, whatever its type), the value of a credential option or assignment (`--token x`, `API_KEY=x`), an `Authorization` header, `user:pass@` in a URL, and the known token formats. It cannot replace what it cannot tell from ordinary text. These stay readable in the storage, the REST answers and the WebSocket events:
+The tool input of an approval is masked by a heuristic, at storage and on every read, before REST, the WebSocket, the Inbox and the MCP views carry it. It replaces what it recognises: a field named like a credential (`token`, `password`, `passwd`, `pwd`, `passphrase`, `secret`, `authorization`, `cookie`, `ticket`, `api key`, whatever its type), the value of a credential option or assignment (`--token x`, `API_KEY=x`), an `Authorization` header, `user:pass@` in a URL, and the known token formats.
+
+It cannot replace what it cannot tell from ordinary text. These stay readable in the storage, the REST answers and the WebSocket events:
 
 - a bare password given as a plain argument after a generic executable (`mytool hunter2`);
 - an arbitrary base64 string whose format no rule knows;
 - an assignment whose name holds no credential word (`X=value`, `env X=value cmd`, `export X=value`);
-- an argument list is read argument by argument, the first one being the program: the argument after a sensitive option (`--token`, `sshpass -p`, `redis-cli -a`, …) is masked whole whatever its type, even a number, a text with spaces or one that starts with a dash (`['deploy', '--token', '--env', 'prod']` gives `['deploy', '--token', '***', 'prod']`: the argument read as the value is `--env`, the one after it is an ordinary argument); an `--option=value` argument masks all that follows the `=`; only the program and the sensitive option before an argument are in view, nothing further back;
-- a field whose name holds a credential word (`token`, `password`, `passwd`, `pwd`, `passphrase`, …) is masked whole by name alone, so what is not a credential changes type or disappears from the view: `{maxTokens: 4096, pwd: '/tmp/work', ticketCount: 3}` shows three `***`;
-These disappear from the view, whatever they hold: an object or an array nested deeper than 32 levels is replaced whole by `***` (a string at that depth still goes through the text masking), and an input the masking cannot walk is replaced whole by `***`.
+- a secret behind a program the rules do not know, or written with another case: the program names (`mysql`, `sshpass`, `redis-cli`, `curl`, `wget`) are recognised in lower case only, so `SSHPASS -p hunter2` is not masked;
+- in an argument list, anything further back than the program and the option just before an argument: `['deploy', '--token', '--env', 'prod']` masks `--env` (read as the value) and leaves `prod`.
+
+How an argument list is read: argument by argument, the first one being the program. The argument after a sensitive option (`--token`, `curl --user`, `sshpass -p`, `redis-cli -a`, …) is masked whole whatever its type: a number, a text with spaces, `user:password`, or one that starts with a dash. A secret stuck to a short option (`-pSECRET`, `-aSECRET`) of the program in view is masked after the option (`-p***`). An `--option=value` argument masks all that follows the `=`.
+
+What changes type or disappears from the view, whatever it holds:
+- a field whose name holds a credential word (`token`, `password`, `passwd`, `pwd`, `passphrase`, …) is masked whole by name alone, so what is not a credential changes too: `{maxTokens: 4096, pwd: '/tmp/work', ticketCount: 3}` shows three `***`;
+- an object or an array nested deeper than 32 levels is replaced whole by `***` (a string at that depth still goes through the text masking);
+- an input the masking cannot walk is replaced whole by `***`.
 
 What it masks in a command line follows `maskedCommandSecrets` (`packages/core/src/policy/commandSecrets.ts`), whose own list of limits stands. The masking lowers the exposure; it is not a guarantee that no secret reaches a client.
 

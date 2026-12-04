@@ -61,7 +61,7 @@ The daemon masks the tool input of an approval when it stores it and every time 
 - Backups of the database or of the home, wherever they live.
 - The free pages, the write-ahead log (`openfleet.db-wal`) and the other bytes SQLite keeps after an `UPDATE`: the purge asks for no checkpoint, no `VACUUM` and no physical erase, so bytes of the old value can stay in the file. Whether they do on a given file is UNVERIFIED.
 
-**Before `--apply`.** Make a backup of the home, run the dry run, read the count (`N of M stored approvals hold a secret`, and the rows reported unreadable or rounded), then run `--apply`. A row whose JSON cannot be read is counted apart and left as it is. A row that holds both a secret and an integer beyond the JavaScript precision is rewritten with that integer rounded; the report says how many rows that concerns. A row without secret is never rewritten. A secret already written into a snapshot or a backup stays there until that copy is deleted or the secret is rotated.
+**Before `--apply`.** Make a backup of the home, run the dry run, read the count (`N of M stored approvals hold a secret`, and the rows reported unreadable or rounded), then run `--apply`. A row whose JSON cannot be read is counted apart and left as it is. So is a row nested deeper than 256 levels (`too deep to inspect`): the purge neither judges nor rewrites it, whatever it holds. A row that holds both a secret and an integer beyond the JavaScript precision is rewritten with that integer rounded; the report says how many rows that concerns. A row without secret is never rewritten. A secret already written into a snapshot or a backup stays there until that copy is deleted or the secret is rotated.
 
 ## UNVERIFIED, with the command a human can run
 
