@@ -108,6 +108,7 @@ describe('a child that crashes on its own', () => {
     expect(stateOf(childId)).toBe('closed');
     expect(pendingRestarts().map((restart) => restart.delayMs)).toEqual([CHILD_RESTART_DELAYS_MS[0]]);
     runNextScheduledRestart();
+    await new Promise((resolve) => setImmediate(resolve));
 
     expect(stateOf(childId)).not.toBe('closed');
     expect(launchCountOf(childId)).toBe(2);

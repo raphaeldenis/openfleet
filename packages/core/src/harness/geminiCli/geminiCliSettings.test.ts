@@ -53,6 +53,17 @@ describe('the geminiCli section of config.json', () => {
     expect(settings).toEqual({ reservedRepositories: ['acme/reserved-app.git'] });
   });
 
+  it('ignores a config file above 1 MiB with a warning, and reserves nothing', () => {
+    const MEBIBYTE = 1024 * 1024;
+    const configPath = configWith({ geminiCli: { reservedRepositories: ['acme/reserved-app.git'], binaryPath: '/opt/gemini/bin/gemini' }, padding: 'x'.repeat(MEBIBYTE) });
+    const logLinesBefore = recentLogLines().length;
+
+    const settings = loadGeminiCliSettings(configPath);
+
+    expect(settings).toEqual({ reservedRepositories: [] });
+    expect(recentLogLines().slice(logLinesBefore).join('\n')).toContain('above 1 MiB');
+  });
+
   it.each([
     { description: 'a name alone', entry: 'secret-name-only.git' },
     { description: 'an empty entry', entry: '' },

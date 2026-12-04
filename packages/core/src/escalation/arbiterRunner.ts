@@ -44,7 +44,7 @@ interface Run {
 }
 
 export interface ArbiterRunnerDeps {
-  sessions: Pick<SessionService, 'create' | 'get' | 'list' | 'close'>;
+  sessions: Pick<SessionService, 'assertHarnessAccepts' | 'create' | 'get' | 'list' | 'close'>;
   bus: Pick<EventBus, 'subscribe'>;
   managers: Pick<ManagerService, 'get'>;
   projects: Pick<ProjectRepository, 'get'>;
@@ -147,6 +147,7 @@ export class ArbiterRunner {
 
     const waitingQuestions = repository.questionsOfBatch(batchId).filter((question) => question.route === 'arbiter' && question.status === 'open');
     const directoryToRead = this.deps.realPathOf(this.directoryOf({ managerId: batch.managerId, managerDirectory: managerSession.directory, ticket: batch.ticket }));
+    await sessions.assertHarnessAccepts({ harness: managerSession.harness, directory: directoryToRead });
     const workspace = this.deps.workspaces.create();
     let arbiter: Awaited<ReturnType<typeof sessions.create>>;
     try {
@@ -155,7 +156,7 @@ export class ArbiterRunner {
         name: `Arbiter ${batch.ticket} ${batchTagOf(batchId)}`, emoji: ARBITER_EMOJI, model, role: ARBITER_ROLE, parentId: batch.managerId,
         harness: managerSession.harness, permissionMode: 'plan', ...(managerSession.projectId && { projectId: managerSession.projectId }),
         seededPrompt: arbiterPromptOf({ batch, questions: waitingQuestions, earlierDecisions: this.earlierDecisionsOf({ batchId, questions: waitingQuestions }) }),
-      });
+      }, { refusalDirectory: directoryToRead });
     } catch (error) {
       this.deps.workspaces.remove(workspace);
       throw error;

@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { isAbsolute } from 'node:path';
 import { z } from 'zod';
 import { readableConfigReason } from '../../configReason.js';
@@ -12,6 +12,7 @@ export interface GeminiCliSettings {
   binaryPath?: string;
 }
 
+const MAXIMUM_CONFIG_BYTES = 1024 * 1024;
 const GeminiCliObjectSchema = z.record(z.string(), z.unknown());
 const ReservedRepositoriesSchema = z.array(z.unknown());
 const BinaryPathSchema = z.string().min(1).refine(isAbsolute, 'the path is absolute');
@@ -23,6 +24,10 @@ const BinaryPathSchema = z.string().min(1).refine(isAbsolute, 'the path is absol
 export function loadGeminiCliSettings(configPath: string): GeminiCliSettings {
   const nothingReserved: GeminiCliSettings = { reservedRepositories: [] };
   if (!existsSync(configPath)) return nothingReserved;
+  if (statSync(configPath).size > MAXIMUM_CONFIG_BYTES) {
+    log('warn', `geminiCli config at ${configPath} is ignored, nothing is reserved: the file is above 1 MiB`);
+    return nothingReserved;
+  }
   try {
     const rawSection = JSON.parse(readFileSync(configPath, 'utf8'))?.geminiCli;
     if (rawSection === undefined) return nothingReserved;
