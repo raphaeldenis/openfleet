@@ -70,6 +70,7 @@ jobs:
         with: { node-version: 26, cache: pnpm }
       - run: pnpm install --frozen-lockfile
       - run: pnpm arch
+      - run: pnpm lint
       - run: pnpm typecheck
       - run: pnpm --filter @openfleet/desktop build
       - run: pnpm test
