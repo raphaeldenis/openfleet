@@ -16,11 +16,11 @@ function configWith(content: unknown): string {
 
 describe('the geminiCli section of config.json', () => {
   it('reads the reserved repositories and the pinned binary path', () => {
-    const configPath = configWith({ geminiCli: { reservedRepositories: ['reserved-app.git'], binaryPath: '/opt/gemini/bin/gemini' } });
+    const configPath = configWith({ geminiCli: { reservedRepositories: ['acme/reserved-app.git'], binaryPath: '/opt/gemini/bin/gemini' } });
 
     const settings = loadGeminiCliSettings(configPath);
 
-    expect(settings).toEqual({ reservedRepositories: ['reserved-app.git'], binaryPath: '/opt/gemini/bin/gemini' });
+    expect(settings).toEqual({ reservedRepositories: ['acme/reserved-app.git'], binaryPath: '/opt/gemini/bin/gemini' });
   });
 
   it('reserves nothing and pins no binary when the file or the section is absent', () => {
@@ -46,18 +46,31 @@ describe('the geminiCli section of config.json', () => {
     { description: 'an empty path', binaryPath: '' },
     { description: 'a number', binaryPath: 7 },
   ])('ignores $description as the binary path', ({ binaryPath }) => {
-    const configPath = configWith({ geminiCli: { reservedRepositories: ['reserved-app.git'], binaryPath } });
+    const configPath = configWith({ geminiCli: { reservedRepositories: ['acme/reserved-app.git'], binaryPath } });
 
     const settings = loadGeminiCliSettings(configPath);
 
-    expect(settings).toEqual({ reservedRepositories: ['reserved-app.git'] });
+    expect(settings).toEqual({ reservedRepositories: ['acme/reserved-app.git'] });
   });
 
-  it('ignores a reserved repository entry that is empty or holds a slash, since it matches a whole name', () => {
-    const configPath = configWith({ geminiCli: { reservedRepositories: ['', 'acme/reserved-app.git', 'reserved-app.git'] } });
+  it.each([
+    { description: 'a name alone', entry: 'secret-name-only.git' },
+    { description: 'an empty entry', entry: '' },
+    { description: 'three segments', entry: 'group/acme/secret-three.git' },
+    { description: 'no .git suffix', entry: 'acme/secret-no-suffix' },
+    { description: 'a colon', entry: 'git@host:acme/secret-colon.git' },
+    { description: 'a parent segment', entry: '../secret-parent.git' },
+    { description: 'a trailing slash', entry: 'acme/secret-trailing.git/' },
+    { description: 'a number', entry: 7 },
+  ])('ignores an entry with $description and says it must be organisation/name.git, without quoting it', ({ entry }) => {
+    const configPath = configWith({ geminiCli: { reservedRepositories: [entry, 'acme/reserved-app.git'] } });
+    const logLinesBefore = recentLogLines().length;
 
     const settings = loadGeminiCliSettings(configPath);
 
-    expect(settings.reservedRepositories).toEqual(['reserved-app.git']);
+    const warnings = recentLogLines().slice(logLinesBefore).join('\n');
+    expect(settings.reservedRepositories).toEqual(['acme/reserved-app.git']);
+    expect(warnings).toContain('must be organisation/name.git');
+    expect(warnings).not.toContain('secret-');
   });
 });

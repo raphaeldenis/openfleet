@@ -7,7 +7,7 @@ import { createFakeGemini, createTestWorkspace, type TestWorkspace } from './gem
 import { GeminiCliHarness } from './geminiCliHarness.js';
 
 const GIT_SETUP_TIMEOUT_MS = 10_000;
-const RESERVED_REPOSITORY = 'reserved-app.git';
+const RESERVED_REPOSITORY = 'acme/reserved-app.git';
 
 function repositoryWithOrigin({ workspace, origin }: { workspace: TestWorkspace; origin: string }): string {
   const run = (args: string[]) => execFileSync('git', args, { cwd: workspace.repositoryDirectory, timeout: GIT_SETUP_TIMEOUT_MS, stdio: 'ignore' });

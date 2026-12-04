@@ -25,7 +25,7 @@ async function bootWithConfig(configJson: unknown): Promise<string[]> {
 
 describe('the registration of the Gemini adapter at boot', () => {
   it('registers gemini-cli when a repository is reserved and a binary is pinned', async () => {
-    const harnessIds = await bootWithConfig({ geminiCli: { reservedRepositories: ['reserved-app.git'], binaryPath: '/opt/gemini/bin/gemini' } });
+    const harnessIds = await bootWithConfig({ geminiCli: { reservedRepositories: ['acme/reserved-app.git'], binaryPath: '/opt/gemini/bin/gemini' } });
 
     expect(harnessIds).toContain('gemini-cli');
   });
@@ -33,7 +33,7 @@ describe('the registration of the Gemini adapter at boot', () => {
   it.each([
     { description: 'there is no geminiCli section', config: {} },
     { description: 'no repository is reserved', config: { geminiCli: { reservedRepositories: [], binaryPath: '/opt/gemini/bin/gemini' } } },
-    { description: 'no binary is pinned', config: { geminiCli: { reservedRepositories: ['reserved-app.git'] } } },
+    { description: 'no binary is pinned', config: { geminiCli: { reservedRepositories: ['acme/reserved-app.git'] } } },
   ])('does not register gemini-cli when $description', async ({ config }) => {
     const harnessIds = await bootWithConfig(config);
 

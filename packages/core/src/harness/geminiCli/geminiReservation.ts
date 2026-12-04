@@ -1,4 +1,5 @@
 import { spawnSync } from 'node:child_process';
+import { repositoryOfOrigin } from './originRepository.js';
 
 const ORIGIN_LOOKUP_TIMEOUT_MS = 5_000;
 
@@ -11,11 +12,6 @@ export function readOriginUrl(directory: string): string | undefined {
 }
 
 export function isReservedOrigin({ originUrl, reservedRepositories }: { originUrl: string; reservedRepositories: readonly string[] }): boolean {
-  const repositoryName = lastSegmentOf(originUrl);
-  return reservedRepositories.some((reservedRepository) => repositoryName === reservedRepository);
-}
-
-function lastSegmentOf(originUrl: string): string {
-  const segments = originUrl.split(/[/:]/);
-  return segments[segments.length - 1] ?? '';
+  const repository = repositoryOfOrigin(originUrl);
+  return repository !== undefined && reservedRepositories.includes(repository);
 }

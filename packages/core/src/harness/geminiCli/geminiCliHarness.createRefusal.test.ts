@@ -18,7 +18,7 @@ describe('creating a Gemini session in a repository that is not reserved', () =>
     const gitInRepository = (args: string[]) => execFileSync('git', args, { cwd: workspace.repositoryDirectory, timeout: GIT_SETUP_TIMEOUT_MS, stdio: 'ignore' });
     gitInRepository(['init', '--quiet']);
     gitInRepository(['remote', 'add', 'origin', 'git@example.test:acme/other-app.git']);
-    const harness = new GeminiCliHarness({ binaryPath: fakeGemini.binaryPath, sessionsRoot: workspace.sessionsRoot, userHome: workspace.userHome, systemPoliciesDirectory: workspace.absentSystemPoliciesDirectory, reservedRepositories: ['reserved-app.git'] });
+    const harness = new GeminiCliHarness({ binaryPath: fakeGemini.binaryPath, sessionsRoot: workspace.sessionsRoot, userHome: workspace.userHome, systemPoliciesDirectory: workspace.absentSystemPoliciesDirectory, reservedRepositories: ['acme/reserved-app.git'] });
     const service = new SessionService({ db: openDatabase(':memory:'), bus: new EventBus(), harnesses: [harness], baseUrl: 'http://127.0.0.1:0', worktreesRoot: `${workspace.root}/worktrees`, firstStartTimeoutMs: START_SIGNAL_TIMEOUT_BEYOND_THESE_TESTS_MS });
 
     const failure = await service.create({ name: 'worker', emoji: '🤖', directory: workspace.repositoryDirectory, harness: 'gemini-cli' }).catch((error: unknown) => error);

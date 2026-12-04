@@ -3,16 +3,16 @@ import { isAbsolute } from 'node:path';
 import { z } from 'zod';
 import { readableConfigReason } from '../../configReason.js';
 import { log } from '../../logger.js';
+import { isRepositoryEntry } from './originRepository.js';
 
 export interface GeminiCliSettings {
-  /** Origin names (`example-app.git`) of the repositories reserved for Gemini; none by default. */
+  /** Entries `organisation/name.git` (`acme/example-app.git`) of the repositories reserved for Gemini; none by default. */
   reservedRepositories: string[];
   /** The pinned Gemini executable; absent when the config does not name one. */
   binaryPath?: string;
 }
 
 const GeminiCliObjectSchema = z.record(z.string(), z.unknown());
-const ReservedRepositoryNameSchema = z.string().min(1).refine((name) => !name.includes('/') && !name.includes(':'), 'a name holds no slash and no colon');
 const ReservedRepositoriesSchema = z.array(z.unknown());
 const BinaryPathSchema = z.string().min(1).refine(isAbsolute, 'the path is absolute');
 
@@ -52,9 +52,8 @@ function validReservedRepositories(rawValue: unknown, configPath: string): strin
 }
 
 function validReservedRepositoryName(entry: unknown, configPath: string): string[] {
-  const name = ReservedRepositoryNameSchema.safeParse(entry);
-  if (name.success) return [name.data];
-  log('warn', `a geminiCli.reservedRepositories entry at ${configPath} is ignored: ${readableConfigReason(name.error)}`);
+  if (isRepositoryEntry(entry)) return [entry];
+  log('warn', `an entry of geminiCli.reservedRepositories at ${configPath} is ignored: it must be organisation/name.git`);
   return [];
 }
 
