@@ -12,7 +12,7 @@ The Gemini CLI adapter runs only in repositories the human reserved for it. A se
 
 - `reservedRepositories`: entries of the form `organisation/name.git`, with exactly one `/`, no `:`, no space and no control character. Default: empty. Any other entry (a name alone, three segments, no `.git`, a trailing `/`, a `..`) is ignored with the warning "must be organisation/name.git"; the warning never quotes the entry.
 - `binaryPath`: the absolute path of the pinned Gemini executable, never the `gemini` of the `PATH`. No default. A relative or empty path is ignored with a warning. At registration the path must also hold no `..` segment, exist, be a file and be executable; otherwise the adapter is not registered and a warning says why.
-- There is no environment variable: the list is read from `config.json` at boot only. The file is read through one descriptor and capped at 1 MiB; a larger file is ignored with a warning (nothing reserved, no binary pinned).
+- There is no environment variable: the list is read from `config.json` at boot only. The file is opened without blocking and read through one descriptor, only when it is a regular file smaller than 1 MiB; a file of 1 MiB or more, a short read or a named pipe is ignored with a warning (nothing reserved, no binary pinned).
 
 Each field is checked on its own: an invalid field is ignored with a warning, and the other keeps its valid value. A section that is not an object reserves nothing.
 
@@ -22,18 +22,18 @@ The daemon registers the `gemini-cli` harness only when `reservedRepositories` i
 
 ## How the origin is read
 
-The adapter reads the origin from the Git config file itself. **No process runs** and nothing is awaited: the check and the launch of a session happen in the same synchronous stretch.
+The adapter reads the origin from the Git config file itself. **No process runs** and the read is synchronous: the final verdict and the direct launch share the same synchronous stretch. A binary probe may come between the early check and the final verdict.
 
 1. The directory is resolved once to its real path. That path is the one the harness starts in.
 2. `.git` is looked for upward from it. A `.git` folder is the Git directory; a `.git` file `gitdir: <path>` (linked worktree, submodule) points to it, a relative path being resolved from the file.
 3. A linked worktree names the shared directory in `commondir`; the `config` read is the one of that shared directory.
-4. The `config` is opened without blocking and read through one descriptor, only when it is a regular file smaller than 1 MiB. A short read, a file at or above the cap, or a named pipe refuses. The first `url` of `[remote "origin"]` is the origin, **as written**: no `url.<base>.insteadOf` rewrite applies, and the system, global and environment configuration are not read.
+4. A config in CRLF is read: one final carriage return per line is dropped, any other carriage return refuses. The `config` is opened without blocking and read through one descriptor, only when it is a regular file smaller than 1 MiB. A short read, a file at or above the cap, or a named pipe refuses. The first `url` of `[remote "origin"]` is the origin, **as written**: no `url.<base>.insteadOf` rewrite applies, and the system, global and environment configuration are not read.
 
 The read refuses (the session is refused) whenever it cannot be certain:
 
 - no repository, no `origin`, no `url`, a missing or unreadable file, a file at or above 1 MiB, a `config` or `commondir` that is not a regular file;
 - a `.git` that is a symbolic link or any entry that is neither a folder nor a regular `gitdir:` file: the walk upward does not continue past it;
-- a line that opens with `[` and is not exactly `[section]` or `[section "subsection"]`, any line that is neither `key = value`, `key` nor a comment;
+- a line that opens with `[` and is not a section header (`[section]` or `[section "subsection"]`, blanks before the subsection allowed, a `#` or `;` comment allowed after it), any line that is neither `key = value`, a bare `key` nor a comment (a bare key followed by a comment is a bad config line for Git too);
 - an `[include]` or `[includeIf]` section, any mention of `worktreeConfig` (with a value or without), a legacy `[remote.x]` section;
 - a quote, a backslash, a `;` or `#` (a comment after the url included), a control character, any character outside printable ASCII, or a continued line in the url value;
 - a `config.worktree` file in the Git directory. It is a leftover of a per-worktree configuration that Git would read after the shared one. The refusal message is the usual "this repository is not reserved for Gemini CLI"; an operator who knows the repository is reserved deletes that `config.worktree` file (and unsets `extensions.worktreeConfig`).
@@ -62,7 +62,7 @@ Where the check runs:
 - Arbiter: the field `read_directories` of the session row stores the repository the arbiter reads, and that repository is judged, never its temporary workspace. The arbiter runner asks before it creates the workspace; `create` judges `readDirectories[0]` for a session of role `arbiter`; a resume after a daemon restart judges the stored `read_directories[0]` again.
 - Every session that starts again: reopen, resume at daemon boot, retry of a launch that produced no output, relaunch after a model or permission-mode change. A refused **reopen** throws and keeps the earlier closure of the session. A refused boot resume, retry or relaunch closes the session with `launch_failed` and `gemini_repo_not_reserved`. A session already running is not cut.
 
-The judged path is the resolved real path, and the same one is given to the harness to start. `create` judges it before the binary probe, then again in the synchronous stretch that inserts the row and starts the harness.
+The judged path is the resolved real path, and the same one is given to the harness to start. `create` judges it before the binary probe (early check), then again in the synchronous stretch that inserts the row and starts the harness (final verdict).
 
 A create refused by the first check inserts no row, writes no file under the sessions root or the user home, creates no branch, worktree or directory, and never starts or probes the binary. That promise stops there: a refusal at the second check (after the binary probe) has probed the binary; MCP `create_session` may have journaled a note warning before such a late refusal; the arbiter runner creates its temporary workspace after the first check and removes it when the second check refuses.
 

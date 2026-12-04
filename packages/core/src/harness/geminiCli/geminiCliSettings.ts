@@ -1,4 +1,4 @@
-import { closeSync, fstatSync, openSync, readSync } from 'node:fs';
+import { closeSync, constants, fstatSync, openSync, readSync } from 'node:fs';
 import { isAbsolute } from 'node:path';
 import { z } from 'zod';
 import { readableConfigReason } from '../../configReason.js';
@@ -27,7 +27,7 @@ export function loadGeminiCliSettings(configPath: string): GeminiCliSettings {
     const config = readConfigText(configPath);
     if (config === 'missing') return nothingReserved;
     if (config === 'too_large') {
-      log('warn', `geminiCli config at ${configPath} is ignored, nothing is reserved: the file is above 1 MiB`);
+      log('warn', `geminiCli config at ${configPath} is ignored, nothing is reserved: the file is 1 MiB or more`);
       return nothingReserved;
     }
     const rawSection = JSON.parse(config)?.geminiCli;
@@ -45,13 +45,15 @@ export function loadGeminiCliSettings(configPath: string): GeminiCliSettings {
 function readConfigText(configPath: string): string | 'missing' | 'too_large' {
   let descriptor: number;
   try {
-    descriptor = openSync(configPath, 'r');
+    descriptor = openSync(configPath, constants.O_RDONLY | constants.O_NONBLOCK);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return 'missing';
     throw error;
   }
   try {
-    const { size } = fstatSync(descriptor);
+    const status = fstatSync(descriptor);
+    if (!status.isFile()) throw new Error('config.json is not a regular file');
+    const { size } = status;
     if (size >= MAXIMUM_CONFIG_BYTES) return 'too_large';
     const buffer = Buffer.alloc(size);
     const bytesRead = readSync(descriptor, buffer, 0, size, 0);

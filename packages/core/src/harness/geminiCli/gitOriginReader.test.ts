@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { appendFileSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -8,6 +8,13 @@ import { readOriginUrl } from './gitOriginReader.js';
 const GIT_TIMEOUT_MS = 10_000;
 const ORIGIN = 'git@example.test:acme/reserved-app.git';
 const MEBIBYTE = 1024 * 1024;
+const LATE_WRITER_DELAY_SECONDS = 2;
+const MAXIMUM_WAIT_FOR_A_PIPE_MS = 1_000;
+
+/** A process that opens the pipe for writing after a delay, so a blocking open in the test ends late (and the test fails) instead of hanging. */
+function openTheFifoForWritingAfter({ fifo, seconds }: { fifo: string; seconds: number }): ChildProcess {
+  return spawn('/bin/sh', ['-c', `sleep ${seconds}; exec 3> "$0"; sleep ${seconds}`, fifo], { stdio: 'ignore' });
+}
 
 const tempDirs = createTempDirTracker();
 afterEach(() => tempDirs.removeAll());
@@ -189,11 +196,18 @@ describe('the origin read refuses what it cannot read like Git', () => {
     expect(readOriginUrl(repository)).toBeUndefined();
   });
 
-  it('does not block on a config that is a named pipe, and refuses it', () => {
+  it('does not wait for a writer on a config that is a named pipe, and refuses it', () => {
     const repository = repositoryWithOrigin(null);
     rmSync(configOf(repository), { force: true });
     execFileSync('mkfifo', [configOf(repository)], { timeout: GIT_TIMEOUT_MS });
+    const writerThatOpensTheFifoLate = openTheFifoForWritingAfter({ fifo: configOf(repository), seconds: LATE_WRITER_DELAY_SECONDS });
+    const startedAt = Date.now();
 
-    expect(readOriginUrl(repository)).toBeUndefined();
+    const origin = readOriginUrl(repository);
+    const waitedMs = Date.now() - startedAt;
+    writerThatOpensTheFifoLate.kill();
+
+    expect(origin).toBeUndefined();
+    expect(waitedMs).toBeLessThan(MAXIMUM_WAIT_FOR_A_PIPE_MS);
   });
 });

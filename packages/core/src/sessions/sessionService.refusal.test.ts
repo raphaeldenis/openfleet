@@ -263,10 +263,11 @@ describe('the repository an arbiter reads', () => {
 
     expect(harnessAfterRestart.refusalRequests).toEqual([{ directory: repository }]);
     expect(harnessAfterRestart.launches.map((launch) => launch.directory)).toEqual([workspace]);
+    expect(harnessAfterRestart.launches.map((launch) => launch.readDirectories)).toEqual([[repository]]);
     expect(secondBoot.get(arbiter.id)?.state).not.toBe('closed');
   });
 
-  it('hands the repository it reads to the harness again when its launch stalls and is retried, and when it resumes at boot', async () => {
+  it('hands the repository it reads to the harness again when its launch stalls and is retried', async () => {
     vi.useFakeTimers();
     const workspace = realpathSync.native(tempDirs.make('of-arbiter-workspace-'));
     const repository = realpathSync.native(tempDirs.make('of-arbiter-repository-'));

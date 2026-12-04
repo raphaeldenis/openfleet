@@ -1,3 +1,4 @@
+import { execFileSync, spawn } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -53,7 +54,7 @@ describe('the geminiCli section of config.json', () => {
     expect(settings).toEqual({ reservedRepositories: ['acme/reserved-app.git'] });
   });
 
-  it('ignores a config file above 1 MiB with a warning, and reserves nothing', () => {
+  it('ignores a config file of 1 MiB or more with a warning, and reserves nothing', () => {
     const MEBIBYTE = 1024 * 1024;
     const configPath = configWith({ geminiCli: { reservedRepositories: ['acme/reserved-app.git'], binaryPath: '/opt/gemini/bin/gemini' }, padding: 'x'.repeat(MEBIBYTE) });
     const logLinesBefore = recentLogLines().length;
@@ -61,7 +62,32 @@ describe('the geminiCli section of config.json', () => {
     const settings = loadGeminiCliSettings(configPath);
 
     expect(settings).toEqual({ reservedRepositories: [] });
-    expect(recentLogLines().slice(logLinesBefore).join('\n')).toContain('above 1 MiB');
+    expect(recentLogLines().slice(logLinesBefore).join('\n')).toContain('1 MiB or more');
+  });
+
+  it('ignores a config file of exactly 1 MiB, the cap included', () => {
+    const configPath = join(tempDirs.make('of-gemini-settings-'), 'config.json');
+    writeFileSync(configPath, ' '.repeat(1024 * 1024));
+    const logLinesBefore = recentLogLines().length;
+
+    const settings = loadGeminiCliSettings(configPath);
+
+    expect(settings).toEqual({ reservedRepositories: [] });
+    expect(recentLogLines().slice(logLinesBefore).join('\n')).toContain('1 MiB or more');
+  });
+
+  it('does not wait for a writer on a config.json that is a named pipe, and reserves nothing', () => {
+    const configPath = join(tempDirs.make('of-gemini-settings-'), 'config.json');
+    execFileSync('mkfifo', [configPath], { timeout: 10_000 });
+    const writerThatOpensTheFifoLate = spawn('/bin/sh', ['-c', 'sleep 2; exec 3> "$0"; sleep 2', configPath], { stdio: 'ignore' });
+    const startedAt = Date.now();
+
+    const settings = loadGeminiCliSettings(configPath);
+    const waitedMs = Date.now() - startedAt;
+    writerThatOpensTheFifoLate.kill();
+
+    expect(settings).toEqual({ reservedRepositories: [] });
+    expect(waitedMs).toBeLessThan(1_000);
   });
 
   it.each([

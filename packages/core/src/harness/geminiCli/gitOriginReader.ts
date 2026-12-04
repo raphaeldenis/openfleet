@@ -4,7 +4,7 @@ import { dirname, isAbsolute, join, resolve } from 'node:path';
 const CONFIG_MAXIMUM_BYTES = 1024 * 1024;
 const POINTER_FILE_MAXIMUM_BYTES = 4_096;
 const GITDIR_POINTER = /^gitdir: (?<path>.+)$/;
-const STRICT_SECTION_HEADER = /^\[(?<name>[A-Za-z][A-Za-z0-9.-]*)(?: "(?<subsection>[^"\\\u0000-\u001f\u007f]*)")?\]$/;
+const STRICT_SECTION_HEADER = /^\[(?<name>[A-Za-z][A-Za-z0-9.-]*)(?:[ \t]+"(?<subsection>[^"\\\u0000-\u001f\u007f]*)")?\][ \t]*(?:[#;].*)?$/;
 const KEY_WITH_VALUE = /^(?<key>[A-Za-z][A-Za-z0-9-]*)[ \t]*=[ \t]*(?<value>.*)$/;
 const KEY_WITHOUT_VALUE = /^(?<key>[A-Za-z][A-Za-z0-9-]*)$/;
 const NOT_PRINTABLE_ASCII = /[^\u0020-\u007e]/;
@@ -12,6 +12,7 @@ const COMMENT_OR_QUOTE_OR_BACKSLASH = /["\\;#]/;
 const INCLUDE_SECTIONS = new Set(['include', 'includeif']);
 const BLANKS_GIT_TRIMS = /^[ \t]+|[ \t]+$/g;
 
+const withoutOneFinalCarriageReturn = (line: string): string => (line.endsWith('\r') ? line.slice(0, -1) : line);
 const trimLikeGit = (text: string): string => text.replace(BLANKS_GIT_TRIMS, '');
 
 /**
@@ -81,7 +82,7 @@ function originUrlOfConfig(configText: string): string | undefined {
   let isInOrigin = false;
   let originUrl: string | undefined;
   for (const rawLine of configText.split('\n')) {
-    const line = trimLikeGit(rawLine);
+    const line = trimLikeGit(withoutOneFinalCarriageReturn(rawLine));
     const isBlankOrComment = line === '' || line.startsWith('#') || line.startsWith(';');
     if (isBlankOrComment) continue;
     if (line.endsWith('\\')) return undefined;
