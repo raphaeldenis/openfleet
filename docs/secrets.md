@@ -52,9 +52,9 @@ The mechanics the code supports:
 
 ## Purging the approvals stored before the masking
 
-The daemon masks the tool input of an approval when it stores it and every time it reads the row, so a row written before the masking never leaves the daemon raw. `pnpm --filter @openfleet/core purge:approval-inputs --home <OPENFLEET_HOME> [--apply]` also rewrites those rows in the database.
+The daemon masks the tool input of an approval when it stores it and every time it reads the row, so a row written before the masking leaves the daemon masked by the same patterns and contexts as described in `docs/command-policy.md`, and no more. A stored input that is not valid JSON is read as the fixed text `[unreadable stored input]`. `pnpm --filter @openfleet/core purge:approval-inputs --home <OPENFLEET_HOME> [--apply]` also rewrites those rows in the database.
 
-**What the purge reaches.** The logical rows of the `approvals` table of `<OPENFLEET_HOME>/openfleet.db`, and nothing else. Without `--apply` it is a dry run: the database opens read-only, nothing is written, and a home without `openfleet.db` ends with exit code 2 without creating a file. With `--apply` the rewrites of the batch run in one transaction: all of them, or none (exit code 1).
+**What the purge reaches.** The logical rows of the `approvals` table of `<OPENFLEET_HOME>/openfleet.db`, and nothing else. Without `--apply` it is a dry run: the database opens read-only and no row is modified; SQLite may create or touch its `-wal`/`-shm` auxiliary files when it opens a database in WAL mode (not checked by a test). A home without `openfleet.db`, a `--home` without value and a file SQLite cannot open end with exit code 2 and a fixed message, without creating a file. With `--apply` the rewrites of the batch run in one transaction: all of them, or none (exit code 1).
 
 **What the purge does not reach.**
 - The snapshots a migration copied before an upgrade: they keep the raw rows.

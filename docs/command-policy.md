@@ -60,8 +60,9 @@ The tool input of an approval is masked by a heuristic, at storage and on every 
 - a bare password given as a plain argument after a generic executable (`mytool hunter2`);
 - an arbitrary base64 string whose format no rule knows;
 - an assignment whose name holds no credential word (`X=value`, `env X=value cmd`, `export X=value`);
-- a list element is read with the one before it only: `['--token', value]` is masked, `['--token', '--env', value]` is not;
-- a subtree nested deeper than 32 levels is replaced whole by `***`, and an input the masking cannot walk is replaced whole by `***`.
+- an argument list is read argument by argument, the first one being the program: the argument after a sensitive option (`--token`, `sshpass -p`, `redis-cli -a`, …) is masked whole whatever its type, even a number, a text with spaces or one that starts with a dash (`['deploy', '--token', '--env', 'prod']` gives `['deploy', '--token', '***', 'prod']`: the argument read as the value is `--env`, the one after it is an ordinary argument); an `--option=value` argument masks all that follows the `=`; only the program and the sensitive option before an argument are in view, nothing further back;
+- a field whose name holds a credential word (`token`, `password`, `passwd`, `pwd`, `passphrase`, …) is masked whole by name alone, so what is not a credential changes type or disappears from the view: `{maxTokens: 4096, pwd: '/tmp/work', ticketCount: 3}` shows three `***`;
+These disappear from the view, whatever they hold: an object or an array nested deeper than 32 levels is replaced whole by `***` (a string at that depth still goes through the text masking), and an input the masking cannot walk is replaced whole by `***`.
 
 What it masks in a command line follows `maskedCommandSecrets` (`packages/core/src/policy/commandSecrets.ts`), whose own list of limits stands. The masking lowers the exposure; it is not a guarantee that no secret reaches a client.
 
