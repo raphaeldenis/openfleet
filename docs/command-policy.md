@@ -69,7 +69,7 @@ How an argument list is read: argument by argument, the first one being the prog
 
 What changes type or disappears from the view, whatever it holds:
 - a field whose name holds a credential word (`token`, `password`, `passwd`, `pwd`, `passphrase`, …) is masked whole by name alone, so what is not a credential changes too: `{maxTokens: 4096, pwd: '/tmp/work', ticketCount: 3}` shows three `***`;
-- an object or an array nested deeper than 32 levels is replaced whole by `***` (a string at that depth still goes through the text masking);
+- with the root at depth 0, an object or an array found at depth 32 (thirty-two levels below the root) is replaced whole by `***`, while a string at that same depth still goes through the text masking;
 - an input the masking cannot walk is replaced whole by `***`.
 
 What it masks in a command line follows `maskedCommandSecrets` (`packages/core/src/policy/commandSecrets.ts`), whose own list of limits stands. The masking lowers the exposure; it is not a guarantee that no secret reaches a client.

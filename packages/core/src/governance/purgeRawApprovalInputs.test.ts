@@ -93,6 +93,35 @@ describe('purging the raw tool inputs already stored', () => {
     expect(storedInputs().find((row) => row.id === 'deep')!.tool_input_json).toBe(storedJson);
   });
 
+  describe('a secret nested deep', () => {
+    const nestedAround = (leaf: unknown, levels: number): string => {
+      let nested: unknown = leaf;
+      for (let level = 0; level < levels; level += 1) nested = { inner: nested };
+      return JSON.stringify(nested);
+    };
+
+    it('is masked in a row nested past the masking depth limit but still inspected (40 levels)', () => {
+      const { db, storedInputs } = databaseWithStoredRows();
+      db.prepare(INSERT_APPROVAL).run('deep-secret', nestedAround({ command: `API_KEY=${RAW_VALUE} run` }, 40));
+
+      const report = purgeRawApprovalInputs(db, { apply: true });
+
+      expect(report).toMatchObject({ affected: 3, tooDeep: 0, rewritten: 3 });
+      expect(storedInputs().find((row) => row.id === 'deep-secret')!.tool_input_json).not.toContain(RAW_VALUE);
+    });
+
+    it('stays in a row too deep to inspect (300 levels): the row is counted apart and not rewritten', () => {
+      const { db, storedInputs } = databaseWithStoredRows();
+      const tooDeepWithSecret = nestedAround({ command: `API_KEY=${RAW_VALUE} run` }, 300);
+      db.prepare(INSERT_APPROVAL).run('too-deep-secret', tooDeepWithSecret);
+
+      const report = purgeRawApprovalInputs(db, { apply: true });
+
+      expect(report).toMatchObject({ affected: 2, tooDeep: 1, rewritten: 2 });
+      expect(storedInputs().find((row) => row.id === 'too-deep-secret')!.tool_input_json).toBe(tooDeepWithSecret);
+    });
+  });
+
   it('leaves a row too deep to inspect as it is and counts it apart, whether or not it holds a secret deeper down', () => {
     const { db, storedInputs } = databaseWithStoredRows();
     const nestedAround = (leaf: unknown, levels: number): string => {
