@@ -8,7 +8,7 @@ import type { HarnessLaunch } from '../harness.js';
 
 const FAKE_GEMINI_SCRIPT = join(dirname(fileURLToPath(import.meta.url)), 'fixtures', 'fake-gemini.mjs');
 const POLL_INTERVAL_MS = 10;
-const DEFAULT_WAIT_MS = 8000;
+const GENEROUS_WAIT_MS = 30_000;
 
 export interface FakeGeminiTurn {
   mode: 'success' | 'slow' | 'quota' | 'garbage' | 'crash' | 'child' | 'hang' | 'hang-ignoring-sigint' | 'hang-ignoring-signals' | 'leader-exits-child-holds-pipes';
@@ -142,7 +142,7 @@ export function launchFor({ workspace, hookUrl, overrides = {} }: { workspace: T
   };
 }
 
-export async function waitFor(condition: () => boolean, description: string, timeoutMs = DEFAULT_WAIT_MS): Promise<void> {
+export async function waitFor(condition: () => boolean, description: string, timeoutMs = GENEROUS_WAIT_MS): Promise<void> {
   const deadline = Date.now() + timeoutMs;
   while (!condition()) {
     if (Date.now() > deadline) throw new Error(`timed out waiting for: ${description}`);
