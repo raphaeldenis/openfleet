@@ -10,6 +10,16 @@ const holdsCredential = (key: string): boolean => SECRET_KEY.test(key) || PASSWO
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 
 const VALUE_PROBE = 'probe';
+/** Shaped `user:password`, so the rules of `curl --user` see the credential they wait for. */
+const CREDENTIAL_PROBE = 'user:probe';
+
+const SHORT_OPTION_WITH_ATTACHED_VALUE = /^-[A-Za-z]./;
+
+/** True when the program masks the value stuck to the short option (`mysql -pSECRET`, `redis-cli -aSECRET`). */
+function holdsAttachedSecret({ program, shortOption }: { program: string; shortOption: string }): boolean {
+  const probed = maskedCommandSecrets(`${program} ${shortOption}${VALUE_PROBE}`);
+  return !probed.endsWith(`${shortOption}${VALUE_PROBE}`);
+}
 
 /** The command words an argument is read after: the program, which the rules of `sshpass -p`, `mysql -p…` and the like need in view. */
 const programOf = (argumentList: unknown[]): string | undefined => (typeof argumentList[0] === 'string' ? argumentList[0] : undefined);
@@ -19,8 +29,8 @@ const withProgram = (program: string | undefined, argument: string): string => (
 /** True when the argument before takes a secret as its next argument: a probe placed after it comes back masked. */
 function takesSecretNext({ program, previousArgument }: { program: string | undefined; previousArgument: unknown }): boolean {
   if (typeof previousArgument !== 'string') return false;
-  const probed = maskedCommandSecrets(`${withProgram(program, previousArgument)} ${VALUE_PROBE}`);
-  return !probed.endsWith(` ${VALUE_PROBE}`);
+  const probed = maskedCommandSecrets(`${withProgram(program, previousArgument)} ${CREDENTIAL_PROBE}`);
+  return !probed.endsWith(` ${CREDENTIAL_PROBE}`);
 }
 
 /** The text after the `=` of an `--option=value` argument, when the argument starts with a dash and its option holds a secret (`NAME=value rest` stays a command line). */
@@ -43,6 +53,9 @@ function maskedAfterProgram({ program, argument }: { program: string; argument: 
 function maskedStringArgument({ program, argument }: { program: string | undefined; argument: string }): string {
   const valueStart = optionValueStart(argument);
   if (valueStart !== undefined) return `${argument.slice(0, valueStart)}${MASK}`;
+  const shortOption = argument.slice(0, 2);
+  const isSecretStuckToShortOption = program !== undefined && SHORT_OPTION_WITH_ATTACHED_VALUE.test(argument) && holdsAttachedSecret({ program, shortOption });
+  if (isSecretStuckToShortOption) return `${shortOption}${MASK}`;
   return program === undefined ? maskedCommandSecrets(argument) : maskedAfterProgram({ program, argument });
 }
 

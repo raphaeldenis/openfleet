@@ -92,6 +92,21 @@ describe('an approval never carries the secrets of its tool input', () => {
       expect(pendingToolInputOf({ command })).toEqual({ command: expectedCommand });
     });
 
+    it.each([
+      ['a spaced password stuck to the mysql option', ['mysql', '-pfirst words and second words'], ['mysql', '-p***']],
+      ['a spaced password stuck to the redis-cli option', ['redis-cli', '-afirst words and second words'], ['redis-cli', '-a***']],
+      ['a spaced password stuck to the sshpass option', ['sshpass', '-pfirst words and second words', 'ssh'], ['sshpass', '-p***', 'ssh']],
+    ])('masks %s whole', (_case, command, expectedCommand) => {
+      expect(pendingToolInputOf({ command })).toEqual({ command: expectedCommand });
+    });
+
+    it.each([
+      ['--user', ['curl', '--user', 'alice:first words'], ['curl', '--user', '***']],
+      ['-u', ['curl', '-u', 'alice:first words'], ['curl', '-u', '***']],
+    ])('masks the whole user:password argument after the curl option %s', (_option, command, expectedCommand) => {
+      expect(pendingToolInputOf({ command })).toEqual({ command: expectedCommand });
+    });
+
     it('masks the argument after a sensitive option even when it starts with a dash', () => {
       expect(pendingToolInputOf({ command: ['deploy', '--token', '--env', 'prod'] })).toEqual({ command: ['deploy', '--token', '***', 'prod'] });
     });
