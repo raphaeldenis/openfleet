@@ -9,16 +9,27 @@ const holdsCredential = (key: string): boolean => SECRET_KEY.test(key) || PASSWO
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 
-/**
- * Returns the argument masked with the argument before it in view, so `['--token', value]` hides the value the way `--token value` does.
- * An argument whose previous one changes when read in company is masked whole.
- */
-function maskedArgument(argument: string, previousArgument: unknown): string {
-  if (typeof previousArgument !== 'string') return maskedCommandSecrets(argument);
-  const maskedPrevious = maskedCommandSecrets(previousArgument);
-  const maskedPair = maskedCommandSecrets(`${previousArgument} ${argument}`);
-  const previousStaysFirst = maskedPair.startsWith(`${maskedPrevious} `);
-  return previousStaysFirst ? maskedPair.slice(maskedPrevious.length + 1) : MASK;
+const VALUE_PROBE = 'probe';
+
+/** True when the argument before takes a secret as its next argument: a probe placed after it comes back masked. */
+function takesSecretNext(previousArgument: unknown): boolean {
+  if (typeof previousArgument !== 'string') return false;
+  const probed = maskedCommandSecrets(`${previousArgument} ${VALUE_PROBE}`);
+  return !probed.endsWith(` ${VALUE_PROBE}`);
+}
+
+/** The text after the `=` of an `--option=value` argument, when the argument starts with a dash and its option holds a secret (`NAME=value rest` stays a command line). */
+function optionValueStart(argument: string): number | undefined {
+  const equalsAt = argument.indexOf('=');
+  const optionName = argument.slice(0, equalsAt);
+  const isOneWordOption = equalsAt > 0 && optionName.startsWith('-') && !/\s/.test(optionName);
+  const holdsSecret = isOneWordOption && !maskedCommandSecrets(`${optionName}=${VALUE_PROBE}`).endsWith(`=${VALUE_PROBE}`);
+  return holdsSecret ? equalsAt + 1 : undefined;
+}
+
+function maskedStringArgument(argument: string): string {
+  const valueStart = optionValueStart(argument);
+  return valueStart === undefined ? maskedCommandSecrets(argument) : `${argument.slice(0, valueStart)}${MASK}`;
 }
 
 function maskedAtDepth(toolInput: unknown, depth: number): unknown {
@@ -30,7 +41,8 @@ function maskedAtDepth(toolInput: unknown, depth: number): unknown {
   if (isBelowDepthLimit) return MASK;
   const maskedChild = (child: unknown) => maskedAtDepth(child, depth + 1);
   if (Array.isArray(toolInput)) {
-    return toolInput.map((item, index, list) => (typeof item === 'string' ? maskedArgument(item, list[index - 1]) : maskedChild(item)));
+    const maskedItem = (item: unknown) => (typeof item === 'string' ? maskedStringArgument(item) : maskedChild(item));
+    return toolInput.map((item, index, list) => (takesSecretNext(list[index - 1]) ? MASK : maskedItem(item)));
   }
   return Object.fromEntries(Object.entries(toolInput as Record<string, unknown>).map(([key, value]) => [key, holdsCredential(key) ? MASK : maskedChild(value)]));
 }

@@ -72,6 +72,23 @@ describe('an approval never carries the secrets of its tool input', () => {
     expect(pendingToolInputOf({ command: ['deploy', '--token', RAW_VALUE, '--env', 'prod'] })).toEqual({ command: ['deploy', '--token', '***', '--env', 'prod'] });
   });
 
+  describe('an argument list is read argument by argument, never as one shell line', () => {
+    const SPACED_VALUE = 'first words and second words';
+
+    it.each([
+      ['a value with spaces after the option', ['deploy', '--token', SPACED_VALUE], ['deploy', '--token', '***']],
+      ['a value with spaces after the equals sign', ['deploy', `--token=${SPACED_VALUE}`], ['deploy', '--token=***']],
+      ['a number after the option', ['deploy', '--token', 123456], ['deploy', '--token', '***']],
+      ['an argument list nested in the input', ['run', ['deploy', '--token', SPACED_VALUE]], ['run', ['deploy', '--token', '***']]],
+    ])('masks %s whole', (_case, command, expectedCommand) => {
+      expect(pendingToolInputOf({ command })).toEqual({ command: expectedCommand });
+    });
+
+    it('keeps the arguments around the masked one readable', () => {
+      expect(pendingToolInputOf({ command: ['deploy', '--token', SPACED_VALUE, '--env', 'prod'] })).toEqual({ command: ['deploy', '--token', '***', '--env', 'prod'] });
+    });
+  });
+
   it('masks a row stored raw before the masking existed, on every read of it', () => {
     const { service, events, db } = setup();
     db.prepare(`INSERT INTO approvals (id, session_id, tool_name, tool_input_json, status, created_at) VALUES ('old', 's1', 'Bash', ?, 'pending', 't')`)
