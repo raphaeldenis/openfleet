@@ -84,6 +84,18 @@ describe('an approval never carries the secrets of its tool input', () => {
       expect(pendingToolInputOf({ command })).toEqual({ command: expectedCommand });
     });
 
+    it.each([
+      ['the password after the sshpass option', ['sshpass', '-p', RAW_VALUE, 'ssh', 'host'], ['sshpass', '-p', '***', 'ssh', 'host']],
+      ['the password attached to the mysql option', ['mysql', '-u', 'root', `-p${RAW_VALUE}`], ['mysql', '-u', 'root', '-p***']],
+      ['the password after the redis-cli option', ['redis-cli', '-a', RAW_VALUE, 'ping'], ['redis-cli', '-a', '***', 'ping']],
+    ])('masks %s, the first argument being the program', (_case, command, expectedCommand) => {
+      expect(pendingToolInputOf({ command })).toEqual({ command: expectedCommand });
+    });
+
+    it('masks the argument after a sensitive option even when it starts with a dash', () => {
+      expect(pendingToolInputOf({ command: ['deploy', '--token', '--env', 'prod'] })).toEqual({ command: ['deploy', '--token', '***', 'prod'] });
+    });
+
     it('keeps the arguments around the masked one readable', () => {
       expect(pendingToolInputOf({ command: ['deploy', '--token', SPACED_VALUE, '--env', 'prod'] })).toEqual({ command: ['deploy', '--token', '***', '--env', 'prod'] });
     });

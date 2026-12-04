@@ -11,10 +11,15 @@ const isRecord = (value: unknown): value is Record<string, unknown> => typeof va
 
 const VALUE_PROBE = 'probe';
 
+/** The command words an argument is read after: the program, which the rules of `sshpass -p`, `mysql -p…` and the like need in view. */
+const programOf = (argumentList: unknown[]): string | undefined => (typeof argumentList[0] === 'string' ? argumentList[0] : undefined);
+
+const withProgram = (program: string | undefined, argument: string): string => (program === undefined ? argument : `${program} ${argument}`);
+
 /** True when the argument before takes a secret as its next argument: a probe placed after it comes back masked. */
-function takesSecretNext(previousArgument: unknown): boolean {
+function takesSecretNext({ program, previousArgument }: { program: string | undefined; previousArgument: unknown }): boolean {
   if (typeof previousArgument !== 'string') return false;
-  const probed = maskedCommandSecrets(`${previousArgument} ${VALUE_PROBE}`);
+  const probed = maskedCommandSecrets(`${withProgram(program, previousArgument)} ${VALUE_PROBE}`);
   return !probed.endsWith(` ${VALUE_PROBE}`);
 }
 
@@ -27,9 +32,28 @@ function optionValueStart(argument: string): number | undefined {
   return holdsSecret ? equalsAt + 1 : undefined;
 }
 
-function maskedStringArgument(argument: string): string {
+/** Masks the argument with the program in view, then removes the program from the answer. */
+function maskedAfterProgram({ program, argument }: { program: string; argument: string }): string {
+  const maskedProgram = maskedCommandSecrets(program);
+  const masked = maskedCommandSecrets(`${program} ${argument}`);
+  const programStaysFirst = masked.startsWith(`${maskedProgram} `);
+  return programStaysFirst ? masked.slice(maskedProgram.length + 1) : MASK;
+}
+
+function maskedStringArgument({ program, argument }: { program: string | undefined; argument: string }): string {
   const valueStart = optionValueStart(argument);
-  return valueStart === undefined ? maskedCommandSecrets(argument) : `${argument.slice(0, valueStart)}${MASK}`;
+  if (valueStart !== undefined) return `${argument.slice(0, valueStart)}${MASK}`;
+  return program === undefined ? maskedCommandSecrets(argument) : maskedAfterProgram({ program, argument });
+}
+
+/** Masks each argument of a list on its own, with the program in view; the argument after a sensitive option is masked whole, whatever its type. */
+function maskedArgumentList(argumentList: unknown[], maskedChild: (child: unknown) => unknown): unknown[] {
+  const program = programOf(argumentList);
+  const isTheProgram = (index: number) => index === 0;
+  const programInView = (index: number) => (isTheProgram(index) ? undefined : program);
+  const followsSecretOption = (index: number) => !isTheProgram(index) && takesSecretNext({ program: programInView(index - 1), previousArgument: argumentList[index - 1] });
+  const maskedArgument = (argument: unknown, index: number) => (typeof argument === 'string' ? maskedStringArgument({ program: programInView(index), argument }) : maskedChild(argument));
+  return argumentList.map((argument, index) => (followsSecretOption(index) ? MASK : maskedArgument(argument, index)));
 }
 
 function maskedAtDepth(toolInput: unknown, depth: number): unknown {
@@ -41,8 +65,7 @@ function maskedAtDepth(toolInput: unknown, depth: number): unknown {
   if (isBelowDepthLimit) return MASK;
   const maskedChild = (child: unknown) => maskedAtDepth(child, depth + 1);
   if (Array.isArray(toolInput)) {
-    const maskedItem = (item: unknown) => (typeof item === 'string' ? maskedStringArgument(item) : maskedChild(item));
-    return toolInput.map((item, index, list) => (takesSecretNext(list[index - 1]) ? MASK : maskedItem(item)));
+    return maskedArgumentList(toolInput, maskedChild);
   }
   return Object.fromEntries(Object.entries(toolInput as Record<string, unknown>).map(([key, value]) => [key, holdsCredential(key) ? MASK : maskedChild(value)]));
 }
