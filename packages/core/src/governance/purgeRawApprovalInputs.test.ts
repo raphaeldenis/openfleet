@@ -1,5 +1,5 @@
 import { DatabaseSync } from 'node:sqlite';
-import { readdirSync } from 'node:fs';
+import { readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { openDatabase } from '../db/database.js';
@@ -78,6 +78,19 @@ describe('purging the raw tool inputs already stored', () => {
 
     expect(report.affected).toBe(2);
     expect(storedInputs().find((row) => row.id === 'spaced')!.tool_input_json).toBe(spacedBefore);
+  });
+
+  it('neither counts nor rewrites a row without secret nested deeper than the depth limit', () => {
+    const { db, storedInputs } = databaseWithStoredRows();
+    let deeplyNested: unknown = { leaf: READABLE_COMMAND };
+    for (let level = 0; level < 40; level += 1) deeplyNested = { inner: deeplyNested };
+    const storedJson = JSON.stringify(deeplyNested);
+    db.prepare(INSERT_APPROVAL).run('deep', storedJson);
+
+    const report = purgeRawApprovalInputs(db, { apply: true });
+
+    expect(report.affected).toBe(2);
+    expect(storedInputs().find((row) => row.id === 'deep')!.tool_input_json).toBe(storedJson);
   });
 
   it('keeps an integer beyond the JavaScript precision of a row without secret, and reports it when a masked row loses precision', () => {
@@ -166,6 +179,26 @@ describe('purging the raw tool inputs already stored', () => {
 
     it('refuses an empty --home=', () => {
       expect(runPurgeRawApprovalInputsCli(['--home=']).exitCode).toBe(2);
+    });
+
+    it('refuses a --home without value, with the usage and without throwing', () => {
+      const run = () => runPurgeRawApprovalInputsCli(['--home']);
+
+      expect(run).not.toThrow();
+      expect(run().exitCode).toBe(2);
+    });
+
+    it('refuses a database file SQLite cannot open, with a fixed message and no content of the file', () => {
+      const home = tempDirs.make('of-purge-approvals-notdb-');
+      writeFileSync(join(home, 'openfleet.db'), `this is not a database ${RAW_VALUE}`);
+
+      const run = () => runPurgeRawApprovalInputsCli(['--home', home]);
+
+      expect(run).not.toThrow();
+      const { exitCode, output } = run();
+      expect(exitCode).toBe(2);
+      expect(output).toContain('openfleet.db is not a SQLite database');
+      expect(output).not.toContain(RAW_VALUE);
     });
 
     it('refuses a call without a home', () => {

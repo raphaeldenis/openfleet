@@ -1,7 +1,7 @@
 import { maskedCommandSecrets } from '../policy/commandSecrets.js';
 import { MASK, SECRET_KEY } from '../redact.js';
 
-const MAX_DEPTH = 32;
+export const MAX_DEPTH = 32;
 const PASSWORD_ABBREVIATION_KEY = /passwd|pwd|passphrase/i;
 
 /** A field named like a credential holds one whatever its type: a number under `password` is a PIN, not a counter. */
@@ -56,14 +56,14 @@ function maskedArgumentList(argumentList: unknown[], maskedChild: (child: unknow
   return argumentList.map((argument, index) => (followsSecretOption(index) ? MASK : maskedArgument(argument, index)));
 }
 
-function maskedAtDepth(toolInput: unknown, depth: number): unknown {
+function maskedAtDepth({ toolInput, depth, maxDepth }: { toolInput: unknown; depth: number; maxDepth: number }): unknown {
   if (typeof toolInput === 'string') return maskedCommandSecrets(toolInput);
   if (typeof toolInput === 'bigint') return toolInput.toString();
   const isContainer = Array.isArray(toolInput) || isRecord(toolInput);
   if (!isContainer) return toolInput;
-  const isBelowDepthLimit = depth >= MAX_DEPTH;
+  const isBelowDepthLimit = depth >= maxDepth;
   if (isBelowDepthLimit) return MASK;
-  const maskedChild = (child: unknown) => maskedAtDepth(child, depth + 1);
+  const maskedChild = (child: unknown) => maskedAtDepth({ toolInput: child, depth: depth + 1, maxDepth });
   if (Array.isArray(toolInput)) {
     return maskedArgumentList(toolInput, maskedChild);
   }
@@ -75,12 +75,12 @@ function maskedAtDepth(toolInput: unknown, depth: number): unknown {
  * (what no rule can tell from ordinary text stays readable: see "what stays readable in an approval" in docs/command-policy.md):
  * a string is read as a command line (assignments, options, headers, URL credentials, typed tokens),
  * the value of a field whose name holds a secret word (`token`, `password`, `apiKey`, `Authorization`, …) is masked whole,
- * a subtree nested deeper than the depth limit (which also cuts a cycle) is replaced by a mask,
+ * a subtree nested deeper than the depth limit (`maxDepth`, 32 by default; it also cuts a cycle) is replaced by a mask,
  * and an input the masking cannot walk is replaced whole by a mask, never returned raw.
  */
-export function maskedToolInput(toolInput: unknown): unknown {
+export function maskedToolInput(toolInput: unknown, { maxDepth = MAX_DEPTH }: { maxDepth?: number } = {}): unknown {
   try {
-    return maskedAtDepth(toolInput, 0);
+    return maskedAtDepth({ toolInput, depth: 0, maxDepth });
   } catch {
     return MASK;
   }

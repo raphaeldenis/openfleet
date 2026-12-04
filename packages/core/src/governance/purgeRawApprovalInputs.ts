@@ -1,7 +1,10 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { isDeepStrictEqual } from 'node:util';
 import { inTransaction } from '../db/transaction.js';
-import { maskedToolInput } from './maskedToolInput.js';
+import { maskedToolInput, MAX_DEPTH } from './maskedToolInput.js';
+
+/** A row holds a secret when masking changes it with room to spare: the depth cut alone never makes a clean row one. */
+const DEPTH_WITHOUT_CUT = 1_000;
 
 export interface PurgeReport {
   scanned: number;
@@ -37,9 +40,9 @@ export function purgeRawApprovalInputs(db: DatabaseSync, { apply }: { apply: boo
   for (const row of rows) {
     const parsed = parsedOrUndefined(row.tool_input_json);
     if (parsed === undefined) { unreadable += 1; continue; }
-    const masked = maskedToolInput(parsed.value);
-    const holdsSecret = !isDeepStrictEqual(masked, parsed.value);
-    if (holdsSecret) rowsToRewrite.push({ id: row.id, maskedJson: JSON.stringify(masked ?? null), storedJson: row.tool_input_json });
+    const holdsSecret = !isDeepStrictEqual(maskedToolInput(parsed.value, { maxDepth: DEPTH_WITHOUT_CUT }), parsed.value);
+    const maskedWithDepthLimit = maskedToolInput(parsed.value, { maxDepth: MAX_DEPTH });
+    if (holdsSecret) rowsToRewrite.push({ id: row.id, maskedJson: JSON.stringify(maskedWithDepthLimit ?? null), storedJson: row.tool_input_json });
   }
   const roundedIntegers = rowsToRewrite.filter((row) => INTEGER_BEYOND_JAVASCRIPT_PRECISION.test(row.storedJson)).length;
   if (apply) rewriteTogether(db, rowsToRewrite);

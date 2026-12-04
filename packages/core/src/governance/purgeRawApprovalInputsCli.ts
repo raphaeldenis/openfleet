@@ -10,15 +10,39 @@ const EXIT_INVALID_ARGUMENTS = 2;
 const USAGE = 'usage: purge-approval-inputs --home <OPENFLEET_HOME> [--apply]\n  without --apply: dry run, counts the stored approvals that hold a secret and writes nothing\n';
 const PURGE_FAILED = 'purge failed, nothing was rewritten: the database refused the batch\n';
 
-/** Opens the database file as it is: no migration runs. */
+const NOT_A_DATABASE = 'openfleet.db is not a SQLite database the purge can open\n';
+
+const parsedArguments = (args: string[]): { home: string; apply: boolean } | undefined => {
+  try {
+    const { values } = parseArgs({ args, options: { home: { type: 'string' }, apply: { type: 'boolean' } }, allowPositionals: false });
+    const hasNoHome = values.home === undefined || values.home === '';
+    return hasNoHome ? undefined : { home: values.home!, apply: values.apply === true };
+  } catch {
+    return undefined;
+  }
+};
+
+/** Opens the database file as it is (no migration runs), or returns undefined when SQLite refuses it: the first read is what tells. */
+const openedOrUndefined = ({ databasePath, apply }: { databasePath: string; apply: boolean }): DatabaseSync | undefined => {
+  let db: DatabaseSync | undefined;
+  try {
+    db = new DatabaseSync(databasePath, { readOnly: !apply });
+    db.prepare('SELECT 1 FROM sqlite_master LIMIT 1').get();
+    return db;
+  } catch {
+    db?.close();
+    return undefined;
+  }
+};
+
 export function runPurgeRawApprovalInputsCli(args: string[]): { exitCode: number; output: string } {
-  const { values } = parseArgs({ args, options: { home: { type: 'string' }, apply: { type: 'boolean' } }, allowPositionals: false });
-  const hasNoHome = values.home === undefined || values.home === '';
-  if (hasNoHome) return { exitCode: EXIT_INVALID_ARGUMENTS, output: USAGE };
-  const databasePath = join(values.home!, 'openfleet.db');
-  if (!existsSync(databasePath)) return { exitCode: EXIT_INVALID_ARGUMENTS, output: `openfleet.db not found in ${values.home}\n` };
-  const apply = values.apply === true;
-  const db = new DatabaseSync(databasePath, { readOnly: !apply });
+  const parsed = parsedArguments(args);
+  if (parsed === undefined) return { exitCode: EXIT_INVALID_ARGUMENTS, output: USAGE };
+  const { home, apply } = parsed;
+  const databasePath = join(home, 'openfleet.db');
+  if (!existsSync(databasePath)) return { exitCode: EXIT_INVALID_ARGUMENTS, output: `openfleet.db not found in ${home}\n` };
+  const db = openedOrUndefined({ databasePath, apply });
+  if (db === undefined) return { exitCode: EXIT_INVALID_ARGUMENTS, output: NOT_A_DATABASE };
   try {
     const { scanned, affected, unreadable, roundedIntegers, rewritten } = purgeRawApprovalInputs(db, { apply });
     const outcome = apply ? `${rewritten} rewritten` : 'dry run, nothing written; pass --apply to mask them';
