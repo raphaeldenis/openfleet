@@ -98,6 +98,38 @@ describe('an approval never carries the secrets of its tool input', () => {
     expect(pendingToolInputOf(toolInput)).toEqual(expectedToolInput);
   });
 
+  describe('an input the masking cannot walk never leaves the approval pending-less', () => {
+    const nestedDeeply = (levels: number): unknown => {
+      let input: unknown = { leaf: 'end' };
+      for (let level = 0; level < levels; level += 1) input = { inner: input };
+      return input;
+    };
+
+    it('replaces the subtree below the depth limit with a mask instead of exhausting the stack', () => {
+      const toolInput = pendingToolInputOf(nestedDeeply(100_000));
+
+      expect(JSON.stringify(toolInput)).toContain('"***"');
+      expect(JSON.stringify(toolInput)).not.toContain('end');
+    });
+
+    it('cuts a cyclic input instead of looping', () => {
+      const cyclic: Record<string, unknown> = { name: 'loop' };
+      cyclic.self = cyclic;
+
+      expect(() => pendingToolInputOf(cyclic)).not.toThrow();
+    });
+
+    it('stores a bigint without throwing', () => {
+      expect(pendingToolInputOf({ size: 12n })).toEqual({ size: '12' });
+    });
+
+    it('replaces a whole input the masking fails on by a mask, never by the raw input', () => {
+      const hostile = new Proxy({}, { ownKeys: () => { throw new Error('boom'); } });
+
+      expect(pendingToolInputOf(hostile)).toBe('***');
+    });
+  });
+
   it('leaves a command without secret readable and unchanged', () => {
     const command = 'git commit -m "feat: add the masking" && pnpm test -- --reporter=dot';
 
