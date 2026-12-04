@@ -32,7 +32,7 @@ describe('purging the raw tool inputs already stored', () => {
 
     const report = purgeRawApprovalInputs(db, { apply: false });
 
-    expect(report).toEqual({ scanned: 3, affected: 2, rewritten: 0 });
+    expect(report).toEqual({ scanned: 3, affected: 2, unreadable: 0, rewritten: 0 });
     expect(storedInputs()).toEqual(before);
   });
 
@@ -41,10 +41,31 @@ describe('purging the raw tool inputs already stored', () => {
 
     const report = purgeRawApprovalInputs(db, { apply: true });
 
-    expect(report).toEqual({ scanned: 3, affected: 2, rewritten: 2 });
+    expect(report).toEqual({ scanned: 3, affected: 2, unreadable: 0, rewritten: 2 });
     expect(JSON.stringify(storedInputs())).not.toContain(RAW_VALUE);
     expect(storedInputs().find((row) => row.id === 'clean')!.tool_input_json).toBe(JSON.stringify({ command: READABLE_COMMAND }));
     expect(purgeRawApprovalInputs(db, { apply: false }).affected).toBe(0);
+  });
+
+  it('rewrites nothing when one rewrite of the batch fails', () => {
+    const { db, storedInputs } = databaseWithStoredRows();
+    db.exec(`CREATE TRIGGER refuse_rewrite BEFORE UPDATE ON approvals WHEN OLD.id = 'raw-field' BEGIN SELECT RAISE(ABORT, 'refused'); END`);
+    const before = storedInputs();
+
+    expect(() => purgeRawApprovalInputs(db, { apply: true })).toThrow('refused');
+
+    expect(storedInputs()).toEqual(before);
+  });
+
+  it('counts a row whose JSON is invalid apart, and still masks the valid rows', () => {
+    const { db, storedInputs } = databaseWithStoredRows();
+    db.prepare(INSERT_APPROVAL).run('broken', '{not json');
+
+    const report = purgeRawApprovalInputs(db, { apply: true });
+
+    expect(report).toEqual({ scanned: 4, affected: 2, unreadable: 1, rewritten: 2 });
+    expect(storedInputs().find((row) => row.id === 'broken')!.tool_input_json).toBe('{not json');
+    expect(JSON.stringify(storedInputs())).not.toContain(RAW_VALUE);
   });
 
   describe('the command', () => {
@@ -81,6 +102,32 @@ describe('purging the raw tool inputs already stored', () => {
 
       expect(exitCode).toBe(0);
       expect(storedInputOf(home)).not.toContain(RAW_VALUE);
+    });
+
+    it('reports the unreadable rows in the dry run', () => {
+      const home = homeWithOneRawRow();
+      const db = new DatabaseSync(join(home, 'openfleet.db'));
+      db.prepare(INSERT_APPROVAL).run('broken', '{not json');
+      db.close();
+
+      const { exitCode, output } = runPurgeRawApprovalInputsCli(['--home', home]);
+
+      expect(exitCode).toBe(0);
+      expect(output).toContain('1 unreadable');
+    });
+
+    it('fails with a clear message, no secret and a non-zero exit code when a rewrite fails', () => {
+      const home = homeWithOneRawRow();
+      const db = new DatabaseSync(join(home, 'openfleet.db'));
+      db.exec(`CREATE TRIGGER refuse_rewrite BEFORE UPDATE ON approvals BEGIN SELECT RAISE(ABORT, 'refused'); END`);
+      db.close();
+
+      const { exitCode, output } = runPurgeRawApprovalInputsCli(['--home', home, '--apply']);
+
+      expect(exitCode).toBe(1);
+      expect(output).toContain('purge failed, nothing was rewritten');
+      expect(output).not.toContain(RAW_VALUE);
+      expect(storedInputOf(home)).toContain(RAW_VALUE);
     });
 
     it('refuses a call without a home', () => {
