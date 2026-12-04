@@ -4,7 +4,7 @@ import type { TodoTracker } from '../todos/todoTracker.js';
 import type { ContextNotice } from '../workingState/contextNotice.js';
 import type { SessionStartContext, SessionStartRequest } from '../workingState/sessionStartContext.js';
 import type { EventBus } from '../events/eventBus.js';
-import type { ApprovalService } from '../governance/approvalService.js';
+import type { ApprovalDecision, ApprovalService } from '../governance/approvalService.js';
 import type { CommandPolicyHooks } from '../policy/ports.js';
 import { log } from '../logger.js';
 import type { ManagerService } from '../managers/managerService.js';
@@ -112,6 +112,15 @@ export function hooksHandler(deps: { managers?: Pick<ManagerService, 'forgetBase
     stopIngestions.request(sessionId, () => ingestUsageFailingOpen(usageIngestion, sessionId));
   };
 
+  /** A refused INSERT never leaves the hook waiting for an approval that does not exist: the request is answered `unavailable`, which the hook turns into a refusal. */
+  const requestApprovalFailingClosed = async (request: { sessionId: string; toolName: string; toolInput: unknown }): Promise<ApprovalDecision | 'unavailable'> => {
+    try {
+      return await deps.approvals.request(request);
+    } catch {
+      return 'unavailable';
+    }
+  };
+
   const handleHook: Handler = async ({ res, params, body }) => {
     const session = deps.sessions.byHookToken(params.hookToken ?? '');
     const parsed = ClaudeHookEventSchema.safeParse(body);
@@ -147,12 +156,14 @@ export function hooksHandler(deps: { managers?: Pick<ManagerService, 'forgetBase
       return json(res, 200, { hookSpecificOutput: { hookEventName: 'PermissionRequest', decision: { behavior: 'allow' } } });
     }
 
-    const decision = await deps.approvals.request({ sessionId: session.id, toolName: event.tool_name, toolInput: event.tool_input });
+    const decision = await requestApprovalFailingClosed({ sessionId: session.id, toolName: event.tool_name, toolInput: event.tool_input });
     const leavesCliAskingInItsTerminal = decision === 'ask';
     if (leavesCliAskingInItsTerminal) return json(res, 200, {});
     deps.sessions.applyInput(session.id, { kind: 'permission_resolved' });
-    const message = decision === 'deny' ? 'denied in OpenFleet' : undefined;
-    return json(res, 200, { hookSpecificOutput: { hookEventName: 'PermissionRequest', decision: { behavior: decision, message } } });
+    const refusalMessages = { deny: 'denied in OpenFleet', unavailable: 'approval unavailable in OpenFleet' } as const;
+    const message = decision === 'allow' ? undefined : refusalMessages[decision];
+    const behavior = decision === 'allow' ? 'allow' : 'deny';
+    return json(res, 200, { hookSpecificOutput: { hookEventName: 'PermissionRequest', decision: { behavior, message } } });
   };
 
   return Object.assign(handleHook, { dispose });

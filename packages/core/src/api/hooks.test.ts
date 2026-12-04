@@ -126,6 +126,17 @@ describe('POST /hooks/:token', () => {
     expect(body).toEqual({ hookSpecificOutput: { hookEventName: 'PermissionRequest', decision: { behavior: 'deny', message: 'denied in OpenFleet' } } });
   });
 
+  it('PermissionRequest answers deny, leaves no approval and takes the session out of waiting_permission when the approval cannot be stored', async () => {
+    db.exec(`CREATE TRIGGER refuse_approvals BEFORE INSERT ON approvals BEGIN SELECT RAISE(ABORT, 'disk refused'); END`);
+
+    const res = await post(`/hooks/${hookToken}`, { session_id: 'c', hook_event_name: 'PermissionRequest', tool_name: 'Bash', tool_input: { command: 'ls' } });
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ hookSpecificOutput: { hookEventName: 'PermissionRequest', decision: { behavior: 'deny', message: 'approval unavailable in OpenFleet' } } });
+    expect(approvals.listPending()).toEqual([]);
+    expect(sessions.list()[0]!.state).toBe('generating');
+  });
+
   it('PermissionRequest answers with an empty body when nobody decides in time, falling back to the CLI prompt', async () => {
     const res = await post(`/hooks/${hookToken}`, { session_id: 'c', hook_event_name: 'PermissionRequest', tool_name: 'Bash', tool_input: {} });
     expect(await res.json()).toEqual({});
