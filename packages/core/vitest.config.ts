@@ -11,4 +11,7 @@ const excludedFiles = isLiveRun ? configDefaults.exclude : [...configDefaults.ex
 // Every test file runs with a temporary HOME and CLAUDE_CONFIG_DIR: no test reads or writes the home of the machine.
 const HOME_ISOLATION_SETUP = './src/testSetup/isolateHome.testkit.ts';
 
-export default defineConfig({ test: { include: ['src/**/*.test.ts'], exclude: excludedFiles, setupFiles: [HOME_ISOLATION_SETUP], passWithNoTests: true, testTimeout: INTEGRATION_TIMEOUT_MILLISECONDS, hookTimeout: INTEGRATION_TIMEOUT_MILLISECONDS } });
+// Every fetch of a test opens its own connection: a socket reused after the event loop stalled on a synchronous call fails with ECONNRESET.
+const CLOSE_CONNECTION_SETUP = './src/testSetup/closeConnectionAfterEachFetch.testkit.ts';
+
+export default defineConfig({ test: { include: ['src/**/*.test.ts'], exclude: excludedFiles, setupFiles: [HOME_ISOLATION_SETUP, CLOSE_CONNECTION_SETUP], passWithNoTests: true, testTimeout: INTEGRATION_TIMEOUT_MILLISECONDS, hookTimeout: INTEGRATION_TIMEOUT_MILLISECONDS } });

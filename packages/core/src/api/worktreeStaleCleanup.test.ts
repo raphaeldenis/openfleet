@@ -39,9 +39,7 @@ let gitCallLog: string;
 const git = (cwd: string, ...args: string[]): string =>
   execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', ...args], { cwd, env: childEnvironmentForGit(process.env), encoding: 'utf8' });
 
-/** A fresh connection per request: the synchronous git calls of the tests stall the event loop longer than the idle timeout of the server, which then closes a connection the client would reuse. */
-const ONE_CONNECTION_PER_REQUEST = { connection: 'close' };
-const call = (method: string, path: string) => fetch(`${server.url}${path}`, { method, headers: { ...ONE_CONNECTION_PER_REQUEST, authorization: `Bearer ${ADMIN_TOKEN}` } });
+const call = (method: string, path: string) => fetch(`${server.url}${path}`, { method, headers: { authorization: `Bearer ${ADMIN_TOKEN}` } });
 const cleanup = async (projectId: string, query = ''): Promise<StaleWorktreeCleanup> =>
   (await (await call('POST', `/api/projects/${projectId}/worktrees/stale-cleanup${query}`)).json()) as StaleWorktreeCleanup;
 const itemOf = (result: StaleWorktreeCleanup, worktree: string): StaleWorktreeItem | undefined => result.items.find((item) => item.path === worktree);
@@ -96,7 +94,7 @@ beforeEach(async () => {
     modelTable: { ...DEFAULT_MODEL_TABLE }, modelConfigPath: '/tmp/of-unused/config.json', notes, noteRepo, docs, projects, projectService, worktrees,
   });
   const projectId = ((await (await fetch(`${server.url}/api/projects`, {
-    method: 'POST', headers: { ...ONE_CONNECTION_PER_REQUEST, 'content-type': 'application/json', authorization: `Bearer ${ADMIN_TOKEN}` }, body: JSON.stringify({ name: 'Fleet' }),
+    method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${ADMIN_TOKEN}` }, body: JSON.stringify({ name: 'Fleet' }),
   })).json()) as { id: string }).id;
   const repoPath = aRepositoryWithARemote();
   await sessions.create({ directory: repoPath, name: 'Main session', harness: 'fake', emoji: '🤖', projectId });
@@ -249,7 +247,7 @@ describe('POST /api/projects/:id/worktrees/stale-cleanup', () => {
   it('needs the admin token', async () => {
     const pushed = await aPushedWorktree('task/pushed');
 
-    const res = await fetch(`${server.url}/api/projects/${project.projectId}/worktrees/stale-cleanup?apply=true`, { method: 'POST', headers: ONE_CONNECTION_PER_REQUEST });
+    const res = await fetch(`${server.url}/api/projects/${project.projectId}/worktrees/stale-cleanup?apply=true`, { method: 'POST' });
 
     expect(res.status).toBe(401);
     expect(existsSync(pushed)).toBe(true);
