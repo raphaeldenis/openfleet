@@ -1,5 +1,6 @@
 import { basename } from 'node:path';
-import type { Harness, HarnessHandle, HarnessLaunch } from '../harness.js';
+import { OpenFleetError } from '@openfleet/shared';
+import type { Harness, HarnessHandle, HarnessLaunch, HarnessRefusalRequest } from '../harness.js';
 import { log } from '../../logger.js';
 import { buildGeminiEnvironment } from './geminiEnvironment.js';
 import { prepareGeminiHome, removeSettingsAfterTurn, repositoryHomeFor, SettingsFileNotRemovedError, sessionHomeFor, type PreparedGeminiHome, type SettingsFileToRemove } from './geminiHome.js';
@@ -7,6 +8,8 @@ import { createGeminiHookReporter, type GeminiHookReporter } from './geminiHookR
 import { buildGeminiLaunchConfig, refuseAnUnsafeGeminiLaunch } from './geminiLaunchConfig.js';
 import { prepareLaunchDirectory } from './geminiLaunchDirectory.js';
 import { refuseAnAdminPolicyThatDoesNotDenyShell, refuseASystemPolicyFolderThatOverridesTheAdminPolicy } from './geminiPolicyCheck.js';
+import { isReservedOrigin } from './geminiReservation.js';
+import { readOriginUrl } from './gitOriginReader.js';
 import { runGeminiTurn, type GeminiTurnOutcome, type GeminiTurnRun } from './geminiTurnRunner.js';
 
 const SUBMIT_KEY = '\r';
@@ -24,6 +27,8 @@ export interface GeminiCliHarnessOptions {
   /** The folder the CLI reads system policies from; `defaultSystemPoliciesDirectory()` in production, a folder of its own in a test. */
   systemPoliciesDirectory: string;
   googleCloudProject?: string;
+  /** The `organisation/name.git` entries of the repositories reserved for Gemini (`acme/example-app.git`); absent or empty reserves none. */
+  reservedRepositories?: string[];
   turnTimeoutMs?: number;
   /** Writes the home of a turn; the default is `prepareGeminiHome`. */
   prepareHome?: typeof prepareGeminiHome;
@@ -61,6 +66,14 @@ export class GeminiCliHarness implements Harness {
 
   binaryPath(): string {
     return this.options.binaryPath;
+  }
+
+  refusalOf({ directory }: HarnessRefusalRequest): OpenFleetError | undefined {
+    const originUrl = readOriginUrl(directory);
+    const reservedRepositories = this.options.reservedRepositories ?? [];
+    const isReserved = originUrl !== undefined && isReservedOrigin({ originUrl, reservedRepositories });
+    if (isReserved) return undefined;
+    return new OpenFleetError('gemini_repo_not_reserved', 'this repository is not reserved for Gemini CLI.', { hint: 'Add the organisation/name.git of the repository to geminiCli.reservedRepositories in config.json.' });
   }
 
   start(launch: HarnessLaunch): HarnessHandle {

@@ -1,7 +1,7 @@
 import { accessSync, closeSync, constants, existsSync, lstatSync, openSync, readSync, realpathSync, statSync, type Stats } from 'node:fs';
 import { basename, dirname, isAbsolute, join, normalize, sep } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
-import { MANAGER_ROLE, MAX_MISSION_BYTES, OpenFleetError, type HeldMessage, type NotificationTrigger, type ReopenMode, type ErrorCode, type ErrorEnvelope, type PermissionMode, type RuntimeAttention, type Session, type SessionCloseReason, type SessionSpec, type WorktreeWarning } from '@openfleet/shared';
+import { ARBITER_ROLE, MANAGER_ROLE, MAX_MISSION_BYTES, OpenFleetError, type HeldMessage, type NotificationTrigger, type ReopenMode, type ErrorCode, type ErrorEnvelope, type PermissionMode, type RuntimeAttention, type Session, type SessionCloseReason, type SessionSpec, type WorktreeWarning } from '@openfleet/shared';
 import { carryLoggedRef, rememberLoggedRef } from '../errors/loggedRef.js';
 import { EventBus } from '../events/eventBus.js';
 import { createWorktreeWithHook, overlayOf, postCreateHookOf } from '../git/worktreeCreation.js';
@@ -536,8 +536,13 @@ export class SessionService {
   async create(spec: SessionSpec, options?: { branch?: string }): Promise<Session> {
     this.assertNotShuttingDown();
     const harness = this.harnessFor(spec.harness);
+    const startDirectory = this.realDirectoryOf(spec.directory);
+    const judgedDirectory = this.judgedDirectoryOf({ directory: startDirectory, role: spec.role, readDirectories: spec.readDirectories });
+    this.throwIfRefused({ harness, directory: judgedDirectory });
     const binaryProbe = this.preflightBinary(harness);
     if (binaryProbe) await binaryProbe;
+    // The refusal and the launch share one synchronous stretch from here: no await separates this check from harness.start.
+    this.throwIfRefused({ harness, directory: judgedDirectory });
     this.assertProjectExists(spec.projectId);
     this.assertBriefFitsFirstPrompt(spec.seededPrompt);
     const seededPrompt = this.seededPromptWithHandoff(spec);
@@ -550,7 +555,7 @@ export class SessionService {
       permission_mode: spec.permissionMode ?? null, branch: options?.branch ?? null, project_id: spec.projectId ?? null, effort: spec.effort ?? null, config_dir: spec.configDir ?? null, attended: isCreatedAttended(spec), read_directories: spec.readDirectories, created_at: now });
     // Captured now so a later reopen can tell a directory that still resolves the same way apart from an
     // in-between symlink swap from one whose path never resolved to a real directory at all.
-    if (existsSync(spec.directory)) this.repo.setDirectoryRealpath(id, realpathSync.native(spec.directory));
+    if (existsSync(spec.directory)) this.repo.setDirectoryRealpath(id, startDirectory === spec.directory ? realpathSync.native(spec.directory) : startDirectory);
     this.warnIfPermissiveSettings(harness, spec.directory);
     if (seededPrompt?.trim()) this.seededPromptBySessionId.set(id, seededPrompt.trim());
     // The brief as typed, without the handoff block: a fresh reopen replays it verbatim. A manager's mission has its own table.
@@ -561,7 +566,7 @@ export class SessionService {
     let handle: HarnessHandle;
     try {
       handle = harness.start({
-        sessionId: id, directory: spec.directory, readDirectories: spec.readDirectories, model: spec.model, seededPrompt,
+        sessionId: id, directory: startDirectory, readDirectories: spec.readDirectories, model: spec.model, seededPrompt,
         hookUrl: `${this.deps.baseUrl}/hooks/${hookToken}`, mcpUrl: `${this.deps.baseUrl}/mcp`, mcpToken, displayName: `${spec.emoji} ${spec.name}`,
         permissionMode: spec.permissionMode, effort: spec.effort, configDir: spec.configDir,
       });
@@ -593,14 +598,59 @@ export class SessionService {
 
   /** The session carries `warnings` (never stored) when the project's post-create hook failed: the worktree and the session exist regardless. */
   async createInWorktree(spec: SessionSpec & { repoPath: string; branchName: string }): Promise<Session & { warnings?: WorktreeWarning[] }> {
-    this.harnessFor(spec.harness);
+    const repoPath = this.realDirectoryOf(spec.repoPath);
+    this.assertHarnessAccepts({ harness: spec.harness, directory: repoPath });
     this.assertProjectExists(spec.projectId);
     const project = spec.projectId === undefined ? undefined : this.projects.get(spec.projectId);
     const hook = postCreateHookOf(project);
     const overlay = overlayOf(project, this.deps.worktreesRoot);
-    const worktree = await createWorktreeWithHook({ repoPath: spec.repoPath, branchName: spec.branchName, worktreesRoot: this.deps.worktreesRoot, env: this.deps.env, hook, overlay });
+    const worktree = await createWorktreeWithHook({ repoPath, branchName: spec.branchName, worktreesRoot: this.deps.worktreesRoot, env: this.deps.env, hook, overlay });
     const session = await this.create({ ...spec, directory: worktree.path }, { branch: worktree.branch });
     return worktree.warnings ? { ...session, warnings: worktree.warnings } : session;
+  }
+
+  /** Throws the refusal of the harness for a session judged on `directory`; asked before anything is written, probed or run. */
+  assertHarnessAccepts({ harness: harnessId, directory }: { harness: string; directory: string }): void {
+    this.throwIfRefused({ harness: this.harnessFor(harnessId), directory: this.realDirectoryOf(directory) });
+  }
+
+  private throwIfRefused({ harness, directory }: { harness: Harness; directory: string }): void {
+    const refusal = harness.refusalOf?.({ directory });
+    if (refusal) throw refusal;
+  }
+
+  /** The real path of a directory, or the path itself when it does not resolve. */
+  private realDirectoryOf(directory: string): string {
+    return existsSync(directory) ? realpathSync.native(directory) : directory;
+  }
+
+  /** The directory the harness judges: the repository an arbiter reads (it runs in a temporary workspace), otherwise the one the session runs in. */
+  private judgedDirectoryOf({ directory, role, readDirectories }: { directory: string; role?: string; readDirectories?: readonly string[] }): string {
+    const repositoryRead = role === ARBITER_ROLE ? readDirectories?.[0] : undefined;
+    return repositoryRead === undefined ? directory : this.realDirectoryOf(repositoryRead);
+  }
+
+  /** The refusal of the harness for starting this stored session again, judged on the real path the launch uses, or undefined. */
+  private refusalOfRestart({ session, launchDirectory }: { session: Session; launchDirectory: string }): OpenFleetError | undefined {
+    const harness = this.findHarness(session.harness);
+    if (harness === undefined) return undefined;
+    const directory = this.judgedDirectoryOf({ directory: launchDirectory, role: session.role, readDirectories: this.repo.readDirectoriesOf(session.id) });
+    return harness.refusalOf?.({ directory });
+  }
+
+  /** The stored read directories a launch of this session still carries: the ones that are still real directories, reached without a link. */
+  private readDirectoriesToResumeOf(sessionId: string): { readDirectories?: string[] } {
+    const stillReadable = stillReadableDirectories(this.repo.readDirectoriesOf(sessionId));
+    return stillReadable.length > 0 ? { readDirectories: stillReadable } : {};
+  }
+
+  private findHarness(harnessId: string): Harness | undefined {
+    try {
+      return this.harnessFor(harnessId);
+    } catch (error) {
+      if (error instanceof UnknownHarnessError) return undefined;
+      throw error;
+    }
   }
 
   private assertProjectExists(projectId: string | undefined): void {
@@ -859,6 +909,8 @@ export class SessionService {
     const isFresh = mode === 'fresh';
     if (isFresh && session.role === MANAGER_ROLE) this.assertMissionSeedable(session);
     this.assertDirectoryLaunchable(session);
+    const refusal = this.refusalOfRestart({ session, launchDirectory: this.realDirectoryOf(session.directory) });
+    if (refusal) throw refusal; // before any state change: the closure of the session stays as it was
     // Consumed with the 'starting' transition, like a boot resume: a failed launch then closes the row afresh and no boot retries it.
     const isClosedByShutdown = this.repo.wasClosedByDaemonShutdown(sessionId);
     const reopenedAt = new Date().toISOString();
@@ -2205,6 +2257,13 @@ export class SessionService {
       this.closeAfterFailedLaunch(session.id, { reason: 'launch_failed', failure: err });
       return { launched: false, reason: err.message, failure: err };
     }
+    const launchDirectory = this.realDirectoryOf(session.directory);
+    const refusal = this.refusalOfRestart({ session, launchDirectory });
+    if (refusal) {
+      this.logLaunchFailure(`resumeOne: session ${session.id} is refused by its harness`, refusal);
+      this.closeAfterFailedLaunch(session.id, { reason: 'launch_failed', failure: refusal });
+      return { launched: false, reason: refusal.message, failure: refusal };
+    }
     this.warnIfPermissiveSettings(harness, session.directory);
     const permissionMode = this.resolveResumePermissionMode(session);
     // A daemon crash can leave the pre-restart process alive for a moment in its orphaned PTY (ponytail:
@@ -2222,8 +2281,7 @@ export class SessionService {
     let handle: HarnessHandle;
     let isNewConversationAnnounced = false;
     let freshStartNotice: string | undefined;
-    const stillReadable = stillReadableDirectories(this.repo.readDirectoriesOf(session.id));
-    const readDirectoriesToResume = stillReadable.length > 0 ? { readDirectories: stillReadable } : {};
+    const readDirectoriesToResume = this.readDirectoriesToResumeOf(session.id);
     try {
       const conversation = isConversationFresh ? { cliSessionId: newId(), isResumed: false, isNewConversationAnnounced: false } : this.conversationToLaunch(session, harness);
       const freshStart = isConversationFresh ? this.freshStartSeedOf(session) : undefined;
@@ -2232,7 +2290,7 @@ export class SessionService {
         sessionId: session.id,
         cliSessionId: conversation.cliSessionId,
         seededPrompt,
-        directory: session.directory,
+        directory: launchDirectory,
         ...readDirectoriesToResume,
         model: session.model,
         effort: session.effort,
@@ -2472,13 +2530,20 @@ export class SessionService {
     void this.killWithEscalation({ handle: stalledHandle, escalateAfterMs: DEFAULT_CLOSE_ESCALATE_MS, sessionId: session.id });
     this.clearResumeTimer(session.id);
     const harness = this.harnessFor(session.harness);
+    const launchDirectory = this.realDirectoryOf(session.directory);
+    const refusal = this.refusalOfRestart({ session, launchDirectory });
+    if (refusal) {
+      this.logLaunchFailure(`relaunch: session ${session.id} is refused by its harness`, refusal);
+      this.closeAfterFailedLaunch(session.id, { reason: 'launch_failed', failure: refusal });
+      return;
+    }
     const hookToken = newToken();
     const mcpToken = newToken();
     this.repo.setTokens(session.id, hookToken, mcpToken);
     let handle: HarnessHandle;
     try {
       handle = harness.start({
-        sessionId: session.id, directory: session.directory, model: session.model, effort: session.effort,
+        sessionId: session.id, directory: launchDirectory, ...this.readDirectoriesToResumeOf(session.id), model: session.model, effort: session.effort,
         seededPrompt: this.seededPromptBySessionId.get(session.id),
         hookUrl: `${this.deps.baseUrl}/hooks/${hookToken}`, mcpUrl: `${this.deps.baseUrl}/mcp`, mcpToken,
         displayName: `${session.emoji} ${session.name}`, permissionMode: this.resolveResumePermissionMode(session),

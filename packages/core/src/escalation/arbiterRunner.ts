@@ -44,7 +44,7 @@ interface Run {
 }
 
 export interface ArbiterRunnerDeps {
-  sessions: Pick<SessionService, 'create' | 'get' | 'list' | 'close'>;
+  sessions: Pick<SessionService, 'assertHarnessAccepts' | 'create' | 'get' | 'list' | 'close'>;
   bus: Pick<EventBus, 'subscribe'>;
   managers: Pick<ManagerService, 'get'>;
   projects: Pick<ProjectRepository, 'get'>;
@@ -147,6 +147,7 @@ export class ArbiterRunner {
 
     const waitingQuestions = repository.questionsOfBatch(batchId).filter((question) => question.route === 'arbiter' && question.status === 'open');
     const directoryToRead = this.deps.realPathOf(this.directoryOf({ managerId: batch.managerId, managerDirectory: managerSession.directory, ticket: batch.ticket }));
+    sessions.assertHarnessAccepts({ harness: managerSession.harness, directory: directoryToRead });
     const workspace = this.deps.workspaces.create();
     let arbiter: Awaited<ReturnType<typeof sessions.create>>;
     try {

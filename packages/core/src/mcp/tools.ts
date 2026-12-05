@@ -295,6 +295,7 @@ export function registerTools(server: McpServer, deps: RegisterToolsDeps): void 
     // lexical blind spot for some symlink + ".." combinations that the native OS call does not.
     const realDirectory = realpathSync.native(input.directory);
 
+    sessions.assertHarnessAccepts({ harness: caller.harness, directory: realDirectory });
     await sessions.assertHarnessHealthy(caller.harness);
 
     const ownerOfRequestedDirectory = findLineageSessionOwning(realDirectory);

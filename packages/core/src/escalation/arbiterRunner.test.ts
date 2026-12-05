@@ -1,4 +1,4 @@
-import type { ServerEvent } from '@openfleet/shared';
+import { OpenFleetError, type ServerEvent } from '@openfleet/shared';
 import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_MODEL_TABLE } from '../models.js';
 import { ArbiterRunner, type ArbiterRunnerDeps } from './arbiterRunner.js';
@@ -22,6 +22,7 @@ function aRunner({ batchesWithOpenQuestions = [BATCH_ID] }: { batchesWithOpenQue
     closeDuringCreate: false,
     createRejects: false,
     createAttempts: 0,
+    refusal: undefined as OpenFleetError | undefined,
     /** Makes create() wait until the returned function is called: every call, or only the given attempt (1-based). */
     holdCreate: ({ onlyAttempt }: { onlyAttempt?: number } = {}) => {
       const held = new Promise<void>((resolve) => { releaseCreate = resolve; });
@@ -39,8 +40,13 @@ function aRunner({ batchesWithOpenQuestions = [BATCH_ID] }: { batchesWithOpenQue
   sessionsById.set(MANAGER_ID, { id: MANAGER_ID, name: 'Manager', role: 'manager', parentId: '', state: 'running', directory: '/work', harness: 'fake' });
   const escalateBatchToHuman = vi.fn(() => undefined);
   const journalMissingEarlierDecision = vi.fn();
+  const acceptanceRequests: { harness: string; directory: string }[] = [];
   const deps = {
     sessions: {
+      assertHarnessAccepts: (request: { harness: string; directory: string }) => {
+        acceptanceRequests.push(request);
+        if (state.refusal) throw state.refusal;
+      },
       create: async (spec: Record<string, unknown>) => {
         state.createAttempts += 1;
         const isGated = gatedAttempt === undefined || gatedAttempt === state.createAttempts;
@@ -94,10 +100,32 @@ function aRunner({ batchesWithOpenQuestions = [BATCH_ID] }: { batchesWithOpenQue
   const createSpecs: Record<string, unknown>[] = [];
   const createdBySession = deps.sessions.create;
   deps.sessions.create = async (spec: Record<string, unknown>) => { createSpecs.push(spec); return createdBySession(spec); };
-  return { runner, state, created, closeCalls, scheduled, escalateBatchToHuman, journalMissingEarlierDecision, repository: deps.repository, addLiveArbiter, emitClosed, sessionsById, workspaces, realPaths, createSpecs };
+  return { acceptanceRequests, runner, state, created, closeCalls, scheduled, escalateBatchToHuman, journalMissingEarlierDecision, repository: deps.repository, addLiveArbiter, emitClosed, sessionsById, workspaces, realPaths, createSpecs };
 }
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+describe('ArbiterRunner — the repository its harness has to accept', () => {
+  it('asks the harness about the repository of the manager before it creates a workspace, and starts no arbiter when the harness refuses', async () => {
+    const { runner, state, workspaces, createSpecs, acceptanceRequests } = aRunner();
+    state.refusal = new OpenFleetError('invalid_body', 'this directory is not allowed for this harness.');
+
+    await runner.launch(BATCH_ID);
+
+    expect(acceptanceRequests.length).toBeGreaterThan(0);
+    expect(acceptanceRequests.every((request) => request.harness === "fake" && request.directory === "/work")).toBe(true);
+    expect(workspaces.created).toEqual([]);
+    expect(createSpecs).toEqual([]);
+  });
+
+  it('creates the arbiter in its workspace and reads the repository of the manager', async () => {
+    const { runner, createSpecs } = aRunner();
+
+    await runner.launch(BATCH_ID);
+
+    expect(createSpecs[0]).toMatchObject({ directory: '/arbiter-workspaces/w1', readDirectories: ['/work'] });
+  });
+});
 
 describe('ArbiterRunner — a reopening question whose earlier decision is not stored', () => {
   const reopeningQuestion = { questionId: 'n1', route: 'arbiter', status: 'open', declaredClass: 'technical', text: 'which name, again?', reopensBatchId: 'older-batch', reopensQuestionId: 'q1' };

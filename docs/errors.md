@@ -22,7 +22,7 @@ Retry rules: `never` means fix the input; `after_refresh` means reload what move
 
 | Kind | HTTP status | Codes |
 | --- | --- | --- |
-| `invalid_request` | 400 | 33 |
+| `invalid_request` | 400 | 34 |
 | `unauthorized` | 401 | 3 |
 | `not_found` | 404 | 26 |
 | `conflict` | 409 | 59 |
@@ -68,6 +68,7 @@ Retry rules: `never` means fix the input; `after_refresh` means reload what move
 | `question_unclassified` | 400 | `never` |
 | `row_guard_violation` | 400 | `never` |
 | `message_held_for_review` | 400 | `never` |
+| `gemini_repo_not_reserved` | 400 | `never` |
 | `secret_too_short` | 400 | `never` |
 
 ### unauthorized
