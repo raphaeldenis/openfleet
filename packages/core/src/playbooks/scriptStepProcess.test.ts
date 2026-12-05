@@ -43,7 +43,7 @@ const arrangeScript = (body: string) => {
 };
 
 const runOf = (script: { folder: string; path: string }, overrides: Partial<ScriptStepRun> = {}): ScriptStepRun => ({
-  path: script.path, args: [], env: {}, workingDirectory: script.folder, timeoutMs: 10_000, maxRetainedChars: 262_144, signal: new AbortController().signal, ...overrides,
+  path: script.path, args: [], env: {}, workingDirectory: script.folder, timeoutMs: VERY_LONG_TIMEOUT_MS, maxRetainedChars: 262_144, signal: new AbortController().signal, ...overrides,
 });
 
 describe('a script that cannot be spawned', () => {

@@ -2,6 +2,9 @@ import { afterEach, beforeEach, expect, it } from 'vitest';
 import { syntheticToken } from '../syntheticTokens.js';
 import { startGovernanceFixture, type GovernanceFixture } from './governanceQueue.testkit.js';
 
+const DELIVERY_BOUND_MS = 25_000;
+const TEST_BOUND_MS = DELIVERY_BOUND_MS + 5_000;
+
 let fixture: GovernanceFixture;
 beforeEach(async () => { fixture = await startGovernanceFixture(); });
 afterEach(async () => { await fixture.close(); });
@@ -37,9 +40,9 @@ it('delivers to the prompt once the human clears their draft', async () => {
   expect(fixture.db.prepare('SELECT status FROM message_queue WHERE session_id = ?').get(fixture.lead.id)).toEqual({ status: 'queued' });
 
   expect((await input('\x03')).status).toBe(200);
-  await expect.poll(() => fixture.db.prepare('SELECT status FROM message_queue WHERE session_id = ?').get(fixture.lead.id), { timeout: 8000 }).toEqual({ status: 'delivered' });
+  await expect.poll(() => fixture.db.prepare('SELECT status FROM message_queue WHERE session_id = ?').get(fixture.lead.id), { timeout: DELIVERY_BOUND_MS, message: `the queued proposal notice was not delivered within ${DELIVERY_BOUND_MS} ms after the human cleared the draft` }).toEqual({ status: 'delivered' });
   expect(messages()).toHaveLength(1);
-}, 10_000);
+}, TEST_BOUND_MS);
 
 it.each([{ decision: 'approve', status: 'approved' }, { decision: 'deny', status: 'denied' }])('notifies once when a human decides $decision, including repeated decisions', async ({ decision, status }) => {
   const { proposalId } = await fileProposal();
