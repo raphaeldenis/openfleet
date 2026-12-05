@@ -8,4 +8,7 @@ const LIVE_TEST_FILES = '**/*.live.test.ts';
 const isLiveRun = process.env.OPENFLEET_LIVE === '1';
 const excludedFiles = isLiveRun ? configDefaults.exclude : [...configDefaults.exclude, LIVE_TEST_FILES];
 
-export default defineConfig({ test: { include: ['src/**/*.test.ts'], exclude: excludedFiles, passWithNoTests: true, testTimeout: INTEGRATION_TIMEOUT_MILLISECONDS, hookTimeout: INTEGRATION_TIMEOUT_MILLISECONDS } });
+// Every test file runs with a temporary HOME and CLAUDE_CONFIG_DIR: no test reads or writes the home of the machine.
+const HOME_ISOLATION_SETUP = './src/testSetup/isolateHome.testkit.ts';
+
+export default defineConfig({ test: { include: ['src/**/*.test.ts'], exclude: excludedFiles, setupFiles: [HOME_ISOLATION_SETUP], passWithNoTests: true, testTimeout: INTEGRATION_TIMEOUT_MILLISECONDS, hookTimeout: INTEGRATION_TIMEOUT_MILLISECONDS } });
