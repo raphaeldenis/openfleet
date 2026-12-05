@@ -39,7 +39,9 @@ let gitCallLog: string;
 const git = (cwd: string, ...args: string[]): string =>
   execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', ...args], { cwd, env: childEnvironmentForGit(process.env), encoding: 'utf8' });
 
-const call = (method: string, path: string) => fetch(`${server.url}${path}`, { method, headers: { authorization: `Bearer ${ADMIN_TOKEN}` } });
+/** A fresh connection per request: the synchronous git calls of the tests stall the event loop longer than the idle timeout of the server, which then closes a connection the client would reuse. */
+const ONE_CONNECTION_PER_REQUEST = { connection: 'close' };
+const call = (method: string, path: string) => fetch(`${server.url}${path}`, { method, headers: { ...ONE_CONNECTION_PER_REQUEST, authorization: `Bearer ${ADMIN_TOKEN}` } });
 const cleanup = async (projectId: string, query = ''): Promise<StaleWorktreeCleanup> =>
   (await (await call('POST', `/api/projects/${projectId}/worktrees/stale-cleanup${query}`)).json()) as StaleWorktreeCleanup;
 const itemOf = (result: StaleWorktreeCleanup, worktree: string): StaleWorktreeItem | undefined => result.items.find((item) => item.path === worktree);
@@ -94,7 +96,7 @@ beforeEach(async () => {
     modelTable: { ...DEFAULT_MODEL_TABLE }, modelConfigPath: '/tmp/of-unused/config.json', notes, noteRepo, docs, projects, projectService, worktrees,
   });
   const projectId = ((await (await fetch(`${server.url}/api/projects`, {
-    method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${ADMIN_TOKEN}` }, body: JSON.stringify({ name: 'Fleet' }),
+    method: 'POST', headers: { ...ONE_CONNECTION_PER_REQUEST, 'content-type': 'application/json', authorization: `Bearer ${ADMIN_TOKEN}` }, body: JSON.stringify({ name: 'Fleet' }),
   })).json()) as { id: string }).id;
   const repoPath = aRepositoryWithARemote();
   await sessions.create({ directory: repoPath, name: 'Main session', harness: 'fake', emoji: '🤖', projectId });
@@ -104,6 +106,20 @@ afterEach(async () => {
   await sessions.closeAll();
   await server.close();
   tempDirs.removeAll();
+});
+
+describe('a request sent after the test process stalled longer than the idle timeout of the server', () => {
+  const STALL_LONGER_THAN_THE_IDLE_TIMEOUT_MS = 6_000;
+  const stallTheEventLoop = (milliseconds: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, milliseconds);
+
+  it('is answered, as after the synchronous git calls of a loaded machine', async () => {
+    expect((await call('GET', '/api/projects')).status).toBe(200);
+    stallTheEventLoop(STALL_LONGER_THAN_THE_IDLE_TIMEOUT_MS);
+
+    const afterTheStall = await call('GET', '/api/projects');
+
+    expect(afterTheStall.status).toBe(200);
+  }, 30_000);
 });
 
 describe('POST /api/projects/:id/worktrees/stale-cleanup', () => {
@@ -233,7 +249,7 @@ describe('POST /api/projects/:id/worktrees/stale-cleanup', () => {
   it('needs the admin token', async () => {
     const pushed = await aPushedWorktree('task/pushed');
 
-    const res = await fetch(`${server.url}/api/projects/${project.projectId}/worktrees/stale-cleanup?apply=true`, { method: 'POST' });
+    const res = await fetch(`${server.url}/api/projects/${project.projectId}/worktrees/stale-cleanup?apply=true`, { method: 'POST', headers: ONE_CONNECTION_PER_REQUEST });
 
     expect(res.status).toBe(401);
     expect(existsSync(pushed)).toBe(true);
