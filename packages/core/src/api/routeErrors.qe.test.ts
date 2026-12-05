@@ -78,11 +78,14 @@ function send(method: string, path: string, headers: Record<string, string>, bod
   });
 }
 
+/** An answer to a missing body takes milliseconds when the daemon does not wait for it; the bound only ends a daemon that waits for ever, and stays far above a loaded machine's stalls. */
+const NO_ANSWER_BOUND_MS = 15_000;
+
 /** Announces a body and never sends it: an answer that arrives proves the daemon did not wait for the body. */
 function sendHeadersOnly(method: string, path: string, headers: Record<string, string>, announcedBytes: number): Promise<Answer> {
   const { port } = new URL(server.url);
   return new Promise((resolve, reject) => {
-    const giveUp = setTimeout(() => { req.destroy(); reject(new Error('no answer while the body is still missing')); }, 2000);
+    const giveUp = setTimeout(() => { req.destroy(); reject(new Error(`no answer within ${NO_ANSWER_BOUND_MS} ms while the body is still missing: the daemon waits for the body it announced, or the machine is stalled`)); }, NO_ANSWER_BOUND_MS);
     const req = request({ host: '127.0.0.1', port, path, method, agent: false, headers: { ...headers, 'content-length': String(announcedBytes) } }, (res) => {
       const chunks: Buffer[] = [];
       res.on('data', (chunk: Buffer) => chunks.push(chunk));

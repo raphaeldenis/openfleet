@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { E2E_FLAG_ENV, E2E_FLAG_ON, type CommandPolicyView, type DeniedCommandPage } from '@openfleet/shared';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { loadConfig, type Config } from './config.js';
-import { startDaemon, type Daemon } from './daemon.js';
+import { startDaemon, type Daemon, type DaemonOptions } from './daemon.js';
 import type { FakeHarness } from './harness/fakeHarness.js';
 import { createTempDirTracker } from './tempDirTracker.js';
 
@@ -12,11 +12,11 @@ let daemon: Daemon | undefined;
 let config: Config;
 let adminToken: string;
 
-async function bootDaemon({ home = tempDirs.make('of-policy-config-'), configJson }: { home?: string; configJson?: object } = {}): Promise<Daemon> {
+async function bootDaemon({ home = tempDirs.make('of-policy-config-'), configJson, silentBlocks }: { home?: string; configJson?: object; silentBlocks?: DaemonOptions['silentBlocks'] } = {}): Promise<Daemon> {
   if (configJson) writeFileSync(join(home, 'config.json'), JSON.stringify(configJson));
   config = loadConfig({ OPENFLEET_HOME: home, OPENFLEET_PORT: '0', [E2E_FLAG_ENV]: E2E_FLAG_ON });
   adminToken = config.adminToken;
-  daemon = await startDaemon(config);
+  daemon = await startDaemon(config, { silentBlocks });
   return daemon;
 }
 afterEach(async () => { vi.restoreAllMocks(); await daemon?.close(); daemon = undefined; tempDirs.removeAll(); });
@@ -464,19 +464,26 @@ describe('the net under a child that waits on a prompt for good', () => {
     expect(silentBlockOf(socket.frames, child.id)).toBeUndefined();
   });
 
-  it('raises it within 35 seconds with the default configuration (30 seconds)', async () => {
-    await bootDaemon();
+  it('arms a 30 second wait with the default configuration and raises it when that wait ends', async () => {
+    const armedWaits: { callback: () => void; delayMs: number }[] = [];
+    const holdWait = (callback: () => void, delayMs: number) => {
+      const wait = { callback, delayMs };
+      armedWaits.push(wait);
+      return () => { armedWaits.splice(armedWaits.indexOf(wait), 1); };
+    };
+    await bootDaemon({ silentBlocks: { schedule: holdWait } });
     const parent = await createSession();
     const child = await createChildOf(parent.id);
     const socket = await openWsFrames();
-    const startedAt = performance.now();
 
     await waitsOnPromptNobodySees(child.id);
 
-    await vi.waitFor(() => expect(silentBlockOf(socket.frames, child.id)).toBeDefined(), { timeout: 35_000, interval: 250 });
+    const DEFAULT_UNATTENDED_WAIT_MS = 30_000;
+    const unattendedWaits = armedWaits.filter(({ delayMs }) => delayMs === DEFAULT_UNATTENDED_WAIT_MS);
+    expect(unattendedWaits, `armed waits: ${armedWaits.map(({ delayMs }) => delayMs).join(', ')} ms`).toHaveLength(1);
+    expect(silentBlockOf(socket.frames, child.id)).toBeUndefined();
+    unattendedWaits[0]!.callback();
+    await vi.waitFor(() => expect(silentBlockOf(socket.frames, child.id)).toBeDefined());
     socket.close();
-    const elapsedSeconds = (performance.now() - startedAt) / 1000;
-    expect(elapsedSeconds).toBeGreaterThanOrEqual(29);
-    expect(elapsedSeconds).toBeLessThanOrEqual(35);
-  }, 40_000);
+  });
 });
