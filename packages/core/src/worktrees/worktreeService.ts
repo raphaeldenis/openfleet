@@ -5,12 +5,15 @@ import { listRepoWorktrees, mainWorktreeOf, notRemovableReasonOf, pushStateOf, r
 import { ProjectNotFoundError } from '../projects/projectErrors.js';
 import type { ProjectRepository } from '../projects/projectRepository.js';
 import type { SessionService } from '../sessions/sessionService.js';
+import type { WorktreeGcStateRepository } from './worktreeGcStateRepository.js';
 
 export interface WorktreeServiceDeps {
   projects: Pick<ProjectRepository, 'get'>;
   sessions: Pick<SessionService, 'list' | 'directoryRealpathOf'>;
   worktreesRoot: string;
   env?: NodeJS.ProcessEnv;
+  /** Where the last pull request state and decision of each worktree are read from; the entries carry null without it. */
+  gcState?: Pick<WorktreeGcStateRepository, 'get'>;
 }
 
 const realPathOrSelf = (path: string): string => {
@@ -78,7 +81,7 @@ export class WorktreeService {
     return { applied: options.apply, items, removed };
   }
 
-  private listWorktreesOf(repoPath: string): Promise<RepoWorktree[]> {
+  listWorktreesOf(repoPath: string): Promise<RepoWorktree[]> {
     return listRepoWorktrees({ repoPath, worktreesRoot: this.deps.worktreesRoot, env: this.deps.env });
   }
 
@@ -107,7 +110,7 @@ export class WorktreeService {
     return { ...identity, reason, eligible: true, outcome: 'removed' };
   }
 
-  private async repositoriesOf(projectId: string): Promise<string[]> {
+  async repositoriesOf(projectId: string): Promise<string[]> {
     if (!this.deps.projects.get(projectId)) throw new ProjectNotFoundError(projectId);
     const directories = this.deps.sessions.list().filter((session) => session.projectId === projectId).map((session) => session.directory);
     const mainWorktrees = await Promise.all([...new Set(directories)].map((directory) => mainWorktreeOf(directory, this.deps.env)));
@@ -123,15 +126,17 @@ export class WorktreeService {
     const liveSessionId = this.liveSessionIn(worktree.path);
     const isInUse = liveSessionId !== undefined;
     const notRemovableReason = notRemovableReasonOf({ ...worktree, isInUse });
+    const recorded = this.deps.gcState?.get(worktree.path);
     return {
       repoPath: worktree.repoPath, path: worktree.path, branch: worktree.branch, head: worktree.head, isMain: worktree.isMain, isDetached: worktree.isDetached,
       isLocked: worktree.isLocked, isPrunable: worktree.isPrunable, isDirty: worktree.isDirty, isInUse, ...(isInUse && { inUseBySessionId: liveSessionId }),
       isUnderWorktreesRoot: worktree.isUnderWorktreesRoot, removable: notRemovableReason === undefined, ...(notRemovableReason && { notRemovableReason }),
+      prState: recorded?.pullRequest?.state ?? null, decision: recorded?.decision ?? null, reason: recorded?.reason ?? null,
     };
   }
 
   /** The id of a session that is not closed and works in the worktree or below it. */
-  private liveSessionIn(worktreePath: string): string | undefined {
+  liveSessionIn(worktreePath: string): string | undefined {
     const worktree = realPathOrSelf(worktreePath);
     const sessions = this.deps.sessions.list().filter((session) => session.state !== 'closed');
     return sessions.find((session) => this.directoriesOf(session.id, session.directory).some((directory) => isSameOrInside(directory, worktree)))?.id;

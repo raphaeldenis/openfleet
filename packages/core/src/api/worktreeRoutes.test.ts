@@ -23,6 +23,7 @@ import { ProjectRepository } from '../projects/projectRepository.js';
 import { ProjectService } from '../projects/projectService.js';
 import { SessionService } from '../sessions/sessionService.js';
 import { createTempDirTracker } from '../tempDirTracker.js';
+import { WorktreeGcStateRepository } from '../worktrees/worktreeGcStateRepository.js';
 import { WorktreeService } from '../worktrees/worktreeService.js';
 import { childEnvironmentForGit } from '../process/childEnvironment.js';
 import { startServer } from './server.js';
@@ -34,6 +35,7 @@ const tempDirs = createTempDirTracker();
 let server: Awaited<ReturnType<typeof startServer>>;
 let sessions: SessionService;
 let worktreesRoot: string;
+let gcState: WorktreeGcStateRepository;
 
 const call = (method: string, path: string, body?: unknown) =>
   fetch(`${server.url}${path}`, { method, headers: { 'content-type': 'application/json', authorization: `Bearer ${ADMIN_TOKEN}` }, body: body === undefined ? undefined : JSON.stringify(body) });
@@ -64,7 +66,8 @@ beforeEach(async () => {
   const notes = new NoteService({ repo: noteRepo, db, expandMentions, clock: () => CLOCK, newId });
   const docs = new DocsFolderService({ notes, noteRepo, projects, fs: nodeDocsFolderFs, clock: () => CLOCK });
   const projectService = new ProjectService({ projects, docs, noteRepo, clock: () => CLOCK, newId });
-  const worktrees = new WorktreeService({ projects, sessions, worktreesRoot });
+  gcState = new WorktreeGcStateRepository(db);
+  const worktrees = new WorktreeService({ projects, sessions, worktreesRoot, gcState });
   server = await startServer({
     host: '127.0.0.1', port: 0, adminToken: ADMIN_TOKEN, sessions, approvals: new ApprovalService({ db, bus }), managers, pulseScheduler, bus,
     modelTable: { ...DEFAULT_MODEL_TABLE }, modelConfigPath: '/tmp/of-unused/config.json', notes, noteRepo, docs, projects, projectService, worktrees,
@@ -110,6 +113,24 @@ describe('GET /api/projects/:id/worktrees', () => {
     expect(list.items[0]).toMatchObject({ repoPath, branch: 'main', isMain: true, removable: false, notRemovableReason: 'main' });
     expect(list.items[1]).toMatchObject({ repoPath, branch: 'task/one', isMain: false, isDirty: false, isUnderWorktreesRoot: true, isInUse: false, removable: true });
     expect(list.items[1]).not.toHaveProperty('notRemovableReason');
+  });
+
+  it('adds the last known pull request state, the decision and its reason to each linked worktree, null before the first pass', async () => {
+    const projectId = await createProject();
+    const repoPath = aRepository();
+    const decided = await aWorktreeOf(repoPath, 'task/decided');
+    const undecided = await aWorktreeOf(repoPath, 'task/undecided');
+    await sessionIn(repoPath, projectId);
+    gcState.save({
+      worktreePath: decided, repoPath, branch: 'task/decided', decision: 'removable', reason: 'merged', decidedAt: CLOCK,
+      pullRequest: { number: 7, url: 'https://github.com/acme/widgets/pull/7', state: 'MERGED', headSha: 'a'.repeat(40), seenAt: CLOCK },
+    });
+
+    const entries = await listedOf(projectId);
+
+    expect(entries.find((entry) => entry.path === decided)).toMatchObject({ prState: 'MERGED', decision: 'removable', reason: 'merged' });
+    expect(entries.find((entry) => entry.path === undecided)).toMatchObject({ prState: null, decision: null, reason: null });
+    expect(entries.find((entry) => entry.path === repoPath)).toMatchObject({ prState: null, decision: null, reason: null });
   });
 
   it('lists nothing from the repositories of another project', async () => {

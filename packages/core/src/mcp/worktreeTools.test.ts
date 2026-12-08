@@ -29,6 +29,7 @@ import { SessionService } from '../sessions/sessionService.js';
 import { DataStoreRepository } from '../stores/dataStoreRepository.js';
 import { DataStoreService } from '../stores/dataStoreService.js';
 import { createTempDirTracker } from '../tempDirTracker.js';
+import { WorktreeGcStateRepository } from '../worktrees/worktreeGcStateRepository.js';
 import { WorkingStateService } from '../workingState/workingStateService.js';
 import { createMcpHandler } from './mcpServer.js';
 import { knowledgeSearchFor } from './knowledgeTools.testkit.js';
@@ -44,6 +45,7 @@ let worktreesRoot: string;
 let repoPath: string;
 let projectId: string;
 let leadToken: string;
+let gcState: WorktreeGcStateRepository;
 const disk = { freeGiB: 100 };
 
 const git = (cwd: string, ...args: string[]): string =>
@@ -89,6 +91,7 @@ beforeEach(async () => {
   const storeRepo = new DataStoreRepository(db);
   const stores = new DataStoreService({ repo: storeRepo, db, clock: () => new Date().toISOString(), newId });
   projects = new ProjectRepository(db);
+  gcState = new WorktreeGcStateRepository(db);
   const noteRepo = new NoteRepository(db);
   const notes = new NoteService({ repo: noteRepo, db, expandMentions, clock: () => new Date().toISOString(), newId });
   const docs = new DocsFolderService({ notes, noteRepo, projects, fs: nodeDocsFolderFs, clock: () => new Date().toISOString() });
@@ -96,7 +99,7 @@ beforeEach(async () => {
   server = await startServer({
     host: '127.0.0.1', port: 0, adminToken: 'admin', sessions, approvals, managers, pulseScheduler, bus, modelTable, modelConfigPath: '/tmp/of-unused/config.json',
     mcp: createMcpHandler({ knowledgeSearch: knowledgeSearchFor(db), governanceQueue: governanceQueueFor(db),
-      sessions, approvals, managers, pulseScheduler, modelTable, stores, storeRepo, notes, noteRepo, docs, projects, worktreesRoot,
+      sessions, approvals, managers, pulseScheduler, modelTable, stores, storeRepo, notes, noteRepo, docs, projects, worktreesRoot, worktreeGcState: gcState,
       workingStates: new WorkingStateService({ db, clock: () => new Date().toISOString(), stateRoot: tempDirs.make('of-mcp-state-'), maxBytes: 6144 }),
     }),
   });
@@ -300,6 +303,21 @@ describe('list_worktrees', () => {
     const list = jsonOf<WorktreeList>(result);
     expect(list.items.map((entry) => entry.path)).toEqual([repoPath, linked]);
     expect(list.items[1]).toMatchObject({ branch: 'task/listed', removable: true });
+  });
+
+  it('adds the pull request state, the decision and its reason to each worktree, null before the first pass', async () => {
+    const decided = await aWorktree('task/decided');
+    const undecided = await aWorktree('task/undecided');
+    gcState.save({
+      worktreePath: decided, repoPath, branch: 'task/decided', decision: 'to_triage', reason: 'closed-unmerged', decidedAt: 'now',
+      pullRequest: { number: 7, url: 'https://github.com/acme/widgets/pull/7', state: 'CLOSED', headSha: 'a'.repeat(40), seenAt: 'now' },
+    });
+    const client = await connect(leadToken);
+
+    const list = jsonOf<WorktreeList>(await client.callTool({ name: 'list_worktrees', arguments: {} }));
+
+    expect(list.items.find((entry) => entry.path === decided)).toMatchObject({ prState: 'CLOSED', decision: 'to_triage', reason: 'closed-unmerged' });
+    expect(list.items.find((entry) => entry.path === undecided)).toMatchObject({ prState: null, decision: null, reason: null });
   });
 
   it('filters with query on repository, branch or path', async () => {

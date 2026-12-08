@@ -1,4 +1,5 @@
 import type { WorktreeDecision, WorktreeDecisionReason, WorktreePullRequestState } from '@openfleet/shared';
+import type { UpstreamState } from '../git/worktreeInventory.js';
 
 export interface KnownPullRequest {
   number: number;
@@ -9,8 +10,6 @@ export interface KnownPullRequest {
 
 /** What the daemon knows of the pull request of a branch: gh answered with it, gh answered without it, or gh is silent and none was ever seen. */
 export type PullRequestKnowledge = { kind: 'known'; pullRequest: KnownPullRequest } | { kind: 'none' } | { kind: 'unknown' };
-
-export type UpstreamState = 'fully_pushed' | 'unpushed_commits' | 'no_upstream' | 'upstream_gone';
 
 export interface WorktreeFacts {
   isMain: boolean;

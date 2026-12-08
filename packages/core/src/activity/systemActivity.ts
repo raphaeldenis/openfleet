@@ -49,6 +49,11 @@ export class SystemActivity {
     this.recorder.record({ actorKind: 'system', actorLabel: 'disk-guard', source: 'daemon', action: 'disk.low', outcome: 'denied', detail: 'disk_space_low' });
   }
 
+  /** A worktree pass changed a count or removed a worktree: the journal line (counts and a repository name only). */
+  worktreeGc(line: string): void {
+    this.recorder.record({ actorKind: 'system', actorLabel: 'worktree-gc', source: 'daemon', action: 'worktree.gc', outcome: 'ok', detail: line });
+  }
+
   sessionResumed(session: Pick<Session, 'id' | 'name'>, managerId: string): void {
     this.recorder.record({
       actorKind: 'system', actorLabel: 'daemon', source: 'daemon', action: 'session.resume', sessionId: session.id, managerId,
