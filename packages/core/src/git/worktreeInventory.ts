@@ -220,6 +220,8 @@ export interface RemoveWorktreeInput extends InventoryInput {
   findLiveSessionIn?: (worktree: RepoWorktree) => string | undefined;
   /** Runs once every check passed, right before git is asked to remove: lets a test change the worktree in that window. */
   afterChecks?: () => void;
+  /** Read synchronously, after every check and the ignored files count, immediately before git is spawned; false refuses the removal. */
+  isStillAllowed?: () => boolean;
 }
 
 /**
@@ -238,6 +240,8 @@ export async function removeWorktree(input: RemoveWorktreeInput): Promise<Remove
 
   input.afterChecks?.();
   const ignoredFileCount = await countIgnoredFiles(worktree.path, input.env);
+  const isRefusedAtTheLastMoment = input.isStillAllowed?.() === false;
+  if (isRefusedAtTheLastMoment) throw refusalFor('removal_refused', undefined);
   try {
     await run(['worktree', 'remove', '--', worktree.path], { cwd: worktree.repoPath, env: gitEnvironment(input.env), timeoutMs: STATUS_TIMEOUT_MS });
   } catch (error) {

@@ -1,7 +1,7 @@
 import { realpathSync } from 'node:fs';
 import { sep } from 'node:path';
 import { OpenFleetError, type RemovedWorktree, type StaleWorktreeCleanup, type StaleWorktreeItem, type StaleWorktreeReason, type WorktreeEntry, type WorktreeList } from '@openfleet/shared';
-import { listRepoWorktrees, mainWorktreeOf, notRemovableReasonOf, pushStateOf, removeWorktree, type RepoWorktree } from '../git/worktreeInventory.js';
+import { listRepoWorktrees, mainWorktreeOf, notRemovableReasonOf, pushStateOf, removeWorktree, type RemoveWorktreeInput, type RepoWorktree } from '../git/worktreeInventory.js';
 import { ProjectNotFoundError } from '../projects/projectErrors.js';
 import type { ProjectRepository } from '../projects/projectRepository.js';
 import type { SessionService } from '../sessions/sessionService.js';
@@ -57,10 +57,10 @@ export class WorktreeService {
     throw new OpenFleetError('not_found', 'the worktree does not exist.');
   }
 
-  removeFromRepository(repoPath: string, worktreePath: string): Promise<RemovedWorktree> {
+  removeFromRepository(repoPath: string, worktreePath: string, guards: Pick<RemoveWorktreeInput, 'afterChecks' | 'isStillAllowed'> = {}): Promise<RemovedWorktree> {
     return removeWorktree({
       repoPath, worktreePath, worktreesRoot: this.deps.worktreesRoot, env: this.deps.env,
-      findLiveSessionIn: (worktree) => this.liveSessionIn(worktree.path),
+      findLiveSessionIn: (worktree) => this.liveSessionIn(worktree.path), ...guards,
     });
   }
 

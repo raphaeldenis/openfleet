@@ -20,7 +20,7 @@ describe('the gh repository pull requests port', () => {
     ]);
     expect(fakeGh.invocations()).toHaveLength(1);
     expect(fakeGh.invocations()[0]).toEqual([
-      'pr', 'list', '--repo', repo, '--state', 'all', '--json', 'number,url,state,headRefName,headRefOid,mergedAt,createdAt', '--limit', String(MAX_LISTED_PULL_REQUESTS),
+      'pr', 'list', '--repo', repo, '--state', 'all', '--json', 'number,url,state,headRefName,headRefOid,mergedAt,createdAt,isCrossRepository,headRepositoryOwner', '--limit', String(MAX_LISTED_PULL_REQUESTS),
     ]);
   });
 
@@ -30,6 +30,23 @@ describe('the gh repository pull requests port', () => {
     const [pullRequest] = await port.listRepoPullRequests(repo);
 
     expect(pullRequest).toMatchObject({ number: 5, url: 'https://github.com/acme/widgets/pull/5', headSha: 'b'.repeat(40), createdAt: '2026-11-01T00:00:00Z' });
+  });
+
+  it('says a pull request comes from the repository only when gh proves it: not cross-repository and the head owner is the repository owner', async () => {
+    const { port } = portAnswering({ stdout: JSON.stringify([
+      listedPullRequest({ number: 1 }),
+      listedPullRequest({ number: 2, isCrossRepository: true, headOwner: 'mallory' }),
+      listedPullRequest({ number: 3, isCrossRepository: null }),
+      listedPullRequest({ number: 4, headOwner: 'mallory' }),
+      listedPullRequest({ number: 5, headOwner: null }),
+    ]) });
+
+    const pullRequests = await port.listRepoPullRequests(repo);
+
+    expect(pullRequests.map(({ number, isFromRepository }) => ({ number, isFromRepository }))).toEqual([
+      { number: 1, isFromRepository: true }, { number: 2, isFromRepository: false }, { number: 3, isFromRepository: false },
+      { number: 4, isFromRepository: false }, { number: 5, isFromRepository: true },
+    ]);
   });
 
   it('answers an empty list when the repository has no pull request', async () => {

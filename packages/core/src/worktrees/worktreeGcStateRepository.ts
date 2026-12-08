@@ -1,5 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite';
-import type { WorktreeDecision, WorktreeDecisionReason, WorktreePullRequestState } from '@openfleet/shared';
+import { WorktreeDecisionReasonSchema, WorktreeDecisionSchema, WorktreePullRequestStateSchema, type WorktreeDecision, type WorktreeDecisionReason, type WorktreePullRequestState } from '@openfleet/shared';
 
 export interface RecordedPullRequest {
   number: number;
@@ -27,14 +27,26 @@ interface Row {
   decision: WorktreeDecision; reason: WorktreeDecisionReason; decided_at: string;
 }
 
-const hasPullRequest = (row: Row): row is Row & { pr_number: number; pr_url: string; pr_state: WorktreePullRequestState; head_ref_oid: string; pr_seen_at: string } =>
-  row.pr_number !== null && row.pr_url !== null && row.pr_state !== null && row.head_ref_oid !== null && row.pr_seen_at !== null;
+/** The pull request of a row, or none when a column is missing or holds a state this version does not know. */
+function pullRequestOf(row: Row): RecordedPullRequest | undefined {
+  const state = WorktreePullRequestStateSchema.safeParse(row.pr_state);
+  const { pr_number: number, pr_url: url, head_ref_oid: headSha, pr_seen_at: seenAt } = row;
+  if (number === null || url === null || headSha === null || seenAt === null || !state.success) return undefined;
+  return { number, url, state: state.data, headSha, seenAt };
+}
 
-const toRecord = (row: Row): WorktreeGcRecord => ({
-  worktreePath: row.worktree_path, repoPath: row.repo_path, branch: row.branch,
-  ...(hasPullRequest(row) && { pullRequest: { number: row.pr_number, url: row.pr_url, state: row.pr_state, headSha: row.head_ref_oid, seenAt: row.pr_seen_at } }),
-  decision: row.decision, reason: row.reason, decidedAt: row.decided_at,
-});
+/** A decision or a reason outside the closed lists is not trusted: the worktree reads as kept, never as removable. */
+function decisionOf(row: Row): Pick<WorktreeGcRecord, 'decision' | 'reason'> {
+  const decision = WorktreeDecisionSchema.safeParse(row.decision);
+  const reason = WorktreeDecisionReasonSchema.safeParse(row.reason);
+  if (!decision.success || !reason.success) return { decision: 'kept', reason: 'unknown' };
+  return { decision: decision.data, reason: reason.data };
+}
+
+const toRecord = (row: Row): WorktreeGcRecord => {
+  const pullRequest = pullRequestOf(row);
+  return { worktreePath: row.worktree_path, repoPath: row.repo_path, branch: row.branch, ...(pullRequest && { pullRequest }), ...decisionOf(row), decidedAt: row.decided_at };
+};
 
 /** Keeps, per linked worktree, the last known state of its pull request and the last removal decision: the single source the inventory reads and a later pass resumes from. */
 export class WorktreeGcStateRepository {

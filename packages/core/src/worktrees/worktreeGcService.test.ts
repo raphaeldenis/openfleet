@@ -1,7 +1,8 @@
 import { execFileSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { recentLogLines } from '../logger.js';
 import { openDatabase } from '../db/database.js';
 import { createFakeGh, listedPullRequest, type FakeGh } from '../github/fakeGh.testkit.js';
 import { createGhRepositoryPullRequestsPort } from '../github/ghPullRequestPort.js';
@@ -32,6 +33,8 @@ let processCwds: string[];
 let announced: WorktreeGcPassSummary[];
 let gitEnv: NodeJS.ProcessEnv;
 let beforeRemoval: (worktreePath: string) => void;
+let afterRemovalChecks: (worktreePath: string) => void;
+let githubRepositoryOf: (repoPath: string) => Promise<string | undefined>;
 let service: WorktreeGcService;
 let worktrees: WorktreeService;
 
@@ -56,10 +59,10 @@ const buildService = (): WorktreeGcService => {
   return new WorktreeGcService({
     projects, worktrees, state, worktreesRoot, env: gitEnv, clock: () => '2026-12-08T10:00:00.000Z',
     gh: createGhRepositoryPullRequestsPort({ ghExecutable: gh.executable }),
-    githubRepositoryOf: async () => GITHUB_REPOSITORY,
+    githubRepositoryOf: (path) => githubRepositoryOf(path),
     processCwds: async () => processCwds,
     announce: (summary) => announced.push(summary),
-    beforeRemoval: (worktreePath) => beforeRemoval(worktreePath),
+    beforeRemoval: (worktreePath) => beforeRemoval(worktreePath), afterRemovalChecks: (worktreePath) => afterRemovalChecks(worktreePath),
   });
 };
 
@@ -103,6 +106,8 @@ beforeEach(() => {
   processCwds = [];
   announced = [];
   beforeRemoval = () => {};
+  afterRemovalChecks = () => {};
+  githubRepositoryOf = async () => GITHUB_REPOSITORY;
   gitEnv = installRecordingGit();
   service = buildService();
 });
@@ -480,6 +485,193 @@ describe('one pass at a time', () => {
     await service.runPassForProject(PROJECT_ID);
 
     expect(gh.invocations()).toHaveLength(1);
+  });
+});
+
+describe('the removal path, right before git is asked', () => {
+  beforeEach(() => turnAutoRemovalOn());
+
+  it('does not spawn git remove when the setting is turned off after the last check, in the window before the spawn', async () => {
+    const worktree = await aWorktree('feat-merged');
+    ghListsPullRequests(mergedFor(worktree));
+    afterRemovalChecks = () => projects.update(PROJECT_ID, { worktreeAutoRemoval: false });
+
+    await service.runPassForProject(PROJECT_ID);
+
+    expect(existsSync(worktree.path)).toBe(true);
+    expect(gitLines()).not.toContain('remove');
+  });
+
+  it('records the recomputed decision, not the stale removable, when the worktree became locked during the pass', async () => {
+    const worktree = await aWorktree('feat-merged');
+    ghListsPullRequests(mergedFor(worktree));
+    beforeRemoval = (path) => git(repoPath, 'worktree', 'lock', path);
+
+    await service.runPassForProject(PROJECT_ID);
+
+    expect(await decisionOf(worktree)).toEqual({ decision: 'kept', reason: 'locked' });
+    expect(announced.at(-1)).toMatchObject({ removable: 0, kept: 1, removed: 0 });
+  });
+
+  it('leaves the registrations of worktrees outside the root alone: no global prune, a stale external registration survives a removal', async () => {
+    const worktree = await aWorktree('feat-merged');
+    ghListsPullRequests(mergedFor(worktree));
+    const externalPath = join(realpathSync(tempDirs.make('of-gc-external-')), 'external');
+    git(repoPath, 'worktree', 'add', '-b', 'external-branch', externalPath);
+    rmSync(externalPath, { recursive: true });
+
+    await service.runPassForProject(PROJECT_ID);
+
+    expect(existsSync(worktree.path)).toBe(false);
+    expect(git(repoPath, 'worktree', 'list', '--porcelain')).toContain(externalPath);
+    expect(gitLines()).not.toContain('prune');
+  });
+});
+
+describe('which pull request a worktree is judged against', () => {
+  it('ignores a merged pull request from a fork with the same branch name even when it holds the same sha as the local branch', async () => {
+    const worktree = await aWorktree('topic');
+    ghListsPullRequests(
+      { ...mergedFor(worktree, 5), state: 'OPEN', createdAt: '2026-12-01T10:00:00Z' },
+      listedPullRequest({ number: 9, headRefName: 'topic', headRefOid: worktree.head, state: 'MERGED', createdAt: '2026-12-05T10:00:00Z', isCrossRepository: true, headOwner: 'mallory' }),
+    );
+
+    await service.runPassForProject(PROJECT_ID);
+
+    expect(await decisionOf(worktree)).toEqual({ decision: 'kept', reason: 'pr-open' });
+  });
+
+  it('sends to triage as no-pr a branch whose only merged pull request comes from a fork at the same sha', async () => {
+    turnAutoRemovalOn();
+    const worktree = await aWorktree('topic');
+    ghListsPullRequests(listedPullRequest({ number: 9, headRefName: 'topic', headRefOid: worktree.head, isCrossRepository: true, headOwner: 'mallory' }));
+
+    await service.runPassForProject(PROJECT_ID);
+
+    expect(await decisionOf(worktree)).toEqual({ decision: 'to_triage', reason: 'no-pr' });
+    expect(existsSync(worktree.path)).toBe(true);
+  });
+
+  it('refuses conservatively a pull request whose source repository gh did not say', async () => {
+    const worktree = await aWorktree('topic');
+    ghListsPullRequests(listedPullRequest({ number: 9, headRefName: 'topic', headRefOid: worktree.head, isCrossRepository: null, headOwner: null }));
+
+    await service.runPassForProject(PROJECT_ID);
+
+    expect(await decisionOf(worktree)).toEqual({ decision: 'to_triage', reason: 'no-pr' });
+  });
+
+  it('drops a merged pull request a newer pull request of the same branch supersedes: the branch is reused after the merge', async () => {
+    const reused = await aWorktree('topic');
+    const other = await aWorktree('other');
+    ghListsPullRequests(mergedFor(reused, 7));
+    await service.runPassForProject(PROJECT_ID);
+    ghListsPullRequests(mergedFor(reused, 7), { ...mergedFor(reused, 9), state: 'OPEN', createdAt: '2026-12-06T10:00:00Z' }, { ...mergedFor(other, 10), state: 'OPEN' });
+
+    await service.runPassForProject(PROJECT_ID);
+
+    expect(await decisionOf(reused)).toEqual({ decision: 'kept', reason: 'pr-open' });
+  });
+
+  it('keeps the merged pull request terminal while a successful listing shows no newer pull request for the branch', async () => {
+    const merged = await aWorktree('topic');
+    const other = await aWorktree('other');
+    ghListsPullRequests(mergedFor(merged, 7));
+    await service.runPassForProject(PROJECT_ID);
+    ghListsPullRequests({ ...mergedFor(merged, 7), state: 'OPEN' }, { ...mergedFor(other, 10), state: 'OPEN' });
+
+    await service.runPassForProject(PROJECT_ID);
+
+    expect(await decisionOf(merged)).toEqual({ decision: 'removable', reason: 'merged' });
+  });
+
+  it('does not let a directory that switched branch inherit the merged decision of the old branch', async () => {
+    const worktree = await aWorktree('topic');
+    ghListsPullRequests(mergedFor(worktree, 7));
+    await service.runPassForProject(PROJECT_ID);
+    git(worktree.path, 'checkout', '-b', 'switched');
+    git(worktree.path, 'push', '-u', 'origin', 'switched');
+    ghListsPullRequests(listedPullRequest({ number: 3, headRefName: 'unrelated' }));
+
+    await service.runPassForProject(PROJECT_ID);
+
+    expect(await decisionOf(worktree)).toEqual({ decision: 'to_triage', reason: 'no-pr' });
+  });
+});
+
+describe('the sweep of every project', () => {
+  const anotherRepository = (): string => {
+    const remote = realpathSync(tempDirs.make('of-gc-remote-b-'));
+    git(remote, 'init', '--bare', '-b', 'main');
+    const path = realpathSync(makeRepo());
+    git(path, 'remote', 'add', 'origin', remote);
+    git(path, 'push', '-u', 'origin', 'main');
+    return path;
+  };
+
+  it('isolates the errors per repository: one repository that fails does not skip the next one of the project', async () => {
+    const second = anotherRepository();
+    sessionList.push({ id: 'second-main', projectId: PROJECT_ID, directory: second, state: 'closed' });
+    const path = realpathSync((await createWorktree({ repoPath: second, branchName: 'feat-b', worktreesRoot })).path);
+    writeFileSync(join(path, 'b.txt'), 'b');
+    git(path, 'add', '.');
+    git(path, 'commit', '-m', 'b');
+    git(path, 'push', '-u', 'origin', 'feat-b');
+    ghListsPullRequests(mergedFor({ path, branch: 'feat-b', head: git(path, 'rev-parse', 'HEAD').trim() }));
+    githubRepositoryOf = async (repository) => { if (repository === repoPath) throw new Error('boom'); return GITHUB_REPOSITORY; };
+
+    await service.runAllProjects();
+
+    expect(state.get(path)).toMatchObject({ decision: 'removable' });
+  });
+
+  it('survives a failure to list the projects', async () => {
+    const failing = new WorktreeGcService({
+      projects: { get: () => undefined, list: () => { throw new Error('database closed'); } }, worktrees, state, worktreesRoot, clock: () => 'now',
+      gh: createGhRepositoryPullRequestsPort({ ghExecutable: gh.executable }), githubRepositoryOf: async () => GITHUB_REPOSITORY, processCwds: async () => [],
+    });
+
+    await expect(failing.runAllProjects()).resolves.toBeUndefined();
+  });
+
+  it('waits at stop for the sweep in flight and starts no further repository after stop', async () => {
+    const second = anotherRepository();
+    sessionList.push({ id: 'second-main', projectId: PROJECT_ID, directory: second, state: 'closed' });
+    const first = await aWorktree('feat-a');
+    ghListsPullRequests(mergedFor(first));
+    let releaseProbe: () => void = () => {};
+    processCwds = [];
+    const blockedProbe = new Promise<string[]>((resolve) => { releaseProbe = () => resolve([]); });
+    const seenRepositories: string[] = [];
+    githubRepositoryOf = async (repository) => { seenRepositories.push(repository); return GITHUB_REPOSITORY; };
+    const stoppable = new WorktreeGcService({
+      projects, worktrees, state, worktreesRoot, env: gitEnv, clock: () => 'now', gh: createGhRepositoryPullRequestsPort({ ghExecutable: gh.executable }),
+      githubRepositoryOf: (repository) => githubRepositoryOf(repository), processCwds: () => blockedProbe,
+    });
+
+    const sweep = stoppable.runAllProjects();
+    await expect.poll(() => seenRepositories.length, { timeout: 5000 }).toBe(1);
+    const stopped = stoppable.stop();
+    releaseProbe();
+    await stopped;
+    await sweep;
+
+    expect(seenRepositories).toEqual([repoPath]);
+    expect(state.get(first.path)).toMatchObject({ decision: 'removable' });
+  });
+
+  it('forgets the gh failure of a repository that left the inventory, so a later failure is reported again', async () => {
+    const failureLinesBefore = recentLogLines().filter((line) => line.includes('could not list the pull requests')).length;
+    const failureLines = () => recentLogLines().filter((line) => line.includes('could not list the pull requests')).length - failureLinesBefore;
+    await aWorktree('feat-a');
+    gh.setBehaviour({ exitCode: 1 });
+    await service.runAllProjects();
+    sessionList.length = 0;
+    await service.runAllProjects();
+    sessionList.push({ id: 'main-session', projectId: PROJECT_ID, directory: repoPath, state: 'closed' });
+    await service.runAllProjects();
+
+    expect(failureLines()).toBe(2);
   });
 });
 
