@@ -42,3 +42,4 @@ permission_release_failed a session could not leave waiting_permission after its
 cargo_target_unavailable sharedCargoTarget: the shared Cargo target directory is unavailable, the child keeps its own per-worktree target
 worktree_gc_pass_failed worktree-gc: a pass failed
 worktree_gc_gh_listing_failed worktree-gc: gh could not list the pull requests, the last known states are used
+worktree_gc_daily_line_failed worktree-gc: the daily line failed

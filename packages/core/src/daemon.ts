@@ -149,6 +149,7 @@ import { createGhRepositoryPullRequestsPort, type GhRepositoryPullRequestsPort }
 import { githubRepositoryOfOrigin } from './github/githubRepositoryOfOrigin.js';
 import { processWorkingDirectories } from './process/processWorkingDirectories.js';
 import { WorktreeGcService, worktreeGcLineOf } from './worktrees/worktreeGcService.js';
+import { WorktreeGcDailyRepository } from './worktrees/worktreeGcDailyRepository.js';
 import { WorktreeGcStateRepository } from './worktrees/worktreeGcStateRepository.js';
 import { WorktreeService } from './worktrees/worktreeService.js';
 import type { BinaryHealthCheck } from './harness/binaryHealth.js';
@@ -501,6 +502,7 @@ export async function startDaemon(config: Config, options: DaemonOptions = {}): 
     projects, worktrees, state: worktreeGcState, worktreesRoot: config.worktreesRoot, clock: () => new Date().toISOString(), intervalMs: options.worktreeGc?.intervalMs,
     gh: options.worktreeGc?.gh ?? createGhRepositoryPullRequestsPort(), githubRepositoryOf: (repoPath) => githubRepositoryOfOrigin(repoPath), processCwds: options.worktreeGc?.processCwds ?? processWorkingDirectories,
     announce: (summary) => { log('info', worktreeGcLineOf(summary)); systemActivity.worktreeGc(worktreeGcLineOf(summary)); },
+    daily: new WorktreeGcDailyRepository(db), announceDaily: (line) => systemActivity.worktreeGc(line),
   });
   const scheduledEvents = new ScheduledEventService({ repository: new ScheduledEventRepository(db), sessions, managers: managerRepository, bus });
   const childSilence = new ChildSilenceWatch({

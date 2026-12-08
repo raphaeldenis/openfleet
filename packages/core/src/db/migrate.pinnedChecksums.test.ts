@@ -85,6 +85,7 @@ const SHIPPED_MIGRATION_CHECKSUMS: Record<string, string> = {
   '076_playbook_run_launcher_agent': '09fa29c0d7acfa65c73c7a0014436a7ac34c68419ff0e3bb6f2f617251f67e12',
   '077_integration_health_not_found': '5191bc91b1ebde27129f424ac004d41a6f6b021e7610f412026fa6c90019959a',
   '078_worktree_gc': '873bb532814eb60182381621018b2a3199589f3a0188dfa1de3f34a9bcfa0b2f',
+  '079_worktree_gc_daily': 'b673db4f10c1cd49c687e43885180ae4200d43f6fc1c49b6638fdc5a54c38ef4',
 };
 
 const migrationVersionsOnDisk = () =>

@@ -11,7 +11,11 @@ import { createWorktree } from '../git/worktrees.js';
 import { childEnvironmentForGit } from '../process/childEnvironment.js';
 import { ProjectRepository } from '../projects/projectRepository.js';
 import { createTempDirTracker } from '../tempDirTracker.js';
-import { WorktreeGcService, worktreeGcLineOf, type WorktreeGcPassSummary } from './worktreeGcService.js';
+import { WorktreeGcDailyRepository } from './worktreeGcDailyRepository.js';
+import { ActivityRecorder } from '../activity/activityRecorder.js';
+import { ActivityRepository } from '../activity/activityRepository.js';
+import { SystemActivity } from '../activity/systemActivity.js';
+import { WorktreeGcService, worktreeGcLineOf, type WorktreeGcDeps, type WorktreeGcPassSummary } from './worktreeGcService.js';
 import { WorktreeGcStateRepository } from './worktreeGcStateRepository.js';
 import { WorktreeService } from './worktreeService.js';
 
@@ -31,6 +35,8 @@ let gitCallLog: string;
 let sessionList: FakeSession[];
 let processCwds: string[];
 let announced: WorktreeGcPassSummary[];
+let dailyLines: string[];
+let now: string;
 let gitEnv: NodeJS.ProcessEnv;
 let beforeRemoval: (worktreePath: string) => void;
 let afterRemovalChecks: (worktreePath: string) => void;
@@ -51,18 +57,20 @@ function installRecordingGit(): NodeJS.ProcessEnv {
   return { ...process.env, PATH: `${binDirectory}:${process.env.PATH}` };
 }
 
-const buildService = (): WorktreeGcService => {
+const buildService = (overrides: Partial<WorktreeGcDeps> = {}): WorktreeGcService => {
   worktrees = new WorktreeService({
     projects, worktreesRoot, env: gitEnv, gcState: state,
     sessions: { list: () => sessionList as never, directoryRealpathOf: () => undefined },
   });
   return new WorktreeGcService({
-    projects, worktrees, state, worktreesRoot, env: gitEnv, clock: () => '2026-12-08T10:00:00.000Z',
+    projects, worktrees, state, worktreesRoot, env: gitEnv, clock: () => now,
     gh: createGhRepositoryPullRequestsPort({ ghExecutable: gh.executable }),
     githubRepositoryOf: (path) => githubRepositoryOf(path),
     processCwds: async () => processCwds,
     announce: (summary) => announced.push(summary),
+    daily: new WorktreeGcDailyRepository(db), announceDaily: (line) => { dailyLines.push(line); return true; },
     beforeRemoval: (worktreePath) => beforeRemoval(worktreePath), afterRemovalChecks: (worktreePath) => afterRemovalChecks(worktreePath),
+    ...overrides,
   });
 };
 
@@ -105,6 +113,8 @@ beforeEach(() => {
   sessionList = [{ id: 'main-session', projectId: PROJECT_ID, directory: repoPath, state: 'closed' }];
   processCwds = [];
   announced = [];
+  dailyLines = [];
+  now = '2026-12-08T10:00:00.000Z';
   beforeRemoval = () => {};
   afterRemovalChecks = () => {};
   githubRepositoryOf = async () => GITHUB_REPOSITORY;
@@ -639,7 +649,7 @@ describe('the sweep of every project', () => {
 
   it('survives a failure to list the projects', async () => {
     const failing = new WorktreeGcService({
-      projects: { get: () => undefined, list: () => { throw new Error('database closed'); } }, worktrees, state, worktreesRoot, clock: () => 'now',
+      projects: { get: () => undefined, list: () => { throw new Error('database closed'); } }, worktrees, state, worktreesRoot, clock: () => 'now', daily: new WorktreeGcDailyRepository(db),
       gh: createGhRepositoryPullRequestsPort({ ghExecutable: gh.executable }), githubRepositoryOf: async () => GITHUB_REPOSITORY, processCwds: async () => [],
     });
 
@@ -657,7 +667,7 @@ describe('the sweep of every project', () => {
     const seenRepositories: string[] = [];
     githubRepositoryOf = async (repository) => { seenRepositories.push(repository); return GITHUB_REPOSITORY; };
     const stoppable = new WorktreeGcService({
-      projects, worktrees, state, worktreesRoot, env: gitEnv, clock: () => 'now', gh: createGhRepositoryPullRequestsPort({ ghExecutable: gh.executable }),
+      projects, worktrees, state, worktreesRoot, env: gitEnv, clock: () => 'now', daily: new WorktreeGcDailyRepository(db), gh: createGhRepositoryPullRequestsPort({ ghExecutable: gh.executable }),
       githubRepositoryOf: (repository) => githubRepositoryOf(repository), processCwds: () => blockedProbe,
     });
 
@@ -692,7 +702,7 @@ describe('the periodic pass', () => {
     const worktree = await aWorktree('feat-merged');
     ghListsPullRequests(mergedFor(worktree));
     service = new WorktreeGcService({
-      projects, worktrees, state, worktreesRoot, env: gitEnv, clock: () => '2026-12-08T10:00:00.000Z', intervalMs: 20,
+      projects, worktrees, state, worktreesRoot, env: gitEnv, clock: () => now, intervalMs: 20, daily: new WorktreeGcDailyRepository(db),
       gh: createGhRepositoryPullRequestsPort({ ghExecutable: gh.executable }), githubRepositoryOf: async () => GITHUB_REPOSITORY, processCwds: async () => [], announce: (summary) => announced.push(summary),
     });
 
@@ -701,5 +711,181 @@ describe('the periodic pass', () => {
     await service.stop();
 
     expect(await decisionOf(worktree)).toEqual({ decision: 'removable', reason: 'merged' });
+  });
+});
+
+describe('the daily system-activity line', () => {
+  const nextDay = '2026-12-09T03:30:00.000Z';
+  const twoDaysLater = '2026-12-10T10:00:00.000Z';
+
+  it('is written by the first sweep when none was ever written, even when nothing changed, with counts only', async () => {
+    const worktree = await aWorktree('feat-merged');
+    ghListsPullRequests(mergedFor(worktree));
+    await service.runAllProjects();
+    await service.runAllProjects();
+
+    expect(dailyLines).toEqual(['worktree-gc daily seen=1 removable=1 to_triage=0 kept=0 removed=0']);
+    expect(dailyLines[0]).not.toContain(worktree.path);
+    expect(dailyLines[0]).not.toContain(worktree.branch);
+    expect(dailyLines[0]).not.toContain(repoPath);
+    expect(dailyLines[0]).not.toContain('acme');
+  });
+
+  it('is written once a day: several sweeps the same day add none, the next day adds one', async () => {
+    await service.runAllProjects();
+    now = '2026-12-08T23:59:00.000Z';
+    await service.runAllProjects();
+    await service.runAllProjects();
+    expect(dailyLines).toHaveLength(1);
+
+    now = nextDay;
+    await service.runAllProjects();
+    await service.runAllProjects();
+
+    expect(dailyLines).toHaveLength(2);
+  });
+
+  it('is written right at the first sweep after a restart when the last line is older than a day', async () => {
+    await service.runAllProjects();
+    now = twoDaysLater;
+    service = buildService();
+
+    await service.runAllProjects();
+
+    expect(dailyLines).toHaveLength(2);
+  });
+
+  it('is not written again by a restart within the same day: the date of the last line survives', async () => {
+    await service.runAllProjects();
+    service = buildService();
+    now = '2026-12-08T22:00:00.000Z';
+
+    await service.runAllProjects();
+
+    expect(dailyLines).toHaveLength(1);
+  });
+
+  it('counts what the day removed, and a report-only day never asks git to remove', async () => {
+    const worktree = await aWorktree('feat-merged');
+    ghListsPullRequests(mergedFor(worktree));
+    await service.runAllProjects();
+    expect(gitLines()).not.toContain('remove');
+
+    now = nextDay;
+    turnAutoRemovalOn();
+    await service.runAllProjects();
+
+    expect(dailyLines.at(-1)).toBe('worktree-gc daily seen=0 removable=0 to_triage=0 kept=0 removed=1');
+  });
+
+  it('never goes back: a clock stepping back to an earlier day writes no second line for it, across a restart too', async () => {
+    const sweepOn = async (instant: string, restart = false) => {
+      now = instant;
+      if (restart) service = buildService();
+      await service.runAllProjects();
+    };
+
+    await sweepOn('2026-12-08T10:00:00.000Z');
+    await sweepOn('2026-12-09T10:00:00.000Z');
+    await sweepOn('2026-12-08T10:00:00.000Z');
+    await sweepOn('2026-12-09T11:00:00.000Z', true);
+    await sweepOn('2026-12-08T12:00:00.000Z', true);
+    await sweepOn('2026-12-10T10:00:00.000Z');
+
+    expect(dailyLines).toHaveLength(3);
+  });
+
+  it('is not written by a sweep that could not list the projects, and the next good sweep of the day writes it once', async () => {
+    let isListFailing = true;
+    service = buildService({ projects: { get: (id) => projects.get(id), list: () => { if (isListFailing) throw new Error('database closed'); return projects.list(); } } });
+    await service.runAllProjects();
+    expect(dailyLines).toEqual([]);
+
+    isListFailing = false;
+    await service.runAllProjects();
+    await service.runAllProjects();
+
+    expect(dailyLines).toHaveLength(1);
+  });
+
+  it('is not written by a sweep where a repository pass failed, and the next good sweep writes it', async () => {
+    githubRepositoryOf = async () => { throw new Error('origin unreadable'); };
+    await service.runAllProjects();
+    expect(dailyLines).toEqual([]);
+
+    githubRepositoryOf = async () => GITHUB_REPOSITORY;
+    await service.runAllProjects();
+
+    expect(dailyLines).toHaveLength(1);
+  });
+
+  it('is written by a daemon that has no project at all: an empty list is a complete sweep', async () => {
+    service = buildService({ projects: { get: () => undefined, list: () => [] } });
+
+    await service.runAllProjects();
+
+    expect(dailyLines).toEqual(['worktree-gc daily seen=0 removable=0 to_triage=0 kept=0 removed=0']);
+  });
+
+  it('counts only the repositories of the sweep: a decision kept for a repository no longer swept is left out', async () => {
+    state.save({ worktreePath: '/gone/wt', repoPath: '/gone', branch: 'b', githubRepository: GITHUB_REPOSITORY, decision: 'removable', reason: 'merged', decidedAt: now });
+
+    await service.runAllProjects();
+
+    expect(dailyLines).toEqual(['worktree-gc daily seen=0 removable=0 to_triage=0 kept=0 removed=0']);
+  });
+
+  describe('in the system activity', () => {
+    let activity: ActivityRepository;
+    const storedDetails = (): (string | undefined)[] => activity.list({ limit: 50 }).items.map(({ detail }) => detail);
+    const failActivityInserts = (): void => { db.exec("CREATE TRIGGER activity_refused BEFORE INSERT ON activity_log BEGIN SELECT RAISE(ABORT, 'refused'); END"); };
+    const allowActivityInserts = (): void => { db.exec('DROP TRIGGER activity_refused'); };
+
+    beforeEach(() => {
+      activity = new ActivityRepository(db);
+      const systemActivity = new SystemActivity(new ActivityRecorder({ repository: activity, clock: () => now, onFailure: () => {} }));
+      service = buildService({ announceDaily: (line) => systemActivity.worktreeGc(line) });
+    });
+
+    it('stores the exact line with its five counts as the detail', async () => {
+      await service.runAllProjects();
+
+      expect(storedDetails()).toEqual(['worktree-gc daily seen=0 removable=0 to_triage=0 kept=0 removed=0']);
+    });
+
+    it('leaves the day open when the activity row could not be stored, so the line is retried', async () => {
+      failActivityInserts();
+      await service.runAllProjects();
+      expect(new WorktreeGcDailyRepository(db).lastReportedDay()).toBeUndefined();
+
+      allowActivityInserts();
+      await service.runAllProjects();
+      await service.runAllProjects();
+
+      expect(storedDetails()).toHaveLength(1);
+    });
+
+    it('leaves no transaction open when writing the line throws, so a later sweep still writes it', async () => {
+      let isThrowing = true;
+      service = buildService({ announceDaily: (line) => { if (isThrowing) throw new Error('boom'); dailyLines.push(line); return true; } });
+      await service.runAllProjects();
+      expect(db.isTransaction).toBe(false);
+
+      isThrowing = false;
+      await service.runAllProjects();
+
+      expect(dailyLines).toHaveLength(1);
+    });
+
+    it('stores no row when the day could not be advanced, so the next sweep does not duplicate it', async () => {
+      db.exec("CREATE TRIGGER day_refused BEFORE INSERT ON worktree_gc_daily BEGIN SELECT RAISE(ABORT, 'refused'); END");
+      await service.runAllProjects();
+      expect(storedDetails()).toEqual([]);
+
+      db.exec('DROP TRIGGER day_refused');
+      await service.runAllProjects();
+
+      expect(storedDetails()).toHaveLength(1);
+    });
   });
 });

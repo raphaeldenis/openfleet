@@ -6,6 +6,7 @@ import { commitsBeyondOf, upstreamStateOf, type RepoWorktree, type UpstreamState
 import { log } from '../logger.js';
 import type { ProjectRepository } from '../projects/projectRepository.js';
 import { decideWorktreeRemoval, type KnownPullRequest, type PullRequestKnowledge, type WorktreeRemovalDecision } from './worktreeRemovalDecision.js';
+import type { WorktreeGcDailyRepository } from './worktreeGcDailyRepository.js';
 import type { RecordedPullRequest, WorktreeGcRecord, WorktreeGcStateRepository } from './worktreeGcStateRepository.js';
 import type { WorktreeService } from './worktreeService.js';
 
@@ -24,6 +25,20 @@ export interface WorktreeGcPassSummary {
 export const worktreeGcLineOf = ({ repoName, mode, removable, kept, toTriage, removed }: WorktreeGcPassSummary): string =>
   `worktree-gc repo=${repoName} mode=${mode} removable=${removable} kept=${kept} to_triage=${toTriage} removed=${removed}`;
 
+export interface WorktreeGcDailyCounts {
+  seen: number;
+  removable: number;
+  toTriage: number;
+  kept: number;
+  removed: number;
+}
+
+/** The daily journal line: counts only, never a path, a branch or a repository name. */
+export const worktreeGcDailyLineOf = ({ seen, removable, toTriage, kept, removed }: WorktreeGcDailyCounts): string =>
+  `worktree-gc daily seen=${seen} removable=${removable} to_triage=${toTriage} kept=${kept} removed=${removed}`;
+
+const dayOf = (isoTimestamp: string): string => isoTimestamp.slice(0, 10);
+
 export interface WorktreeGcDeps {
   projects: Pick<ProjectRepository, 'get' | 'list'>;
   worktrees: Pick<WorktreeService, 'repositoriesOf' | 'listWorktreesOf' | 'liveSessionIn' | 'removeFromRepository'>;
@@ -37,6 +52,9 @@ export interface WorktreeGcDeps {
   env?: NodeJS.ProcessEnv;
   clock: () => string;
   intervalMs?: number;
+  daily: WorktreeGcDailyRepository;
+  /** Records the daily line once a UTC day, whether or not anything changed; answers false when it could not be stored, which leaves the day open. */
+  announceDaily?: (line: string) => boolean;
   /** Told once per pass that changed a count or removed a worktree. */
   announce?: (summary: WorktreeGcPassSummary) => void;
   /** Runs once the decisions of a pass are taken, right before one worktree is considered for removal: lets a test change the world in that window. */
@@ -78,6 +96,9 @@ const countsOf = (records: Pick<WorktreeGcRecord, 'decision'>[]): Record<Worktre
 export class WorktreeGcService {
   private readonly passesInFlight = new Map<string, Promise<void>>();
   private readonly lastGhFailureCodeOf = new Map<string, string>();
+  private removedOnDay: { day: string; count: number } | undefined;
+  /** False once the sweep in flight swallowed an error: such a sweep never writes the daily line. */
+  private isSweepComplete = true;
   private sweepInFlight: Promise<void> | undefined;
   private isStopping = false;
   private timer: NodeJS.Timeout | undefined;
@@ -112,6 +133,7 @@ export class WorktreeGcService {
   }
 
   private async sweepAllProjects(): Promise<void> {
+    this.isSweepComplete = true;
     const projectIds = this.projectIdsOrNone();
     const sweptRepositories = new Set<string>();
     for (const projectId of projectIds) {
@@ -122,12 +144,40 @@ export class WorktreeGcService {
       }
     }
     this.forgetGhFailuresOfRepositoriesOutside(sweptRepositories);
+    if (this.isSweepComplete) this.announceDailyLineIfDue([...sweptRepositories]);
+  }
+
+  /**
+   * The first complete sweep of a UTC day later than the last line's writes the line, which is also the catch-up of a daemon started on a later day.
+   * The activity row and the day marker commit together; the log line follows the commit.
+   */
+  private announceDailyLineIfDue(sweptRepositories: string[]): void {
+    try {
+      const today = dayOf(this.deps.clock());
+      const lastDay = this.deps.daily.lastReportedDay();
+      const isDue = lastDay === undefined || today > lastDay;
+      if (!isDue) return;
+      const { removable, kept, to_triage: toTriage } = this.deps.state.countDecisions(sweptRepositories);
+      const removed = this.removedOnDay?.day === today ? this.removedOnDay.count : 0;
+      const line = worktreeGcDailyLineOf({ seen: removable + kept + toTriage, removable, toTriage, kept, removed });
+      const wasRecorded = this.deps.daily.recordDay(today, () => this.deps.announceDaily?.(line) ?? true);
+      if (wasRecorded) log('info', line);
+    } catch (error) {
+      log('error', 'worktree-gc: the daily line failed', error);
+    }
+  }
+
+  private countRemoval(): void {
+    const today = dayOf(this.deps.clock());
+    const count = this.removedOnDay?.day === today ? this.removedOnDay.count : 0;
+    this.removedOnDay = { day: today, count: count + 1 };
   }
 
   private projectIdsOrNone(): string[] {
     try {
       return this.deps.projects.list().map(({ id }) => id);
     } catch (error) {
+      this.isSweepComplete = false;
       log('error', 'worktree-gc: a pass failed', error);
       return [];
     }
@@ -137,6 +187,7 @@ export class WorktreeGcService {
     try {
       return await this.deps.worktrees.repositoriesOf(projectId);
     } catch (error) {
+      this.isSweepComplete = false;
       log('error', 'worktree-gc: a pass failed', error);
       return [];
     }
@@ -146,6 +197,7 @@ export class WorktreeGcService {
     try {
       await this.passOfRepository(target);
     } catch (error) {
+      this.isSweepComplete = false;
       log('error', 'worktree-gc: a pass failed', error);
     }
   }
@@ -316,6 +368,7 @@ export class WorktreeGcService {
       return wasTurnedOff ? false : this.recordStopped(entry, { decision: 'to_triage', reason: 'removal_refused' });
     }
     this.deps.state.forget(worktreePath);
+    this.countRemoval();
     return true;
   }
 

@@ -59,14 +59,17 @@ export class ActivityRecorder {
     pruneEvery?: number;
   }) {}
 
-  record(draft: ActivityDraft): void {
+  /** Answers whether the row was stored. */
+  record(draft: ActivityDraft): boolean {
     try {
       this.deps.repository.insert(this.rowToStore(draft));
       this.insertsSincePrune += 1;
       const isPruneDue = this.insertsSincePrune >= (this.deps.pruneEvery ?? PRUNE_EVERY_INSERTS);
       if (isPruneDue) this.prune();
+      return true;
     } catch (error) {
       this.deps.onFailure(error);
+      return false;
     }
   }
 

@@ -13,7 +13,7 @@ describe('SystemActivity.diskLow', () => {
   it('records one denied system row that carries the error code and no figure, path or name', () => {
     const rows: ActivityDraft[] = [];
 
-    new SystemActivity({ record: (draft) => rows.push(draft) }).diskLow();
+    new SystemActivity({ record: (draft) => { rows.push(draft); return true; } }).diskLow();
 
     expect(rows).toEqual([{ actorKind: 'system', actorLabel: 'disk-guard', source: 'daemon', action: 'disk.low', outcome: 'denied', detail: 'disk_space_low' }]);
   });
@@ -25,7 +25,7 @@ describe('a refusal of the session service, wired the way the daemon wires the d
     const frames: ServerEvent[] = [];
     bus.subscribe((event) => frames.push(event));
     const rows: ActivityDraft[] = [];
-    const systemActivity = new SystemActivity({ record: (draft) => rows.push(draft) });
+    const systemActivity = new SystemActivity({ record: (draft) => { rows.push(draft); return true; } });
     const diskGuard = new DiskGuard({
       probe: () => 12.34 * GIB, thresholds: { minFreeGiB: 20, rearmFreeGiB: 25 }, watchedPaths: ['/home'],
       onLow: (alert) => announceDiskLow({ bus, activity: systemActivity, alert }),
