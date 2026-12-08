@@ -300,11 +300,7 @@ export async function startDaemon(config: Config, options: DaemonOptions = {}): 
   const { shared: isCargoTargetShared } = loadCargoTargetSettings(join(config.home, 'config.json'));
   const cargoTargetRoot = isCargoTargetShared ? join(config.home, 'cargo-target') : undefined;
   const claudeCliHarness = new ClaudeCliHarness(config.sessionsRoot, process.env, options.claudeConfigPath, cargoTargetRoot);
-  const diskGuard = new DiskGuard({
-    probe: freeBytesOfFilesystem, thresholds: loadDiskGuardSettings(join(config.home, 'config.json')), watchedPaths: [config.home, config.worktreesRoot],
-    onLow: (alert) => announceDiskLow({ bus, activity: systemActivity, alert }),
-  });
-  const geminiHarnesses = geminiHarnessesFromConfig({ configPath: join(config.home, 'config.json'), sessionsRoot: config.sessionsRoot, assertEnoughDiskSpace: () => diskGuard.assertEnoughDiskSpace() });
+  const geminiHarnesses = geminiHarnessesFromConfig({ configPath: join(config.home, 'config.json'), sessionsRoot: config.sessionsRoot });
   const productionHarnesses = [claudeCliHarness, ...geminiHarnesses];
   const harnesses = config.e2eEnabled ? [...productionHarnesses, new FakeHarness({ reportSessionStart: postSessionStartHook })] : productionHarnesses;
   if (config.e2eEnabled) log('warn', 'e2e test surface enabled (OPENFLEET_E2E=1): fake harness, fake-output route and fake-propose-law route are registered');
@@ -319,6 +315,10 @@ export async function startDaemon(config: Config, options: DaemonOptions = {}): 
     const { document, unattended } = commandPolicyService.settings();
     return document.mode !== 'off' || unattended.askBecomesDeny;
   };
+  const diskGuard = new DiskGuard({
+    probe: freeBytesOfFilesystem, thresholds: loadDiskGuardSettings(join(config.home, 'config.json')), watchedPaths: [config.home, config.worktreesRoot],
+    onLow: (alert) => announceDiskLow({ bus, activity: systemActivity, alert }),
+  });
   const sessions = new SessionService({ db, bus, harnesses, baseUrl, worktreesRoot: config.worktreesRoot, diskGuard, describeError, binaryHealth: options.binaryHealth, firstStartTimeoutMs: options.firstStartTimeoutMs, launchOutputTimeoutMs: DEFAULT_LAUNCH_OUTPUT_TIMEOUT_MS, missionOf: (sessionId) => managerRepository.get(sessionId)?.missionText, isDeliveryHeld: (sessionId) => managerRepository.get(sessionId)?.mode === 'disabled', isMessageObsolete: (message) => managerRepository.isObsoleteSleepHandoff(message), profileRecallOf: (sessionId) => profileRecallOf(managerRepository.get(sessionId) ?? {}), isCommandPolicyActive });
   const approvals = new ApprovalService({ db, bus, timeoutMs: options.approvalTimeoutMs });
   // A row still 'pending' from before this boot has no live waiter any more (AUD-07): the pre-restart

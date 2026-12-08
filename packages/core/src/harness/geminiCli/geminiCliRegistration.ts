@@ -20,7 +20,7 @@ function unusableReasonOfBinary(binaryPath: string): string | undefined {
 }
 
 /** Returns the Gemini adapter when config.json reserves a repository and pins a usable binary; otherwise nothing, and the adapter does not exist. */
-export function geminiHarnessesFromConfig({ configPath, sessionsRoot, assertEnoughDiskSpace }: { configPath: string; sessionsRoot: string; assertEnoughDiskSpace?: () => void }): Harness[] {
+export function geminiHarnessesFromConfig({ configPath, sessionsRoot }: { configPath: string; sessionsRoot: string }): Harness[] {
   const { reservedRepositories, binaryPath } = loadGeminiCliSettings(configPath);
   const isReservedAndPinned = reservedRepositories.length > 0 && binaryPath !== undefined;
   if (!isReservedAndPinned) return [];
@@ -29,5 +29,5 @@ export function geminiHarnessesFromConfig({ configPath, sessionsRoot, assertEnou
     log('warn', `geminiCli.binaryPath at ${configPath} is not used, the Gemini adapter is not registered: ${unusableReason}`);
     return [];
   }
-  return [new GeminiCliHarness({ binaryPath, sessionsRoot, userHome: homedir(), systemPoliciesDirectory: defaultSystemPoliciesDirectory(), reservedRepositories, assertEnoughDiskSpace })];
+  return [new GeminiCliHarness({ binaryPath, sessionsRoot, userHome: homedir(), systemPoliciesDirectory: defaultSystemPoliciesDirectory(), reservedRepositories })];
 }

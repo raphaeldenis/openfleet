@@ -138,26 +138,20 @@ The Project home page shows two cards for the open project:
 
 ## Garde disque
 
-Le daemon refuse d'ajouter des données sur un disque qui se remplit. Sous le seuil de place libre, il refuse :
+La garde disque arrête la croissance, pas le travail en cours : elle refuse ce qui ajoute une session, un worktree ou une reprise, jamais ce qui prolonge une session déjà admise. Le seuil est une marge, pas une ligne exacte : la place libre est mesurée à l'entrée de l'appel, et si elle tombe sous le seuil juste après, l'appel déjà admis va à son terme.
 
-- la création d'une session (`create_session`, `POST /api/sessions`, y compris dans un worktree) ;
+**Gardé** (sous le seuil de place libre, refus `disk_space_low`) :
+
 - la création d'un worktree (`create_worktree`) ;
-- la reprise d'une session fermée (réouverture) et la reprise de toutes les sessions au démarrage (`resumeAll`) ;
-- le changement de modèle ou de mode de permission d'une session ouverte (`POST /api/sessions/:id/model`, `/permission-mode`), qui arrête le processus puis en relance un autre ;
-- la relance automatique d'un lancement resté muet ;
-- chaque tour d'une session Gemini CLI : un tour est un nouveau processus, lancé après la création de la session.
+- la création d'une **nouvelle** session (`create_session`, `POST /api/sessions`, y compris dans un worktree, managers, reviewers et arbiters) ;
+- la réouverture d'une session fermée (`reopen`, redémarrage après un crash) ;
+- la reprise de toutes les sessions au démarrage du daemon (`resumeAll`).
 
-Le refus est l'erreur `disk_space_low` (kind `unavailable`, retry `later`, `detail` `{ freeGiB, minGiB }`). Une session, un worktree ou un processus refusé n'est pas créé : ni ligne de session, ni processus. Au démarrage sous le seuil, `resumeAll` ne relance rien et ne touche à aucune ligne : le démarrage suivant, avec assez de place, reprend les sessions. La mesure est refaite avant chaque reprise éligible, avant que sa ligne change : si l'espace tombe en cours de boucle, les lignes restantes restent telles quelles.
+**Non gardé** (comportement inchangé) : le changement de modèle ou de mode de permission d'une session ouverte (relance immédiate ou différée), la nouvelle tentative automatique après un lancement resté muet d'une session déjà admise, chaque tour d'une session Gemini CLI, le retrait d'un worktree (voir plus bas) et les scripts de playbook (`playbookRunner`, `scriptStepProcess`, actions de déclencheur : ce sont des processus du daemon, pas des processus de session).
 
-Cas particuliers, tous sans fermer la session ni arrêter un enfant vivant :
+Le refus est l'erreur `disk_space_low` (kind `unavailable`, retry `later`, `detail` `{ freeGiB, minGiB }`). Une session refusée n'a ni ligne ni processus. Au démarrage, la mesure est faite une fois (le daemon alerte même sans session à reprendre) puis avant chaque reprise éligible, avant que sa ligne change : sous le seuil, `resumeAll` ne relance rien et ne touche à aucune ligne ; le démarrage suivant, avec assez de place, reprend les sessions.
 
-- **Changement de modèle ou de mode** : refusé à la demande, avant toute écriture. Une relance différée (tour en cours) mesure à nouveau au moment de s'exécuter, avant d'arrêter l'enfant ; sous le seuil elle reste en attente et part à la fin du tour suivant avec assez de place.
-- **Relance automatique d'un lancement muet** : sous le seuil, elle n'a pas lieu, ne consomme aucun essai et le processus bloqué reste tel quel (comme un lancement sans essai restant) ; le manager parent reçoit un message qui nomme `disk_space_low`.
-- **Tour Gemini** : refusé avant toute écriture et avant le lancement du processus ; le Stop du tour dit que le tour n'a pas démarré. Le message du tour refusé n'est pas conservé : il faut le renvoyer.
-
-**Effets partiels du chemin composé.** « Rien n'est créé » vaut pour le refus d'entrée. Une session dans un worktree (`createInWorktree`) mesure deux fois : avant de créer le worktree, puis avant la session. Si la création du worktree et son hook post-création consomment l'espace entre les deux, la seconde mesure refuse la session et **laisse le worktree et sa branche** ; `remove_worktree` les retire. De même, entre une mesure et l'écriture qui suit, un autre processus peut remplir le disque : cette fenêtre est acceptée, la garde est un seuil de prudence, pas un quota.
-
-**Hors périmètre : les scripts de playbook.** Un script de playbook (`playbookRunner`, `scriptStepProcess`, actions de déclencheur) est un processus du daemon mais pas un processus de session : la garde disque ne le refuse pas, même s'il est demandé par une session.
+**Effets partiels du chemin composé.** « Rien n'est créé » vaut pour le refus d'entrée. Une session dans un worktree (`createInWorktree`) mesure deux fois : avant de créer le worktree, puis avant la session. Si la création du worktree et son hook post-création consomment l'espace entre les deux, la seconde mesure refuse la session et **laisse le worktree et sa branche** ; `remove_worktree` les retire. La fenêtre entre une mesure et l'écriture qui suit est acceptée (un autre processus peut remplir le disque, ou l'espace tomber pendant une attente de Git ou de la vérification `--version`) : la garde est un seuil de prudence, pas un quota.
 
 **Le retrait d'un worktree n'est jamais refusé** (`remove_worktree`, nettoyage des worktrees périmés) : libérer de la place doit toujours marcher.
 

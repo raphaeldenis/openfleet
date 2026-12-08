@@ -108,6 +108,15 @@ describe('the disk guard on resuming sessions', () => {
     expect(alerts).toEqual([{ freeGiB: 3, minGiB: 20 }]);
   });
 
+  it('alerts once at daemon start under the threshold even when no row is eligible to resume', async () => {
+    const { service, harness, alerts } = bootDaemon({ disk: { freeGiB: 3 } });
+
+    await service.resumeAll();
+
+    expect(harness.launches).toEqual([]);
+    expect(alerts).toEqual([{ freeGiB: 3, minGiB: 20 }]);
+  });
+
   it('relaunches the children of the next boot once the space is back', async () => {
     const db = openDatabase(':memory:');
     const session = await closedSessionOf({ db });

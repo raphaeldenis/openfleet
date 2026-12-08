@@ -1,4 +1,3 @@
-import { OpenFleetError } from '@openfleet/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { openDatabase } from '../db/database.js';
 import { DiskGuard, GIB } from '../diskGuard/diskGuard.js';
@@ -15,9 +14,10 @@ function bootDaemon() {
   const db = openDatabase(':memory:');
   const harness = new FakeHarness();
   const disk = { freeGiB: 100 };
-  const diskGuard = new DiskGuard({ probe: () => disk.freeGiB * GIB, thresholds: { minFreeGiB: 20, rearmFreeGiB: 25 }, watchedPaths: ['/home'], onLow: () => {} });
+  const alerts: unknown[] = [];
+  const diskGuard = new DiskGuard({ probe: () => disk.freeGiB * GIB, thresholds: { minFreeGiB: 20, rearmFreeGiB: 25 }, watchedPaths: ['/home'], onLow: (alert) => alerts.push(alert) });
   const service = new SessionService({ db, bus: new EventBus(), harnesses: [harness], baseUrl: 'http://127.0.0.1:0', worktreesRoot: '/tmp/of-wt', diskGuard, launchOutputTimeoutMs: LAUNCH_OUTPUT_TIMEOUT_MS, firstStartTimeoutMs: 600_000 });
-  return { db, harness, disk, service };
+  return { db, harness, disk, alerts, service };
 }
 
 async function idleSession() {
@@ -31,34 +31,33 @@ async function idleSession() {
 beforeEach(() => { vi.useFakeTimers(); });
 afterEach(() => { vi.useRealTimers(); });
 
-describe('the disk guard on a model or permission-mode change', () => {
-  it('refuses a model change under the threshold before any write: model kept, child alive, nothing relaunched', async () => {
-    const { service, harness, disk, session } = await idleSession();
-    const modelBefore = service.get(session.id)!.model;
+// The guard stops growth, not work in progress: a session already admitted keeps working and relaunching as it does without a guard.
+describe('work in progress is not guarded: a live session relaunches under the threshold as it does without a disk guard', () => {
+  it('relaunches an idle session on a model change at 19 GiB', async () => {
+    const { service, harness, disk, alerts, session } = await idleSession();
     disk.freeGiB = 19;
 
-    const change = () => service.updateModel(session.id, 'claude-opus-5-5');
+    const result = service.updateModel(session.id, 'claude-opus-5-5');
     await vi.advanceTimersByTimeAsync(0);
 
-    expect(change).toThrowError(expect.objectContaining({ code: 'disk_space_low' }));
-    expect(service.get(session.id)!.model).toBe(modelBefore);
-    expect(harness.handles[0]!.killed).toBe(false);
-    expect(harness.launches).toHaveLength(1);
+    expect(result.status).toBe('relaunching');
+    expect(harness.handles[0]!.killed).toBe(true);
+    expect(harness.launches[1]!.model).toBe('claude-opus-5-5');
+    expect(alerts).toEqual([]);
   });
 
-  it('refuses a permission-mode change under the threshold before any write', async () => {
+  it('applies a permission-mode change at 19 GiB', async () => {
     const { service, harness, disk, session } = await idleSession();
-    const modeBefore = service.get(session.id)!.permissionMode;
     disk.freeGiB = 19;
 
-    const change = () => service.updatePermissionMode(session.id, 'acceptEdits');
+    expect(service.updatePermissionMode(session.id, 'acceptEdits').status).toBe('relaunching');
+    await vi.advanceTimersByTimeAsync(0);
 
-    expect(change).toThrowError(expect.objectContaining({ code: 'disk_space_low' }));
-    expect(service.get(session.id)!.permissionMode).toBe(modeBefore);
-    expect(harness.handles[0]!.killed).toBe(false);
+    expect(service.get(session.id)!.permissionMode).toBe('acceptEdits');
+    expect(harness.launches).toHaveLength(2);
   });
 
-  it('keeps a deferred relaunch pending when the space drops before it runs: the child is not stopped, the session stays open, and the relaunch runs once space is back', async () => {
+  it('relaunches a deferred model change at the end of the turn even when the space dropped to 19 GiB meanwhile', async () => {
     const { service, harness, disk, session } = await idleSession();
     service.applyInput(session.id, hook(session.id, { hook_event_name: 'UserPromptSubmit' }));
     expect(service.updateModel(session.id, 'claude-opus-5-5').status).toBe('deferred');
@@ -67,22 +66,11 @@ describe('the disk guard on a model or permission-mode change', () => {
     service.applyInput(session.id, hook(session.id, { hook_event_name: 'Stop' }));
     await vi.advanceTimersByTimeAsync(0);
 
-    expect(harness.launches).toHaveLength(1);
-    expect(harness.handles[0]!.killed).toBe(false);
-    expect(service.get(session.id)!.state).not.toBe('closed');
-
-    disk.freeGiB = 100;
-    service.applyInput(session.id, hook(session.id, { hook_event_name: 'UserPromptSubmit' }));
-    service.applyInput(session.id, hook(session.id, { hook_event_name: 'Stop' }));
-    await vi.advanceTimersByTimeAsync(0);
-
     expect(harness.launches).toHaveLength(2);
     expect(harness.launches[1]!.model).toBe('claude-opus-5-5');
   });
-});
 
-describe('the disk guard on the automatic relaunch of a launch that produced no output', () => {
-  it('does not relaunch under the threshold, consumes no attempt, tells the parent it is recoverable and leaves the session open', async () => {
+  it('relaunches a launch that produced no output once, as before, at 19 GiB', async () => {
     const { db, service, harness, disk } = bootDaemon();
     const parent = await service.create({ ...SPEC, name: 'manager' });
     const child = await service.create({ ...SPEC, name: 'child', parentId: parent.id });
@@ -91,20 +79,10 @@ describe('the disk guard on the automatic relaunch of a launch that produced no 
 
     await vi.advanceTimersByTimeAsync(LAUNCH_OUTPUT_TIMEOUT_MS);
 
-    expect(harness.launches.filter((launch) => launch.sessionId === child.id)).toHaveLength(1);
-    expect(new SessionRepository(db).launchRetriesOf(child.id)).toBe(0);
-    expect(service.get(child.id)!.state).not.toBe('closed');
+    expect(harness.launches.filter((launch) => launch.sessionId === child.id)).toHaveLength(2);
+    expect(new SessionRepository(db).launchRetriesOf(child.id)).toBe(1);
     const toParent = notifications.mock.calls.map(([message]) => message).find((message) => message.sessionId === parent.id)!;
-    expect(toParent.body).toContain('disk_space_low');
-    expect(toParent.body).not.toContain('One automatic relaunch is under way');
-  });
-});
-
-describe('the refusal carries the disk figures', () => {
-  it('is an OpenFleetError', async () => {
-    const { service, disk, session } = await idleSession();
-    disk.freeGiB = 19;
-
-    expect(() => service.updateModel(session.id, 'sonnet')).toThrow(OpenFleetError);
+    expect(toParent.body).toContain('One automatic relaunch is under way.');
+    expect(toParent.body).not.toContain('disk_space_low');
   });
 });
