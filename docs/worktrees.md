@@ -103,7 +103,17 @@ It refuses, and leaves everything in place, when the worktree:
 
 ## Cible Cargo partagée
 
-Un enfant Claude lancé dans un worktree lié d'un dépôt Rust reçoit `CARGO_TARGET_DIR=<OPENFLEET_HOME>/cargo-target/<identifiant du dépôt>`. L'identifiant est un hash court (16 caractères hexadécimaux) du `git-common-dir` réel : tous les worktrees d'un dépôt partagent le même dossier, deux dépôts ont deux dossiers. Un seul `target` par dépôt remplace un `target` par worktree (l'incident du 2026-11-09 : 81 caches Rust, 202 GiB).
+**Désactivée par défaut.** Un humain l'active dans `<OPENFLEET_HOME>/config.json` (lu au démarrage du daemon, donc à redémarrer après modification) :
+
+```json
+{ "cargoTarget": { "shared": true } }
+```
+
+Seul le booléen `true` l'active. Une valeur invalide (`"true"`, `1`, `null`) ou une section qui n'est pas un objet laisse le partage éteint, avec une ligne d'avertissement. Aucun outil MCP, aucune variable d'environnement et aucune migration ne peut l'activer. Éteinte ou absente, la variable n'est pas posée, l'environnement de l'enfant reste celui d'avant ce lot et aucun dossier n'est créé.
+
+**Quand elle est activée, la cible partagée l'emporte sur les réglages Cargo du dépôt, sauf deux cas simples** : une variable `CARGO_TARGET_DIR` ou `CARGO_BUILD_TARGET_DIR` déjà présente dans l'environnement du daemon, et un `build.target-dir` visible dans les fichiers de configuration Cargo lus (voir plus bas). Cas **non couverts** : `include` dans une configuration Cargo, la table `[env]`, `--config` ou `--target-dir` passés par un alias ou un script, la configuration d'un sous-répertoire, un `CARGO_HOME` vide, une session ouverte à travers un lien symbolique. Ne l'activez pas si un dépôt de la machine dépend de son propre `target`.
+
+Un enfant Claude lancé dans un worktree lié d'un dépôt Rust reçoit alors `CARGO_TARGET_DIR=<OPENFLEET_HOME>/cargo-target/<identifiant du dépôt>`. L'identifiant est un hash court (16 caractères hexadécimaux) du `git-common-dir` réel : tous les worktrees d'un dépôt partagent le même dossier, deux dépôts ont deux dossiers. Un seul `target` par dépôt remplace un `target` par worktree (l'incident du 2026-11-09 : 81 caches Rust, 202 GiB).
 
 **Invariant de confidentialité.** La part dérivée de la valeur, le suffixe `<16 hex>`, ne contient aucun chemin utilisateur ni nom de dépôt, de projet, de branche ou de worktree. La racine est `OPENFLEET_HOME` tel que configuré : l'enfant la reçoit déjà, et c'est la formule de la spec. Avec le réglage par défaut (`~/.openfleet`), la valeur complète contient donc le dossier de l'utilisateur ; c'est accepté.
 
@@ -113,7 +123,7 @@ Quand la variable est posée :
 - ni `CARGO_TARGET_DIR` ni `CARGO_BUILD_TARGET_DIR` n'est présent dans l'environnement du daemon, **même vide** : une valeur posée par l'humain n'est jamais écrasée, et rien n'est créé sur disque ;
 - aucun fichier de configuration Cargo de la hiérarchie ne peut fixer `build.target-dir`. Les fichiers lus sont `.cargo/config.toml` et `.cargo/config` du répertoire de la session, de chacun de ses parents, de chaque `apps/*/src-tauri` qui porte un `Cargo.toml`, de leurs parents, puis `$CARGO_HOME` (par défaut `~/.cargo`, un chemin relatif étant résolu depuis le répertoire où Cargo démarre). La seule présence d'un `.cargo/config.toml` ne suffit pas.
 
-**Règle d'abstention, conservatrice : toute mention de `target-dir` dans un fichier de configuration Cargo désactive la cible partagée.** Le fichier est lu comme du texte, sans parseur TOML : le moindre `target-dir` (n'importe quelle casse, table, guillemets, commentaire ou table inline), un antislash (une clé entre guillemets peut s'écrire avec des échappements `\u`), un fichier de plus de 256 Kio ou qui n'est pas de l'UTF-8 valide, ou illisible, fait s'abstenir. Les faux positifs (un commentaire `# target-dir`, `[env.nested]`, `target-directory`) retirent seulement le partage, ce qui est le sens sûr.
+**Règle d'abstention, conservatrice : toute mention de `target-dir` dans un fichier de configuration Cargo désactive la cible partagée.** Le fichier est lu comme du texte, sans parseur TOML : le moindre `target-dir` (n'importe quelle casse, table, guillemets, commentaire ou table inline), un antislash (une clé entre guillemets peut s'écrire avec des échappements `\u`), un fichier de plus de 256 Kio, qui n'est pas un fichier ordinaire (un fichier spécial comme `/dev/null` ou un FIFO) ou qui n'est pas de l'UTF-8 valide, ou illisible, fait s'abstenir. Les faux positifs (un commentaire `# target-dir`, `[env.nested]`, `target-directory`) retirent seulement le partage, ce qui est le sens sûr.
 
 Le répertoire est créé à la demande (mode `0700`) avant le démarrage de l'enfant, jamais supprimé automatiquement. Avant la création, `<OPENFLEET_HOME>/cargo-target` doit être un vrai dossier (ni lien symbolique, ni dossier hors de `OPENFLEET_HOME` après `realpath`) et le dossier du dépôt aussi. Sinon, ou si un fichier occupe la place, la variable n'est pas posée, le lancement continue et une ligne de journal `cargo_target_unavailable` le signale. Hors périmètre : un remplacement du chemin après cette validation par quelqu'un qui peut modifier ses parents. L'environnement du daemon n'est pas modifié : seule la copie passée à l'enfant change.
 

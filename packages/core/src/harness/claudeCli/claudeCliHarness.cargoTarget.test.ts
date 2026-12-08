@@ -2,8 +2,9 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { childEnvironmentForGit } from '../../process/childEnvironment.js';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { childEnvironmentForClaudeCli, childEnvironmentForGit } from '../../process/childEnvironment.js';
+import { createTempDirTracker } from '../../tempDirTracker.js';
 import { makeRepo } from '../../git/testRepo.js';
 
 const spawn = vi.fn((_command: string, _args: string[], _options: { env: Record<string, string> }) => ({
@@ -17,6 +18,12 @@ const spawn = vi.fn((_command: string, _args: string[], _options: { env: Record<
 vi.mock('node-pty', () => ({ spawn }));
 vi.mock('./trustDirectory.js', () => ({ markDirectoryTrusted: vi.fn() }));
 vi.mock('../../process/executableOnPath.js', async (importOriginal) => ({ ...(await importOriginal<object>()), findExecutable: () => '/mocked/bin/claude' }));
+
+const tempDirs = createTempDirTracker();
+afterEach(() => {
+  tempDirs.removeAll();
+  vi.unstubAllEnvs();
+});
 
 const gitEnv = childEnvironmentForGit(process.env);
 const git = (cwd: string, ...args: string[]): void => {
@@ -247,6 +254,38 @@ describe('ClaudeCliHarness shared Cargo target directory', () => {
     });
   });
 
+  describe('the shared target is opt-in', () => {
+    const startWithoutSharedTarget = async (directory: string, daemonEnv: NodeJS.ProcessEnv): Promise<Record<string, string>> => {
+      const { ClaudeCliHarness } = await import('./claudeCliHarness.js');
+      new ClaudeCliHarness(sessionsRoot, daemonEnv, join(sessionsRoot, 'claude.json')).start({
+        sessionId: '11111111-1111-4111-8111-111111111111', directory, hookUrl: 'http://127.0.0.1:7331/hooks/tok-hook', mcpUrl: 'http://127.0.0.1:7331/mcp', mcpToken: 'tok-mcp', displayName: 'Gimli',
+      });
+      return spawn.mock.calls.at(-1)![2].env;
+    };
+
+    it('passes the child the very environment it got before the feature, and creates no cache directory, when no shared target root is given', async () => {
+      const fakeUserHome = mkdtempSync(join(tmpdir(), 'of-fake-user-home-'));
+      vi.stubEnv('HOME', fakeUserHome);
+      const worktree = addLinkedWorktree(makeCargoRepo(), 'opted-out');
+      const daemonEnv = { PATH: process.env.PATH, CARGO_HOME: cargoHome };
+
+      const childEnv = await startWithoutSharedTarget(worktree, daemonEnv);
+
+      expect(childEnv).toEqual({ ...childEnvironmentForClaudeCli(daemonEnv), TERM: 'xterm-256color' });
+      expect(existsSync(join(fakeUserHome, '.openfleet'))).toBe(false);
+    });
+  });
+
+  it('sets nothing when a Cargo config path is a special file rather than a regular file', async () => {
+    const repo = makeCargoRepo();
+    const specialConfigHome = mkdtempSync(join(tmpdir(), 'of-special-cargo-home-'));
+    symlinkSync('/dev/null', join(specialConfigHome, 'config.toml'));
+
+    const childEnv = await launchIn(addLinkedWorktree(repo, 'special-file'), { CARGO_HOME: specialConfigHome });
+
+    expect(childEnv.CARGO_TARGET_DIR).toBeUndefined();
+  });
+
   describe('a target variable present in the daemon environment', () => {
     it.each(['CARGO_TARGET_DIR', 'CARGO_BUILD_TARGET_DIR'])('disables the injection and the creation of the cache directory when %s is present but empty', async (variable) => {
       const worktree = addLinkedWorktree(makeCargoRepo(), 'empty-variable');
@@ -260,7 +299,7 @@ describe('ClaudeCliHarness shared Cargo target directory', () => {
 
   describe('the cache directory placement', () => {
     it('sets nothing and writes nowhere outside OPENFLEET_HOME when cargo-target is a symlink to another directory', async () => {
-      const externalDirectory = mkdtempSync(join(tmpdir(), 'of-external-'));
+      const externalDirectory = tempDirs.make('of-external-');
       mkdirSync(openfleetHome, { recursive: true });
       symlinkSync(externalDirectory, cargoTargetRoot);
       const worktree = addLinkedWorktree(makeCargoRepo(), 'symlinked-root');

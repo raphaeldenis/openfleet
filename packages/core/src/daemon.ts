@@ -65,6 +65,7 @@ import { loadManagerBase, managerBaseView, type ManagerBase } from './managers/m
 import { sweepStaleSessions } from './harness/claudeCli/tokenFiles.js';
 import { FakeHarness, postSessionStartHook } from './harness/fakeHarness.js';
 import { geminiHarnessesFromConfig } from './harness/geminiCli/geminiCliRegistration.js';
+import { loadCargoTargetSettings } from './harness/claudeCli/cargoTargetSettings.js';
 import type { Harness } from './harness/harness.js';
 import { newId } from './ids.js';
 import { createNodeGitPort } from './git/nodeGitPort.js';
@@ -292,7 +293,9 @@ export async function startDaemon(config: Config, options: DaemonOptions = {}): 
   const db = openDatabase(config.dbPath);
   const bus = new EventBus();
   const baseUrl = `http://${config.host}:${config.port}`;
-  const claudeCliHarness = new ClaudeCliHarness(config.sessionsRoot, process.env, options.claudeConfigPath, join(config.home, 'cargo-target'));
+  const { shared: isCargoTargetShared } = loadCargoTargetSettings(join(config.home, 'config.json'));
+  const cargoTargetRoot = isCargoTargetShared ? join(config.home, 'cargo-target') : undefined;
+  const claudeCliHarness = new ClaudeCliHarness(config.sessionsRoot, process.env, options.claudeConfigPath, cargoTargetRoot);
   const geminiHarnesses = geminiHarnessesFromConfig({ configPath: join(config.home, 'config.json'), sessionsRoot: config.sessionsRoot });
   const productionHarnesses = [claudeCliHarness, ...geminiHarnesses];
   const harnesses = config.e2eEnabled ? [...productionHarnesses, new FakeHarness({ reportSessionStart: postSessionStartHook })] : productionHarnesses;

@@ -70,7 +70,9 @@ export function mayMentionTargetDirectory(cargoConfigText: string): boolean {
 /** A Cargo config file that is present but too big, not UTF-8, unreadable or mentioning the key makes the reader abstain; a missing file does not. */
 function isCargoConfigFileAbstaining(path: string): boolean {
   try {
-    if (statSync(path).size > MAX_CARGO_CONFIG_BYTES) return true;
+    const status = statSync(path);
+    const isRegularFileWithinBound = status.isFile() && status.size <= MAX_CARGO_CONFIG_BYTES;
+    if (!isRegularFileWithinBound) return true;
     const text = new TextDecoder('utf-8', { fatal: true }).decode(readFileSync(path));
     return mayMentionTargetDirectory(text);
   } catch (error) {
@@ -78,8 +80,8 @@ function isCargoConfigFileAbstaining(path: string): boolean {
   }
 }
 
-function cargoConfigsAbstain(sessionDirectory: string, parentEnv: NodeJS.ProcessEnv): boolean {
-  const configDirectories = cargoStartDirectoriesOf(sessionDirectory).flatMap((startDirectory) => cargoConfigDirectoriesFrom(startDirectory, parentEnv));
+function cargoConfigsAbstain(startDirectories: string[], parentEnv: NodeJS.ProcessEnv): boolean {
+  const configDirectories = startDirectories.flatMap((startDirectory) => cargoConfigDirectoriesFrom(startDirectory, parentEnv));
   const configFiles = [...new Set(configDirectories)].flatMap((configDirectory) => CARGO_CONFIG_FILE_NAMES.map((fileName) => join(configDirectory, fileName)));
   return configFiles.some(isCargoConfigFileAbstaining);
 }
@@ -120,8 +122,10 @@ export function sharedCargoTargetFor(input: { directory: string; cargoTargetRoot
   if (directories === undefined) return undefined;
   const isLinkedWorktree = directories.gitDirectory !== directories.commonDirectory;
   if (!isLinkedWorktree) return undefined;
-  if (cargoStartDirectoriesOf(input.directory).length === 0) return undefined;
-  if (cargoConfigsAbstain(input.directory, input.parentEnv)) return undefined;
+  const startDirectories = cargoStartDirectoriesOf(input.directory);
+  const isCargoRepository = startDirectories.length > 0;
+  if (!isCargoRepository) return undefined;
+  if (cargoConfigsAbstain(startDirectories, input.parentEnv)) return undefined;
   try {
     return ensureRepositoryTargetDirectory({ cargoTargetRoot: input.cargoTargetRoot, repositoryId: repositoryIdOf(directories.commonDirectory) });
   } catch (error) {

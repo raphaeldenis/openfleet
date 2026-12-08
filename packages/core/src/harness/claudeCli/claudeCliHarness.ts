@@ -23,7 +23,8 @@ export class ClaudeCliHarness implements Harness {
     private readonly sessionsRoot: string = join(homedir(), '.openfleet', 'sessions'),
     private readonly env: NodeJS.ProcessEnv = globalThis.process.env,
     private readonly claudeConfigPath: string = join(homedir(), '.claude.json'),
-    private readonly cargoTargetRoot: string = join(homedir(), '.openfleet', 'cargo-target'),
+    /** The root of the shared Cargo target directories; absent leaves the child's Cargo target alone. */
+    private readonly cargoTargetRoot?: string,
   ) {}
 
   conversationExists(conversation: { cliSessionId: string; directory: string; configDir?: string }): ConversationPresence {
@@ -90,6 +91,7 @@ export class ClaudeCliHarness implements Harness {
 
   // Placed before the inherited environment, so a value the daemon already carries wins even without the early return of sharedCargoTargetFor.
   private sharedCargoTargetVariable(directory: string): NodeJS.ProcessEnv {
+    if (this.cargoTargetRoot === undefined) return {};
     const target = sharedCargoTargetFor({ directory, cargoTargetRoot: this.cargoTargetRoot, parentEnv: this.env });
     return target === undefined ? {} : { CARGO_TARGET_DIR: target };
   }
