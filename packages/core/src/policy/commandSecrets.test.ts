@@ -451,16 +451,18 @@ describe('maskedCommandSecrets hides the secret a command line carries', () => {
 
   describe('the cost of masking an adversarial command, uncut', () => {
     const ADVERSARIAL_LENGTH = 100_000;
-    // A linear scan takes about 15 ms here and a quadratic one over 600 ms: 100 ms leaves room for a loaded CI machine and still catches the regression.
-    const MAX_MILLISECONDS = 100;
-    const MEASURES = 3;
+    // A linear scan costs about 15 ms of CPU here and a quadratic one over 600 ms. The budget is CPU time, not wall-clock time, so a loaded machine that deschedules the process does not fail the test.
+    const MAX_CPU_MILLISECONDS = 100;
+    const MEASURES = 5;
+    const MICROSECONDS_PER_MILLISECOND = 1000;
     const repeatedTo = (unit: string, length: number) => unit.repeat(Math.ceil(length / unit.length)).slice(0, length);
-    const fastestMilliseconds = (mask: () => unknown) => {
+    const cpuMilliseconds = (usage: NodeJS.CpuUsage) => (usage.user + usage.system) / MICROSECONDS_PER_MILLISECOND;
+    const fastestCpuMilliseconds = (mask: () => unknown) => {
       let fastest = Number.POSITIVE_INFINITY;
       for (let measure = 0; measure < MEASURES; measure += 1) {
-        const startedAt = performance.now();
+        const startedAt = process.cpuUsage();
         mask();
-        fastest = Math.min(fastest, performance.now() - startedAt);
+        fastest = Math.min(fastest, cpuMilliseconds(process.cpuUsage(startedAt)));
       }
       return fastest;
     };
@@ -490,12 +492,12 @@ describe('maskedCommandSecrets hides the secret a command line carries', () => {
       ['glued redirections', '2>'],
       ['redirections behind secret options', '--token >'],
       ['digits', '1'],
-    ])('masks %s repeated over 100000 characters in under 100 ms', (_label, unit) => {
+    ])('masks %s repeated over 100000 characters within 100 ms of CPU time', (_label, unit) => {
       const command = repeatedTo(unit, ADVERSARIAL_LENGTH);
 
-      const milliseconds = fastestMilliseconds(() => maskedCommandSecrets(command));
+      const milliseconds = fastestCpuMilliseconds(() => maskedCommandSecrets(command));
 
-      expect(milliseconds).toBeLessThan(MAX_MILLISECONDS);
+      expect(milliseconds, `masking used ${milliseconds.toFixed(1)} ms of CPU, budget ${MAX_CPU_MILLISECONDS} ms`).toBeLessThan(MAX_CPU_MILLISECONDS);
     });
   });
 

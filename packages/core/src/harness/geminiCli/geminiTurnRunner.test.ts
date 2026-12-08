@@ -146,7 +146,7 @@ describe('runGeminiTurn, observed through a fake gemini binary', () => {
       const refuseEverySignal = () => { throw Object.assign(new Error('invalid'), { code: 'EINVAL' }); };
       const run = runGeminiTurn(inputFor(fake.binaryPath, { signalProcessGroup: refuseEverySignal, closeWaitAfterLeaderExitMs: 300 }));
 
-      const outcome = await Promise.race([run.outcome, new Promise<'still waiting'>((resolveWait) => setTimeout(() => resolveWait('still waiting'), 5000))]);
+      const outcome = await run.outcome;
       const { childPid } = fake.calls()[0]!;
       if (childPid !== undefined) startedPids.push(childPid);
 
@@ -167,7 +167,7 @@ describe('runGeminiTurn, observed through a fake gemini binary', () => {
       const leaderPid = await waitUntilStarted(fake);
 
       run.kill({ force: false });
-      const outcome = await Promise.race([run.outcome, new Promise<'still waiting'>((resolveWait) => setTimeout(() => resolveWait('still waiting'), 5000))]);
+      const outcome = await run.outcome;
 
       expect(isProcessAlive(leaderPid)).toBe(true);
       expect(outcome).toMatchObject({ kind: 'failed' });

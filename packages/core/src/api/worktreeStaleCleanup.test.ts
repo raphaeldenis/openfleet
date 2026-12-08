@@ -106,6 +106,20 @@ afterEach(async () => {
   tempDirs.removeAll();
 });
 
+describe('a request sent after the test process stalled longer than the idle timeout of the server', () => {
+  const STALL_LONGER_THAN_THE_IDLE_TIMEOUT_MS = 6_000;
+  const stallTheEventLoop = (milliseconds: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, milliseconds);
+
+  it('is answered, as after the synchronous git calls of a loaded machine', async () => {
+    expect((await call('GET', '/api/projects')).status).toBe(200);
+    stallTheEventLoop(STALL_LONGER_THAN_THE_IDLE_TIMEOUT_MS);
+
+    const afterTheStall = await call('GET', '/api/projects');
+
+    expect(afterTheStall.status).toBe(200);
+  }, 30_000);
+});
+
 describe('POST /api/projects/:id/worktrees/stale-cleanup', () => {
   it('proposes a clean worktree whose branch is entirely on the remote, and removes nothing by default', async () => {
     const pushed = await aPushedWorktree('task/pushed');
