@@ -44,6 +44,11 @@ export class SystemActivity {
     this.recorder.record({ actorKind: 'system', actorLabel: 'playbooks', source: 'daemon', action: 'playbook.run.ended', entityKind: 'playbook_run', entityId: runId, outcome: status === 'succeeded' ? 'ok' : 'error' });
   }
 
+  /** The disk guard refused a call: the error code only, never a path or a size. */
+  diskLow(): void {
+    this.recorder.record({ actorKind: 'system', actorLabel: 'disk-guard', source: 'daemon', action: 'disk.low', outcome: 'denied', detail: 'disk_space_low' });
+  }
+
   sessionResumed(session: Pick<Session, 'id' | 'name'>, managerId: string): void {
     this.recorder.record({
       actorKind: 'system', actorLabel: 'daemon', source: 'daemon', action: 'session.resume', sessionId: session.id, managerId,

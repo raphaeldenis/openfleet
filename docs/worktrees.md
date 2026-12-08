@@ -135,3 +135,36 @@ The Project home page shows two cards for the open project:
 
 - **Repositories & worktrees** lists every worktree per repository with its branch, full path, state (clean, modified, missing) and the session that uses it. A worktree that cannot be removed shows the reason in words and its Remove button is unavailable. Remove opens a confirmation that names the loss of ignored files and says the branch is kept; the entry disappears when the daemon confirms. A refusal from the daemon is shown in words and the list reloads.
 - **Post-create hook** sets, changes or removes the script and its timeout, with a warning that the script runs as the daemon's user, with no shell, in every new worktree of the project.
+
+## Garde disque
+
+La garde disque arrête la croissance, pas le travail en cours : elle refuse ce qui ajoute une session, un worktree ou une reprise, jamais ce qui prolonge une session déjà admise. Le seuil est une marge, pas une ligne exacte : la place libre est mesurée à l'entrée de l'appel, et si elle tombe sous le seuil juste après, l'appel déjà admis va à son terme.
+
+**Gardé** (sous le seuil de place libre, refus `disk_space_low`) :
+
+- la création d'un worktree (`create_worktree`) ;
+- la création d'une **nouvelle** session (`create_session`, `POST /api/sessions`, y compris dans un worktree, managers, reviewers et arbiters) ;
+- la réouverture d'une session fermée (`reopen`, redémarrage après un crash) ;
+- la reprise de toutes les sessions au démarrage du daemon (`resumeAll`).
+
+**Non gardé** (comportement inchangé) : le changement de modèle ou de mode de permission d'une session ouverte (relance immédiate ou différée), la nouvelle tentative automatique après un lancement resté muet d'une session déjà admise, chaque tour d'une session Gemini CLI, le retrait d'un worktree (voir plus bas) et les scripts de playbook (`playbookRunner`, `scriptStepProcess`, actions de déclencheur : ce sont des processus du daemon, pas des processus de session).
+
+Le refus est l'erreur `disk_space_low` (kind `unavailable`, retry `later`, `detail` `{ freeGiB, minGiB }`). Une session refusée n'a ni ligne ni processus. Au démarrage, la mesure est faite une fois (le daemon alerte même sans session à reprendre) puis avant chaque reprise éligible, avant que sa ligne change : sous le seuil, `resumeAll` ne relance rien et ne touche à aucune ligne ; le démarrage suivant, avec assez de place, reprend les sessions.
+
+**Effets partiels du chemin composé.** « Rien n'est créé » vaut pour le refus d'entrée. Une session dans un worktree (`createInWorktree`) mesure deux fois : avant de créer le worktree, puis avant la session. Si la création du worktree et son hook post-création consomment l'espace entre les deux, la seconde mesure refuse la session et **laisse le worktree et sa branche** ; `remove_worktree` les retire. La fenêtre entre une mesure et l'écriture qui suit est acceptée (un autre processus peut remplir le disque, ou l'espace tomber pendant une attente de Git ou de la vérification `--version`) : la garde est un seuil de prudence, pas un quota.
+
+**Le retrait d'un worktree n'est jamais refusé** (`remove_worktree`, nettoyage des worktrees périmés) : libérer de la place doit toujours marcher.
+
+Le seuil se règle dans `<OPENFLEET_HOME>/config.json` (lu au démarrage, à redémarrer après modification) :
+
+```json
+{ "diskGuard": { "minFreeGiB": 20, "rearmFreeGiB": 25 } }
+```
+
+Défauts : 20 et 25. Une valeur qui n'est pas un nombre de 1 à 100000 est ignorée avec un avertissement qui nomme la clé (`diskGuard.minFreeGiB`), le défaut reste. Un `rearmFreeGiB` sous `minFreeGiB` est ignoré de même (le défaut devient `minFreeGiB + 5`).
+
+La place libre est mesurée (`statfs`) sur les systèmes de fichiers qui portent `OPENFLEET_HOME` et la racine des worktrees ; le plus plein décide. **Une mesure qui échoue autorise l'appel** et écrit un avertissement : une sonde cassée ne bloque jamais la flotte.
+
+**Alerte à l'humain, une par franchissement.** Au premier refus sous le seuil, le daemon envoie un frame `notification.trigger` de catégorie `diskLow` (`freeGiB`, `minGiB`, rien d'autre : ni chemin, ni nom de projet, ni nom d'utilisateur), écrit une ligne `disk.low` dans l'activité système et une ligne de journal. Le bureau affiche une bannière fixe « Disk space low » qui ouvre l'Inbox. L'alerte ne repart qu'après un retour à `rearmFreeGiB` ou plus (hystérésis) ; l'état est en mémoire, un redémarrage du daemon le réarme.
+
+**Non couvert** : le daemon ne lance pas `cargo` ni `pnpm` lui-même et aucune règle de la politique de commandes ne les refuse sous le seuil. Un enfant déjà vivant peut remplir le disque ; seuls les nouveaux lancements sont gardés.

@@ -15,6 +15,7 @@
 - Tools that read the manager's mission text from the status answer get nothing now; they must call the new mission tool, `get_manager_mission`.
 - A manager that a human did not create as "attended" is refused the question tool; it must send its questions through `submit_plan_questions`.
 - Nobody can change the "attended" setting of a session after it is created; a request that tries gets an error.
+- `create_worktree`, `create_session`, `POST /api/sessions` and reopening a closed session answer `disk_space_low` while the disk has less than 20 GiB free (setting `diskGuard.minFreeGiB`). Removing a worktree is never refused.
 
 ## Summary
 
@@ -27,7 +28,8 @@
 7. Seven migrations, 056 to 062, each with a down script. Run order is the file order.
 8. One new environment variable, `OPENFLEET_USAGE_INGESTION=1`, off by default. One new `config.json` key, `artifacts`.
 9. New output: `session.failed`, `readinessDetail`, `no_start_signal`, two usage routes.
-10. No release, no tag: switching means publishing 15 for the first time.
+10. BREAKING vs 14 (a call that succeeded now fails): a spawn, a worktree creation or a reopen is refused with `disk_space_low` under 20 GiB free; `contract_version` stays 15.
+11. No release, no tag: switching means publishing 15 for the first time.
 
 ## A. BREAKING vs 14
 

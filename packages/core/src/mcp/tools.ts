@@ -247,6 +247,7 @@ export function registerTools(server: McpServer, deps: RegisterToolsDeps): void 
   server.registerTool('create_worktree', { description: 'Create an isolated git worktree for a task. If your project configures a post-create script it runs in the new worktree; a failing script never fails the call, it adds a warnings entry (reason timeout, exit_nonzero, not_executable, not_found, unsafe_permissions or spawn_failed)', inputSchema: { repo_path: z.string(), branch_name: z.string(), base_ref: z.string().optional().describe('Existing branch, tag or commit sha of the repository the new branch starts from; defaults to the current HEAD of repo_path') } }, async ({ repo_path, branch_name, base_ref }) => {
     const isCallersOwnRepo = await sameGitRepository(caller.directory, repo_path);
     if (!isCallersOwnRepo) return refuse('outside_own_repository', 'repo_path must be the git repository of your own session directory');
+    sessions.assertEnoughDiskSpace();
     const project = caller.projectId ? deps.projects.get(caller.projectId) : undefined;
     const hook = postCreateHookOf(project);
     const overlay = overlayOf(project, deps.worktreesRoot);

@@ -65,6 +65,10 @@ import { loadManagerBase, managerBaseView, type ManagerBase } from './managers/m
 import { sweepStaleSessions } from './harness/claudeCli/tokenFiles.js';
 import { FakeHarness, postSessionStartHook } from './harness/fakeHarness.js';
 import { geminiHarnessesFromConfig } from './harness/geminiCli/geminiCliRegistration.js';
+import { DiskGuard } from './diskGuard/diskGuard.js';
+import { loadDiskGuardSettings } from './diskGuard/diskGuardSettings.js';
+import { announceDiskLow } from './diskGuard/diskLowAnnouncer.js';
+import { freeBytesOfFilesystem } from './diskGuard/freeBytesOfFilesystem.js';
 import { loadCargoTargetSettings } from './harness/claudeCli/cargoTargetSettings.js';
 import type { Harness } from './harness/harness.js';
 import { newId } from './ids.js';
@@ -311,7 +315,11 @@ export async function startDaemon(config: Config, options: DaemonOptions = {}): 
     const { document, unattended } = commandPolicyService.settings();
     return document.mode !== 'off' || unattended.askBecomesDeny;
   };
-  const sessions = new SessionService({ db, bus, harnesses, baseUrl, worktreesRoot: config.worktreesRoot, describeError, binaryHealth: options.binaryHealth, firstStartTimeoutMs: options.firstStartTimeoutMs, launchOutputTimeoutMs: DEFAULT_LAUNCH_OUTPUT_TIMEOUT_MS, missionOf: (sessionId) => managerRepository.get(sessionId)?.missionText, isDeliveryHeld: (sessionId) => managerRepository.get(sessionId)?.mode === 'disabled', isMessageObsolete: (message) => managerRepository.isObsoleteSleepHandoff(message), profileRecallOf: (sessionId) => profileRecallOf(managerRepository.get(sessionId) ?? {}), isCommandPolicyActive });
+  const diskGuard = new DiskGuard({
+    probe: freeBytesOfFilesystem, thresholds: loadDiskGuardSettings(join(config.home, 'config.json')), watchedPaths: [config.home, config.worktreesRoot],
+    onLow: (alert) => announceDiskLow({ bus, activity: systemActivity, alert }),
+  });
+  const sessions = new SessionService({ db, bus, harnesses, baseUrl, worktreesRoot: config.worktreesRoot, diskGuard, describeError, binaryHealth: options.binaryHealth, firstStartTimeoutMs: options.firstStartTimeoutMs, launchOutputTimeoutMs: DEFAULT_LAUNCH_OUTPUT_TIMEOUT_MS, missionOf: (sessionId) => managerRepository.get(sessionId)?.missionText, isDeliveryHeld: (sessionId) => managerRepository.get(sessionId)?.mode === 'disabled', isMessageObsolete: (message) => managerRepository.isObsoleteSleepHandoff(message), profileRecallOf: (sessionId) => profileRecallOf(managerRepository.get(sessionId) ?? {}), isCommandPolicyActive });
   const approvals = new ApprovalService({ db, bus, timeoutMs: options.approvalTimeoutMs });
   // A row still 'pending' from before this boot has no live waiter any more (AUD-07): the pre-restart
   // process that would have decided it is gone with the old daemon.

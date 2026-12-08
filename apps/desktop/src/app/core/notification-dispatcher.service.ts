@@ -25,8 +25,12 @@ const triggerBannerBodyOf = (title: string | undefined): string => {
 };
 
 /** The notifications that are about a session; a trigger notice is about a trigger and is announced on its own. */
-type SessionNotification = Exclude<NotificationTrigger, { category: 'triggerNotice' }>;
+type SessionNotification = Exclude<NotificationTrigger, { category: 'triggerNotice' | 'diskLow' }>;
 type TriggerNotice = Extract<NotificationTrigger, { category: 'triggerNotice' }>;
+type DiskLowNotice = Extract<NotificationTrigger, { category: 'diskLow' }>;
+
+const DISK_LOW_BANNER_TITLE = 'Disk space low';
+const diskLowBannerBodyOf = ({ freeGiB, minGiB }: DiskLowNotice): string => `${freeGiB} GiB free, the threshold is ${minGiB} GiB.`;
 const KNOWN_CATEGORIES = ['agentFinished', 'needsInput', 'toolCompletion', 'chatMessage'] as const satisfies readonly NotificationTrigger['category'][];
 type TriggerCategory = SessionNotification['category'];
 
@@ -78,6 +82,7 @@ export class NotificationDispatcher {
 
   private receive(trigger: NotificationTrigger): void {
     if (trigger.category === 'triggerNotice') return void this.announceTriggerNotice(trigger);
+    if (trigger.category === 'diskLow') return void this.announceDiskLow(trigger);
     if (!isKnownCategory(trigger.category)) return;
     if (this.isSilenced(trigger)) return;
     if (this.isAlreadyAnnounced(trigger)) return;
@@ -101,6 +106,13 @@ export class NotificationDispatcher {
     if (!enabled || muted || this.hasAnnouncedFire(fireId)) return;
     const title = await this.api.getTrigger(triggerId).then((trigger) => trigger.title, () => undefined);
     await this.show({ title: TRIGGER_BANNER_TITLE, body: triggerBannerBodyOf(title), route: INBOX_ROUTE });
+  }
+
+  /** The banner is fixed text around two numbers: the daemon sends nothing else. It follows the master and mute switches. */
+  private async announceDiskLow(notice: DiskLowNotice): Promise<void> {
+    const { enabled, muted } = this.prefs.prefs();
+    if (!enabled || muted) return;
+    await this.show({ title: DISK_LOW_BANNER_TITLE, body: diskLowBannerBodyOf(notice), route: INBOX_ROUTE });
   }
 
   private hasAnnouncedFire(fireId: string): boolean {

@@ -9,6 +9,7 @@ import { startServer } from '../api/server.js';
 import { openDatabase } from '../db/database.js';
 import { EventBus } from '../events/eventBus.js';
 import { ApprovalService } from '../governance/approvalService.js';
+import { DiskGuard, GIB } from '../diskGuard/diskGuard.js';
 import { createWorktree } from '../git/worktrees.js';
 import { makeRepo } from '../git/testRepo.js';
 import { FakeHarness } from '../harness/fakeHarness.js';
@@ -43,6 +44,7 @@ let worktreesRoot: string;
 let repoPath: string;
 let projectId: string;
 let leadToken: string;
+const disk = { freeGiB: 100 };
 
 const git = (cwd: string, ...args: string[]): string =>
   execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', ...args], { cwd, env: childEnvironmentForGit(process.env), encoding: 'utf8' });
@@ -77,7 +79,9 @@ beforeEach(async () => {
   const bus = new EventBus();
   harness = new FakeHarness();
   worktreesRoot = realpathSync(tempDirs.make('of-mcp-wt-'));
-  sessions = new SessionService({ db, bus, harnesses: [harness], baseUrl: 'http://127.0.0.1:0', worktreesRoot, submitKeystrokeDelayMs: 0 });
+  disk.freeGiB = 100;
+  const diskGuard = new DiskGuard({ probe: () => disk.freeGiB * GIB, thresholds: { minFreeGiB: 20, rearmFreeGiB: 25 }, watchedPaths: [worktreesRoot], onLow: () => {} });
+  sessions = new SessionService({ db, bus, harnesses: [harness], baseUrl: 'http://127.0.0.1:0', worktreesRoot, submitKeystrokeDelayMs: 0, diskGuard });
   const managerRepo = new ManagerRepository(db);
   const pulseScheduler = new PulseScheduler({ managers: managerRepo, sessions, bus });
   const managers = new ManagerService({ managers: managerRepo, sessions, bus, scheduler: pulseScheduler });
@@ -250,6 +254,39 @@ describe('create_worktree and the project post-create hook', () => {
     expect(isError(second)).toBe(true);
     expect(textOf(second)).toContain('worktree_exists');
     expect(existsSync(marker)).toBe(false);
+  });
+});
+
+describe('the disk guard on the worktree tools', () => {
+  it('refuses create_worktree under the threshold with disk_space_low and creates nothing', async () => {
+    disk.freeGiB = 19.9;
+
+    const result = await (await connect(leadToken)).callTool({ name: 'create_worktree', arguments: { repo_path: repoPath, branch_name: 'task/no-room' } });
+
+    expect(isError(result)).toBe(true);
+    expect(textOf(result)).toContain('disk_space_low');
+    expect(existsSync(join(worktreesRoot, 'task-no-room'))).toBe(false);
+  });
+
+  it('refuses create_session under the threshold with disk_space_low and spawns nothing', async () => {
+    disk.freeGiB = 5;
+    const launchesBefore = harness.launches.length;
+
+    const result = await (await connect(leadToken)).callTool({ name: 'create_session', arguments: { directory: await aWorktree('task/child-dir'), name: 'child' } });
+
+    expect(isError(result)).toBe(true);
+    expect(textOf(result)).toContain('disk_space_low');
+    expect(harness.launches).toHaveLength(launchesBefore);
+  });
+
+  it('still removes a worktree under the threshold: freeing space always works', async () => {
+    const linked = await aWorktree('task/to-free');
+    disk.freeGiB = 1;
+
+    const result = await (await connect(leadToken)).callTool({ name: 'remove_worktree', arguments: { repo_path: repoPath, path: linked } });
+
+    expect(isError(result)).toBe(false);
+    expect(existsSync(linked)).toBe(false);
   });
 });
 

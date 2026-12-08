@@ -6,6 +6,7 @@ import { carryLoggedRef, rememberLoggedRef } from '../errors/loggedRef.js';
 import { EventBus } from '../events/eventBus.js';
 import { createWorktreeWithHook, overlayOf, postCreateHookOf } from '../git/worktreeCreation.js';
 import type { Harness, HarnessHandle } from '../harness/harness.js';
+import { DiskGuard } from '../diskGuard/diskGuard.js';
 import { BinaryHealthCheck, brokenBinaryError, type BinaryHealth } from '../harness/binaryHealth.js';
 import { claudeProjectsDir } from '../harness/claudeProjectsDir.js';
 import { newId, newToken } from '../ids.js';
@@ -47,7 +48,9 @@ export interface SessionServiceDeps { db: DatabaseSync; bus: EventBus; harnesses
   /** The bounded recall of the expertise and pulse actions a manager wrote; empty when it wrote none. Placed before the mission in the first prompt. */
   profileRecallOf?: (sessionId: string) => string;
   /** False when the command policy neither judges commands nor converts permission dialogs: the sessions then report no enforcement at all. */
-  isCommandPolicyActive?: () => boolean }
+  isCommandPolicyActive?: () => boolean;
+  /** Refuses a spawn, a worktree creation and a resume while the disk is under the free-space threshold; absent, nothing is refused. */
+  diskGuard?: DiskGuard }
 
 // `failure`: the typed error that made a launch fail; announced in place of the generic launch_failed when it is not internal.
 interface SessionClosure { exitCode?: number; reason?: SessionCloseReason; failure?: unknown }
@@ -63,7 +66,6 @@ const FAILURE_CODE_BY_CLOSE_REASON: Partial<Record<SessionCloseReason, ErrorCode
 
 // A launch that fails on a known, caller-safe cause (the claude CLI is not on the PATH) names it; any other throw stays launch_failed.
 const isNamedLaunchFailure = (error: unknown): error is OpenFleetError => error instanceof OpenFleetError && error.kind === 'unavailable';
-
 // After SessionEnd the CLI exits within a fraction of a second on its own; the daemon waits this long before it kills a hung one.
 export const SESSION_END_EXIT_GRACE_MS = 2000;
 // A process that dies this soon after its spawn most likely never started (e.g. the CLI is not on the PATH).
@@ -533,8 +535,14 @@ export class SessionService {
     return this.handoffSeed.build({ projectId, file: handoffFile, seededPrompt });
   }
 
+  /** Throws `disk_space_low` while the disk is under the free-space threshold; removing a worktree never asks. */
+  assertEnoughDiskSpace(): void {
+    this.deps.diskGuard?.assertEnoughDiskSpace();
+  }
+
   async create(spec: SessionSpec, options?: { branch?: string }): Promise<Session> {
     this.assertNotShuttingDown();
+    this.assertEnoughDiskSpace();
     const harness = this.harnessFor(spec.harness);
     const startDirectory = this.realDirectoryOf(spec.directory);
     const judgedDirectory = this.judgedDirectoryOf({ directory: startDirectory, role: spec.role, readDirectories: spec.readDirectories });
@@ -598,6 +606,7 @@ export class SessionService {
 
   /** The session carries `warnings` (never stored) when the project's post-create hook failed: the worktree and the session exist regardless. */
   async createInWorktree(spec: SessionSpec & { repoPath: string; branchName: string }): Promise<Session & { warnings?: WorktreeWarning[] }> {
+    this.assertEnoughDiskSpace();
     const repoPath = this.realDirectoryOf(spec.repoPath);
     this.assertHarnessAccepts({ harness: spec.harness, directory: repoPath });
     this.assertProjectExists(spec.projectId);
@@ -904,6 +913,7 @@ export class SessionService {
   // brief the session was created with for any other, and with no prompt when none is stored. Its stale pulse lines are dropped.
   reopen(sessionId: string, { mode = 'resume' }: { mode?: ReopenMode } = {}): Session {
     this.assertNotShuttingDown();
+    this.assertEnoughDiskSpace();
     const session = this.require(sessionId);
     if (session.state !== 'closed') throw new SessionReopenError('not_closed', `session ${sessionId} is not closed`);
     const isFresh = mode === 'fresh';
@@ -1661,12 +1671,16 @@ export class SessionService {
   // close) and every row whose latest close was the daemon's own shutdown. A user close, a failed resume or a
   // session closed before the shutdown stays closed.
   async resumeAll({ onResumed }: { onResumed?: (session: Session) => void } = {}): Promise<void> {
+    // Measured once at the start, so a boot under the threshold alerts even when no row is eligible, then again before each eligible row.
+    if (this.isDiskUnderThreshold({ whatStays: 'resume: no session is relaunched, every row stays as it is' })) return;
     for (const { id } of this.repo.list()) {
       const session = this.repo.get(id); // read again: a close that landed while an earlier row was resuming wins
       if (!session) continue;
       const wasInterruptedByShutdown = session.state === 'closed' && this.repo.wasClosedByDaemonShutdown(session.id);
       if (session.state === 'closed' && !wasInterruptedByShutdown) continue;
       if (this.handles.has(session.id)) continue; // already resumed by an earlier resumeAll() on this instance
+      // Asked for every eligible row, before its row changes and outside the launch-failure handler: a row and the rows after it stay as they are for the next boot with enough space.
+      if (this.isDiskUnderThreshold({ whatStays: 'resume: no further session is relaunched, every remaining row stays as it is' })) return;
       // Back to 'starting' before the launch: a failed resume then closes the row afresh (new closed_at, exit code),
       // which is what stops the next boot from retrying it.
       try {
@@ -1680,6 +1694,18 @@ export class SessionService {
         log('warn', `resume: session ${session.id} is closed instead of resumed: ${readThrownDetail(err)}`);
         await this.failResume(session.id);
       }
+    }
+  }
+
+  /** True, with one warning that says what stays as it is, while the disk is under the threshold. */
+  private isDiskUnderThreshold({ whatStays }: { whatStays: string }): boolean {
+    try {
+      this.assertEnoughDiskSpace();
+      return false;
+    } catch (error) {
+      if (!(error instanceof OpenFleetError) || error.code !== 'disk_space_low') throw error;
+      log('warn', `${whatStays}: ${error.message}`);
+      return true;
     }
   }
 
