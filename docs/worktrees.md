@@ -101,6 +101,20 @@ It refuses, and leaves everything in place, when the worktree:
 
 **Ignored files are not protected.** Files git ignores (`node_modules`, `.env`, build output) do not make a worktree dirty and are deleted with it. `ignoredFileCount` in the result says how many went.
 
+## Cible Cargo partagée
+
+Un enfant Claude lancé dans un worktree lié d'un dépôt Rust reçoit `CARGO_TARGET_DIR=<OPENFLEET_HOME>/cargo-target/<identifiant du dépôt>`. L'identifiant est un hash court (16 caractères hexadécimaux) du `git-common-dir` réel : tous les worktrees d'un dépôt partagent le même dossier, deux dépôts ont deux dossiers, et la valeur ne contient ni chemin utilisateur ni nom de projet. Un seul `target` par dépôt remplace un `target` par worktree (l'incident du 2026-11-09 : 81 caches Rust, 202 GiB).
+
+Quand la variable est posée :
+
+- le répertoire de la session est un worktree **lié** (pas le checkout principal) et contient un `Cargo.toml` à la racine ou dans `apps/*/src-tauri` ;
+- ni `CARGO_TARGET_DIR` ni `CARGO_BUILD_TARGET_DIR` n'est déjà dans l'environnement du daemon (une valeur posée par l'humain n'est jamais écrasée) ;
+- aucun fichier de configuration Cargo de la hiérarchie ne fixe `build.target-dir` : `.cargo/config.toml` ou `.cargo/config` du répertoire et de chacun de ses parents, puis `$CARGO_HOME` (par défaut `~/.cargo`). La seule présence d'un `.cargo/config.toml` ne suffit pas.
+
+Limite de la détection : le fichier est lu ligne à ligne, pas parsé comme du TOML. Sont reconnus `target-dir = …` dans la table `[build]`, `build.target-dir = …` et `build = { …target-dir… }` sur une ligne. Une clé entre guillemets ou une valeur écrite sur plusieurs lignes n'est pas vue : dans ce cas la variable est posée et prime sur le fichier. Le répertoire est créé à la demande (mode `0700`) avant le démarrage de l'enfant ; si le chemin existe comme lien symbolique ou fichier, la variable n'est pas posée. Il n'est jamais supprimé automatiquement. L'environnement du daemon n'est pas modifié : seule la copie passée à l'enfant change.
+
+**Limite assumée : le verrou de Cargo.** Deux enfants qui compilent en parallèle dans le même dépôt se bloquent l'un l'autre (`Blocking waiting for file lock on build directory`) ; ils ne se corrompent pas. C'est le prix du partage.
+
 ## In the desktop app
 
 The Project home page shows two cards for the open project:
