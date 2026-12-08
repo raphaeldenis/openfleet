@@ -142,9 +142,22 @@ Le daemon refuse d'ajouter des données sur un disque qui se remplit. Sous le se
 
 - la création d'une session (`create_session`, `POST /api/sessions`, y compris dans un worktree) ;
 - la création d'un worktree (`create_worktree`) ;
-- la reprise d'une session fermée (réouverture) et la reprise de toutes les sessions au démarrage (`resumeAll`).
+- la reprise d'une session fermée (réouverture) et la reprise de toutes les sessions au démarrage (`resumeAll`) ;
+- le changement de modèle ou de mode de permission d'une session ouverte (`POST /api/sessions/:id/model`, `/permission-mode`), qui arrête le processus puis en relance un autre ;
+- la relance automatique d'un lancement resté muet ;
+- chaque tour d'une session Gemini CLI : un tour est un nouveau processus, lancé après la création de la session.
 
-Le refus est l'erreur `disk_space_low` (kind `unavailable`, retry `later`, `detail` `{ freeGiB, minGiB }`). Rien n'est créé : ni ligne de session, ni worktree, ni processus. Au démarrage sous le seuil, `resumeAll` ne relance rien et ne touche à aucune ligne : le démarrage suivant, avec assez de place, reprend les sessions.
+Le refus est l'erreur `disk_space_low` (kind `unavailable`, retry `later`, `detail` `{ freeGiB, minGiB }`). Une session, un worktree ou un processus refusé n'est pas créé : ni ligne de session, ni processus. Au démarrage sous le seuil, `resumeAll` ne relance rien et ne touche à aucune ligne : le démarrage suivant, avec assez de place, reprend les sessions. La mesure est refaite avant chaque reprise éligible, avant que sa ligne change : si l'espace tombe en cours de boucle, les lignes restantes restent telles quelles.
+
+Cas particuliers, tous sans fermer la session ni arrêter un enfant vivant :
+
+- **Changement de modèle ou de mode** : refusé à la demande, avant toute écriture. Une relance différée (tour en cours) mesure à nouveau au moment de s'exécuter, avant d'arrêter l'enfant ; sous le seuil elle reste en attente et part à la fin du tour suivant avec assez de place.
+- **Relance automatique d'un lancement muet** : sous le seuil, elle n'a pas lieu, ne consomme aucun essai et le processus bloqué reste tel quel (comme un lancement sans essai restant) ; le manager parent reçoit un message qui nomme `disk_space_low`.
+- **Tour Gemini** : refusé avant toute écriture et avant le lancement du processus ; le Stop du tour dit que le tour n'a pas démarré. Le message du tour refusé n'est pas conservé : il faut le renvoyer.
+
+**Effets partiels du chemin composé.** « Rien n'est créé » vaut pour le refus d'entrée. Une session dans un worktree (`createInWorktree`) mesure deux fois : avant de créer le worktree, puis avant la session. Si la création du worktree et son hook post-création consomment l'espace entre les deux, la seconde mesure refuse la session et **laisse le worktree et sa branche** ; `remove_worktree` les retire. De même, entre une mesure et l'écriture qui suit, un autre processus peut remplir le disque : cette fenêtre est acceptée, la garde est un seuil de prudence, pas un quota.
+
+**Hors périmètre : les scripts de playbook.** Un script de playbook (`playbookRunner`, `scriptStepProcess`, actions de déclencheur) est un processus du daemon mais pas un processus de session : la garde disque ne le refuse pas, même s'il est demandé par une session.
 
 **Le retrait d'un worktree n'est jamais refusé** (`remove_worktree`, nettoyage des worktrees périmés) : libérer de la place doit toujours marcher.
 
@@ -154,7 +167,7 @@ Le seuil se règle dans `<OPENFLEET_HOME>/config.json` (lu au démarrage, à red
 { "diskGuard": { "minFreeGiB": 20, "rearmFreeGiB": 25 } }
 ```
 
-Défauts : 20 et 25. Une valeur qui n'est pas un nombre strictement positif est ignorée avec un avertissement qui nomme la clé (`diskGuard.minFreeGiB`), le défaut reste. Un `rearmFreeGiB` sous `minFreeGiB` est ignoré de même (le défaut devient `minFreeGiB + 5`).
+Défauts : 20 et 25. Une valeur qui n'est pas un nombre de 1 à 100000 est ignorée avec un avertissement qui nomme la clé (`diskGuard.minFreeGiB`), le défaut reste. Un `rearmFreeGiB` sous `minFreeGiB` est ignoré de même (le défaut devient `minFreeGiB + 5`).
 
 La place libre est mesurée (`statfs`) sur les systèmes de fichiers qui portent `OPENFLEET_HOME` et la racine des worktrees ; le plus plein décide. **Une mesure qui échoue autorise l'appel** et écrit un avertissement : une sonde cassée ne bloque jamais la flotte.
 

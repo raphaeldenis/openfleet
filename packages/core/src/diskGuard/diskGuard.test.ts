@@ -62,6 +62,36 @@ describe('DiskGuard', () => {
     expect(recentLogLines().slice(logLinesBefore).join('\n')).toContain('disk guard: the free space could not be measured, the call is allowed');
   });
 
+  it('never puts the text of the probe failure or a path in its warning', () => {
+    const guard = new DiskGuard({ probe: () => { throw new Error('statfs failed on /Users/someone/secret-project'); }, thresholds: THRESHOLDS, watchedPaths: ['/home'], onLow: () => {} });
+    const logLinesBefore = recentLogLines().length;
+
+    guard.assertEnoughDiskSpace();
+
+    const warning = recentLogLines().slice(logLinesBefore).join('\n');
+    expect(warning).toContain('probe_threw');
+    expect(warning).not.toContain('secret-project');
+    expect(warning).not.toContain('/Users');
+  });
+
+  it.each([['NaN', Number.NaN], ['a negative number', -5 * GIB], ['Infinity', Number.POSITIVE_INFINITY], ['a bigint', 5n], ['a numeric string', '5000000000']])('allows and warns with a safe code when the probe answers %s', (_label, value) => {
+    const alerts: DiskLowAlert[] = [];
+    const guard = new DiskGuard({ probe: () => value as never, thresholds: THRESHOLDS, watchedPaths: ['/home'], onLow: (alert) => alerts.push(alert) });
+    const logLinesBefore = recentLogLines().length;
+
+    expect(() => guard.assertEnoughDiskSpace()).not.toThrow();
+
+    expect(recentLogLines().slice(logLinesBefore).join('\n')).toContain('probe_returned_invalid_value');
+    expect(alerts).toEqual([]);
+  });
+
+  it('treats one invalid volume as a failed measurement even when another volume is low', () => {
+    const answers = new Map<string, unknown>([['/home', Number.NaN], ['/worktrees', 3 * GIB]]);
+    const guard = new DiskGuard({ probe: (path) => answers.get(path) as number, thresholds: THRESHOLDS, watchedPaths: ['/home', '/worktrees'], onLow: () => {} });
+
+    expect(() => guard.assertEnoughDiskSpace()).not.toThrow();
+  });
+
   it('alerts once for ten refusals in a row', () => {
     const { guard, alerts } = guardWithFreeGiB({ initialFreeGiB: 19 });
 

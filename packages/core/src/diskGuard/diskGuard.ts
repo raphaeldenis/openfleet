@@ -41,14 +41,15 @@ export class DiskGuard {
 
   constructor(private readonly deps: DiskGuardDeps) {}
 
-  /** Throws `disk_space_low` when the fullest watched filesystem is under the threshold. Allows when the free space cannot be measured. */
+  /** Throws `disk_space_low` when the fullest watched filesystem is under the threshold. Allows when the free space cannot be measured or a measurement is not a finite number of bytes, zero or more. */
   assertEnoughDiskSpace(): void {
     const freeBytes = this.fullestFreeBytes();
     if (freeBytes === undefined) return;
+    const freeGiB = freeBytes / GIB;
     const { minFreeGiB, rearmFreeGiB } = this.deps.thresholds;
-    if (freeBytes >= rearmFreeGiB * GIB) this.isAlertArmed = true;
-    if (freeBytes >= minFreeGiB * GIB) return;
-    const alert = { freeGiB: roundedDownToTenth(freeBytes / GIB), minGiB: minFreeGiB };
+    if (freeGiB >= rearmFreeGiB) this.isAlertArmed = true;
+    if (freeGiB >= minFreeGiB) return;
+    const alert = { freeGiB: roundedDownToTenth(freeGiB), minGiB: minFreeGiB };
     if (this.isAlertArmed) {
       this.isAlertArmed = false;
       this.deps.onLow(alert);
@@ -60,11 +61,23 @@ export class DiskGuard {
   }
 
   private fullestFreeBytes(): number | undefined {
-    try {
-      return Math.min(...this.deps.watchedPaths.map((path) => this.deps.probe(path)));
-    } catch (error) {
-      log('warn', `disk guard: the free space could not be measured, the call is allowed: ${error instanceof Error ? error.message : String(error)}`);
+    const measurements = this.measurementsOrFailureCode();
+    if (typeof measurements === 'string') {
+      log('warn', `disk guard: the free space could not be measured, the call is allowed (reason: ${measurements})`);
       return undefined;
     }
+    return Math.min(...measurements);
+  }
+
+  /** The free bytes of each watched filesystem, or a safe failure code (never the text of an exception or a path). */
+  private measurementsOrFailureCode(): number[] | 'probe_threw' | 'probe_returned_invalid_value' {
+    let measurements: unknown[];
+    try {
+      measurements = this.deps.watchedPaths.map((path) => this.deps.probe(path));
+    } catch {
+      return 'probe_threw';
+    }
+    const isFiniteNonNegativeNumber = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value >= 0;
+    return measurements.every(isFiniteNonNegativeNumber) ? measurements : 'probe_returned_invalid_value';
   }
 }

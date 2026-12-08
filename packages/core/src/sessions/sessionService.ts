@@ -67,6 +67,13 @@ const FAILURE_CODE_BY_CLOSE_REASON: Partial<Record<SessionCloseReason, ErrorCode
 // A launch that fails on a known, caller-safe cause (the claude CLI is not on the PATH) names it; any other throw stays launch_failed.
 const isNamedLaunchFailure = (error: unknown): error is OpenFleetError => error instanceof OpenFleetError && error.kind === 'unavailable';
 
+/** What the parent of a session whose launch showed no output is told happens next. */
+function stalledLaunchFollowUp({ willRetry, isRetryRefusedForDisk }: { willRetry: boolean; isRetryRefusedForDisk: boolean }): string {
+  if (willRetry) return 'One automatic relaunch is under way.';
+  if (isRetryRefusedForDisk) return 'No automatic relaunch: disk_space_low, the disk is under the free-space threshold. Free some space, then close it and spawn again; no attempt was used.';
+  return 'No further automatic retry: close it and spawn again, or check the harness binary.';
+}
+
 // After SessionEnd the CLI exits within a fraction of a second on its own; the daemon waits this long before it kills a hung one.
 export const SESSION_END_EXIT_GRACE_MS = 2000;
 // A process that dies this soon after its spawn most likely never started (e.g. the CLI is not on the PATH).
@@ -847,6 +854,7 @@ export class SessionService {
   updateModel(sessionId: string, model: string): { status: 'relaunching' | 'deferred' } {
     this.assertNotShuttingDown();
     const session = this.requireOpen(sessionId);
+    this.assertEnoughDiskSpace();
     this.repo.setModel(sessionId, model);
     this.modelSwitchesAwaitingRelaunch.add(sessionId);
     this.deps.bus.emit({ type: 'session.model_changed', sessionId, model });
@@ -870,6 +878,7 @@ export class SessionService {
   updatePermissionMode(sessionId: string, mode: PermissionMode): { status: 'relaunching' | 'deferred' } {
     this.assertNotShuttingDown();
     const session = this.requireOpen(sessionId);
+    this.assertEnoughDiskSpace();
     this.repo.setPermissionMode(sessionId, mode);
     this.deps.bus.emit({ type: 'session.permission_mode_changed', sessionId, mode });
     return this.relaunchOrDefer(sessionId, session.state);
@@ -892,8 +901,8 @@ export class SessionService {
       this.pendingRelaunches.add(sessionId);
       return { status: 'deferred' };
     }
-    this.startRelaunch(sessionId);
-    return { status: 'relaunching' };
+    const isStarted = this.startRelaunch(sessionId);
+    return { status: isStarted ? 'relaunching' : 'deferred' };
   }
 
   // Renaming only changes the label — allowed on a closed session too, since it does not touch the process.
@@ -996,14 +1005,21 @@ export class SessionService {
   // Closes the running process without telling the user the session is closed, then resumes it under the
   // model already written to the DB by updateModel — the same --resume/--model/fresh-tokens path a daemon
   // restart uses (Amendments A2/A3), never a typed '/model' (Amendment A4).
-  private startRelaunch(sessionId: string): void {
+  // Returns false, with the relaunch kept pending and the running process untouched, when the disk is under the threshold:
+  // a relaunch retires the old process before it launches the new one, so the check comes before anything is stopped.
+  private startRelaunch(sessionId: string): boolean {
     this.assertNotShuttingDown();
+    if (this.isDiskUnderThreshold({ whatStays: `session ${sessionId} keeps its process and its relaunch stays pending` })) {
+      this.pendingRelaunches.add(sessionId);
+      return false;
+    }
     this.pendingRelaunches.delete(sessionId);
     this.enter(sessionId, { name: 'relaunching' });
     const relaunch = this.performRelaunch(sessionId)
       .catch((err) => log('error', `relaunch: session ${sessionId} could not be closed after a failed relaunch`, err))
       .finally(() => this.relaunches.delete(sessionId));
     this.relaunches.set(sessionId, relaunch);
+    return true;
   }
 
   private async performRelaunch(sessionId: string): Promise<void> {
@@ -1672,13 +1688,14 @@ export class SessionService {
   // close) and every row whose latest close was the daemon's own shutdown. A user close, a failed resume or a
   // session closed before the shutdown stays closed.
   async resumeAll({ onResumed }: { onResumed?: (session: Session) => void } = {}): Promise<void> {
-    if (this.isDiskUnderThreshold()) return; // every row stays as it is: the next boot with enough space resumes it
     for (const { id } of this.repo.list()) {
       const session = this.repo.get(id); // read again: a close that landed while an earlier row was resuming wins
       if (!session) continue;
       const wasInterruptedByShutdown = session.state === 'closed' && this.repo.wasClosedByDaemonShutdown(session.id);
       if (session.state === 'closed' && !wasInterruptedByShutdown) continue;
       if (this.handles.has(session.id)) continue; // already resumed by an earlier resumeAll() on this instance
+      // Asked for every eligible row, before its row changes and outside the launch-failure handler: a row and the rows after it stay as they are for the next boot with enough space.
+      if (this.isDiskUnderThreshold({ whatStays: 'resume: no further session is relaunched, every remaining row stays as it is' })) return;
       // Back to 'starting' before the launch: a failed resume then closes the row afresh (new closed_at, exit code),
       // which is what stops the next boot from retrying it.
       try {
@@ -1695,13 +1712,14 @@ export class SessionService {
     }
   }
 
-  private isDiskUnderThreshold(): boolean {
+  /** True, with one warning that says what stays as it is, while the disk is under the threshold. */
+  private isDiskUnderThreshold({ whatStays }: { whatStays: string }): boolean {
     try {
       this.assertEnoughDiskSpace();
       return false;
     } catch (error) {
       if (!(error instanceof OpenFleetError) || error.code !== 'disk_space_low') throw error;
-      log('warn', `resume: no session is relaunched, ${error.message}`);
+      log('warn', `${whatStays}: ${error.message}`);
       return true;
     }
   }
@@ -2524,20 +2542,21 @@ export class SessionService {
 
   private failLaunchWithoutOutput(sessionId: string, stalledHandle: HarnessHandle): void {
     const session = this.repo.get(sessionId)!;
-    const willRetry = this.repo.launchRetriesOf(sessionId) < MAX_AUTOMATIC_LAUNCH_RETRIES;
+    const hasRetryLeft = this.repo.launchRetriesOf(sessionId) < MAX_AUTOMATIC_LAUNCH_RETRIES;
+    // Asked before the retry writes anything: the refused retry consumes no attempt and the stalled process stays as it is, like a stall with no retry left.
+    const isRetryRefusedForDisk = hasRetryLeft && this.isDiskUnderThreshold({ whatStays: `session ${sessionId} stays failed at launch, its automatic relaunch is not made` });
+    const willRetry = hasRetryLeft && !isRetryRefusedForDisk;
     this.repo.setReadiness(sessionId, { readiness: 'failed', reason: 'no_output_at_launch' });
     this.deps.bus.emit({ type: 'session.updated', session: this.repo.get(sessionId)! });
     log('warn', `session ${sessionId} produced no output at launch`, undefined, { code: 'no_output_at_launch', sessionId, willRetry });
-    this.notifyParentOfStalledLaunch(session, willRetry);
+    const followUp = stalledLaunchFollowUp({ willRetry, isRetryRefusedForDisk });
+    this.notifyParentOfStalledLaunch(session, followUp);
     if (willRetry) this.relaunchStalledLaunch(session, stalledHandle);
   }
 
-  private notifyParentOfStalledLaunch(session: Session, willRetry: boolean): void {
+  private notifyParentOfStalledLaunch(session: Session, followUp: string): void {
     if (session.parentId === undefined) return;
     const seconds = Math.round((this.deps.launchOutputTimeoutMs ?? 0) / 1000);
-    const followUp = willRetry
-      ? 'One automatic relaunch is under way.'
-      : 'No further automatic retry: close it and spawn again, or check the harness binary.';
     const body = `${OPENFLEET_NOTICE_PREFIX} child session ${session.name} (${session.id}) showed no PTY output and no transcript within ${seconds}s of launch: readiness failed, reason no_output_at_launch. ${followUp}`;
     try {
       this.sendMessage({ sessionId: session.parentId, body });

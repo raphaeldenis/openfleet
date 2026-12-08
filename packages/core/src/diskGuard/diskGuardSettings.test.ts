@@ -46,6 +46,20 @@ describe('the diskGuard section of config.json', () => {
     expect(warnings).toContain(`diskGuard.${key}`);
   });
 
+  it.each([['minFreeGiB', 1e300], ['minFreeGiB', 0.5], ['minFreeGiB', 100_001], ['rearmFreeGiB', 1e300], ['rearmFreeGiB', 100_001]])('ignores %s = %j as out of the 1 to 100000 GiB range, with a warning naming the key', (key, value) => {
+    const configPath = configWith({ diskGuard: { [key]: value } });
+
+    let settings: unknown;
+    const warnings = warningsWhile(() => { settings = loadDiskGuardSettings(configPath); });
+
+    expect(settings).toEqual(DEFAULTS);
+    expect(warnings).toContain(`diskGuard.${key}`);
+  });
+
+  it('accepts the bounds 1 and 100000', () => {
+    expect(loadDiskGuardSettings(configWith({ diskGuard: { minFreeGiB: 1, rearmFreeGiB: 100_000 } }))).toEqual({ minFreeGiB: 1, rearmFreeGiB: 100_000 });
+  });
+
   it('ignores a rearm level under the threshold with a warning naming the key and keeps the rearm default above the threshold', () => {
     const configPath = configWith({ diskGuard: { minFreeGiB: 30, rearmFreeGiB: 10 } });
 

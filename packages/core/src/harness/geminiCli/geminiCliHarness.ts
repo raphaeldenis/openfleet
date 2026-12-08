@@ -32,6 +32,8 @@ export interface GeminiCliHarnessOptions {
   turnTimeoutMs?: number;
   /** Writes the home of a turn; the default is `prepareGeminiHome`. */
   prepareHome?: typeof prepareGeminiHome;
+  /** Throws `disk_space_low` while the disk is under the free-space threshold; asked at the start of every turn, before anything is written or spawned. Absent, no turn is refused. */
+  assertEnoughDiskSpace?: () => void;
 }
 
 /**
@@ -176,6 +178,8 @@ class GeminiCliHandle implements HarnessHandle {
 
   private async runOneTurn(body: string): Promise<TurnReport> {
     if (this.closed) return 'closed';
+    const diskRefusal = this.refusalWhileTheDiskIsLow();
+    if (diskRefusal !== undefined) return diskRefusal;
     const refusal = this.refusalWhileTheSettingsFileRemains();
     if (refusal !== undefined) return refusal;
     const { launch, options } = this.context;
@@ -223,6 +227,18 @@ class GeminiCliHandle implements HarnessHandle {
       return report;
     }
     return { stopMessage: `${OPENFLEET_NOTICE_PREFIX} ${message}`, notification: message };
+  }
+
+  /** A turn is a new process: under the threshold it does not start, nothing is written, and the Stop tells the sender to send the message again. */
+  private refusalWhileTheDiskIsLow(): TurnReport | undefined {
+    try {
+      this.context.options.assertEnoughDiskSpace?.();
+      return undefined;
+    } catch (error) {
+      if (!(error instanceof OpenFleetError) || error.code !== 'disk_space_low') throw error;
+      const message = `${error.message} The turn was not started: send the message again once space is freed.`;
+      return { stopMessage: `${OPENFLEET_NOTICE_PREFIX} ${message}`, notification: message };
+    }
   }
 
   // The turn after a failed removal runs only if the file can be removed now; otherwise it is refused, named, without a spawn.
