@@ -156,11 +156,14 @@ export function keptIdentifier(text: string): string {
   return isSafeToken(text) || isUuid(text) ? keptOrSecretMark(text) : textMark(text);
 }
 
-/** Returns an error code of the grammar, the name of an error class or the version of the daemon as it is; any other text stands as its length. */
+const WORKTREE_GC_DAILY_LINE = /^worktree-gc daily seen=\d{1,9} removable=\d{1,9} to_triage=\d{1,9} kept=\d{1,9} removed=\d{1,9}$/;
+
+/** Returns an error code of the grammar, the name of an error class, the version of the daemon or the worktree-gc daily line (five counts) as it is; any other text stands as its length. */
 export function keptDetail(text: string): string {
   const isErrorCode = ERROR_CODE_NAMES.has(text) || text === UNKNOWN_FAILURE;
   const isErrorClassName = text.length <= MAX_KEPT_SCALAR_CHARS && ERROR_CLASS_NAME.test(text);
   const isDaemonVersion = text === DAEMON_VERSION;
-  if (isErrorCode || isDaemonVersion) return text;
+  const isWorktreeGcDailyLine = WORKTREE_GC_DAILY_LINE.test(text);
+  if (isErrorCode || isDaemonVersion || isWorktreeGcDailyLine) return text;
   return isErrorClassName ? keptOrSecretMark(text) : textMark(text);
 }

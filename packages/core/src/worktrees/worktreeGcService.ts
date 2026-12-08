@@ -53,8 +53,8 @@ export interface WorktreeGcDeps {
   clock: () => string;
   intervalMs?: number;
   daily: WorktreeGcDailyRepository;
-  /** Told the daily line once a calendar day, by the first sweep of that day, whether or not anything changed. */
-  announceDaily?: (line: string) => void;
+  /** Records the daily line once a UTC day, whether or not anything changed; answers false when it could not be stored, which leaves the day open. */
+  announceDaily?: (line: string) => boolean;
   /** Told once per pass that changed a count or removed a worktree. */
   announce?: (summary: WorktreeGcPassSummary) => void;
   /** Runs once the decisions of a pass are taken, right before one worktree is considered for removal: lets a test change the world in that window. */
@@ -97,6 +97,8 @@ export class WorktreeGcService {
   private readonly passesInFlight = new Map<string, Promise<void>>();
   private readonly lastGhFailureCodeOf = new Map<string, string>();
   private removedOnDay: { day: string; count: number } | undefined;
+  /** False once the sweep in flight swallowed an error: such a sweep never writes the daily line. */
+  private isSweepComplete = true;
   private sweepInFlight: Promise<void> | undefined;
   private isStopping = false;
   private timer: NodeJS.Timeout | undefined;
@@ -131,6 +133,7 @@ export class WorktreeGcService {
   }
 
   private async sweepAllProjects(): Promise<void> {
+    this.isSweepComplete = true;
     const projectIds = this.projectIdsOrNone();
     const sweptRepositories = new Set<string>();
     for (const projectId of projectIds) {
@@ -141,19 +144,24 @@ export class WorktreeGcService {
       }
     }
     this.forgetGhFailuresOfRepositoriesOutside(sweptRepositories);
-    this.announceDailyLineIfDue();
+    if (this.isSweepComplete) this.announceDailyLineIfDue([...sweptRepositories]);
   }
 
-  /** The first sweep of a calendar day writes the line, which is also the catch-up of a daemon started after a day or more without one. */
-  private announceDailyLineIfDue(): void {
+  /**
+   * The first complete sweep of a UTC day later than the last line's writes the line, which is also the catch-up of a daemon started on a later day.
+   * The activity row and the day marker commit together; the log line follows the commit.
+   */
+  private announceDailyLineIfDue(sweptRepositories: string[]): void {
     try {
       const today = dayOf(this.deps.clock());
-      const isAlreadyAnnouncedToday = this.deps.daily.lastReportedDay() === today;
-      if (isAlreadyAnnouncedToday) return;
-      const { removable, kept, to_triage: toTriage } = this.deps.state.countDecisions();
+      const lastDay = this.deps.daily.lastReportedDay();
+      const isDue = lastDay === undefined || today > lastDay;
+      if (!isDue) return;
+      const { removable, kept, to_triage: toTriage } = this.deps.state.countDecisions(sweptRepositories);
       const removed = this.removedOnDay?.day === today ? this.removedOnDay.count : 0;
-      this.deps.announceDaily?.(worktreeGcDailyLineOf({ seen: removable + kept + toTriage, removable, toTriage, kept, removed }));
-      this.deps.daily.markReported(today);
+      const line = worktreeGcDailyLineOf({ seen: removable + kept + toTriage, removable, toTriage, kept, removed });
+      const wasRecorded = this.deps.daily.recordDay(today, () => this.deps.announceDaily?.(line) ?? true);
+      if (wasRecorded) log('info', line);
     } catch (error) {
       log('error', 'worktree-gc: the daily line failed', error);
     }
@@ -169,6 +177,7 @@ export class WorktreeGcService {
     try {
       return this.deps.projects.list().map(({ id }) => id);
     } catch (error) {
+      this.isSweepComplete = false;
       log('error', 'worktree-gc: a pass failed', error);
       return [];
     }
@@ -178,6 +187,7 @@ export class WorktreeGcService {
     try {
       return await this.deps.worktrees.repositoriesOf(projectId);
     } catch (error) {
+      this.isSweepComplete = false;
       log('error', 'worktree-gc: a pass failed', error);
       return [];
     }
@@ -187,6 +197,7 @@ export class WorktreeGcService {
     try {
       await this.passOfRepository(target);
     } catch (error) {
+      this.isSweepComplete = false;
       log('error', 'worktree-gc: a pass failed', error);
     }
   }
