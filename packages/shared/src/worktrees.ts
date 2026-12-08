@@ -28,6 +28,21 @@ export type WorktreeWarning = PostCreateHookWarning | HooksPathMissingWarning | 
 export const WORKTREE_REFUSAL_REASONS = ['main', 'detached', 'locked', 'dirty', 'in_use', 'outside_root', 'submodules', 'status_failed', 'missing', 'removal_refused'] as const;
 export type WorktreeRefusalReason = (typeof WORKTREE_REFUSAL_REASONS)[number];
 
+/** The state of the pull request of a worktree branch, as the daemon last saw it. */
+export const WORKTREE_PULL_REQUEST_STATES = ['OPEN', 'MERGED', 'CLOSED'] as const;
+export type WorktreePullRequestState = (typeof WORKTREE_PULL_REQUEST_STATES)[number];
+
+/** `removable`: the pull request is merged and nothing is lost. `kept`: stays, nothing to look at. `to_triage`: stays, a human should look. */
+export const WORKTREE_DECISIONS = ['removable', 'kept', 'to_triage'] as const;
+export type WorktreeDecision = (typeof WORKTREE_DECISIONS)[number];
+
+/** Why the daemon decided as it did; a closed list, never a path or a message. */
+export const WORKTREE_DECISION_REASONS = [
+  'merged', 'main', 'outside_root', 'missing', 'locked', 'detached', 'dirty', 'status_failed', 'submodules', 'pr-open', 'closed-unmerged', 'no-pr', 'gh-unavailable',
+  'no_upstream', 'unpushed_commits', 'commits-beyond-pr', 'in_use',
+] as const;
+export type WorktreeDecisionReason = (typeof WORKTREE_DECISION_REASONS)[number];
+
 export interface WorktreeEntry {
   repoPath: string;
   path: string;
@@ -45,6 +60,11 @@ export interface WorktreeEntry {
   isUnderWorktreesRoot: boolean;
   removable: boolean;
   notRemovableReason?: WorktreeRefusalReason;
+  /** The last known state of the branch's pull request; null before the first pass, or when the branch has none. */
+  prState?: WorktreePullRequestState | null;
+  /** The daemon's last decision on removing the worktree after its pull request; null before the first pass. */
+  decision?: WorktreeDecision | null;
+  reason?: WorktreeDecisionReason | null;
 }
 
 export interface WorktreeList {
