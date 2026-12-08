@@ -14,6 +14,8 @@ export interface WorktreeGcRecord {
   worktreePath: string;
   repoPath: string;
   branch: string | null;
+  /** The `owner/name` of the origin the pull request was observed on; empty when the origin is not on GitHub. */
+  githubRepository: string;
   /** Absent when no pull request was ever seen for the branch. */
   pullRequest?: RecordedPullRequest;
   decision: WorktreeDecision;
@@ -22,7 +24,7 @@ export interface WorktreeGcRecord {
 }
 
 interface Row {
-  worktree_path: string; repo_path: string; branch: string | null;
+  worktree_path: string; repo_path: string; branch: string | null; github_repository: string;
   pr_number: number | null; pr_url: string | null; pr_state: WorktreePullRequestState | null; head_ref_oid: string | null; pr_seen_at: string | null;
   decision: WorktreeDecision; reason: WorktreeDecisionReason; decided_at: string;
 }
@@ -45,7 +47,7 @@ function decisionOf(row: Row): Pick<WorktreeGcRecord, 'decision' | 'reason'> {
 
 const toRecord = (row: Row): WorktreeGcRecord => {
   const pullRequest = pullRequestOf(row);
-  return { worktreePath: row.worktree_path, repoPath: row.repo_path, branch: row.branch, ...(pullRequest && { pullRequest }), ...decisionOf(row), decidedAt: row.decided_at };
+  return { worktreePath: row.worktree_path, repoPath: row.repo_path, branch: row.branch, githubRepository: row.github_repository, ...(pullRequest && { pullRequest }), ...decisionOf(row), decidedAt: row.decided_at };
 };
 
 /** Keeps, per linked worktree, the last known state of its pull request and the last removal decision: the single source the inventory reads and a later pass resumes from. */
@@ -63,11 +65,11 @@ export class WorktreeGcStateRepository {
 
   save(record: WorktreeGcRecord): void {
     const { pullRequest } = record;
-    this.db.prepare(`INSERT INTO worktree_gc_state (worktree_path, repo_path, branch, pr_number, pr_url, pr_state, head_ref_oid, pr_seen_at, decision, reason, decided_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT (worktree_path) DO UPDATE SET repo_path = excluded.repo_path, branch = excluded.branch, pr_number = excluded.pr_number, pr_url = excluded.pr_url, pr_state = excluded.pr_state,
+    this.db.prepare(`INSERT INTO worktree_gc_state (worktree_path, repo_path, branch, github_repository, pr_number, pr_url, pr_state, head_ref_oid, pr_seen_at, decision, reason, decided_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT (worktree_path) DO UPDATE SET repo_path = excluded.repo_path, branch = excluded.branch, github_repository = excluded.github_repository, pr_number = excluded.pr_number, pr_url = excluded.pr_url, pr_state = excluded.pr_state,
         head_ref_oid = excluded.head_ref_oid, pr_seen_at = excluded.pr_seen_at, decision = excluded.decision, reason = excluded.reason, decided_at = excluded.decided_at`)
-      .run(record.worktreePath, record.repoPath, record.branch, pullRequest?.number ?? null, pullRequest?.url ?? null, pullRequest?.state ?? null, pullRequest?.headSha ?? null, pullRequest?.seenAt ?? null,
+      .run(record.worktreePath, record.repoPath, record.branch, record.githubRepository, pullRequest?.number ?? null, pullRequest?.url ?? null, pullRequest?.state ?? null, pullRequest?.headSha ?? null, pullRequest?.seenAt ?? null,
         record.decision, record.reason, record.decidedAt);
   }
 

@@ -4,7 +4,7 @@ import { openDatabase } from '../db/database.js';
 import { WorktreeGcStateRepository } from './worktreeGcStateRepository.js';
 
 const insertRaw = (db: ReturnType<typeof openDatabase>, reason: string): void => {
-  db.prepare("INSERT INTO worktree_gc_state (worktree_path, repo_path, branch, decision, reason, decided_at) VALUES ('/w', '/r', 'b', 'removable', ?, 'now')").run(reason);
+  db.prepare("INSERT INTO worktree_gc_state (worktree_path, repo_path, branch, github_repository, decision, reason, decided_at) VALUES ('/w', '/r', 'b', 'acme/widgets', 'removable', ?, 'now')").run(reason);
 };
 
 describe('the closed lists of the worktree decision', () => {

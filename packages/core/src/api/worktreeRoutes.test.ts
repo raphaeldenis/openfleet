@@ -122,7 +122,7 @@ describe('GET /api/projects/:id/worktrees', () => {
     const undecided = await aWorktreeOf(repoPath, 'task/undecided');
     await sessionIn(repoPath, projectId);
     gcState.save({
-      worktreePath: decided, repoPath, branch: 'task/decided', decision: 'removable', reason: 'merged', decidedAt: CLOCK,
+      worktreePath: decided, repoPath, branch: 'task/decided', githubRepository: 'acme/widgets', decision: 'removable', reason: 'merged', decidedAt: CLOCK,
       pullRequest: { number: 7, url: 'https://github.com/acme/widgets/pull/7', state: 'MERGED', headSha: 'a'.repeat(40), seenAt: CLOCK },
     });
 

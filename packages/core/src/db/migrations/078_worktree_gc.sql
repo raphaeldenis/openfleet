@@ -6,6 +6,7 @@ CREATE TABLE worktree_gc_state (
   worktree_path TEXT PRIMARY KEY,
   repo_path TEXT NOT NULL,
   branch TEXT,
+  github_repository TEXT NOT NULL,
   pr_number INTEGER,
   pr_url TEXT,
   pr_state TEXT CHECK (pr_state IN ('OPEN', 'MERGED', 'CLOSED')),

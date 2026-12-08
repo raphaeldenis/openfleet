@@ -153,17 +153,15 @@ describe('the worktree pass, report only by default', () => {
     expect(announced.map(({ removable }) => removable)).toEqual([1, 2]);
   });
 
-  it('survives a restart: the decision stays in the inventory and a merged pull request is not asked again', async () => {
+  it('survives a restart: the decision stays in the inventory', async () => {
     const worktree = await aWorktree('feat-merged');
     ghListsPullRequests(mergedFor(worktree));
     await service.runPassForProject(PROJECT_ID);
-    const callsBeforeRestart = gh.invocations().length;
 
     service = buildService();
     await service.runPassForProject(PROJECT_ID);
 
     expect(await decisionOf(worktree)).toEqual({ decision: 'removable', reason: 'merged' });
-    expect(gh.invocations()).toHaveLength(callsBeforeRestart);
   });
 
   it('shows no decision before the first pass', async () => {
@@ -443,7 +441,7 @@ describe('when gh is silent', () => {
     expect(await decisionOf(worktree)).toEqual({ decision: 'kept', reason: 'pr-open' });
   });
 
-  it('keeps a known merged pull request valid, and never asks gh about it again', async () => {
+  it('keeps a known merged pull request valid while gh stays silent', async () => {
     const worktree = await aWorktree('feat-merged');
     ghListsPullRequests(mergedFor(worktree));
     await service.runPassForProject(PROJECT_ID);
@@ -453,18 +451,17 @@ describe('when gh is silent', () => {
     await service.runPassForProject(PROJECT_ID);
 
     expect(await decisionOf(worktree)).toEqual({ decision: 'removable', reason: 'merged' });
-    expect(gh.invocations()).toHaveLength(1);
   });
 
-  it('keeps a merged pull request terminal: a later listing that shows the branch open does not undo it', async () => {
+  it('lets the pull request gh lists for the branch decide, even when an older one was merged', async () => {
     const worktree = await aWorktree('feat-merged');
     ghListsPullRequests(mergedFor(worktree));
     await service.runPassForProject(PROJECT_ID);
-    ghListsPullRequests({ ...mergedFor(worktree, 20), state: 'OPEN' });
+    ghListsPullRequests({ ...mergedFor(worktree, 20), state: 'OPEN', createdAt: '2026-12-06T10:00:00Z' });
 
     await service.runPassForProject(PROJECT_ID);
 
-    expect(await decisionOf(worktree)).toEqual({ decision: 'removable', reason: 'merged' });
+    expect(await decisionOf(worktree)).toEqual({ decision: 'kept', reason: 'pr-open' });
   });
 });
 
@@ -561,28 +558,43 @@ describe('which pull request a worktree is judged against', () => {
     expect(await decisionOf(worktree)).toEqual({ decision: 'to_triage', reason: 'no-pr' });
   });
 
-  it('drops a merged pull request a newer pull request of the same branch supersedes: the branch is reused after the merge', async () => {
+  it('judges a reused branch against its newest pull request, with a single worktree: open keeps it, closed unmerged sends it to triage', async () => {
     const reused = await aWorktree('topic');
-    const other = await aWorktree('other');
     ghListsPullRequests(mergedFor(reused, 7));
     await service.runPassForProject(PROJECT_ID);
-    ghListsPullRequests(mergedFor(reused, 7), { ...mergedFor(reused, 9), state: 'OPEN', createdAt: '2026-12-06T10:00:00Z' }, { ...mergedFor(other, 10), state: 'OPEN' });
+    const newerPullRequest = { ...mergedFor(reused, 9), createdAt: '2026-12-06T10:00:00Z' };
+    ghListsPullRequests(mergedFor(reused, 7), { ...newerPullRequest, state: 'OPEN' });
 
     await service.runPassForProject(PROJECT_ID);
+    const decisionWhileOpen = await decisionOf(reused);
+    ghListsPullRequests(mergedFor(reused, 7), { ...newerPullRequest, state: 'CLOSED' });
+    await service.runPassForProject(PROJECT_ID);
 
-    expect(await decisionOf(reused)).toEqual({ decision: 'kept', reason: 'pr-open' });
+    expect(decisionWhileOpen).toEqual({ decision: 'kept', reason: 'pr-open' });
+    expect(await decisionOf(reused)).toEqual({ decision: 'to_triage', reason: 'closed-unmerged' });
   });
 
-  it('keeps the merged pull request terminal while a successful listing shows no newer pull request for the branch', async () => {
-    const merged = await aWorktree('topic');
-    const other = await aWorktree('other');
-    ghListsPullRequests(mergedFor(merged, 7));
+  it('does not trust a merged pull request recorded for another origin: the clone now points to a repository where the branch is open', async () => {
+    const worktree = await aWorktree('topic');
+    ghListsPullRequests(mergedFor(worktree, 7));
     await service.runPassForProject(PROJECT_ID);
-    ghListsPullRequests({ ...mergedFor(merged, 7), state: 'OPEN' }, { ...mergedFor(other, 10), state: 'OPEN' });
+    githubRepositoryOf = async () => 'acme/other';
+    ghListsPullRequests({ ...mergedFor(worktree, 7), state: 'OPEN' });
 
     await service.runPassForProject(PROJECT_ID);
 
-    expect(await decisionOf(merged)).toEqual({ decision: 'removable', reason: 'merged' });
+    expect(await decisionOf(worktree)).toEqual({ decision: 'kept', reason: 'pr-open' });
+  });
+
+  it('keeps a merged pull request of the same repository and branch when gh answers without any pull request for the branch', async () => {
+    const worktree = await aWorktree('topic');
+    ghListsPullRequests(mergedFor(worktree, 7));
+    await service.runPassForProject(PROJECT_ID);
+    ghListsPullRequests(listedPullRequest({ number: 3, headRefName: 'unrelated' }));
+
+    await service.runPassForProject(PROJECT_ID);
+
+    expect(await decisionOf(worktree)).toEqual({ decision: 'removable', reason: 'merged' });
   });
 
   it('does not let a directory that switched branch inherit the merged decision of the old branch', async () => {

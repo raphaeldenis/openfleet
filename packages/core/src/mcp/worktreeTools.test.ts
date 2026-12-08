@@ -309,7 +309,7 @@ describe('list_worktrees', () => {
     const decided = await aWorktree('task/decided');
     const undecided = await aWorktree('task/undecided');
     gcState.save({
-      worktreePath: decided, repoPath, branch: 'task/decided', decision: 'to_triage', reason: 'closed-unmerged', decidedAt: 'now',
+      worktreePath: decided, repoPath, branch: 'task/decided', githubRepository: 'acme/widgets', decision: 'to_triage', reason: 'closed-unmerged', decidedAt: 'now',
       pullRequest: { number: 7, url: 'https://github.com/acme/widgets/pull/7', state: 'CLOSED', headSha: 'a'.repeat(40), seenAt: 'now' },
     });
     const client = await connect(leadToken);

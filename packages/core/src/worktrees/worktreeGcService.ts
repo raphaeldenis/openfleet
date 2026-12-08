@@ -177,11 +177,12 @@ export class WorktreeGcService {
   private async runPass({ projectId, repoPath }: { projectId: string; repoPath: string }): Promise<void> {
     const mode = this.isRemovalOn(projectId) ? 'remove' : 'report';
     const candidates = await this.candidatesOf(repoPath);
+    const githubRepository = (await this.deps.githubRepositoryOf(repoPath)) ?? '';
     const recordedBefore = this.deps.state.listOfRepository(repoPath);
     this.forgetVanished(recordedBefore, candidates);
 
-    const pullRequestOf = await this.pullRequestsOf({ repoPath, candidates, recordedBefore });
-    const decided = await this.decideAll({ repoPath, candidates, pullRequestOf });
+    const pullRequestOf = await this.pullRequestsOf({ repoPath, githubRepository, candidates, recordedBefore });
+    const decided = await this.decideAll({ repoPath, githubRepository, candidates, pullRequestOf });
     const removed = mode === 'remove' ? await this.removeDecided({ projectId, repoPath, decided }) : 0;
 
     const counts = countsOf(decided.map(({ record }) => record));
@@ -198,28 +199,27 @@ export class WorktreeGcService {
     }
   }
 
-  /** The pull request recorded for the worktree, only while the worktree is still on the branch it was recorded for. */
-  private recordedPullRequestOf(worktree: RepoWorktree, recordedBefore: WorktreeGcRecord[]): RecordedPullRequest | undefined {
+  /** The pull request recorded for the worktree, only while the worktree is on the branch and the GitHub origin it was recorded for. */
+  private recordedPullRequestOf({ worktree, githubRepository, recordedBefore }: { worktree: RepoWorktree; githubRepository: string; recordedBefore: WorktreeGcRecord[] }): RecordedPullRequest | undefined {
     const record = recordedBefore.find(({ worktreePath }) => worktreePath === worktree.path);
-    const isOnRecordedBranch = record !== undefined && record.branch === worktree.branch;
-    return isOnRecordedBranch ? record.pullRequest : undefined;
+    const isOnRecordedBranchAndOrigin = record !== undefined && record.branch === worktree.branch && record.githubRepository === githubRepository;
+    return isOnRecordedBranchAndOrigin ? record.pullRequest : undefined;
   }
 
-  /** One gh call for the repository, only when a worktree has no merged pull request on record. */
-  private async pullRequestsOf({ repoPath, candidates, recordedBefore }: { repoPath: string; candidates: RepoWorktree[]; recordedBefore: WorktreeGcRecord[] }): Promise<Map<string, PullRequestOfWorktree>> {
-    const needsGh = candidates.some((worktree) => worktree.branch !== null && this.recordedPullRequestOf(worktree, recordedBefore)?.state !== 'MERGED');
-    const listing = needsGh ? await this.listPullRequests(repoPath) : undefined;
+  /** One gh call for the repository per pass, as soon as it has a candidate. */
+  private async pullRequestsOf({ repoPath, githubRepository, candidates, recordedBefore }: { repoPath: string; githubRepository: string; candidates: RepoWorktree[]; recordedBefore: WorktreeGcRecord[] }): Promise<Map<string, PullRequestOfWorktree>> {
+    const listing = candidates.length > 0 ? await this.listPullRequests(repoPath, githubRepository) : undefined;
     const pullRequestOf = new Map<string, PullRequestOfWorktree>();
     for (const worktree of candidates) {
-      pullRequestOf.set(worktree.path, this.judgePullRequest({ worktree, recorded: this.recordedPullRequestOf(worktree, recordedBefore), listing }));
+      pullRequestOf.set(worktree.path, this.judgePullRequest({ worktree, recorded: this.recordedPullRequestOf({ worktree, githubRepository, recordedBefore }), listing }));
     }
     return pullRequestOf;
   }
 
   /**
    * What is known of the worktree's pull request and what is written as its record. Only pull requests of the repository itself with the
-   * branch name count (a fork's never does); the most recent one wins. A merged record stays terminal for its own pull request: only a
-   * newer pull request of the same branch seen in a successful listing replaces it. While gh is silent the record is the knowledge.
+   * branch name count (a fork's never does); the most recent one decides. The record is the knowledge in two cases only: gh is silent, or gh
+   * lists no pull request for the branch (out of the bound) while the record is a merged one of the same repository and branch.
    */
   private judgePullRequest({ worktree, recorded, listing }: { worktree: RepoWorktree; recorded: RecordedPullRequest | undefined; listing: GhListing | undefined }): PullRequestOfWorktree {
     const recordedKnowledge: PullRequestKnowledge = recorded ? { kind: 'known', pullRequest: knownOf(recorded) } : { kind: 'unknown' };
@@ -228,15 +228,14 @@ export class WorktreeGcService {
     if (isGhSilent) return { knowledge: recordedKnowledge, recorded };
 
     const latest = listed.filter(({ headBranch, isFromRepository }) => isFromRepository && headBranch === worktree.branch).sort(mostRecentFirst)[0];
-    const isMergedRecordStillCurrent = recorded?.state === 'MERGED' && !(latest && latest.number > recorded.number);
-    if (isMergedRecordStillCurrent) return { knowledge: recordedKnowledge, recorded };
-    if (!latest) return { knowledge: { kind: 'none' }, recorded: undefined };
-    return { knowledge: { kind: 'known', pullRequest: knownOf(latest) }, recorded: { ...knownOf(latest), seenAt: this.deps.clock() } };
+    if (latest) return { knowledge: { kind: 'known', pullRequest: knownOf(latest) }, recorded: { ...knownOf(latest), seenAt: this.deps.clock() } };
+    const isMergedRecordKept = recorded?.state === 'MERGED';
+    return isMergedRecordKept ? { knowledge: recordedKnowledge, recorded } : { knowledge: { kind: 'none' }, recorded: undefined };
   }
 
-  private async listPullRequests(repoPath: string): Promise<GhListing> {
-    const repository = await this.deps.githubRepositoryOf(repoPath);
-    if (repository === undefined) return { kind: 'silent' };
+  private async listPullRequests(repoPath: string, repository: string): Promise<GhListing> {
+    const hasNoGithubOrigin = repository === '';
+    if (hasNoGithubOrigin) return { kind: 'silent' };
     try {
       const pullRequests = await this.deps.gh.listRepoPullRequests(repository);
       this.lastGhFailureCodeOf.delete(repoPath);
@@ -250,13 +249,13 @@ export class WorktreeGcService {
     }
   }
 
-  private async decideAll({ repoPath, candidates, pullRequestOf }: { repoPath: string; candidates: RepoWorktree[]; pullRequestOf: Map<string, PullRequestOfWorktree> }): Promise<DecidedWorktree[]> {
+  private async decideAll({ repoPath, githubRepository, candidates, pullRequestOf }: { repoPath: string; githubRepository: string; candidates: RepoWorktree[]; pullRequestOf: Map<string, PullRequestOfWorktree> }): Promise<DecidedWorktree[]> {
     const cwds = this.memoizedProcessCwds();
     const decided: DecidedWorktree[] = [];
     for (const worktree of candidates) {
       const { knowledge, recorded } = pullRequestOf.get(worktree.path)!;
       const { decision, reason } = await this.decisionOf({ worktree, knowledge, cwds });
-      const record: WorktreeGcRecord = { worktreePath: worktree.path, repoPath, branch: worktree.branch, ...(recorded && { pullRequest: recorded }), decision, reason, decidedAt: this.deps.clock() };
+      const record: WorktreeGcRecord = { worktreePath: worktree.path, repoPath, branch: worktree.branch, githubRepository, ...(recorded && { pullRequest: recorded }), decision, reason, decidedAt: this.deps.clock() };
       this.deps.state.save(record);
       decided.push({ worktree, record });
     }
