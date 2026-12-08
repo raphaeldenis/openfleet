@@ -264,6 +264,51 @@ describe('PATCH /api/projects/:id: the shared repo setting', () => {
   });
 });
 
+describe('PATCH /api/projects/:id: the worktree auto removal setting', () => {
+  it('is absent from a new project: no worktree is removed by default', async () => {
+    const project = await createProject();
+
+    expect(project).not.toHaveProperty('worktreeAutoRemoval');
+  });
+
+  it('turns the removal on through the admin REST route and lists it with the project', async () => {
+    const project = await createProject();
+
+    const res = await patchProject(project.id, { worktreeAutoRemoval: true });
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ...project, worktreeAutoRemoval: true });
+    expect(await listProjects()).toEqual([{ ...project, worktreeAutoRemoval: true }]);
+  });
+
+  it('turns the removal back off', async () => {
+    const project = await createProject();
+    await patchProject(project.id, { worktreeAutoRemoval: true });
+
+    const res = await patchProject(project.id, { worktreeAutoRemoval: false });
+
+    expect(await res.json()).toEqual(project);
+  });
+
+  it('keeps the removal on when another setting changes', async () => {
+    const project = await createProject();
+    await patchProject(project.id, { worktreeAutoRemoval: true });
+
+    const res = await patchProject(project.id, { sharedRepo: true });
+
+    expect(await res.json()).toEqual({ ...project, worktreeAutoRemoval: true, sharedRepo: true });
+  });
+
+  it('refuses a caller without the admin token', async () => {
+    const project = await createProject();
+
+    const res = await fetch(`${server.url}/api/projects/${project.id}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ worktreeAutoRemoval: true }) });
+
+    expect(res.status).toBe(401);
+    expect(await listProjects()).toEqual([project]);
+  });
+});
+
 describe('PATCH /api/projects/:id: the escalation setting', () => {
   const withoutSpend = ['contract', 'security', 'deployment', 'history_rewrite', 'dod_waiver', 'visual_qa'];
   const storedPolicy = { humanClasses: withoutSpend, extraRules: [], arbiterModel: 'opus', maxArbiterRunsPerTicket: 3, criteriaStatusColumn: 'criteria_status', approvedOption: 'approved', askUserGate: 'warn' };

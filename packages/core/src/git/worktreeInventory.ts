@@ -132,22 +132,56 @@ export function notRemovableReasonOf(worktree: RepoWorktree & { isInUse?: boolea
 
 const REMOTE_TRACKING_REF_PREFIX = 'refs/remotes/';
 
-/** Whether every commit of the worktree branch is on its remote upstream, judged on the remote-tracking ref as last fetched. A local, missing or vanished upstream counts as none. */
-export async function pushStateOf(worktree: RepoWorktree, env?: NodeJS.ProcessEnv): Promise<'fully_pushed' | 'unpushed_commits' | 'no_upstream'> {
+export type UpstreamState = 'fully_pushed' | 'unpushed_commits' | 'no_upstream' | 'upstream_gone';
+
+/** Where the commits of the worktree branch stand against its remote upstream, judged on the remote-tracking ref as last fetched. A local upstream counts as none; a remote one that vanished is `upstream_gone`. */
+export async function upstreamStateOf(worktree: RepoWorktree, env?: NodeJS.ProcessEnv): Promise<UpstreamState> {
   if (worktree.branch === null) return 'no_upstream';
   const branchRef = `refs/heads/${worktree.branch}`;
   const gitOptions = { cwd: worktree.repoPath, env: gitEnvironment(env), timeoutMs: STATUS_TIMEOUT_MS };
+  let upstreamRef: string;
   try {
     const { stdout } = await run(['for-each-ref', '--format=%(upstream)', '--', branchRef], gitOptions);
-    const upstreamRef = stdout.trim();
-    const hasRemoteUpstream = upstreamRef.startsWith(REMOTE_TRACKING_REF_PREFIX);
-    if (!hasRemoteUpstream) return 'no_upstream';
+    upstreamRef = stdout.trim();
+  } catch (error) {
+    if ((error as { code?: unknown }).code === 'git_unavailable') throw error;
+    return 'no_upstream';
+  }
+  const hasRemoteUpstream = upstreamRef.startsWith(REMOTE_TRACKING_REF_PREFIX);
+  if (!hasRemoteUpstream) return 'no_upstream';
+  try {
     await run(['rev-parse', '--verify', '--quiet', `${upstreamRef}^{commit}`], gitOptions);
+  } catch (error) {
+    if ((error as { code?: unknown }).code === 'git_unavailable') throw error;
+    return 'upstream_gone';
+  }
+  try {
     const { stdout: unpushedCount } = await run(['rev-list', '--count', `${upstreamRef}..${branchRef}`], gitOptions);
     return unpushedCount.trim() === '0' ? 'fully_pushed' : 'unpushed_commits';
   } catch (error) {
     if ((error as { code?: unknown }).code === 'git_unavailable') throw error;
     return 'no_upstream';
+  }
+}
+
+/** Whether every commit of the worktree branch is on its remote upstream. A local, missing or vanished upstream counts as none. */
+export async function pushStateOf(worktree: RepoWorktree, env?: NodeJS.ProcessEnv): Promise<'fully_pushed' | 'unpushed_commits' | 'no_upstream'> {
+  const upstreamState = await upstreamStateOf(worktree, env);
+  return upstreamState === 'upstream_gone' ? 'no_upstream' : upstreamState;
+}
+
+/** How many commits of the worktree HEAD are not reachable from the given commit; `unknown` when git cannot tell (the commit is not in this repository). */
+export async function commitsBeyondOf(worktree: RepoWorktree, commit: string, env?: NodeJS.ProcessEnv): Promise<number | 'unknown'> {
+  const isFullSha = /^[0-9a-f]{40}$/.test(commit);
+  if (!isFullSha || worktree.branch === null) return 'unknown';
+  const gitOptions = { cwd: worktree.repoPath, env: gitEnvironment(env), timeoutMs: STATUS_TIMEOUT_MS };
+  try {
+    await run(['cat-file', '-e', `${commit}^{commit}`], gitOptions);
+    const { stdout } = await run(['rev-list', '--count', `${commit}..refs/heads/${worktree.branch}`], gitOptions);
+    return Number(stdout.trim());
+  } catch (error) {
+    if ((error as { code?: unknown }).code === 'git_unavailable') throw error;
+    return 'unknown';
   }
 }
 
@@ -186,6 +220,8 @@ export interface RemoveWorktreeInput extends InventoryInput {
   findLiveSessionIn?: (worktree: RepoWorktree) => string | undefined;
   /** Runs once every check passed, right before git is asked to remove: lets a test change the worktree in that window. */
   afterChecks?: () => void;
+  /** Read synchronously, after every check and the ignored files count, immediately before git is spawned; false refuses the removal. */
+  isStillAllowed?: () => boolean;
 }
 
 /**
@@ -204,6 +240,8 @@ export async function removeWorktree(input: RemoveWorktreeInput): Promise<Remove
 
   input.afterChecks?.();
   const ignoredFileCount = await countIgnoredFiles(worktree.path, input.env);
+  const isRefusedAtTheLastMoment = input.isStillAllowed?.() === false;
+  if (isRefusedAtTheLastMoment) throw refusalFor('removal_refused', undefined);
   try {
     await run(['worktree', 'remove', '--', worktree.path], { cwd: worktree.repoPath, env: gitEnvironment(input.env), timeoutMs: STATUS_TIMEOUT_MS });
   } catch (error) {

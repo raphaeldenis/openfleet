@@ -75,6 +75,13 @@ export function ghPullRequestJson({ state = 'OPEN', headRefOid = 'a'.repeat(40),
   return JSON.stringify({ state, headRefOid, statusCheckRollup: checks });
 }
 
+/** One entry of `gh pr list --json number,url,state,headRefName,headRefOid,mergedAt,createdAt`. */
+export const listedPullRequest = ({ number = 7, state = 'MERGED', headRefName = 'feat-x', headRefOid = 'a'.repeat(40), createdAt = '2026-12-01T10:00:00Z', mergedAt = state === 'MERGED' ? '2026-12-02T10:00:00Z' : null, repo = 'acme/widgets', isCrossRepository = false as boolean | null, headOwner = repo.split('/')[0] as string | null }: { number?: number; state?: string; headRefName?: string; headRefOid?: string; createdAt?: string; mergedAt?: string | null; repo?: string; isCrossRepository?: boolean | null; headOwner?: string | null } = {}) =>
+  ({
+    number, url: `https://github.com/${repo}/pull/${number}`, state, headRefName, headRefOid, mergedAt, createdAt,
+    ...(isCrossRepository !== null && { isCrossRepository }), ...(headOwner !== null && { headRepositoryOwner: { login: headOwner } }),
+  });
+
 /** One entry of `gh search prs --json ...`. */
 export const searchedPullRequest = ({ number = 7, repo = 'acme/widgets', title = 'Fix the cache', author = 'ada', isDraft = false, url = `https://github.com/${repo}/pull/${number}` }: { number?: number; repo?: string; title?: string; author?: string; isDraft?: boolean; url?: string } = {}) =>
   ({ number, title, repository: { name: repo.split('/')[1], nameWithOwner: repo }, author: { login: author }, isDraft, url });

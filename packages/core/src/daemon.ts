@@ -145,6 +145,11 @@ import { watchDatabaseHealth } from './process/watchDatabaseHealth.js';
 import { DocsFolderSupervisor } from './projects/docsFolderSupervisor.js';
 import { ProjectRepository } from './projects/projectRepository.js';
 import { ProjectService } from './projects/projectService.js';
+import { createGhRepositoryPullRequestsPort, type GhRepositoryPullRequestsPort } from './github/ghPullRequestPort.js';
+import { githubRepositoryOfOrigin } from './github/githubRepositoryOfOrigin.js';
+import { processWorkingDirectories } from './process/processWorkingDirectories.js';
+import { WorktreeGcService, worktreeGcLineOf } from './worktrees/worktreeGcService.js';
+import { WorktreeGcStateRepository } from './worktrees/worktreeGcStateRepository.js';
 import { WorktreeService } from './worktrees/worktreeService.js';
 import type { BinaryHealthCheck } from './harness/binaryHealth.js';
 import { DEFAULT_LAUNCH_OUTPUT_TIMEOUT_MS, SessionService } from './sessions/sessionService.js';
@@ -184,6 +189,8 @@ export interface Daemon {
   governanceQueue: GovernanceQueueService;
   scheduledEvents: ScheduledEventService;
   ciWatch: CiWatchService;
+  /** Decides which linked worktrees are removable after their pull request is merged; removes only while the project setting is on. A test drives a pass with `runPassForProject`. */
+  worktreeGc: WorktreeGcService;
   /** Polls the issues of the integrations; `pollOnce` runs a pass now, which is how a test drives it. */
   integrationPoller: IntegrationPoller;
   /** The integrations store: a test writes the items a poll would keep, and the integration records source hears it. */
@@ -224,6 +231,8 @@ export interface DaemonOptions {
   managerBase?: ManagerBase;
   /** Replaces the GitHub CLI the daemon polls the checks of watched pull requests with, so a test needs no network and no login. */
   gh?: GhPullRequestPort;
+  /** Replaces what the worktree pass reads the pull requests of a repository with, how often it runs, and how it sees the processes working in a worktree, so a test needs no gh, no wait and no lsof. */
+  worktreeGc?: { gh?: GhRepositoryPullRequestsPort; intervalMs?: number; processCwds?: () => Promise<string[] | undefined> };
   /** Reads the pull requests of the list_github_prs and get_github_pr tools; defaults to the user's gh. */
   ghReader?: GhPullRequestReader;
   /** The injection point of the command policy: the settings the daemon enforces and the evaluator that applies them. */
@@ -486,7 +495,13 @@ export async function startDaemon(config: Config, options: DaemonOptions = {}): 
   // The server must be listening before any resumed CLI can POST its first hook — resuming first risks a
   // fast process hitting a port nothing is serving yet.
   const diagnostics = () => buildDiagnosticsDocument({ db, degraded, listSessions: () => sessions.list(), port: config.port, e2eEnabled: config.e2eEnabled });
-  const worktrees = new WorktreeService({ projects, sessions, worktreesRoot: config.worktreesRoot });
+  const worktreeGcState = new WorktreeGcStateRepository(db);
+  const worktrees = new WorktreeService({ projects, sessions, worktreesRoot: config.worktreesRoot, gcState: worktreeGcState });
+  const worktreeGc = new WorktreeGcService({
+    projects, worktrees, state: worktreeGcState, worktreesRoot: config.worktreesRoot, clock: () => new Date().toISOString(), intervalMs: options.worktreeGc?.intervalMs,
+    gh: options.worktreeGc?.gh ?? createGhRepositoryPullRequestsPort(), githubRepositoryOf: (repoPath) => githubRepositoryOfOrigin(repoPath), processCwds: options.worktreeGc?.processCwds ?? processWorkingDirectories,
+    announce: (summary) => { log('info', worktreeGcLineOf(summary)); systemActivity.worktreeGc(worktreeGcLineOf(summary)); },
+  });
   const scheduledEvents = new ScheduledEventService({ repository: new ScheduledEventRepository(db), sessions, managers: managerRepository, bus });
   const childSilence = new ChildSilenceWatch({
     sessions, managers: managerRepository, bus, checks: new ChildSilenceRepository(db), delayMs: options.childSilence?.delayMs ?? DEFAULT_SILENCE_CHECK_DELAY_MS,
@@ -588,7 +603,7 @@ export async function startDaemon(config: Config, options: DaemonOptions = {}): 
     reader: integrationReader,
   });
   playbookRunner.recover();
-  const server = await startServer({ ...config, triggers, triggerFires: fireLedger, playbooks, integrations, integrationViews, playbookRunning: { approvals: playbookApprovals, runner: playbookRunner, runs: playbookRuns }, secrets: { service: secrets, nonces: secretNonces }, activity: { recorder: activity, reader: activityRepository }, e2eRoutes: config.e2eEnabled, degraded, commandPolicy, commandPolicyAdmin: { policy: commandPolicyService, denials: denialJournal }, diagnostics, managerBase, sessions, approvals, managers, pulseScheduler, bus, modelTable, modelConfigPath, notes, noteRepo, docs, docsRoot, stores, storeRepo, projects, projectService, worktrees, governanceQueue, escalations, handoff, stopRefusal, sessionStartContext, handoverLedger, contextNotice, todos, silentBlocks, workingStates, workingStateMaxAgeMinutes: workingStateSettings.maxAgeMinutes, reviewFindings, usageLedger, usageIngestion, mcp: createMcpHandler({ triggers, triggerFires: fireLedger, playbooks, playbookRunning: { runner: playbookRunner, runs: playbookRuns }, integrations, integrationViews, secrets, activity, askUserGate, criteria, escalations, arbiters, scheduledEvents, ciWatch, github: githubReader, projectProfile: new ProjectProfileBootstrap({ db, stores, storeRepo, notes, managers, governanceQueue }), reviewFindings, ticketPattern: findingsGateSettings.ticketPattern, managerBase: shippedManagerBase, baseNotReadEnforcement: options.baseNotReadEnforcement, noteNotReadEnforcement: options.noteNotReadEnforcement, denialJournal, managerDenials, knowledgeSearch, governanceQueue, sessions, approvals, managers, pulseScheduler, modelTable, stores, storeRepo, notes, noteRepo, docs, projects, workingStates, worktreesRoot: config.worktreesRoot }) });
+  const server = await startServer({ ...config, triggers, triggerFires: fireLedger, playbooks, integrations, integrationViews, playbookRunning: { approvals: playbookApprovals, runner: playbookRunner, runs: playbookRuns }, secrets: { service: secrets, nonces: secretNonces }, activity: { recorder: activity, reader: activityRepository }, e2eRoutes: config.e2eEnabled, degraded, commandPolicy, commandPolicyAdmin: { policy: commandPolicyService, denials: denialJournal }, diagnostics, managerBase, sessions, approvals, managers, pulseScheduler, bus, modelTable, modelConfigPath, notes, noteRepo, docs, docsRoot, stores, storeRepo, projects, projectService, worktrees, governanceQueue, escalations, handoff, stopRefusal, sessionStartContext, handoverLedger, contextNotice, todos, silentBlocks, workingStates, workingStateMaxAgeMinutes: workingStateSettings.maxAgeMinutes, reviewFindings, usageLedger, usageIngestion, mcp: createMcpHandler({ triggers, triggerFires: fireLedger, playbooks, playbookRunning: { runner: playbookRunner, runs: playbookRuns }, integrations, integrationViews, secrets, activity, askUserGate, criteria, escalations, arbiters, scheduledEvents, ciWatch, github: githubReader, projectProfile: new ProjectProfileBootstrap({ db, stores, storeRepo, notes, managers, governanceQueue }), reviewFindings, ticketPattern: findingsGateSettings.ticketPattern, managerBase: shippedManagerBase, baseNotReadEnforcement: options.baseNotReadEnforcement, noteNotReadEnforcement: options.noteNotReadEnforcement, denialJournal, managerDenials, knowledgeSearch, governanceQueue, sessions, approvals, managers, pulseScheduler, modelTable, stores, storeRepo, notes, noteRepo, docs, projects, workingStates, worktreesRoot: config.worktreesRoot, worktreeGcState }) });
   log('info', `openfleet core listening on ${server.url} (version: ${DAEMON_VERSION}, home: ${config.home})`);
 
   const unwatchDatabase = watchDatabaseHealth(degraded);
@@ -612,6 +627,7 @@ export async function startDaemon(config: Config, options: DaemonOptions = {}): 
     childSilence.stop();
     arbiters.stop();
     await ciWatch.stop();
+    await worktreeGc.stop();
     await integrationPoller.stop();
     childAutoRestarter.stop();
     idleChildWatcher.stop();
@@ -653,6 +669,7 @@ export async function startDaemon(config: Config, options: DaemonOptions = {}): 
     scheduledEvents.start();
     sleepHandoff.start();
     ciWatch.start();
+    worktreeGc.start();
     integrationPoller.start();
     idleChildWatcher.start();
   } catch (error) {
@@ -660,5 +677,5 @@ export async function startDaemon(config: Config, options: DaemonOptions = {}): 
     throw error;
   }
 
-  return { server, db, degraded, stores, askUserGate, criteriaStatusGuard, governanceQueue, scheduledEvents, ciWatch, integrationPoller, integrationRepository, triggerEngine, harnesses, secrets, playbookRunner, secretChannel, close };
+  return { server, db, degraded, stores, askUserGate, criteriaStatusGuard, governanceQueue, scheduledEvents, ciWatch, worktreeGc, integrationPoller, integrationRepository, triggerEngine, harnesses, secrets, playbookRunner, secretChannel, close };
 }

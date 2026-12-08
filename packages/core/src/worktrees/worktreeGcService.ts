@@ -1,0 +1,328 @@
+import { realpathSync } from 'node:fs';
+import { basename, sep } from 'node:path';
+import { OpenFleetError, type WorktreeDecision } from '@openfleet/shared';
+import type { GhRepositoryPullRequestsPort, ListedPullRequest } from '../github/ghPullRequestPort.js';
+import { commitsBeyondOf, upstreamStateOf, type RepoWorktree, type UpstreamState } from '../git/worktreeInventory.js';
+import { log } from '../logger.js';
+import type { ProjectRepository } from '../projects/projectRepository.js';
+import { decideWorktreeRemoval, type KnownPullRequest, type PullRequestKnowledge, type WorktreeRemovalDecision } from './worktreeRemovalDecision.js';
+import type { RecordedPullRequest, WorktreeGcRecord, WorktreeGcStateRepository } from './worktreeGcStateRepository.js';
+import type { WorktreeService } from './worktreeService.js';
+
+export const DEFAULT_WORKTREE_GC_INTERVAL_MS = 10 * 60 * 1000;
+
+export interface WorktreeGcPassSummary {
+  repoName: string;
+  mode: 'report' | 'remove';
+  removable: number;
+  kept: number;
+  toTriage: number;
+  removed: number;
+}
+
+/** The journal line of a pass: counts and a repository name only, never a path or a branch. */
+export const worktreeGcLineOf = ({ repoName, mode, removable, kept, toTriage, removed }: WorktreeGcPassSummary): string =>
+  `worktree-gc repo=${repoName} mode=${mode} removable=${removable} kept=${kept} to_triage=${toTriage} removed=${removed}`;
+
+export interface WorktreeGcDeps {
+  projects: Pick<ProjectRepository, 'get' | 'list'>;
+  worktrees: Pick<WorktreeService, 'repositoriesOf' | 'listWorktreesOf' | 'liveSessionIn' | 'removeFromRepository'>;
+  state: WorktreeGcStateRepository;
+  gh: GhRepositoryPullRequestsPort;
+  /** The `owner/name` of the repository's GitHub origin; undefined when it has none. */
+  githubRepositoryOf: (repoPath: string) => Promise<string | undefined>;
+  /** The working directory of every process; undefined when it cannot be read, which keeps every worktree. */
+  processCwds: () => Promise<string[] | undefined>;
+  worktreesRoot: string;
+  env?: NodeJS.ProcessEnv;
+  clock: () => string;
+  intervalMs?: number;
+  /** Told once per pass that changed a count or removed a worktree. */
+  announce?: (summary: WorktreeGcPassSummary) => void;
+  /** Runs once the decisions of a pass are taken, right before one worktree is considered for removal: lets a test change the world in that window. */
+  beforeRemoval?: (worktreePath: string) => void;
+  /** Runs once every check of the removal passed, just before the last synchronous read of the project setting: lets a test change the setting in that window. */
+  afterRemovalChecks?: (worktreePath: string) => void;
+}
+
+type GhListing = { kind: 'listed'; pullRequests: ListedPullRequest[] } | { kind: 'silent' };
+interface PullRequestOfWorktree { knowledge: PullRequestKnowledge; recorded: RecordedPullRequest | undefined }
+interface DecidedWorktree { worktree: RepoWorktree; record: WorktreeGcRecord }
+type ProcessCwds = () => Promise<string[] | undefined>;
+
+const realPathOrSelf = (path: string): string => {
+  try {
+    return realpathSync.native(path);
+  } catch {
+    return path;
+  }
+};
+
+const isSameOrInside = (candidate: string, directory: string): boolean => candidate === directory || candidate.startsWith(`${directory}${sep}`);
+
+const mostRecentFirst = (a: ListedPullRequest, b: ListedPullRequest): number => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : b.number - a.number);
+
+const knownOf = ({ number, url, state, headSha }: { number: number; url: string; state: KnownPullRequest['state']; headSha: string }): KnownPullRequest => ({ number, url, state, headSha });
+
+const countsOf = (records: Pick<WorktreeGcRecord, 'decision'>[]): Record<WorktreeDecision, number> => {
+  const counts: Record<WorktreeDecision, number> = { removable: 0, kept: 0, to_triage: 0 };
+  for (const { decision } of records) counts[decision] += 1;
+  return counts;
+};
+
+/**
+ * Decides, for the linked worktrees under the worktrees root, which are removable once their pull request is merged, and writes the decision
+ * with the last known pull request state. The removal itself only runs while the project setting is on, and every condition is judged again
+ * right before git is asked to remove (without force). One pass at a time per repository.
+ */
+export class WorktreeGcService {
+  private readonly passesInFlight = new Map<string, Promise<void>>();
+  private readonly lastGhFailureCodeOf = new Map<string, string>();
+  private sweepInFlight: Promise<void> | undefined;
+  private isStopping = false;
+  private timer: NodeJS.Timeout | undefined;
+
+  constructor(private readonly deps: WorktreeGcDeps) {}
+
+  start(): void {
+    if (this.timer) return;
+    this.isStopping = false;
+    this.timer = setInterval(() => void this.runAllProjects(), this.deps.intervalMs ?? DEFAULT_WORKTREE_GC_INTERVAL_MS);
+    this.timer.unref();
+  }
+
+  /** Stops the timer, lets the sweep in flight end its current repository and start no other, and waits for it. */
+  async stop(): Promise<void> {
+    this.isStopping = true;
+    if (this.timer) clearInterval(this.timer);
+    this.timer = undefined;
+    await Promise.allSettled([this.sweepInFlight, ...this.passesInFlight.values()]);
+  }
+
+  /** One sweep of every project at a time; a second request waits for the sweep in flight. Errors never leave it: they are logged per repository. */
+  runAllProjects(): Promise<void> {
+    this.sweepInFlight ??= this.sweepAllProjects().finally(() => { this.sweepInFlight = undefined; });
+    return this.sweepInFlight;
+  }
+
+  async runPassForProject(projectId: string): Promise<void> {
+    for (const repoPath of await this.deps.worktrees.repositoriesOf(projectId)) {
+      await this.passOfRepository({ projectId, repoPath });
+    }
+  }
+
+  private async sweepAllProjects(): Promise<void> {
+    const projectIds = this.projectIdsOrNone();
+    const sweptRepositories = new Set<string>();
+    for (const projectId of projectIds) {
+      for (const repoPath of await this.repositoriesOrNone(projectId)) {
+        if (this.isStopping) return;
+        sweptRepositories.add(repoPath);
+        await this.passOfRepositoryOrLog({ projectId, repoPath });
+      }
+    }
+    this.forgetGhFailuresOfRepositoriesOutside(sweptRepositories);
+  }
+
+  private projectIdsOrNone(): string[] {
+    try {
+      return this.deps.projects.list().map(({ id }) => id);
+    } catch (error) {
+      log('error', 'worktree-gc: a pass failed', error);
+      return [];
+    }
+  }
+
+  private async repositoriesOrNone(projectId: string): Promise<string[]> {
+    try {
+      return await this.deps.worktrees.repositoriesOf(projectId);
+    } catch (error) {
+      log('error', 'worktree-gc: a pass failed', error);
+      return [];
+    }
+  }
+
+  private async passOfRepositoryOrLog(target: { projectId: string; repoPath: string }): Promise<void> {
+    try {
+      await this.passOfRepository(target);
+    } catch (error) {
+      log('error', 'worktree-gc: a pass failed', error);
+    }
+  }
+
+  private forgetGhFailuresOfRepositoriesOutside(sweptRepositories: Set<string>): void {
+    for (const repoPath of [...this.lastGhFailureCodeOf.keys()]) {
+      if (!sweptRepositories.has(repoPath)) this.lastGhFailureCodeOf.delete(repoPath);
+    }
+  }
+
+  /** A second request for a repository whose pass is running waits for that pass instead of starting another. */
+  private passOfRepository(target: { projectId: string; repoPath: string }): Promise<void> {
+    const running = this.passesInFlight.get(target.repoPath);
+    if (running) return running;
+    const pass = this.runPass(target).finally(() => this.passesInFlight.delete(target.repoPath));
+    this.passesInFlight.set(target.repoPath, pass);
+    return pass;
+  }
+
+  private isRemovalOn(projectId: string): boolean {
+    return this.deps.projects.get(projectId)?.worktreeAutoRemoval === true;
+  }
+
+  private async candidatesOf(repoPath: string): Promise<RepoWorktree[]> {
+    const worktrees = await this.deps.worktrees.listWorktreesOf(repoPath);
+    return worktrees.filter((worktree) => !worktree.isMain && worktree.isUnderWorktreesRoot);
+  }
+
+  private async runPass({ projectId, repoPath }: { projectId: string; repoPath: string }): Promise<void> {
+    const mode = this.isRemovalOn(projectId) ? 'remove' : 'report';
+    const candidates = await this.candidatesOf(repoPath);
+    const githubRepository = (await this.deps.githubRepositoryOf(repoPath)) ?? '';
+    const recordedBefore = this.deps.state.listOfRepository(repoPath);
+    this.forgetVanished(recordedBefore, candidates);
+
+    const pullRequestOf = await this.pullRequestsOf({ repoPath, githubRepository, candidates, recordedBefore });
+    const decided = await this.decideAll({ repoPath, githubRepository, candidates, pullRequestOf });
+    const removed = mode === 'remove' ? await this.removeDecided({ projectId, repoPath, decided }) : 0;
+
+    const counts = countsOf(decided.map(({ record }) => record));
+    const previousCounts = countsOf(recordedBefore);
+    const hasCountChanged = (Object.keys(counts) as WorktreeDecision[]).some((decision) => counts[decision] !== previousCounts[decision]);
+    if (!hasCountChanged && removed === 0) return;
+    this.deps.announce?.({ repoName: basename(repoPath), mode, removable: counts.removable, kept: counts.kept, toTriage: counts.to_triage, removed });
+  }
+
+  private forgetVanished(recorded: WorktreeGcRecord[], candidates: RepoWorktree[]): void {
+    const listedPaths = new Set(candidates.map(({ path }) => path));
+    for (const { worktreePath } of recorded) {
+      if (!listedPaths.has(worktreePath)) this.deps.state.forget(worktreePath);
+    }
+  }
+
+  /** The pull request recorded for the worktree, only while the worktree is on the branch and the GitHub origin it was recorded for. */
+  private recordedPullRequestOf({ worktree, githubRepository, recordedBefore }: { worktree: RepoWorktree; githubRepository: string; recordedBefore: WorktreeGcRecord[] }): RecordedPullRequest | undefined {
+    const record = recordedBefore.find(({ worktreePath }) => worktreePath === worktree.path);
+    const isOnRecordedBranchAndOrigin = record !== undefined && record.branch === worktree.branch && record.githubRepository === githubRepository;
+    return isOnRecordedBranchAndOrigin ? record.pullRequest : undefined;
+  }
+
+  /** One gh call for the repository per pass, as soon as it has a candidate. */
+  private async pullRequestsOf({ repoPath, githubRepository, candidates, recordedBefore }: { repoPath: string; githubRepository: string; candidates: RepoWorktree[]; recordedBefore: WorktreeGcRecord[] }): Promise<Map<string, PullRequestOfWorktree>> {
+    const listing = candidates.length > 0 ? await this.listPullRequests(repoPath, githubRepository) : undefined;
+    const pullRequestOf = new Map<string, PullRequestOfWorktree>();
+    for (const worktree of candidates) {
+      pullRequestOf.set(worktree.path, this.judgePullRequest({ worktree, recorded: this.recordedPullRequestOf({ worktree, githubRepository, recordedBefore }), listing }));
+    }
+    return pullRequestOf;
+  }
+
+  /**
+   * What is known of the worktree's pull request and what is written as its record. Only pull requests of the repository itself with the
+   * branch name count (a fork's never does); the most recent one decides. The record is the knowledge in two cases only: gh is silent, or gh
+   * lists no pull request for the branch (out of the bound) while the record is a merged one of the same repository and branch.
+   */
+  private judgePullRequest({ worktree, recorded, listing }: { worktree: RepoWorktree; recorded: RecordedPullRequest | undefined; listing: GhListing | undefined }): PullRequestOfWorktree {
+    const recordedKnowledge: PullRequestKnowledge = recorded ? { kind: 'known', pullRequest: knownOf(recorded) } : { kind: 'unknown' };
+    const listed = listing?.kind === 'listed' ? listing.pullRequests : undefined;
+    const isGhSilent = listed === undefined || worktree.branch === null;
+    if (isGhSilent) return { knowledge: recordedKnowledge, recorded };
+
+    const latest = listed.filter(({ headBranch, isFromRepository }) => isFromRepository && headBranch === worktree.branch).sort(mostRecentFirst)[0];
+    if (latest) return { knowledge: { kind: 'known', pullRequest: knownOf(latest) }, recorded: { ...knownOf(latest), seenAt: this.deps.clock() } };
+    const isMergedRecordKept = recorded?.state === 'MERGED';
+    return isMergedRecordKept ? { knowledge: recordedKnowledge, recorded } : { knowledge: { kind: 'none' }, recorded: undefined };
+  }
+
+  private async listPullRequests(repoPath: string, repository: string): Promise<GhListing> {
+    const hasNoGithubOrigin = repository === '';
+    if (hasNoGithubOrigin) return { kind: 'silent' };
+    try {
+      const pullRequests = await this.deps.gh.listRepoPullRequests(repository);
+      this.lastGhFailureCodeOf.delete(repoPath);
+      return { kind: 'listed', pullRequests };
+    } catch (error) {
+      const code = error instanceof OpenFleetError ? error.code : 'unexpected';
+      const isNewFailure = this.lastGhFailureCodeOf.get(repoPath) !== code;
+      this.lastGhFailureCodeOf.set(repoPath, code);
+      if (isNewFailure) log('warn', 'worktree-gc: gh could not list the pull requests, the last known states are used', { code });
+      return { kind: 'silent' };
+    }
+  }
+
+  private async decideAll({ repoPath, githubRepository, candidates, pullRequestOf }: { repoPath: string; githubRepository: string; candidates: RepoWorktree[]; pullRequestOf: Map<string, PullRequestOfWorktree> }): Promise<DecidedWorktree[]> {
+    const cwds = this.memoizedProcessCwds();
+    const decided: DecidedWorktree[] = [];
+    for (const worktree of candidates) {
+      const { knowledge, recorded } = pullRequestOf.get(worktree.path)!;
+      const { decision, reason } = await this.decisionOf({ worktree, knowledge, cwds });
+      const record: WorktreeGcRecord = { worktreePath: worktree.path, repoPath, branch: worktree.branch, githubRepository, ...(recorded && { pullRequest: recorded }), decision, reason, decidedAt: this.deps.clock() };
+      this.deps.state.save(record);
+      decided.push({ worktree, record });
+    }
+    return decided;
+  }
+
+  private memoizedProcessCwds(): ProcessCwds {
+    let answer: Promise<string[] | undefined> | undefined;
+    return () => (answer ??= this.deps.processCwds());
+  }
+
+  private async isInUse(worktree: RepoWorktree, cwds: ProcessCwds): Promise<boolean> {
+    const hasLiveSession = this.deps.worktrees.liveSessionIn(worktree.path) !== undefined;
+    if (hasLiveSession) return true;
+    const processDirectories = await cwds();
+    const isProbeBlind = processDirectories === undefined;
+    if (isProbeBlind) return true;
+    const worktreeRealPath = realPathOrSelf(worktree.path);
+    return processDirectories.some((directory) => isSameOrInside(realPathOrSelf(directory), worktreeRealPath));
+  }
+
+  private async decisionOf({ worktree, knowledge, cwds }: { worktree: RepoWorktree; knowledge: PullRequestKnowledge; cwds: ProcessCwds }): Promise<WorktreeRemovalDecision> {
+    const mergedPullRequest = knowledge.kind === 'known' && knowledge.pullRequest.state === 'MERGED' ? knowledge.pullRequest : undefined;
+    const pushState: UpstreamState = mergedPullRequest ? await upstreamStateOf(worktree, this.deps.env) : 'fully_pushed';
+    const commitsBeyondPullRequest = mergedPullRequest ? await commitsBeyondOf(worktree, mergedPullRequest.headSha, this.deps.env) : 0;
+    const isInUse = mergedPullRequest ? await this.isInUse(worktree, cwds) : false;
+    return decideWorktreeRemoval({ worktree: { ...worktree, isInUse }, pullRequest: knowledge, pushState, commitsBeyondPullRequest });
+  }
+
+  /** Removes the removable worktrees one at a time; what stops a removal is written as the worktree's decision, so the inventory never keeps a stale `removable`. */
+  private async removeDecided({ projectId, repoPath, decided }: { projectId: string; repoPath: string; decided: DecidedWorktree[] }): Promise<number> {
+    let removed = 0;
+    for (const entry of decided) {
+      if (entry.record.decision !== 'removable') continue;
+      this.deps.beforeRemoval?.(entry.worktree.path);
+      if (!this.isRemovalOn(projectId)) continue;
+      const wasRemoved = await this.removeIfStillRemovable({ projectId, repoPath, entry });
+      if (wasRemoved) removed += 1;
+    }
+    return removed;
+  }
+
+  private async removeIfStillRemovable({ projectId, repoPath, entry }: { projectId: string; repoPath: string; entry: DecidedWorktree }): Promise<boolean> {
+    const { record } = entry;
+    const worktreePath = entry.worktree.path;
+    const current = (await this.candidatesOf(repoPath)).find(({ path }) => path === worktreePath);
+    if (!current || !record.pullRequest) return this.recordStopped(entry, { decision: 'kept', reason: 'missing' });
+    const judgedAgain = await this.decisionOf({ worktree: current, knowledge: { kind: 'known', pullRequest: knownOf(record.pullRequest) }, cwds: this.memoizedProcessCwds() });
+    if (judgedAgain.decision !== 'removable') return this.recordStopped(entry, judgedAgain);
+    try {
+      await this.deps.worktrees.removeFromRepository(repoPath, worktreePath, {
+        afterChecks: () => this.deps.afterRemovalChecks?.(worktreePath),
+        isStillAllowed: () => this.isRemovalOn(projectId),
+      });
+    } catch (error) {
+      if (!(error instanceof OpenFleetError)) throw error;
+      const wasTurnedOff = !this.isRemovalOn(projectId);
+      return wasTurnedOff ? false : this.recordStopped(entry, { decision: 'to_triage', reason: 'removal_refused' });
+    }
+    this.deps.state.forget(worktreePath);
+    return true;
+  }
+
+  /** Writes why the removal did not happen as the decision of the worktree; always false: nothing was removed. */
+  private recordStopped(entry: DecidedWorktree, { decision, reason }: WorktreeRemovalDecision): false {
+    entry.record = { ...entry.record, decision, reason, decidedAt: this.deps.clock() };
+    this.deps.state.save(entry.record);
+    return false;
+  }
+}

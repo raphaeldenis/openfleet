@@ -40,3 +40,5 @@ trigger_pending_fire_not_settled the outcome of a pending trigger fire could not
 gemini_settings_not_removed gemini settings file could not be removed after a turn
 permission_release_failed a session could not leave waiting_permission after its permission answer
 cargo_target_unavailable sharedCargoTarget: the shared Cargo target directory is unavailable, the child keeps its own per-worktree target
+worktree_gc_pass_failed worktree-gc: a pass failed
+worktree_gc_gh_listing_failed worktree-gc: gh could not list the pull requests, the last known states are used

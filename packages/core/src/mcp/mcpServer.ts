@@ -71,6 +71,7 @@ import type { PlaybookRunner } from '../playbooks/playbookRunner.js';
 import type { PlaybookRunRepository } from '../playbooks/playbookRunRepository.js';
 import { MANAGER_ONLY_PLAYBOOK_RUN_TOOL_NAMES, isManagerSession, registerPlaybookRunTools } from './playbookRunTools.js';
 import { registerWorktreeTools } from './worktreeTools.js';
+import type { WorktreeGcStateRepository } from '../worktrees/worktreeGcStateRepository.js';
 import { WorktreeService } from '../worktrees/worktreeService.js';
 
 /** The only tools a reviewer sees: it reports to its manager and writes nothing else. */
@@ -104,7 +105,7 @@ function answeringThrowsInGrammar(server: McpServer, caller: Session): McpServer
   });
 }
 
-export function createMcpHandler(deps: { triggers?: TriggerService; triggerFires?: FireLedger; playbooks?: PlaybookService; playbookRunning?: { runner: PlaybookRunner; runs: PlaybookRunRepository }; integrations?: IntegrationService; integrationViews?: IntegrationViewService; secrets?: SecretService; activity?: ActivityRecorder; askUserGate?: AskUserGate; criteria?: CriteriaApproval; escalations?: EscalationService; arbiters?: ArbiterRunner; scheduledEvents?: ScheduledEventService; ciWatch?: CiWatchService; github?: GhPullRequestReader; projectProfile?: ProjectProfileBootstrap; reviewFindings?: ReviewFindingsRepository; ticketPattern?: string;managerBase?: ManagerBase; baseNotReadEnforcement?: BaseNotReadEnforcement; noteNotReadEnforcement?: NoteNotReadEnforcement; denialJournal?: DenialJournal; managerDenials?: ManagerDenials;knowledgeSearch: KnowledgeToolSearchPort; governanceQueue: GovernanceQueueService; sessions: SessionService; approvals: ApprovalService; managers: ManagerService; pulseScheduler: PulseScheduler; modelTable: ModelTable; stores: DataStoreService; storeRepo: DataStoreRepository; notes: NoteService; noteRepo: NoteRepository; docs: DocsFolderService; projects: ProjectRepository; workingStates: WorkingStateService; worktreesRoot: string; homeDirectory?: string }) {
+export function createMcpHandler(deps: { triggers?: TriggerService; triggerFires?: FireLedger; playbooks?: PlaybookService; playbookRunning?: { runner: PlaybookRunner; runs: PlaybookRunRepository }; integrations?: IntegrationService; integrationViews?: IntegrationViewService; secrets?: SecretService; activity?: ActivityRecorder; askUserGate?: AskUserGate; criteria?: CriteriaApproval; escalations?: EscalationService; arbiters?: ArbiterRunner; scheduledEvents?: ScheduledEventService; ciWatch?: CiWatchService; github?: GhPullRequestReader; projectProfile?: ProjectProfileBootstrap; reviewFindings?: ReviewFindingsRepository; ticketPattern?: string;managerBase?: ManagerBase; baseNotReadEnforcement?: BaseNotReadEnforcement; noteNotReadEnforcement?: NoteNotReadEnforcement; denialJournal?: DenialJournal; managerDenials?: ManagerDenials;knowledgeSearch: KnowledgeToolSearchPort; governanceQueue: GovernanceQueueService; sessions: SessionService; approvals: ApprovalService; managers: ManagerService; pulseScheduler: PulseScheduler; modelTable: ModelTable; stores: DataStoreService; storeRepo: DataStoreRepository; notes: NoteService; noteRepo: NoteRepository; docs: DocsFolderService; projects: ProjectRepository; workingStates: WorkingStateService; worktreesRoot: string; worktreeGcState?: WorktreeGcStateRepository; homeDirectory?: string }) {
   return async (req: IncomingMessage, res: ServerResponse, body: unknown): Promise<void> => {
     const token = (req.headers.authorization ?? '').replace(/^Bearer /, '');
     const caller = deps.sessions.byMcpToken(token);
@@ -150,7 +151,7 @@ export function createMcpHandler(deps: { triggers?: TriggerService; triggerFires
     registerNoteTools(toolServer, missionNoteReadingDeps);
     registerNoteVersionTools(toolServer, noteToolDeps);
     registerProjectTools(toolServer, { projects: deps.projects, noteRepo: deps.noteRepo, caller });
-    registerWorktreeTools(toolServer, { worktrees: new WorktreeService({ projects: deps.projects, sessions: deps.sessions, worktreesRoot: deps.worktreesRoot }), caller });
+    registerWorktreeTools(toolServer, { worktrees: new WorktreeService({ projects: deps.projects, sessions: deps.sessions, worktreesRoot: deps.worktreesRoot, gcState: deps.worktreeGcState }), caller });
     registerWorkingStateTools(toolServer, { workingStates: deps.workingStates, sessions: deps.sessions, caller, ...(deps.askUserGate && { askUserGate: deps.askUserGate }) });
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
     res.on('close', () => { void transport.close(); void server.close(); });

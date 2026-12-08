@@ -14,6 +14,8 @@ export interface ProjectRecord {
   rowGuardEnabled?: true;
   /** Present and true when the project's repository is shared with a team; absent means it is the fleet's own. */
   sharedRepo?: true;
+  /** Present and true when the daemon removes the worktrees of merged pull requests; absent means it only reports them. */
+  worktreeAutoRemoval?: true;
   /** Absent when the project sets none, or when the stored one no longer passes the schema: the defaults of the ladder then apply. */
   escalation?: EscalationPolicy;
 }
@@ -26,13 +28,14 @@ export interface ProjectPatch {
   postCreateHookTimeoutSeconds?: number | null;
   rowGuardEnabled?: boolean;
   sharedRepo?: boolean;
+  worktreeAutoRemoval?: boolean;
   escalation?: EscalationPolicy | null;
 }
 
 interface Row {
   id: string; name: string; docs_folder_path: string | null; created_at: string;
   post_create_hook_script: string | null; post_create_hook_timeout_seconds: number | null; row_guard_enabled: number; shared_repo: number;
-  escalation_policy_json: string | null;
+  worktree_auto_removal: number; escalation_policy_json: string | null;
 }
 
 const escalationPolicyOf = (storedJson: string | null): EscalationPolicy | undefined => {
@@ -49,6 +52,7 @@ const toProject = (r: Row): ProjectRecord => {
     ...(r.post_create_hook_timeout_seconds !== null && { postCreateHookTimeoutSeconds: r.post_create_hook_timeout_seconds }),
     ...(r.row_guard_enabled === 1 && { rowGuardEnabled: true as const }),
     ...(r.shared_repo === 1 && { sharedRepo: true as const }),
+    ...(r.worktree_auto_removal === 1 && { worktreeAutoRemoval: true as const }),
     ...(escalation !== undefined && { escalation }),
   };
 };
@@ -71,7 +75,7 @@ export class ProjectRepository {
   update(id: string, patch: ProjectPatch): void {
     const current = this.get(id);
     if (!current) return;
-    this.db.prepare('UPDATE projects SET name = ?, docs_folder_path = ?, post_create_hook_script = ?, post_create_hook_timeout_seconds = ?, row_guard_enabled = ?, shared_repo = ?, escalation_policy_json = ? WHERE id = ?')
+    this.db.prepare('UPDATE projects SET name = ?, docs_folder_path = ?, post_create_hook_script = ?, post_create_hook_timeout_seconds = ?, row_guard_enabled = ?, shared_repo = ?, worktree_auto_removal = ?, escalation_policy_json = ? WHERE id = ?')
       .run(
         patch.name ?? current.name,
         patch.docsFolderPath ?? current.docsFolderPath,
@@ -79,6 +83,7 @@ export class ProjectRepository {
         keptWhenUndefined(patch.postCreateHookTimeoutSeconds, current.postCreateHookTimeoutSeconds ?? null),
         Number(keptWhenUndefined(patch.rowGuardEnabled, current.rowGuardEnabled === true)),
         Number(keptWhenUndefined(patch.sharedRepo, current.sharedRepo === true)),
+        Number(keptWhenUndefined(patch.worktreeAutoRemoval, current.worktreeAutoRemoval === true)),
         policyJsonOf(keptWhenUndefined(patch.escalation, current.escalation ?? null)),
         id,
       );
