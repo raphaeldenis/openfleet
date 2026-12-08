@@ -304,6 +304,18 @@ describe('NotificationDispatcher', () => {
     expect(dispatcher.isPermissionDenied()).toBe(true);
   });
 
+  describe('a low disk alert', () => {
+    const diskLow = (freeGiB: number): NotificationTrigger => ({ category: 'diskLow', freeGiB, minGiB: 20 });
+
+    it('shows a fixed banner carrying the free GiB and the threshold only, and opens the Inbox', async () => {
+      const { shown, raise } = startDispatcher({});
+
+      await raise(diskLow(12.3));
+
+      expect(shown).toEqual([{ title: 'Disk space low', body: '12.3 GiB free, the threshold is 20 GiB.', route: '/inbox' }]);
+    });
+  });
+
   describe('a trigger notice', () => {
     const noticeOf = (fireId = 'f1', triggerId = 't1'): NotificationTrigger => ({ category: 'triggerNotice', triggerId, fireId });
 

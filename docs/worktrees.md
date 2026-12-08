@@ -135,3 +135,29 @@ The Project home page shows two cards for the open project:
 
 - **Repositories & worktrees** lists every worktree per repository with its branch, full path, state (clean, modified, missing) and the session that uses it. A worktree that cannot be removed shows the reason in words and its Remove button is unavailable. Remove opens a confirmation that names the loss of ignored files and says the branch is kept; the entry disappears when the daemon confirms. A refusal from the daemon is shown in words and the list reloads.
 - **Post-create hook** sets, changes or removes the script and its timeout, with a warning that the script runs as the daemon's user, with no shell, in every new worktree of the project.
+
+## Garde disque
+
+Le daemon refuse d'ajouter des données sur un disque qui se remplit. Sous le seuil de place libre, il refuse :
+
+- la création d'une session (`create_session`, `POST /api/sessions`, y compris dans un worktree) ;
+- la création d'un worktree (`create_worktree`) ;
+- la reprise d'une session fermée (réouverture) et la reprise de toutes les sessions au démarrage (`resumeAll`).
+
+Le refus est l'erreur `disk_space_low` (kind `unavailable`, retry `later`, `detail` `{ freeGiB, minGiB }`). Rien n'est créé : ni ligne de session, ni worktree, ni processus. Au démarrage sous le seuil, `resumeAll` ne relance rien et ne touche à aucune ligne : le démarrage suivant, avec assez de place, reprend les sessions.
+
+**Le retrait d'un worktree n'est jamais refusé** (`remove_worktree`, nettoyage des worktrees périmés) : libérer de la place doit toujours marcher.
+
+Le seuil se règle dans `<OPENFLEET_HOME>/config.json` (lu au démarrage, à redémarrer après modification) :
+
+```json
+{ "diskGuard": { "minFreeGiB": 20, "rearmFreeGiB": 25 } }
+```
+
+Défauts : 20 et 25. Une valeur qui n'est pas un nombre strictement positif est ignorée avec un avertissement qui nomme la clé (`diskGuard.minFreeGiB`), le défaut reste. Un `rearmFreeGiB` sous `minFreeGiB` est ignoré de même (le défaut devient `minFreeGiB + 5`).
+
+La place libre est mesurée (`statfs`) sur les systèmes de fichiers qui portent `OPENFLEET_HOME` et la racine des worktrees ; le plus plein décide. **Une mesure qui échoue autorise l'appel** et écrit un avertissement : une sonde cassée ne bloque jamais la flotte.
+
+**Alerte à l'humain, une par franchissement.** Au premier refus sous le seuil, le daemon envoie un frame `notification.trigger` de catégorie `diskLow` (`freeGiB`, `minGiB`, rien d'autre : ni chemin, ni nom de projet, ni nom d'utilisateur), écrit une ligne `disk.low` dans l'activité système et une ligne de journal. Le bureau affiche une bannière fixe « Disk space low » qui ouvre l'Inbox. L'alerte ne repart qu'après un retour à `rearmFreeGiB` ou plus (hystérésis) ; l'état est en mémoire, un redémarrage du daemon le réarme.
+
+**Non couvert** : le daemon ne lance pas `cargo` ni `pnpm` lui-même et aucune règle de la politique de commandes ne les refuse sous le seuil. Un enfant déjà vivant peut remplir le disque ; seuls les nouveaux lancements sont gardés.
