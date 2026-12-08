@@ -5,6 +5,7 @@ import { OpenFleetError } from '@openfleet/shared';
 import { findExecutable, pathDirectoriesOf } from '../../process/executableOnPath.js';
 import type { ConversationPresence, Harness, HarnessHandle, HarnessLaunch } from '../harness.js';
 import { childEnvironmentForClaudeCli } from '../../process/childEnvironment.js';
+import { sharedCargoTargetFor } from '../../process/sharedCargoTarget.js';
 import { log } from '../../logger.js';
 import { frameForPaste } from './bracketedPaste.js';
 import { probeProcess } from './probeProcess.js';
@@ -22,6 +23,8 @@ export class ClaudeCliHarness implements Harness {
     private readonly sessionsRoot: string = join(homedir(), '.openfleet', 'sessions'),
     private readonly env: NodeJS.ProcessEnv = globalThis.process.env,
     private readonly claudeConfigPath: string = join(homedir(), '.claude.json'),
+    /** The root of the shared Cargo target directories; absent leaves the child's Cargo target alone. */
+    private readonly cargoTargetRoot?: string,
   ) {}
 
   conversationExists(conversation: { cliSessionId: string; directory: string; configDir?: string }): ConversationPresence {
@@ -58,7 +61,7 @@ export class ClaudeCliHarness implements Harness {
         cols: 120,
         rows: 40,
         cwd: launch.directory,
-        env: { ...childEnvironmentForClaudeCli(this.env), TERM: 'xterm-256color', ...(launch.configDir !== undefined && { CLAUDE_CONFIG_DIR: launch.configDir }), ...instructionFilesOfAddedDirectoriesOff(launch) },
+        env: { ...this.sharedCargoTargetVariable(launch.directory), ...childEnvironmentForClaudeCli(this.env), TERM: 'xterm-256color', ...(launch.configDir !== undefined && { CLAUDE_CONFIG_DIR: launch.configDir }), ...instructionFilesOfAddedDirectoriesOff(launch) },
       });
     } catch (err) {
       deleteTokenFiles(tokenFilesDir);
@@ -84,6 +87,13 @@ export class ClaudeCliHarness implements Harness {
       onData: (listener) => process.onData(listener).dispose,
       onExit: (listener) => process.onExit((exit) => listener(exitCodeOf(exit), { wasConversationNotFound: resumeOutput?.hasConversationNotFound() ?? false })).dispose,
     };
+  }
+
+  // Placed before the inherited environment, so a value the daemon already carries wins even without the early return of sharedCargoTargetFor.
+  private sharedCargoTargetVariable(directory: string): NodeJS.ProcessEnv {
+    if (this.cargoTargetRoot === undefined) return {};
+    const target = sharedCargoTargetFor({ directory, cargoTargetRoot: this.cargoTargetRoot, parentEnv: this.env });
+    return target === undefined ? {} : { CARGO_TARGET_DIR: target };
   }
 
   // Resolved on the PATH the pty gets. The envelope carries no PATH: the log line names the directories searched.
