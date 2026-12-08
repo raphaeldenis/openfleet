@@ -63,6 +63,14 @@ export class WorktreeGcStateRepository {
     return (this.db.prepare('SELECT * FROM worktree_gc_state WHERE repo_path = ? ORDER BY worktree_path').all(repoPath) as unknown as Row[]).map(toRecord);
   }
 
+  /** How many worktrees hold each decision, across every repository. A decision outside the closed list reads as kept. */
+  countDecisions(): Record<WorktreeDecision, number> {
+    const counts: Record<WorktreeDecision, number> = { removable: 0, kept: 0, to_triage: 0 };
+    const rows = this.db.prepare('SELECT decision, reason FROM worktree_gc_state').all() as unknown as Pick<Row, 'decision' | 'reason'>[];
+    for (const row of rows) counts[decisionOf(row as Row).decision] += 1;
+    return counts;
+  }
+
   save(record: WorktreeGcRecord): void {
     const { pullRequest } = record;
     this.db.prepare(`INSERT INTO worktree_gc_state (worktree_path, repo_path, branch, github_repository, pr_number, pr_url, pr_state, head_ref_oid, pr_seen_at, decision, reason, decided_at)

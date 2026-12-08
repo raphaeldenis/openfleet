@@ -6,6 +6,7 @@ import { commitsBeyondOf, upstreamStateOf, type RepoWorktree, type UpstreamState
 import { log } from '../logger.js';
 import type { ProjectRepository } from '../projects/projectRepository.js';
 import { decideWorktreeRemoval, type KnownPullRequest, type PullRequestKnowledge, type WorktreeRemovalDecision } from './worktreeRemovalDecision.js';
+import type { WorktreeGcDailyRepository } from './worktreeGcDailyRepository.js';
 import type { RecordedPullRequest, WorktreeGcRecord, WorktreeGcStateRepository } from './worktreeGcStateRepository.js';
 import type { WorktreeService } from './worktreeService.js';
 
@@ -24,6 +25,20 @@ export interface WorktreeGcPassSummary {
 export const worktreeGcLineOf = ({ repoName, mode, removable, kept, toTriage, removed }: WorktreeGcPassSummary): string =>
   `worktree-gc repo=${repoName} mode=${mode} removable=${removable} kept=${kept} to_triage=${toTriage} removed=${removed}`;
 
+export interface WorktreeGcDailyCounts {
+  seen: number;
+  removable: number;
+  toTriage: number;
+  kept: number;
+  removed: number;
+}
+
+/** The daily journal line: counts only, never a path, a branch or a repository name. */
+export const worktreeGcDailyLineOf = ({ seen, removable, toTriage, kept, removed }: WorktreeGcDailyCounts): string =>
+  `worktree-gc daily seen=${seen} removable=${removable} to_triage=${toTriage} kept=${kept} removed=${removed}`;
+
+const dayOf = (isoTimestamp: string): string => isoTimestamp.slice(0, 10);
+
 export interface WorktreeGcDeps {
   projects: Pick<ProjectRepository, 'get' | 'list'>;
   worktrees: Pick<WorktreeService, 'repositoriesOf' | 'listWorktreesOf' | 'liveSessionIn' | 'removeFromRepository'>;
@@ -37,6 +52,9 @@ export interface WorktreeGcDeps {
   env?: NodeJS.ProcessEnv;
   clock: () => string;
   intervalMs?: number;
+  daily: WorktreeGcDailyRepository;
+  /** Told the daily line once a calendar day, by the first sweep of that day, whether or not anything changed. */
+  announceDaily?: (line: string) => void;
   /** Told once per pass that changed a count or removed a worktree. */
   announce?: (summary: WorktreeGcPassSummary) => void;
   /** Runs once the decisions of a pass are taken, right before one worktree is considered for removal: lets a test change the world in that window. */
@@ -78,6 +96,7 @@ const countsOf = (records: Pick<WorktreeGcRecord, 'decision'>[]): Record<Worktre
 export class WorktreeGcService {
   private readonly passesInFlight = new Map<string, Promise<void>>();
   private readonly lastGhFailureCodeOf = new Map<string, string>();
+  private removedOnDay: { day: string; count: number } | undefined;
   private sweepInFlight: Promise<void> | undefined;
   private isStopping = false;
   private timer: NodeJS.Timeout | undefined;
@@ -122,6 +141,28 @@ export class WorktreeGcService {
       }
     }
     this.forgetGhFailuresOfRepositoriesOutside(sweptRepositories);
+    this.announceDailyLineIfDue();
+  }
+
+  /** The first sweep of a calendar day writes the line, which is also the catch-up of a daemon started after a day or more without one. */
+  private announceDailyLineIfDue(): void {
+    try {
+      const today = dayOf(this.deps.clock());
+      const isAlreadyAnnouncedToday = this.deps.daily.lastReportedDay() === today;
+      if (isAlreadyAnnouncedToday) return;
+      const { removable, kept, to_triage: toTriage } = this.deps.state.countDecisions();
+      const removed = this.removedOnDay?.day === today ? this.removedOnDay.count : 0;
+      this.deps.announceDaily?.(worktreeGcDailyLineOf({ seen: removable + kept + toTriage, removable, toTriage, kept, removed }));
+      this.deps.daily.markReported(today);
+    } catch (error) {
+      log('error', 'worktree-gc: the daily line failed', error);
+    }
+  }
+
+  private countRemoval(): void {
+    const today = dayOf(this.deps.clock());
+    const count = this.removedOnDay?.day === today ? this.removedOnDay.count : 0;
+    this.removedOnDay = { day: today, count: count + 1 };
   }
 
   private projectIdsOrNone(): string[] {
@@ -316,6 +357,7 @@ export class WorktreeGcService {
       return wasTurnedOff ? false : this.recordStopped(entry, { decision: 'to_triage', reason: 'removal_refused' });
     }
     this.deps.state.forget(worktreePath);
+    this.countRemoval();
     return true;
   }
 

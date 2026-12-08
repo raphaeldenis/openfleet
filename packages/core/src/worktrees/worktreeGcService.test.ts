@@ -11,6 +11,7 @@ import { createWorktree } from '../git/worktrees.js';
 import { childEnvironmentForGit } from '../process/childEnvironment.js';
 import { ProjectRepository } from '../projects/projectRepository.js';
 import { createTempDirTracker } from '../tempDirTracker.js';
+import { WorktreeGcDailyRepository } from './worktreeGcDailyRepository.js';
 import { WorktreeGcService, worktreeGcLineOf, type WorktreeGcPassSummary } from './worktreeGcService.js';
 import { WorktreeGcStateRepository } from './worktreeGcStateRepository.js';
 import { WorktreeService } from './worktreeService.js';
@@ -31,6 +32,8 @@ let gitCallLog: string;
 let sessionList: FakeSession[];
 let processCwds: string[];
 let announced: WorktreeGcPassSummary[];
+let dailyLines: string[];
+let now: string;
 let gitEnv: NodeJS.ProcessEnv;
 let beforeRemoval: (worktreePath: string) => void;
 let afterRemovalChecks: (worktreePath: string) => void;
@@ -57,11 +60,12 @@ const buildService = (): WorktreeGcService => {
     sessions: { list: () => sessionList as never, directoryRealpathOf: () => undefined },
   });
   return new WorktreeGcService({
-    projects, worktrees, state, worktreesRoot, env: gitEnv, clock: () => '2026-12-08T10:00:00.000Z',
+    projects, worktrees, state, worktreesRoot, env: gitEnv, clock: () => now,
     gh: createGhRepositoryPullRequestsPort({ ghExecutable: gh.executable }),
     githubRepositoryOf: (path) => githubRepositoryOf(path),
     processCwds: async () => processCwds,
     announce: (summary) => announced.push(summary),
+    daily: new WorktreeGcDailyRepository(db), announceDaily: (line) => dailyLines.push(line),
     beforeRemoval: (worktreePath) => beforeRemoval(worktreePath), afterRemovalChecks: (worktreePath) => afterRemovalChecks(worktreePath),
   });
 };
@@ -105,6 +109,8 @@ beforeEach(() => {
   sessionList = [{ id: 'main-session', projectId: PROJECT_ID, directory: repoPath, state: 'closed' }];
   processCwds = [];
   announced = [];
+  dailyLines = [];
+  now = '2026-12-08T10:00:00.000Z';
   beforeRemoval = () => {};
   afterRemovalChecks = () => {};
   githubRepositoryOf = async () => GITHUB_REPOSITORY;
@@ -639,7 +645,7 @@ describe('the sweep of every project', () => {
 
   it('survives a failure to list the projects', async () => {
     const failing = new WorktreeGcService({
-      projects: { get: () => undefined, list: () => { throw new Error('database closed'); } }, worktrees, state, worktreesRoot, clock: () => 'now',
+      projects: { get: () => undefined, list: () => { throw new Error('database closed'); } }, worktrees, state, worktreesRoot, clock: () => 'now', daily: new WorktreeGcDailyRepository(db),
       gh: createGhRepositoryPullRequestsPort({ ghExecutable: gh.executable }), githubRepositoryOf: async () => GITHUB_REPOSITORY, processCwds: async () => [],
     });
 
@@ -657,7 +663,7 @@ describe('the sweep of every project', () => {
     const seenRepositories: string[] = [];
     githubRepositoryOf = async (repository) => { seenRepositories.push(repository); return GITHUB_REPOSITORY; };
     const stoppable = new WorktreeGcService({
-      projects, worktrees, state, worktreesRoot, env: gitEnv, clock: () => 'now', gh: createGhRepositoryPullRequestsPort({ ghExecutable: gh.executable }),
+      projects, worktrees, state, worktreesRoot, env: gitEnv, clock: () => 'now', daily: new WorktreeGcDailyRepository(db), gh: createGhRepositoryPullRequestsPort({ ghExecutable: gh.executable }),
       githubRepositoryOf: (repository) => githubRepositoryOf(repository), processCwds: () => blockedProbe,
     });
 
@@ -692,7 +698,7 @@ describe('the periodic pass', () => {
     const worktree = await aWorktree('feat-merged');
     ghListsPullRequests(mergedFor(worktree));
     service = new WorktreeGcService({
-      projects, worktrees, state, worktreesRoot, env: gitEnv, clock: () => '2026-12-08T10:00:00.000Z', intervalMs: 20,
+      projects, worktrees, state, worktreesRoot, env: gitEnv, clock: () => now, intervalMs: 20, daily: new WorktreeGcDailyRepository(db),
       gh: createGhRepositoryPullRequestsPort({ ghExecutable: gh.executable }), githubRepositoryOf: async () => GITHUB_REPOSITORY, processCwds: async () => [], announce: (summary) => announced.push(summary),
     });
 
@@ -701,5 +707,70 @@ describe('the periodic pass', () => {
     await service.stop();
 
     expect(await decisionOf(worktree)).toEqual({ decision: 'removable', reason: 'merged' });
+  });
+});
+
+describe('the daily system-activity line', () => {
+  const nextDay = '2026-12-09T03:30:00.000Z';
+  const twoDaysLater = '2026-12-10T10:00:00.000Z';
+
+  it('is written by the first sweep when none was ever written, even when nothing changed, with counts only', async () => {
+    const worktree = await aWorktree('feat-merged');
+    ghListsPullRequests(mergedFor(worktree));
+    await service.runAllProjects();
+    await service.runAllProjects();
+
+    expect(dailyLines).toEqual(['worktree-gc daily seen=1 removable=1 to_triage=0 kept=0 removed=0']);
+    expect(dailyLines[0]).not.toContain(worktree.path);
+    expect(dailyLines[0]).not.toContain(worktree.branch);
+    expect(dailyLines[0]).not.toContain(repoPath);
+    expect(dailyLines[0]).not.toContain('acme');
+  });
+
+  it('is written once a day: several sweeps the same day add none, the next day adds one', async () => {
+    await service.runAllProjects();
+    now = '2026-12-08T23:59:00.000Z';
+    await service.runAllProjects();
+    await service.runAllProjects();
+    expect(dailyLines).toHaveLength(1);
+
+    now = nextDay;
+    await service.runAllProjects();
+    await service.runAllProjects();
+
+    expect(dailyLines).toHaveLength(2);
+  });
+
+  it('is written right at the first sweep after a restart when the last line is older than a day', async () => {
+    await service.runAllProjects();
+    now = twoDaysLater;
+    service = buildService();
+
+    await service.runAllProjects();
+
+    expect(dailyLines).toHaveLength(2);
+  });
+
+  it('is not written again by a restart within the same day: the date of the last line survives', async () => {
+    await service.runAllProjects();
+    service = buildService();
+    now = '2026-12-08T22:00:00.000Z';
+
+    await service.runAllProjects();
+
+    expect(dailyLines).toHaveLength(1);
+  });
+
+  it('counts what the day removed, and a report-only day never asks git to remove', async () => {
+    const worktree = await aWorktree('feat-merged');
+    ghListsPullRequests(mergedFor(worktree));
+    await service.runAllProjects();
+    expect(gitLines()).not.toContain('remove');
+
+    now = nextDay;
+    turnAutoRemovalOn();
+    await service.runAllProjects();
+
+    expect(dailyLines.at(-1)).toBe('worktree-gc daily seen=0 removable=0 to_triage=0 kept=0 removed=1');
   });
 });
