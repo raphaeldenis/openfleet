@@ -42,6 +42,7 @@ let jira: FakeHttpServer;
 let parent: FakeTauriParent;
 let lead: Client;
 let now: number;
+let probesSent: unknown[];
 
 beforeEach(async () => {
   jira = await startFakeHttpServer();
@@ -49,10 +50,13 @@ beforeEach(async () => {
   now = START_OF_TEST_TIME;
   jira.answerWith({ status: 200, body: searchBody([{ key: 'CCM-1' }]) });
   const shipped = shippedIntegrationProviders().find((provider) => provider.id === 'jira_cloud')!;
+  const shippedGithub = shippedIntegrationProviders().find((provider) => provider.id === 'github')!;
   const provider: IntegrationProvider = { ...shipped, scheme: 'http', port: jira.port, isAddressAllowed: () => true };
+  const githubProvider: IntegrationProvider = { ...shippedGithub, scheme: 'http', port: jira.port, isAddressAllowed: () => true };
+  probesSent = [];
   fixture = await startGovernanceFixture({
     secrets: { store: createInMemorySecretStore(), parent: parent.link },
-    integrations: { providers: [provider], clock: () => now, monotonicClock: () => now, resolveAddress: async () => LOOPBACK, probe: async () => 'ok' },
+    integrations: { providers: [provider, githubProvider], clock: () => now, monotonicClock: () => now, resolveAddress: async () => LOOPBACK, probe: async (request) => { probesSent.push(request); return 'ok'; } },
   });
   lead = await fixture.connect(fixture.lead.id);
 });
@@ -73,15 +77,17 @@ const tool = async (client: Client, name: string, args: Record<string, unknown> 
 };
 const poll = () => fixture.daemon.integrationPoller.pollOnce();
 
-const integrationIn = async (projectId: string, { value = makeCanary(), name = 'Backlog' } = {}) => {
-  const connection = (await rest('POST', '/api/integration-connections', { body: { name: `Jira ${name}`, provider: 'jira_cloud', allowedHosts: [HOST] } })).json as { id: string };
-  const integration = (await rest('POST', '/api/integrations', { body: { projectId, connectionId: connection.id, name, resource: 'CCM' } })).json as { id: string };
+const integrationIn = async (projectId: string, { value = makeCanary(), name = 'Backlog', provider = 'jira_cloud', host = HOST, resource = 'CCM' } = {}) => {
+  const connection = (await rest('POST', '/api/integration-connections', { body: { name: `${provider} ${name}`, provider, allowedHosts: [host] } })).json as { id: string };
+  const integration = (await rest('POST', '/api/integrations', { body: { projectId, connectionId: connection.id, name, resource } })).json as { id: string };
   const nonce = parent.mintOperatorNonce({ action: 'set', scope: { kind: 'connection', id: connection.id }, name: 'TOKEN' });
   await fixture.api(`/api/secrets/connection/${connection.id}/TOKEN`, { method: 'PUT', headers: { [OPERATOR_NONCE_HEADER]: nonce }, body: JSON.stringify({ value }) });
   return { integration, value };
 };
 const connectedIntegration = (options: { value?: string; name?: string } = {}) => integrationIn(OWN_PROJECT_ID, options);
 const foreignIntegration = () => integrationIn(OTHER_PROJECT_ID, { name: 'Foreign' });
+const githubIntegration = () => integrationIn(OWN_PROJECT_ID, { name: 'Repository', provider: 'github', host: 'api.github.com', resource: 'acme/widgets' });
+const outboundCallCount = () => jira.seen.length + probesSent.length;
 
 const pollIssues = async (issues: JiraIssueSpec[], options: { value?: string } = {}) => {
   const connected = await connectedIntegration(options);
@@ -168,10 +174,16 @@ describe('save_integration_view_config', () => {
     await proposeAsHuman(integration.id, PROPOSED_JQL);
     await approveAsHuman(integration.id, 1);
     const LOOP_COUNT = 40;
+    const tablesThatCouldGrow = ['integration_view_configs', 'integration_view_items', 'integration_profiles', 'integration_connections', 'integration_health', 'integration_poll_state'];
+    const rowCounts = () => Object.fromEntries(tablesThatCouldGrow.map((table) => [table, rowsOf(table).length]));
+    const rowCountsBefore = rowCounts();
 
     for (let round = 0; round < LOOP_COUNT; round += 1) await tool(lead, 'save_integration_view_config', { integration: integration.id, jql: `project = CCM and labels = round${round}`, fields: ['summary'] });
+    const rowCountsAfterTheLoop = rowCounts();
     await poll();
 
+    expect(rowCountsBefore).toMatchObject({ integration_view_configs: 1 });
+    expect(rowCountsAfterTheLoop).toEqual(rowCountsBefore);
     expect(rowsOf('integration_view_configs')).toHaveLength(1);
     const stored = (await rest('GET', viewPath(integration.id))).json!;
     expect(stored.proposal).toMatchObject({ jql: `project = "CCM" AND labels = "round${LOOP_COUNT - 1}"`, contentRev: LOOP_COUNT + 1 });
@@ -288,11 +300,36 @@ describe('the read tools over the issues the poller kept', () => {
     ['an over-long key', `${'A'.repeat(30)}-1`], ['a blank', ' '], ['a key followed by a line break', 'CCM-2\nCCM-3'],
   ])('get_jira_issue refuses %s by its pattern, before any read', async (_why, key) => {
     const { integration } = await pollIssues([{ key: 'CCM-2' }]);
+    const outboundCallsBefore = outboundCallCount();
 
     const answer = await tool(lead, 'get_jira_issue', { integration: integration.id, key });
 
     expect(answer.isError).toBe(true);
+    expect(answer.text).toMatch(/^MCP error -32602: Input validation error/);
     expect(answer.text).not.toMatch(/integration_item_not_found/);
+    expect(outboundCallCount()).toBe(outboundCallsBefore);
+  });
+
+  it.each([
+    ['get_jira_issue', { key: 'CCM-1' }], ['list_jira_issues', {}], ['search_jira_issues', { query: 'Summary' }],
+  ])('%s refuses an integration whose provider is github with its documented error, and sends nothing to anybody', async (name, extra) => {
+    const github = await githubIntegration();
+    await poll();
+    const outboundCallsBefore = outboundCallCount();
+
+    const refused = await tool(lead, name, { integration: github.integration.id, ...extra });
+
+    expect(refused.isError).toBe(true);
+    expect(refused.text).toMatch(/^error invalid_body: only an integration whose provider searches issues has Jira issues\./);
+    expect(outboundCallCount()).toBe(outboundCallsBefore);
+  });
+
+  it('list_integration_view_items still answers an integration whose provider is github, with no issue', async () => {
+    const github = await githubIntegration();
+
+    const listed = await tool(lead, 'list_integration_view_items', { integration: github.integration.id });
+
+    expect(listed.json).toMatchObject({ integration: github.integration.id, total: 0, items: [] });
   });
 
   it('get_jira_issue answers a well-formed key that was not kept with a typed not-found, and calls nobody', async () => {
