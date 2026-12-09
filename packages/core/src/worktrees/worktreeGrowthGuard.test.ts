@@ -29,6 +29,7 @@ let gh: FakeGh;
 let worktreesRoot: string;
 let repoPath: string;
 let gc: WorktreeGcService;
+let worktrees: WorktreeService;
 let announced: WorktreeGrowthWarning[];
 let isHealingBroken: boolean;
 let guard: WorktreeGrowthGuard;
@@ -73,13 +74,14 @@ beforeEach(() => {
   announced = [];
   isHealingBroken = false;
   const sessions = [PROJECT_WITHOUT_REMOVAL, PROJECT_WITH_REMOVAL].map((projectId) => ({ id: `main-${projectId}`, projectId, directory: repoPath, state: 'closed' }));
-  const worktrees = new WorktreeService({ projects, worktreesRoot, gcState: state, sessions: { list: () => sessions as never, directoryRealpathOf: () => undefined } });
+  worktrees = new WorktreeService({ projects, worktreesRoot, gcState: state, sessions: { list: () => sessions as never, directoryRealpathOf: () => undefined } });
   gc = new WorktreeGcService({
     projects, worktrees, state, worktreesRoot, clock: () => '2026-12-09T10:00:00.000Z', daily: new WorktreeGcDailyRepository(db),
+    onRepositoryCounted: (counted) => guard.noteRemovableCount(counted),
     gh: createGhRepositoryPullRequestsPort({ ghExecutable: gh.executable }), githubRepositoryOf: async () => 'acme/widgets', processCwds: async () => [],
   });
   guard = new WorktreeGrowthGuard({
-    state, projects, limit: LIMIT, repositoryRootOf: async (directory) => directory, announce: (warning) => announced.push(warning),
+    state, projects, limit: LIMIT, repositoryRootOf: async (directory) => directory, listedWorktreePathsOf: async (repository) => (await worktrees.listWorktreesOf(repository)).map(({ path }) => path), announce: (warning) => announced.push(warning),
     heal: (target) => (isHealingBroken ? Promise.reject(new Error('the pass cannot run')) : gc.passOfRepository(target)),
   });
 });
@@ -121,6 +123,25 @@ describe('the growth guard for a project whose automatic removal is off', () => 
     expect(await createFor(PROJECT_WITHOUT_REMOVAL)).toBeUndefined();
     await aMergedWorktree('feat-three');
     await decidedByPassOfRemovalOffProject();
+    await createFor(PROJECT_WITHOUT_REMOVAL);
+
+    expect(announced).toHaveLength(2);
+  });
+
+  it('does not count a worktree git no longer lists, even before the next pass', async () => {
+    git(repoPath, 'worktree', 'remove', mergedWorktrees.shift()!.path);
+
+    expect(await createFor(PROJECT_WITHOUT_REMOVAL)).toBeUndefined();
+    expect(announced).toEqual([]);
+  });
+
+  it('announces a crossing again when a pass saw the count fall under the limit and rise back, with no creation in between', async () => {
+    await createFor(PROJECT_WITHOUT_REMOVAL);
+    git(repoPath, 'worktree', 'remove', mergedWorktrees.shift()!.path);
+    await decidedByPassOfRemovalOffProject();
+    await aMergedWorktree('feat-three');
+    await decidedByPassOfRemovalOffProject();
+
     await createFor(PROJECT_WITHOUT_REMOVAL);
 
     expect(announced).toHaveLength(2);

@@ -508,10 +508,12 @@ export async function startDaemon(config: Config, options: DaemonOptions = {}): 
     gh: options.worktreeGc?.gh ?? createGhRepositoryPullRequestsPort(), githubRepositoryOf: (repoPath) => githubRepositoryOfOrigin(repoPath), processCwds: options.worktreeGc?.processCwds ?? processWorkingDirectories,
     announce: (summary) => { log('info', worktreeGcLineOf(summary)); systemActivity.worktreeGc(worktreeGcLineOf(summary)); },
     daily: new WorktreeGcDailyRepository(db), announceDaily: (line) => systemActivity.worktreeGc(line),
+    onRepositoryCounted: (counted) => worktreeGrowth.noteRemovableCount(counted),
   });
   worktreeGrowth = new WorktreeGrowthGuard({
     state: worktreeGcState, projects, limit: loadWorktreeGrowthLimit(join(config.home, 'config.json')),
     heal: (target) => worktreeGc.passOfRepository(target), repositoryRootOf: async (directory) => (await mainWorktreeOf(directory)) ?? directory,
+    listedWorktreePathsOf: async (repoPath) => (await worktrees.listWorktreesOf(repoPath)).map(({ path }) => path),
     announce: (warning) => { log('warn', worktreeGrowthLogLineOf(warning)); systemActivity.worktreeGc(worktreeGrowthActivityLineOf(warning)); },
   });
   const scheduledEvents = new ScheduledEventService({ repository: new ScheduledEventRepository(db), sessions, managers: managerRepository, bus });

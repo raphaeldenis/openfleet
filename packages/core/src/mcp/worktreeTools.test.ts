@@ -89,7 +89,8 @@ beforeEach(async () => {
   removableWorktreeCount = 0;
   growthAnnouncements = [];
   const worktreeGrowth = new WorktreeGrowthGuard({
-    state: { listOfRepository: () => Array.from({ length: removableWorktreeCount }, () => ({ decision: 'removable' }) as WorktreeGcRecord) },
+    state: { listOfRepository: () => Array.from({ length: removableWorktreeCount }, (_, index) => ({ decision: 'removable', worktreePath: `/worktree-${index}` }) as WorktreeGcRecord) },
+    listedWorktreePathsOf: async () => Array.from({ length: removableWorktreeCount }, (_, index) => `/worktree-${index}`),
     projects: { get: (id) => projects.get(id) }, heal: async () => {}, repositoryRootOf: async (directory) => directory, limit: 2,
     announce: (warning) => growthAnnouncements.push(warning),
   });

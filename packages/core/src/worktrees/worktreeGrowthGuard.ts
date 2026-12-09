@@ -18,6 +18,8 @@ export interface WorktreeGrowthGuardDeps {
   heal: (target: { projectId: string; repoPath: string }) => Promise<void>;
   /** The main worktree of the repository holding `directory`: the key the pass states are recorded under. */
   repositoryRootOf: (directory: string) => Promise<string>;
+  /** The paths of the worktrees git lists for the repository now; throws when git cannot say. */
+  listedWorktreePathsOf: (repoPath: string) => Promise<string[]>;
   limit: number;
   /** Called once per crossing of the limit by a project whose removal is off. */
   announce: (warning: WorktreeGrowthWarning) => void;
@@ -45,7 +47,7 @@ export class WorktreeGrowthGuard {
     const isRemovalOn = projectId !== undefined && this.deps.projects.get(projectId)?.worktreeAutoRemoval === true;
     if (isRemovalOn) await this.healOrKeepLastKnownStates({ projectId, repoPath });
 
-    const removableCount = this.removableCountOf(repoPath);
+    const removableCount = await this.removableCountOf(repoPath);
     const isUnderLimit = removableCount < this.deps.limit;
     if (isUnderLimit) {
       this.announcedRepositories.delete(repoPath);
@@ -65,8 +67,17 @@ export class WorktreeGrowthGuard {
     }
   }
 
-  private removableCountOf(repoPath: string): number {
-    return this.deps.state.listOfRepository(repoPath).filter(({ decision }) => decision === 'removable').length;
+  /** Called when a pass ends on a repository: a count under the limit re-arms the announcement of the next crossing. */
+  noteRemovableCount({ repoPath, removableCount }: { repoPath: string; removableCount: number }): void {
+    if (removableCount < this.deps.limit) this.announcedRepositories.delete(repoPath);
+  }
+
+  /** The removable decisions of the repository whose worktree git still lists; the decisions alone when git cannot list. */
+  private async removableCountOf(repoPath: string): Promise<number> {
+    const removableRecords = this.deps.state.listOfRepository(repoPath).filter(({ decision }) => decision === 'removable');
+    const listedPaths = await this.deps.listedWorktreePathsOf(repoPath).catch(() => undefined);
+    if (listedPaths === undefined) return removableRecords.length;
+    return removableRecords.filter(({ worktreePath }) => listedPaths.includes(worktreePath)).length;
   }
 
   private announceOncePerCrossing({ repoPath, warning }: { repoPath: string; warning: WorktreeGrowthWarning }): void {
