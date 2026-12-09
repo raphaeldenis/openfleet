@@ -154,6 +154,7 @@ const COPY_BY_CODE: Record<ErrorCode, CodeCopy> = {
   harness_exited: { what: 'The agent process ended', fix: 'resume the session' },
   claude_not_found: { what: 'The claude command is not on the daemon’s PATH', fix: 'install it, or start the daemon from a shell that has it' },
   disk_space_low: { what: 'The disk is almost full, so nothing new is started', fix: 'free some disk space (remove worktrees you no longer need), then retry' },
+  worktree_growth_limit: { what: 'Too many merged worktrees are waiting to be removed in this repository', fix: 'remove the merged worktrees, then retry' },
   gemini_repo_not_reserved: { what: 'This repository is not reserved for Gemini CLI', fix: 'add it to geminiCli.reservedRepositories in config.json' },
   git_unavailable: { what: 'Git is not available to the daemon', fix: 'install it' },
   gh_unavailable: { what: 'The GitHub CLI is not available to the daemon', fix: 'install gh' },

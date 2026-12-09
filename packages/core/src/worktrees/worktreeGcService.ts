@@ -209,7 +209,7 @@ export class WorktreeGcService {
   }
 
   /** A second request for a repository whose pass is running waits for that pass instead of starting another. */
-  private passOfRepository(target: { projectId: string; repoPath: string }): Promise<void> {
+  passOfRepository(target: { projectId: string; repoPath: string }): Promise<void> {
     const running = this.passesInFlight.get(target.repoPath);
     if (running) return running;
     const pass = this.runPass(target).finally(() => this.passesInFlight.delete(target.repoPath));

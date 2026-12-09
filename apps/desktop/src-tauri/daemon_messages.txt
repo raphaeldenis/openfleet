@@ -43,3 +43,4 @@ cargo_target_unavailable sharedCargoTarget: the shared Cargo target directory is
 worktree_gc_pass_failed worktree-gc: a pass failed
 worktree_gc_gh_listing_failed worktree-gc: gh could not list the pull requests, the last known states are used
 worktree_gc_daily_line_failed worktree-gc: the daily line failed
+worktree_growth_pass_failed worktree growth guard: the removal pass failed, the last known states are counted

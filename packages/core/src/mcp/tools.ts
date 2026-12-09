@@ -249,9 +249,11 @@ export function registerTools(server: McpServer, deps: RegisterToolsDeps): void 
     if (!isCallersOwnRepo) return refuse('outside_own_repository', 'repo_path must be the git repository of your own session directory');
     sessions.assertEnoughDiskSpace();
     const project = caller.projectId ? deps.projects.get(caller.projectId) : undefined;
+    const growthWarning = await sessions.judgeWorktreeGrowth({ projectId: caller.projectId, directory: repo_path });
     const hook = postCreateHookOf(project);
     const overlay = overlayOf(project, deps.worktreesRoot);
-    return ok(await createWorktreeWithHook({ repoPath: repo_path, branchName: branch_name, baseRef: base_ref, worktreesRoot: deps.worktreesRoot, hook, overlay }));
+    const created = await createWorktreeWithHook({ repoPath: repo_path, branchName: branch_name, baseRef: base_ref, worktreesRoot: deps.worktreesRoot, hook, overlay });
+    return ok(growthWarning ? { ...created, growthWarning } : created);
   });
 
   server.registerTool('create_session', { description: `Spawn a child coding session in a directory (use create_worktree first). ${COMPACT_SESSION}`, inputSchema: {

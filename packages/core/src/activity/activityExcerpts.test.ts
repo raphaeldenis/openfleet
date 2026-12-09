@@ -207,6 +207,12 @@ describe('the detail of a row', () => {
       .toEqual(['note_not_found', 'proposal_not_found', 'TypeError', 'Error', 'ProposalNotFoundError', 'TimeoutException']);
   });
 
+  it('keeps the worktree-gc growth line of two counts as it is, and stands the same line with a repository name as its length', () => {
+    const growthLine = 'worktree-gc growth removable=5 limit=5';
+
+    expect([growthLine, `${growthLine} repo=openfleet`].map(keptDetail)).toEqual([growthLine, `[text len=${growthLine.length + 15}]`]);
+  });
+
   it('stands an identifier-shaped text that is no error code and no class name as its length', () => {
     const secret = fakeSecret('detail');
 

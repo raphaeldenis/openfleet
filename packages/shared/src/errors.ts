@@ -196,6 +196,8 @@ export const ERROR_CODES = {
   claude_not_found: { kind: 'unavailable', retry: 'never' },
   // The disk holding the daemon data is under the free-space threshold: freeing space (removing worktrees) makes the same call succeed.
   disk_space_low: { kind: 'unavailable', retry: 'later' },
+  // A project whose automatic worktree removal is on keeps too many removable worktrees in the repository: removing them makes the same call succeed.
+  worktree_growth_limit: { kind: 'unavailable', retry: 'later' },
   // The repository of the session is not on the list the human reserved for Gemini CLI: only adding it to the list helps.
   gemini_repo_not_reserved: { kind: 'invalid_request', retry: 'never' },
   git_unavailable: { kind: 'unavailable', retry: 'never' },
