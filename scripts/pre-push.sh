@@ -4,7 +4,7 @@
 # OPENFLEET_PREPUSH_DRYRUN=1 prints the steps without running them.
 # OPENFLEET_PREPUSH_E2E=1 forces the e2e, =0 skips it. The e2e picks free ports itself, so a running dev server never blocks it.
 
-REQUIRED_NODE_MAJOR=26
+PINNED_NODE_VERSION_FILE=scripts/release/node-version.txt
 TAURI_DIR=apps/desktop/src-tauri
 TAURI_MANIFEST=$TAURI_DIR/Cargo.toml
 CLIPPY_RUST_VERSION=1.99.0
@@ -25,13 +25,6 @@ run_step() {
   step_started_at=$(date +%s)
   "$@" || fail "✖ failed at step '$step_name' — push aborted (bypass: git push --no-verify)"
   echo "pre-push: ✔ $step_name ($(($(date +%s) - step_started_at))s)"
-}
-
-assert_compatible_node() {
-  command -v node >/dev/null 2>&1 || fail "node not found in PATH; install Node >= $REQUIRED_NODE_MAJOR"
-  node_major=$(node -p "process.versions.node.split('.')[0]")
-  [ "$node_major" -ge "$REQUIRED_NODE_MAJOR" ] ||
-    fail "node $(node -v) at $(command -v node) is too old; Angular needs Node >= $REQUIRED_NODE_MAJOR (as in CI). Put a newer node first in PATH."
 }
 
 is_planned() {
@@ -84,12 +77,10 @@ for git_local_variable in $(git rev-parse --local-env-vars); do
   unset "$git_local_variable"
 done
 
-# nvm's default node can be too old; Homebrew's is the one the README points to.
-[ -d /opt/homebrew/bin ] && PATH="/opt/homebrew/bin:$PATH"
 [ -d "$HOME/.cargo/bin" ] && PATH="$HOME/.cargo/bin:$PATH"
 export PATH
 
-assert_compatible_node
+assert_pinned_node "$PINNED_NODE_VERSION_FILE" || exit 1
 command -v pnpm >/dev/null 2>&1 || fail "pnpm not found in PATH"
 
 # By hand there is no stdin from git: the push is the current HEAD.

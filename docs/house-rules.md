@@ -14,7 +14,7 @@ Rules for anyone changing this repository. Each one restates what the repo alrea
 - `git push --no-verify` is the only bypass. A worktree created outside OpenFleet needs one `pnpm install` (or `pnpm prepare`) to get the hook; check with `test -f .husky/_/pre-push`.
 - The hook fails on untracked, non-ignored files under `packages/`, `apps/` and `scripts/`: `git add` them or list them in `.gitignore`.
 - `scripts/ci-hook-parity.test.ts` fails when CI runs a `pnpm` command the hook does not run. Change both together, or list the exception with its reason.
-- Node 26 or newer is required (`engines` in `package.json`, `.nvmrc`). The hook refuses an older Node.
+- Node 26 or newer is required (`engines` in `package.json`); the exact version is `scripts/release/node-version.txt` (repeated in `.nvmrc`). The hook refuses any other version.
 
 ## Architecture
 

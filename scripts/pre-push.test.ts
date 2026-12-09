@@ -415,3 +415,124 @@ describe('decide_e2e', () => {
     expect(decision).toEqual([expected]);
   });
 });
+
+describe('assert_pinned_node', () => {
+  const PINNED_VERSION_FILE = 'scripts/release/node-version.txt';
+  let fakeBin: string;
+
+  const installFakeNodeReporting = (version: string, { exitCode = 0 }: { exitCode?: number } = {}) => {
+    writeFileSync(join(fakeBin, 'node'), `#!/bin/sh\necho ${version}\nexit ${exitCode}\n`);
+    chmodSync(join(fakeBin, 'node'), 0o755);
+  };
+
+  const writePinFileContent = (content: string) => {
+    mkdirSync(join(repo, 'scripts/release'), { recursive: true });
+    writeFileSync(join(repo, PINNED_VERSION_FILE), content);
+  };
+
+  const pinNodeVersion = (version: string) => writePinFileContent(`${version}\n`);
+
+  const runAssertPinnedNode = () => runLibCapturingAll(`assert_pinned_node ${PINNED_VERSION_FILE}`, { env: { PATH: `${fakeBin}:/usr/bin:/bin` } });
+
+  beforeEach(() => {
+    fakeBin = mkdtempSync(join(tmpdir(), 'pre-push-pinned-node-'));
+  });
+
+  afterEach(() => {
+    removeFixtureTree(fakeBin);
+  });
+
+  it('succeeds when the running Node is exactly the pinned version', () => {
+    pinNodeVersion('26.13.0');
+    installFakeNodeReporting('26.13.0');
+
+    const { status } = runAssertPinnedNode();
+
+    expect(status).toBe(0);
+  });
+
+  it('fails naming the expected version when only the patch differs', () => {
+    pinNodeVersion('26.13.0');
+    installFakeNodeReporting('26.13.1');
+
+    const { status, stderr } = runAssertPinnedNode();
+
+    expect(status).toBe(1);
+    expect(stderr).toContain('Node 26.13.0 expected (scripts/release/node-version.txt), found 26.13.1');
+  });
+
+  it('fails when node is not on the PATH', () => {
+    pinNodeVersion('26.13.0');
+
+    const { status, stderr } = runAssertPinnedNode();
+
+    expect(status).toBe(1);
+    expect(stderr).toContain('node not found on the PATH (Node 26.13.0 expected, scripts/release/node-version.txt)');
+  });
+
+  it('fails when the pin file is empty, even with no node on the PATH', () => {
+    writePinFileContent('');
+
+    const { status, stderr } = runAssertPinnedNode();
+
+    expect(status).toBe(1);
+    expect(stderr).toContain('the Node version pin (scripts/release/node-version.txt) must hold an exact version');
+  });
+
+  it('succeeds when the pin file is the version followed by one newline', () => {
+    writePinFileContent('26.13.0\n');
+    installFakeNodeReporting('26.13.0');
+
+    const { status } = runAssertPinnedNode();
+
+    expect(status).toBe(0);
+  });
+
+  it.each([
+    ['a space inside', '26.1 3.0\n'],
+    ['a newline inside', '26.\n13.0\n'],
+    ['a second line', '26.13.0\nfoo\n'],
+    ['a leading blank', ' 26.13.0\n'],
+    ['a CRLF line ending', '26.13.0\r\n'],
+    ['only a newline', '\n'],
+    ['no patch number', '26.13\n'],
+    ['a major version only', '26\n'],
+  ])('fails when the pin file holds %s, whatever node prints', (_description, pinFileContent) => {
+    writePinFileContent(pinFileContent);
+    installFakeNodeReporting('26.13.0');
+
+    const { status, stderr } = runAssertPinnedNode();
+
+    expect(status).toBe(1);
+    expect(stderr).toContain('the Node version pin (scripts/release/node-version.txt) must hold an exact version');
+  });
+
+  it('fails when the pin file does not exist', () => {
+    installFakeNodeReporting('26.13.0');
+
+    const { status, stderr } = runAssertPinnedNode();
+
+    expect(status).toBe(1);
+    expect(stderr).toContain('cannot read the Node version pin (scripts/release/node-version.txt)');
+  });
+
+  it('fails when node prints the pinned version but exits with an error', () => {
+    pinNodeVersion('26.13.0');
+    installFakeNodeReporting('26.13.0', { exitCode: 1 });
+
+    const { status, stderr } = runAssertPinnedNode();
+
+    expect(status).toBe(1);
+    expect(stderr).toContain('the node probe failed (exit 1, output "26.13.0")');
+  });
+
+  it('fails when node exits cleanly but prints nothing', () => {
+    pinNodeVersion('26.13.0');
+    installFakeNodeReporting('', { exitCode: 0 });
+
+    const { status, stderr } = runAssertPinnedNode();
+
+    expect(status).toBe(1);
+    expect(stderr).toContain('the node probe failed (exit 0, output "")');
+  });
+});

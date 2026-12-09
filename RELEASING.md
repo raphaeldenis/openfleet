@@ -6,7 +6,7 @@ Signing identity, notarization, publication and the update server are not part o
 
 ## Prerequisites
 
-- Node 26 (`.nvmrc`), pnpm, `pnpm install --frozen-lockfile` done.
+- The Node of `scripts/release/node-version.txt` (also `.nvmrc`), pnpm, `pnpm install --frozen-lockfile` done.
 - Rust through `rustup`, with both targets: `rustup target add aarch64-apple-darwin x86_64-apple-darwin`.
 - Xcode command line tools.
 - On `main`, up to date with `origin/main`, with nothing uncommitted and no untracked file (the prepare script refuses otherwise).

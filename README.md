@@ -8,7 +8,7 @@ Status: version 0.1.0, pre-release, macOS first. It ships as a local, ad-hoc sig
 
 | Path | What it is |
 | --- | --- |
-| `packages/core` | `@openfleet/core`: the daemon (TypeScript on Node 26, `node:sqlite`, `node-pty`, REST + WebSocket + MCP server). It owns sessions, worktrees, notes, tables, triggers and governance. |
+| `packages/core` | `@openfleet/core`: the daemon (TypeScript on the Node pinned in `scripts/release/node-version.txt`, `node:sqlite`, `node-pty`, REST + WebSocket + MCP server). It owns sessions, worktrees, notes, tables, triggers and governance. |
 | `packages/shared` | `@openfleet/shared`: zod schemas and pure helpers shared by the daemon and the app. It ships to the browser, so it imports nothing but zod. |
 | `apps/desktop` | `@openfleet/desktop`: the Angular app, plus `src-tauri/` (the Tauri shell: window, tray, notifications, launches the daemon as a sidecar) and `e2e/` (Playwright). |
 | `scripts` | Dev entry points (`scripts/dev`), release tooling (`scripts/release`), the pre-push hook, architecture and CI-parity tests. |
@@ -122,7 +122,7 @@ Edit rich cells from their grid Edit button or Row details above the history. En
 
 ## Dev
 
-Requires Node >=26 — `nvm use` in this repo picks up Homebrew's Node via `.nvmrc` (`system`); on a shell where nvm's `default` alias points elsewhere, prefix commands with `PATH="/opt/homebrew/bin:$PATH"` instead of changing the global alias.
+Requires Node >=26 (`engines`); CI, the pre-push hook and the packaged app use the one exact version written in `scripts/release/node-version.txt`, which `.nvmrc` repeats: `nvm use` in this repo selects it. The hook refuses any other version, a patch included.
 
     pnpm install
     pnpm test
@@ -195,7 +195,7 @@ The repo has no known violation: `.dependency-cruiser-known-violations.json` (`-
 
 ### Pre-push hook
 
-`pnpm install` installs a husky `pre-push` hook (`scripts/pre-push.sh`) that runs what CI runs: `pnpm arch`, `pnpm typecheck`, `pnpm test`, `pnpm --filter @openfleet/desktop test`, stopping at the first failure. It also re-runs the core tests without `claude` in `PATH` (CI has none; skipped when `claude` is not installed), runs blocking `cargo test --lib` with the exact `Cargo.toml` Rust version and blocking `cargo +1.99.0 clippy --all-targets -- -D warnings` when the push touches `apps/desktop/src-tauri`, and runs the e2e when it touches `apps/desktop/src`, `packages/core/src/api` or `packages/shared/src` (on free ports, whatever your dev server holds; `OPENFLEET_PREPUSH_E2E=1` forces it, `=0` skips it). `OPENFLEET_PREPUSH_DRYRUN=1 sh scripts/pre-push.sh` lists the steps without running them. It puts `/opt/homebrew/bin` first in `PATH` when present and refuses a Node older than 26.
+`pnpm install` installs a husky `pre-push` hook (`scripts/pre-push.sh`) that runs what CI runs: `pnpm arch`, `pnpm typecheck`, `pnpm test`, `pnpm --filter @openfleet/desktop test`, stopping at the first failure. It also re-runs the core tests without `claude` in `PATH` (CI has none; skipped when `claude` is not installed), runs blocking `cargo test --lib` with the exact `Cargo.toml` Rust version and blocking `cargo +1.99.0 clippy --all-targets -- -D warnings` when the push touches `apps/desktop/src-tauri`, and runs the e2e when it touches `apps/desktop/src`, `packages/core/src/api` or `packages/shared/src` (on free ports, whatever your dev server holds; `OPENFLEET_PREPUSH_E2E=1` forces it, `=0` skips it). `OPENFLEET_PREPUSH_DRYRUN=1 sh scripts/pre-push.sh` lists the steps without running them. It refuses any Node that is not exactly the version in `scripts/release/node-version.txt`, resolving `node` in your shell's own `PATH` order: the hook adds `~/.cargo/bin` for Rust but never moves Homebrew ahead of the Node your shell selects.
 
 The e2e runs automatically when the pushed range touches `apps/desktop/src`, `packages/core/src/api` or `packages/shared/src`, on free ports picked at run time; `OPENFLEET_PREPUSH_E2E=1 git push` forces it, `OPENFLEET_PREPUSH_E2E=0` skips it.
 
