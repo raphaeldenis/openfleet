@@ -31,11 +31,17 @@ export interface WorktreeGcDailyCounts {
   toTriage: number;
   kept: number;
   removed: number;
+  /** Whole GiB free on the fullest watched volume; undefined when it could not be measured. */
+  freeGiB?: number;
 }
 
-/** The daily journal line: counts only, never a path, a branch or a repository name. */
-export const worktreeGcDailyLineOf = ({ seen, removable, toTriage, kept, removed }: WorktreeGcDailyCounts): string =>
-  `worktree-gc daily seen=${seen} removable=${removable} to_triage=${toTriage} kept=${kept} removed=${removed}`;
+/** The daily journal line: integers only, never a path, a volume, a branch or a repository name. */
+export const worktreeGcDailyLineOf = ({ seen, removable, toTriage, kept, removed, freeGiB }: WorktreeGcDailyCounts): string => {
+  const counts = `worktree-gc daily seen=${seen} removable=${removable} to_triage=${toTriage} kept=${kept} removed=${removed}`;
+  return freeGiB === undefined ? counts : `${counts} free=${freeGiB}`;
+};
+
+const BYTES_PER_GIB = 1024 ** 3;
 
 const dayOf = (isoTimestamp: string): string => isoTimestamp.slice(0, 10);
 
@@ -55,6 +61,8 @@ export interface WorktreeGcDeps {
   daily: WorktreeGcDailyRepository;
   /** Records the daily line once a UTC day, whether or not anything changed; answers false when it could not be stored, which leaves the day open. */
   announceDaily?: (line: string) => boolean;
+  /** The free bytes of the fullest watched volume, from the disk guard's probe; may throw or answer an invalid value, which leaves `free` out of the daily line. */
+  freeBytes?: () => number | undefined;
   /** Told at the end of every pass of a repository how many removable worktrees remain there. */
   onRepositoryCounted?: (counted: { repoPath: string; removableCount: number }) => void;
   /** Told once per pass that changed a count or removed a worktree. */
@@ -161,11 +169,23 @@ export class WorktreeGcService {
       if (!isDue) return;
       const { removable, kept, to_triage: toTriage } = this.deps.state.countDecisions(sweptRepositories);
       const removed = this.removedOnDay?.day === today ? this.removedOnDay.count : 0;
-      const line = worktreeGcDailyLineOf({ seen: removable + kept + toTriage, removable, toTriage, kept, removed });
+      const line = worktreeGcDailyLineOf({ seen: removable + kept + toTriage, removable, toTriage, kept, removed, freeGiB: this.freeGiBOrNone() });
       const wasRecorded = this.deps.daily.recordDay(today, () => this.deps.announceDaily?.(line) ?? true);
       if (wasRecorded) log('info', line);
     } catch (error) {
       log('error', 'worktree-gc: the daily line failed', error);
+    }
+  }
+
+  private freeGiBOrNone(): number | undefined {
+    try {
+      const freeBytes = this.deps.freeBytes?.();
+      if (typeof freeBytes !== 'number') return undefined;
+      const freeGiB = Math.floor(freeBytes / BYTES_PER_GIB);
+      const isPlainDecimalInteger = Number.isSafeInteger(freeGiB) && freeGiB >= 0;
+      return isPlainDecimalInteger ? freeGiB : undefined;
+    } catch {
+      return undefined;
     }
   }
 
