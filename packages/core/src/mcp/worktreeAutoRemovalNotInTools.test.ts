@@ -47,13 +47,13 @@ describe('the daemon wiring of the worktree pass', () => {
     await expect(result).resolves.toBeUndefined();
   });
 
-  it('writes the daily line once through the real recorder, in one transaction on the daemon connection, with its five counts as the stored detail', async () => {
+  it('writes the daily line once through the real recorder, in one transaction on the daemon connection, with its five counts and the free GiB as the stored detail', async () => {
     await fixture.daemon.worktreeGc.runAllProjects();
     await fixture.daemon.worktreeGc.runAllProjects();
 
     const rows = fixture.db.prepare("SELECT detail FROM activity_log WHERE action = 'worktree.gc'").all() as { detail: string }[];
     expect(rows).toHaveLength(1);
-    expect(rows[0]?.detail).toMatch(/^worktree-gc daily seen=\d+ removable=\d+ to_triage=\d+ kept=\d+ removed=\d+$/);
+    expect(rows[0]?.detail).toMatch(/^worktree-gc daily seen=\d+ removable=\d+ to_triage=\d+ kept=\d+ removed=\d+(?: free=\d+)?$/);
     expect(fixture.db.isTransaction).toBe(false);
   });
 });

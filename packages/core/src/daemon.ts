@@ -507,7 +507,7 @@ export async function startDaemon(config: Config, options: DaemonOptions = {}): 
     projects, worktrees, state: worktreeGcState, worktreesRoot: config.worktreesRoot, clock: () => new Date().toISOString(), intervalMs: options.worktreeGc?.intervalMs,
     gh: options.worktreeGc?.gh ?? createGhRepositoryPullRequestsPort(), githubRepositoryOf: (repoPath) => githubRepositoryOfOrigin(repoPath), processCwds: options.worktreeGc?.processCwds ?? processWorkingDirectories,
     announce: (summary) => { log('info', worktreeGcLineOf(summary)); systemActivity.worktreeGc(worktreeGcLineOf(summary)); },
-    daily: new WorktreeGcDailyRepository(db), announceDaily: (line) => systemActivity.worktreeGc(line),
+    daily: new WorktreeGcDailyRepository(db), announceDaily: (line) => systemActivity.worktreeGc(line), freeBytes: () => diskGuard.fullestFreeBytes(),
     onRepositoryCounted: (counted) => worktreeGrowth.noteRemovableCount(counted),
   });
   worktreeGrowth = new WorktreeGrowthGuard({

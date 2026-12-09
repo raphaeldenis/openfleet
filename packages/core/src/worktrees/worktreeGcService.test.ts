@@ -835,6 +835,44 @@ describe('the daily system-activity line', () => {
     expect(dailyLines).toEqual(['worktree-gc daily seen=0 removable=0 to_triage=0 kept=0 removed=0']);
   });
 
+  describe('the free disk space', () => {
+    const GIB = 1024 ** 3;
+    const lineWithoutFree = 'worktree-gc daily seen=0 removable=0 to_triage=0 kept=0 removed=0';
+
+    it('is carried as whole GiB rounded down, a number only', async () => {
+      service = buildService({ freeBytes: () => 57.9 * GIB });
+
+      await service.runAllProjects();
+
+      expect(dailyLines).toEqual([`${lineWithoutFree} free=57`]);
+    });
+
+    it('is omitted when the probe throws, and the line is still written once', async () => {
+      service = buildService({ freeBytes: () => { throw new Error('/Volumes/secret unreadable'); } });
+
+      await service.runAllProjects();
+      await service.runAllProjects();
+
+      expect(dailyLines).toEqual([lineWithoutFree]);
+    });
+
+    it.each([[Number.NaN], [-1], [Number.POSITIVE_INFINITY], [undefined]])('is omitted when the probe answers %s', async (answer) => {
+      service = buildService({ freeBytes: () => answer as number });
+
+      await service.runAllProjects();
+
+      expect(dailyLines).toEqual([lineWithoutFree]);
+    });
+
+    it('is zero when the volume is full', async () => {
+      service = buildService({ freeBytes: () => 0 });
+
+      await service.runAllProjects();
+
+      expect(dailyLines).toEqual([`${lineWithoutFree} free=0`]);
+    });
+  });
+
   describe('in the system activity', () => {
     let activity: ActivityRepository;
     const storedDetails = (): (string | undefined)[] => activity.list({ limit: 50 }).items.map(({ detail }) => detail);
@@ -851,6 +889,14 @@ describe('the daily system-activity line', () => {
       await service.runAllProjects();
 
       expect(storedDetails()).toEqual(['worktree-gc daily seen=0 removable=0 to_triage=0 kept=0 removed=0']);
+    });
+
+    it('stores the exact line with its free space as the detail', async () => {
+      service = buildService({ freeBytes: () => 57.9 * 1024 ** 3, announceDaily: (line) => new SystemActivity(new ActivityRecorder({ repository: activity, clock: () => now, onFailure: () => {} })).worktreeGc(line) });
+
+      await service.runAllProjects();
+
+      expect(storedDetails()).toEqual(['worktree-gc daily seen=0 removable=0 to_triage=0 kept=0 removed=0 free=57']);
     });
 
     it('leaves the day open when the activity row could not be stored, so the line is retried', async () => {

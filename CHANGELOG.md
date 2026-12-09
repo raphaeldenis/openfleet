@@ -101,6 +101,8 @@ WT-GC01-S1 (additive, report only by default; no tool, no input schema change, s
 
 WT-GC01-S2 (additive; no tool, input schema or error code change, so `contract_version` stays 15; migration 079 `worktree_gc_daily`): the daemon writes one daily `worktree-gc daily` line of counts (system activity `worktree.gc` and log), even when nothing changed, and the first complete sweep on a later UTC date than the last line's writes it at once (the activity row and the day marker commit together; the day never moves back). See `docs/worktrees.md`.
 
+WT-GC01-S2-FREE-LINE01 (additive; no migration, `contract_version` stays 15): the `worktree-gc daily` line carries `free=<GiB>`, the whole GiB free on the fullest of the OpenFleet home and the worktrees root as measured by the disk guard's probe, and omits it when the probe fails. See `docs/worktrees.md`.
+
 WT-GC01-S5 (additive, off by default; no tool shape change, no migration, no new error code): with `cargoTarget.shared` set to `true` in config.json by a human, a Claude CLI child started in a linked worktree of a Cargo repository gets `CARGO_TARGET_DIR=<OPENFLEET_HOME>/cargo-target/<16-hex repository id>`, never over a value the daemon environment or a Cargo config `build.target-dir` already sets. See [docs/worktrees.md](docs/worktrees.md).
 
 INT-G1, the GitHub read tools (contract 15 is untagged, so the two tools below join it and the pin goes from 100 to 102 tools; `contract_version` stays 15; no migration, no new error code: `gh_not_authenticated` and the other `gh_*` codes exist since `watch_pr`):
