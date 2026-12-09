@@ -104,6 +104,16 @@ run_without_claude() {
   env -i PATH="$claude_free_workdir/bin:/usr/bin:/bin" HOME="$claude_free_workdir/home" TMPDIR="$claude_free_tmpdir" COREPACK_ENABLE_DOWNLOAD_PROMPT=0 COREPACK_ENABLE_NETWORK=0 npm_config_manage_package_manager_versions=false "$@"
 }
 
+# Succeeds when the node on the PATH is exactly the version written in the given file; otherwise names the expected and found versions on stderr and returns 1.
+assert_pinned_node() {
+  pinned_version_file=$1
+  expected_node_version=$(tr -d '[:space:]' <"$pinned_version_file")
+  found_node_version=$(node -p "process.versions.node" 2>/dev/null)
+  [ "$found_node_version" = "$expected_node_version" ] && return 0
+  echo "pre-push: Node $expected_node_version expected ($pinned_version_file), found ${found_node_version:-no node}" >&2
+  return 1
+}
+
 # Prints force | skip | auto from OPENFLEET_PREPUSH_E2E (1 forces, 0 skips) and whether the push touches e2e-relevant code (yes|no).
 decide_e2e() {
   e2e_touched=$1

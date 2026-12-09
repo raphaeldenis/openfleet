@@ -415,3 +415,56 @@ describe('decide_e2e', () => {
     expect(decision).toEqual([expected]);
   });
 });
+
+describe('assert_pinned_node', () => {
+  const PINNED_VERSION_FILE = 'scripts/release/node-version.txt';
+  let fakeBin: string;
+
+  const installFakeNodeReporting = (version: string) => {
+    writeFileSync(join(fakeBin, 'node'), `#!/bin/sh\necho ${version}\n`);
+    chmodSync(join(fakeBin, 'node'), 0o755);
+  };
+
+  const pinNodeVersion = (version: string) => {
+    mkdirSync(join(repo, 'scripts/release'), { recursive: true });
+    writeFileSync(join(repo, PINNED_VERSION_FILE), `${version}\n`);
+  };
+
+  const runAssertPinnedNode = () => runLibCapturingAll(`assert_pinned_node ${PINNED_VERSION_FILE}`, { env: { PATH: `${fakeBin}:/usr/bin:/bin` } });
+
+  beforeEach(() => {
+    fakeBin = mkdtempSync(join(tmpdir(), 'pre-push-pinned-node-'));
+  });
+
+  afterEach(() => {
+    removeFixtureTree(fakeBin);
+  });
+
+  it('succeeds when the running Node is exactly the pinned version', () => {
+    pinNodeVersion('26.13.0');
+    installFakeNodeReporting('26.13.0');
+
+    const { status } = runAssertPinnedNode();
+
+    expect(status).toBe(0);
+  });
+
+  it('fails naming the expected version when only the patch differs', () => {
+    pinNodeVersion('26.13.0');
+    installFakeNodeReporting('26.13.1');
+
+    const { status, stderr } = runAssertPinnedNode();
+
+    expect(status).toBe(1);
+    expect(stderr).toContain('Node 26.13.0 expected (scripts/release/node-version.txt), found 26.13.1');
+  });
+
+  it('fails when node is not on the PATH', () => {
+    pinNodeVersion('26.13.0');
+
+    const { status, stderr } = runAssertPinnedNode();
+
+    expect(status).toBe(1);
+    expect(stderr).toContain('Node 26.13.0 expected (scripts/release/node-version.txt), found no node');
+  });
+});

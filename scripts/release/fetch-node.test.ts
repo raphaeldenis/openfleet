@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { downloadBytes, extractNodeBinary as extractNodeBinaryFor, fetchNode, runInstalledVersion } from './fetch-node.mjs';
 
 const SCRIPT_FOLDER = dirname(fileURLToPath(import.meta.url));
-const VERSION = '26.9.0';
+const VERSION = '26.13.0';
 const TARBALL_NAME = `node-v${VERSION}-darwin-arm64.tar.gz`;
 const BASE_URL = `https://nodejs.org/dist/v${VERSION}`;
 const BINARY_NAME = 'node-aarch64-apple-darwin';
@@ -370,7 +370,7 @@ describe('fetchNode', () => {
       return readFileSync(tarball);
     };
     const externalFile = () => join(workFolder, 'external-node');
-    const writeExternalFile = () => writeFileSync(externalFile(), '#!/bin/sh\necho v26.9.0\n', { mode: 0o600 });
+    const writeExternalFile = () => writeFileSync(externalFile(), '#!/bin/sh\necho v26.13.0\n', { mode: 0o600 });
 
     it('fails with a one-line error naming the member when it is a symlink, and leaves the external file mode alone', async () => {
       writeExternalFile();
@@ -416,7 +416,7 @@ describe('fetchNode', () => {
       ['an over-long line', [...validLines, `x ${'y'.repeat(600)}`].join('\n') + '\n'],
       ['a missing target line', validLines.slice(0, 3).join('\n') + '\n'],
       ['a missing tarball line', validLines.slice(1).join('\n') + '\n'],
-      ['a version that is not a plain semver', [validLines[0], validLines[1], 'version v26.9.0', validLines[3]].join('\n') + '\n'],
+      ['a version that is not a plain semver', [validLines[0], validLines[1], 'version v26.13.0', validLines[3]].join('\n') + '\n'],
       ['a target that is not a supported triple', [validLines[0], validLines[1], validLines[2], 'target riscv64-unknown-linux-gnu'].join('\n') + '\n'],
       ['a binary digest that is not 64 lowercase hex characters', [validLines[0], `binary ${DIGEST.toUpperCase()}`, validLines[2], validLines[3]].join('\n') + '\n'],
     ];
@@ -567,11 +567,11 @@ describe('runInstalledVersion', () => {
   };
 
   it('returns the version the binary prints, without the trailing newline', () => {
-    expect(runInstalledVersion(scriptPrinting('#!/bin/sh\necho v26.9.0\n'))).toBe('v26.9.0');
+    expect(runInstalledVersion(scriptPrinting('#!/bin/sh\necho v26.13.0\n'))).toBe('v26.13.0');
   });
 
   it('returns nothing when the binary exits non-zero, whatever it printed', () => {
-    expect(runInstalledVersion(scriptPrinting('#!/bin/sh\necho v26.9.0\nexit 1\n'))).toBeUndefined();
+    expect(runInstalledVersion(scriptPrinting('#!/bin/sh\necho v26.13.0\nexit 1\n'))).toBeUndefined();
   });
 
   it('returns nothing when there is no binary', () => {

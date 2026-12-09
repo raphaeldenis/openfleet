@@ -104,7 +104,7 @@ describe('build-local.sh architecture checks', () => {
     for (const folder of [releaseFolder, toolsFolder, join(tauriFolder, 'binaries'), macosFolder, join(bundleFolder, 'dmg')]) mkdirSync(folder, { recursive: true });
     cpSync(SCRIPT, join(releaseFolder, 'build-local.sh'));
     cpSync(join(dirname(SCRIPT), 'verify-architecture.mjs'), join(releaseFolder, 'verify-architecture.mjs'));
-    writeFileSync(join(releaseFolder, 'node-version.txt'), '26.9.0');
+    writeFileSync(join(releaseFolder, 'node-version.txt'), '26.13.0');
     writeFileSync(join(tauriFolder, 'tauri.conf.json'), '{"version":"0.1.0"}');
     writeFileSync(join(bundleFolder, 'dmg/OpenFleet_0.1.0_aarch64.dmg'), 'synthetic dmg');
     function writeMachO({ path, cpu }: { path: string; cpu: number }) {

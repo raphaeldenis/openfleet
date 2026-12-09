@@ -16,7 +16,7 @@ Workflow `ci` (`.github/workflows/ci.yml`). It triggers on `push` to `main` and 
 
 Details:
 
-- Node is 26 in `test` and `e2e` (`ci.yml:70,84`). `package.json` requires `>=26` (`package.json:7-9`).
+- Node is the exact version of `scripts/release/node-version.txt` in `test` and `e2e` (`node-version-file` in `ci.yml`) and in `live.yml`. `package.json` requires `>=26` (`package.json:7-9`).
 - `pnpm arch` runs dependency-cruiser on `packages/core/src`, `packages/shared/src` and `apps/desktop/src` (`package.json:13`). A violation fails the job.
 - `pnpm typecheck` runs `tsc --noEmit` on every package, on the desktop app and spec configs, and on `scripts/` (`package.json:12`).
 - `pnpm test` is `vitest run` at the repo root (`package.json:11`).
@@ -72,7 +72,7 @@ Switches and guards:
 | --- | --- | --- |
 | `OPENFLEET_PREPUSH_DRYRUN=1` | prints the steps, runs nothing | `pre-push.sh:3,20-23` |
 | `OPENFLEET_PREPUSH_E2E=1` / `=0` | forces / skips the e2e | `pre-push.sh:4`, `pre-push-lib.sh:107-114` |
-| Node older than 26 | the hook refuses to run | `pre-push.sh:7,30-35` |
+| Node other than the version in `scripts/release/node-version.txt` | the hook refuses to run, naming the expected version | `pre-push.sh` (`assert_pinned_node`), `pre-push-lib.sh` |
 | Untracked, non-ignored files under `packages`, `apps`, `scripts` | the hook fails: CI's clean clone would not have them | `pre-push.sh:45-49`, `pre-push-lib.sh:7,59-62` |
 | Uncommitted tracked changes in those folders | warning only | `pre-push.sh:51-55`, `pre-push-lib.sh:64-67` |
 | `git push --no-verify` | skips the hook | `pre-push.sh:26` (message) |
