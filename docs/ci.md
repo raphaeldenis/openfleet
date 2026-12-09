@@ -14,6 +14,8 @@ Workflow `ci` (`.github/workflows/ci.yml`). It triggers on `push` to `main` and 
 | `test` | `macos-latest` | `pnpm install --frozen-lockfile`, `pnpm arch`, `pnpm typecheck`, desktop production build, `pnpm test`, desktop tests | `ci.yml:64-76` |
 | `e2e` | `macos-latest` | `pnpm install --frozen-lockfile`, installs Chromium for Playwright, `pnpm e2e` | `ci.yml:78-87` |
 
+`test` and `e2e` also carry a 30 min timeout. Two more jobs, `test-ubuntu` and `e2e-ubuntu`, run the same steps as `test` and `e2e` on `ubuntu-latest` with a 30 min timeout and `continue-on-error: true`. They are a non-blocking trial against the macOS runner starvation: a red Ubuntu job never blocks a merge, and the macOS jobs keep their names and steps. Tests that need macOS skip themselves on Linux.
+
 Details:
 
 - Node is the exact version of `scripts/release/node-version.txt` in `test` and `e2e` (`node-version-file` in `ci.yml`) and in `live.yml`. `package.json` requires `>=26` (`package.json:7-9`).
