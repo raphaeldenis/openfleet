@@ -420,8 +420,8 @@ describe('assert_pinned_node', () => {
   const PINNED_VERSION_FILE = 'scripts/release/node-version.txt';
   let fakeBin: string;
 
-  const installFakeNodeReporting = (version: string) => {
-    writeFileSync(join(fakeBin, 'node'), `#!/bin/sh\necho ${version}\n`);
+  const installFakeNodeReporting = (version: string, { exitCode = 0 }: { exitCode?: number } = {}) => {
+    writeFileSync(join(fakeBin, 'node'), `#!/bin/sh\necho ${version}\nexit ${exitCode}\n`);
     chmodSync(join(fakeBin, 'node'), 0o755);
   };
 
@@ -461,6 +461,44 @@ describe('assert_pinned_node', () => {
 
   it('fails when node is not on the PATH', () => {
     pinNodeVersion('26.13.0');
+
+    const { status, stderr } = runAssertPinnedNode();
+
+    expect(status).toBe(1);
+    expect(stderr).toContain('Node 26.13.0 expected (scripts/release/node-version.txt), found no node');
+  });
+
+  it('fails when the pin file is empty, even with no node on the PATH', () => {
+    pinNodeVersion('');
+
+    const { status, stderr } = runAssertPinnedNode();
+
+    expect(status).toBe(1);
+    expect(stderr).toContain('the Node version pin (scripts/release/node-version.txt) must hold an exact version');
+  });
+
+  it('fails when the pin file holds something that is not an exact version', () => {
+    pinNodeVersion('26');
+    installFakeNodeReporting('26');
+
+    const { status, stderr } = runAssertPinnedNode();
+
+    expect(status).toBe(1);
+    expect(stderr).toContain('the Node version pin (scripts/release/node-version.txt) must hold an exact version');
+  });
+
+  it('fails when the pin file does not exist', () => {
+    installFakeNodeReporting('26.13.0');
+
+    const { status, stderr } = runAssertPinnedNode();
+
+    expect(status).toBe(1);
+    expect(stderr).toContain('cannot read the Node version pin (scripts/release/node-version.txt)');
+  });
+
+  it('fails when node prints the pinned version but exits with an error', () => {
+    pinNodeVersion('26.13.0');
+    installFakeNodeReporting('26.13.0', { exitCode: 1 });
 
     const { status, stderr } = runAssertPinnedNode();
 

@@ -9,7 +9,7 @@ Every claim below cites `file:line` on `main` (a43c0797). `UNVERIFIED` marks wha
 ## Map
 
 ```
- Tauri shell (Rust)  ──starts──▶  daemon (Node 26, packages/core)  ◀──hooks / MCP──  claude CLI in a PTY
+ Tauri shell (Rust)  ──starts──▶  daemon (pinned Node, packages/core)  ◀──hooks / MCP──  claude CLI in a PTY
    │ hosts                           │ REST + WebSocket on 127.0.0.1:7331              (one per session,
    ▼                                 ▼                                                  in a git worktree)
  Angular app  ──REST + WS ticket──▶ services ─▶ SQLite (openfleet.db)

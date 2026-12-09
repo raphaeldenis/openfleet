@@ -107,8 +107,16 @@ run_without_claude() {
 # Succeeds when the node on the PATH is exactly the version written in the given file; otherwise names the expected and found versions on stderr and returns 1.
 assert_pinned_node() {
   pinned_version_file=$1
-  expected_node_version=$(tr -d '[:space:]' <"$pinned_version_file")
-  found_node_version=$(node -p "process.versions.node" 2>/dev/null)
+  pinned_version_content=$(cat "$pinned_version_file" 2>/dev/null) || {
+    echo "pre-push: cannot read the Node version pin ($pinned_version_file)" >&2
+    return 1
+  }
+  expected_node_version=$(printf '%s' "$pinned_version_content" | tr -d '[:space:]')
+  printf '%s\n' "$expected_node_version" | grep -Eqx '[0-9]+\.[0-9]+\.[0-9]+' || {
+    echo "pre-push: the Node version pin ($pinned_version_file) must hold an exact version such as 26.13.0" >&2
+    return 1
+  }
+  found_node_version=$(node -p "process.versions.node" 2>/dev/null) || found_node_version=""
   [ "$found_node_version" = "$expected_node_version" ] && return 0
   echo "pre-push: Node $expected_node_version expected ($pinned_version_file), found ${found_node_version:-no node}" >&2
   return 1
