@@ -216,12 +216,14 @@ describe('the detail of a row', () => {
   it('keeps the worktree-gc daily line with five counts, or six with the free GiB, as it is', () => {
     const dailyLine = 'worktree-gc daily seen=3 removable=1 to_triage=1 kept=1 removed=0';
 
-    expect([dailyLine, `${dailyLine} free=57`].map(keptDetail)).toEqual([dailyLine, `${dailyLine} free=57`]);
+    const kept = [dailyLine, `${dailyLine} free=57`, `${dailyLine} free=1073741824`, `${dailyLine} free=9007199254740991`];
+
+    expect(kept.map(keptDetail)).toEqual(kept);
   });
 
   it('stands a daily line whose free value is not an integer, or that carries a path, as its length', () => {
     const dailyLine = 'worktree-gc daily seen=3 removable=1 to_triage=1 kept=1 removed=0';
-    const lines = [`${dailyLine} free=-1`, `${dailyLine} free=1.5`, `${dailyLine} free=/Volumes/data`, `${dailyLine} free=5 free=6`];
+    const lines = [`${dailyLine} free=12345678901234567`, `${dailyLine} free=1e+21`, `${dailyLine} free=`, `${dailyLine} free=-1`, `${dailyLine} free=1.5`, `${dailyLine} free=/Volumes/data`, `${dailyLine} free=5 free=6`];
 
     expect(lines.map(keptDetail)).toEqual(lines.map((line) => `[text len=${line.length}]`));
   });

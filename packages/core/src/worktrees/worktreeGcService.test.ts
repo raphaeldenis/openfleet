@@ -871,6 +871,31 @@ describe('the daily system-activity line', () => {
 
       expect(dailyLines).toEqual([`${lineWithoutFree} free=0`]);
     });
+
+    it('is written as a plain decimal integer of more than nine digits when the volume is huge', async () => {
+      service = buildService({ freeBytes: () => 2 ** 60 });
+
+      await service.runAllProjects();
+
+      expect(dailyLines).toEqual([`${lineWithoutFree} free=1073741824`]);
+    });
+
+    it('is written at the largest safe integer of GiB', async () => {
+      service = buildService({ freeBytes: () => (2 ** 53 - 1) * GIB });
+
+      await service.runAllProjects();
+
+      expect(dailyLines).toEqual([`${lineWithoutFree} free=9007199254740991`]);
+    });
+
+    it.each([[Number.MAX_VALUE], [2 ** 53 * GIB]])('is omitted, the line written once and the day consumed, when %s bytes give no safe integer of GiB', async (bytes) => {
+      service = buildService({ freeBytes: () => bytes });
+
+      await service.runAllProjects();
+      await service.runAllProjects();
+
+      expect(dailyLines).toEqual([lineWithoutFree]);
+    });
   });
 
   describe('in the system activity', () => {
@@ -889,6 +914,14 @@ describe('the daily system-activity line', () => {
       await service.runAllProjects();
 
       expect(storedDetails()).toEqual(['worktree-gc daily seen=0 removable=0 to_triage=0 kept=0 removed=0']);
+    });
+
+    it('stores the exact line with a free space of more than nine digits as the detail', async () => {
+      service = buildService({ freeBytes: () => 2 ** 60, announceDaily: (line) => new SystemActivity(new ActivityRecorder({ repository: activity, clock: () => now, onFailure: () => {} })).worktreeGc(line) });
+
+      await service.runAllProjects();
+
+      expect(storedDetails()).toEqual(['worktree-gc daily seen=0 removable=0 to_triage=0 kept=0 removed=0 free=1073741824']);
     });
 
     it('stores the exact line with its free space as the detail', async () => {

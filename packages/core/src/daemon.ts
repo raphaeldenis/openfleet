@@ -236,6 +236,8 @@ export interface DaemonOptions {
   /** Replaces the GitHub CLI the daemon polls the checks of watched pull requests with, so a test needs no network and no login. */
   gh?: GhPullRequestPort;
   /** Replaces what the worktree pass reads the pull requests of a repository with, how often it runs, and how it sees the processes working in a worktree, so a test needs no gh, no wait and no lsof. */
+  /** Replaces the filesystem probe of the disk guard, which the worktree-gc daily line reads too. */
+  diskGuardProbe?: (path: string) => number;
   worktreeGc?: { gh?: GhRepositoryPullRequestsPort; intervalMs?: number; processCwds?: () => Promise<string[] | undefined> };
   /** Reads the pull requests of the list_github_prs and get_github_pr tools; defaults to the user's gh. */
   ghReader?: GhPullRequestReader;
@@ -329,7 +331,7 @@ export async function startDaemon(config: Config, options: DaemonOptions = {}): 
     return document.mode !== 'off' || unattended.askBecomesDeny;
   };
   const diskGuard = new DiskGuard({
-    probe: freeBytesOfFilesystem, thresholds: loadDiskGuardSettings(join(config.home, 'config.json')), watchedPaths: [config.home, config.worktreesRoot],
+    probe: options.diskGuardProbe ?? freeBytesOfFilesystem, thresholds: loadDiskGuardSettings(join(config.home, 'config.json')), watchedPaths: [config.home, config.worktreesRoot],
     onLow: (alert) => announceDiskLow({ bus, activity: systemActivity, alert }),
   });
   // Built once the worktree services exist, further down: a creation only calls it after boot.

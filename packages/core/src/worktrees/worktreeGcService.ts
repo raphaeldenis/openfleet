@@ -180,8 +180,10 @@ export class WorktreeGcService {
   private freeGiBOrNone(): number | undefined {
     try {
       const freeBytes = this.deps.freeBytes?.();
-      const isMeasured = typeof freeBytes === 'number' && Number.isFinite(freeBytes) && freeBytes >= 0;
-      return isMeasured ? Math.floor(freeBytes / BYTES_PER_GIB) : undefined;
+      if (typeof freeBytes !== 'number') return undefined;
+      const freeGiB = Math.floor(freeBytes / BYTES_PER_GIB);
+      const isPlainDecimalInteger = Number.isSafeInteger(freeGiB) && freeGiB >= 0;
+      return isPlainDecimalInteger ? freeGiB : undefined;
     } catch {
       return undefined;
     }
