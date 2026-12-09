@@ -69,7 +69,7 @@ describe('the wire contract of the registry', () => {
     base_not_read: 'conflict/never', note_not_read: 'conflict/never', findings_required: 'conflict/never', verdict_stale: 'conflict/never',
     payload_too_large: 'too_large/never', note_too_large: 'too_large/never', row_cap: 'too_large/never', state_too_large: 'too_large/never',
     daemon_shutting_down: 'unavailable/later', daemon_degraded: 'unavailable/later', delivery_failed: 'unavailable/later', harness_exited: 'unavailable/never',
-    claude_not_found: 'unavailable/never', disk_space_low: 'unavailable/later', gemini_repo_not_reserved: 'invalid_request/never', git_unavailable: 'unavailable/never',
+    claude_not_found: 'unavailable/never', disk_space_low: 'unavailable/later', worktree_growth_limit: 'unavailable/later',gemini_repo_not_reserved: 'invalid_request/never', git_unavailable: 'unavailable/never',
     gh_unavailable: 'unavailable/never', gh_not_authenticated: 'unavailable/never', gh_bad_output: 'unavailable/later', gh_timeout: 'unavailable/later',
     too_many_watched_prs: 'conflict/later',
     harness_binary_broken: 'unavailable/later', directory_not_in_project: 'conflict/never',

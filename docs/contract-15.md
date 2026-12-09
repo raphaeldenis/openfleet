@@ -16,6 +16,7 @@
 - A manager that a human did not create as "attended" is refused the question tool; it must send its questions through `submit_plan_questions`.
 - Nobody can change the "attended" setting of a session after it is created; a request that tries gets an error.
 - `create_worktree`, `create_session`, `POST /api/sessions` and reopening a closed session answer `disk_space_low` while the disk has less than 20 GiB free (setting `diskGuard.minFreeGiB`). Removing a worktree is never refused.
+- `create_worktree` and `POST /api/sessions` (in a new worktree) answer `worktree_growth_limit` when the repository keeps 5 or more removable worktrees (setting `worktreeGrowth.maxRemovable`) and the project of the call has automatic worktree removal on, after the daemon ran its removal pass: refus seulement sur un projet dont le retrait automatique est allumé. With removal off the creation succeeds and the answer carries an optional `growthWarning` (`removableCount`, `limit`, `repo`).
 
 ## Summary
 
@@ -29,7 +30,8 @@
 8. One new environment variable, `OPENFLEET_USAGE_INGESTION=1`, off by default. One new `config.json` key, `artifacts`.
 9. New output: `session.failed`, `readinessDetail`, `no_start_signal`, two usage routes.
 10. BREAKING vs 14 (a call that succeeded now fails): a spawn, a worktree creation or a reopen is refused with `disk_space_low` under 20 GiB free; `contract_version` stays 15.
-11. No release, no tag: switching means publishing 15 for the first time.
+11. BREAKING vs 14 (a call that succeeded now fails): a worktree creation is refused with `worktree_growth_limit` on a project whose automatic removal is on and whose repository keeps 5 removable worktrees; additive output field `growthWarning`; `contract_version` stays 15.
+12. No release, no tag: switching means publishing 15 for the first time.
 
 ## A. BREAKING vs 14
 

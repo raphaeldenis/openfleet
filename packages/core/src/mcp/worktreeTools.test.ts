@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { MANAGER_ROLE, type RemovedWorktree, type WorktreeList } from '@openfleet/shared';
@@ -29,7 +29,8 @@ import { SessionService } from '../sessions/sessionService.js';
 import { DataStoreRepository } from '../stores/dataStoreRepository.js';
 import { DataStoreService } from '../stores/dataStoreService.js';
 import { createTempDirTracker } from '../tempDirTracker.js';
-import { WorktreeGcStateRepository } from '../worktrees/worktreeGcStateRepository.js';
+import { WorktreeGcStateRepository, type WorktreeGcRecord } from '../worktrees/worktreeGcStateRepository.js';
+import { WorktreeGrowthGuard, type WorktreeGrowthWarning } from '../worktrees/worktreeGrowthGuard.js';
 import { WorkingStateService } from '../workingState/workingStateService.js';
 import { createMcpHandler } from './mcpServer.js';
 import { knowledgeSearchFor } from './knowledgeTools.testkit.js';
@@ -47,6 +48,8 @@ let projectId: string;
 let leadToken: string;
 let gcState: WorktreeGcStateRepository;
 const disk = { freeGiB: 100 };
+let removableWorktreeCount: number;
+let growthAnnouncements: WorktreeGrowthWarning[];
 
 const git = (cwd: string, ...args: string[]): string =>
   execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', ...args], { cwd, env: childEnvironmentForGit(process.env), encoding: 'utf8' });
@@ -83,7 +86,15 @@ beforeEach(async () => {
   worktreesRoot = realpathSync(tempDirs.make('of-mcp-wt-'));
   disk.freeGiB = 100;
   const diskGuard = new DiskGuard({ probe: () => disk.freeGiB * GIB, thresholds: { minFreeGiB: 20, rearmFreeGiB: 25 }, watchedPaths: [worktreesRoot], onLow: () => {} });
-  sessions = new SessionService({ db, bus, harnesses: [harness], baseUrl: 'http://127.0.0.1:0', worktreesRoot, submitKeystrokeDelayMs: 0, diskGuard });
+  removableWorktreeCount = 0;
+  growthAnnouncements = [];
+  const worktreeGrowth = new WorktreeGrowthGuard({
+    state: { listOfRepository: () => Array.from({ length: removableWorktreeCount }, (_, index) => ({ decision: 'removable', worktreePath: `/worktree-${index}` }) as WorktreeGcRecord) },
+    listedWorktreePathsOf: async () => Array.from({ length: removableWorktreeCount }, (_, index) => `/worktree-${index}`),
+    projects: { get: (id) => projects.get(id) }, heal: async () => {}, repositoryRootOf: async (directory) => directory, limit: 2,
+    announce: (warning) => growthAnnouncements.push(warning),
+  });
+  sessions = new SessionService({ db, bus, harnesses: [harness], baseUrl: 'http://127.0.0.1:0', worktreesRoot, submitKeystrokeDelayMs: 0, diskGuard, worktreeGrowth });
   const managerRepo = new ManagerRepository(db);
   const pulseScheduler = new PulseScheduler({ managers: managerRepo, sessions, bus });
   const managers = new ManagerService({ managers: managerRepo, sessions, bus, scheduler: pulseScheduler });
@@ -257,6 +268,39 @@ describe('create_worktree and the project post-create hook', () => {
     expect(isError(second)).toBe(true);
     expect(textOf(second)).toContain('worktree_exists');
     expect(existsSync(marker)).toBe(false);
+  });
+});
+
+describe('the growth guard on create_worktree', () => {
+  const createWorktreeTool = async (branchName: string) =>
+    (await connect(leadToken)).callTool({ name: 'create_worktree', arguments: { repo_path: repoPath, branch_name: branchName } });
+
+  it('answers path and branch alone below the limit', async () => {
+    removableWorktreeCount = 1;
+
+    expect(jsonOf(await createWorktreeTool('task/below'))).toEqual({ path: join(worktreesRoot, 'task-below'), branch: 'task/below' });
+  });
+
+  it('creates the worktree at the limit when the project removal is off, with a growthWarning of count, limit and repository name', async () => {
+    removableWorktreeCount = 2;
+
+    const result = await createWorktreeTool('task/at-limit');
+
+    expect(isError(result)).toBe(false);
+    expect(jsonOf(result)).toEqual({ path: join(worktreesRoot, 'task-at-limit'), branch: 'task/at-limit', growthWarning: { removableCount: 2, limit: 2, repo: basename(repoPath) } });
+    expect(growthAnnouncements).toHaveLength(1);
+  });
+
+  it('refuses with worktree_growth_limit at the limit when the project removal is on, before any directory or branch', async () => {
+    removableWorktreeCount = 2;
+    projects.update(projectId, { worktreeAutoRemoval: true });
+
+    const result = await createWorktreeTool('task/refused');
+
+    expect(isError(result)).toBe(true);
+    expect(textOf(result)).toContain('worktree_growth_limit');
+    expect(existsSync(join(worktreesRoot, 'task-refused'))).toBe(false);
+    expect(git(repoPath, 'branch', '--list', 'task/refused')).toBe('');
   });
 });
 

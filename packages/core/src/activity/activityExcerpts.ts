@@ -158,12 +158,14 @@ export function keptIdentifier(text: string): string {
 
 const WORKTREE_GC_DAILY_LINE = /^worktree-gc daily seen=\d{1,9} removable=\d{1,9} to_triage=\d{1,9} kept=\d{1,9} removed=\d{1,9}$/;
 
-/** Returns an error code of the grammar, the name of an error class, the version of the daemon or the worktree-gc daily line (five counts) as it is; any other text stands as its length. */
+const WORKTREE_GC_GROWTH_LINE = /^worktree-gc growth removable=\d{1,9} limit=\d{1,9}$/;
+
+/** Returns an error code of the grammar, the name of an error class, the version of the daemon, the worktree-gc daily line (five counts) or the worktree-gc growth line (two counts) as it is; any other text stands as its length. */
 export function keptDetail(text: string): string {
   const isErrorCode = ERROR_CODE_NAMES.has(text) || text === UNKNOWN_FAILURE;
   const isErrorClassName = text.length <= MAX_KEPT_SCALAR_CHARS && ERROR_CLASS_NAME.test(text);
   const isDaemonVersion = text === DAEMON_VERSION;
-  const isWorktreeGcDailyLine = WORKTREE_GC_DAILY_LINE.test(text);
-  if (isErrorCode || isDaemonVersion || isWorktreeGcDailyLine) return text;
+  const isWorktreeGcLine = WORKTREE_GC_DAILY_LINE.test(text) || WORKTREE_GC_GROWTH_LINE.test(text);
+  if (isErrorCode || isDaemonVersion || isWorktreeGcLine) return text;
   return isErrorClassName ? keptOrSecretMark(text) : textMark(text);
 }

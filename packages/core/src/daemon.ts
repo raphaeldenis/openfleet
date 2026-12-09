@@ -149,6 +149,9 @@ import { createGhRepositoryPullRequestsPort, type GhRepositoryPullRequestsPort }
 import { githubRepositoryOfOrigin } from './github/githubRepositoryOfOrigin.js';
 import { processWorkingDirectories } from './process/processWorkingDirectories.js';
 import { WorktreeGcService, worktreeGcLineOf } from './worktrees/worktreeGcService.js';
+import { WorktreeGrowthGuard, worktreeGrowthActivityLineOf, worktreeGrowthLogLineOf } from './worktrees/worktreeGrowthGuard.js';
+import { loadWorktreeGrowthLimit } from './worktrees/worktreeGrowthSettings.js';
+import { mainWorktreeOf } from './git/worktreeInventory.js';
 import { WorktreeGcDailyRepository } from './worktrees/worktreeGcDailyRepository.js';
 import { WorktreeGcStateRepository } from './worktrees/worktreeGcStateRepository.js';
 import { WorktreeService } from './worktrees/worktreeService.js';
@@ -329,7 +332,9 @@ export async function startDaemon(config: Config, options: DaemonOptions = {}): 
     probe: freeBytesOfFilesystem, thresholds: loadDiskGuardSettings(join(config.home, 'config.json')), watchedPaths: [config.home, config.worktreesRoot],
     onLow: (alert) => announceDiskLow({ bus, activity: systemActivity, alert }),
   });
-  const sessions = new SessionService({ db, bus, harnesses, baseUrl, worktreesRoot: config.worktreesRoot, diskGuard, describeError, binaryHealth: options.binaryHealth, firstStartTimeoutMs: options.firstStartTimeoutMs, launchOutputTimeoutMs: DEFAULT_LAUNCH_OUTPUT_TIMEOUT_MS, missionOf: (sessionId) => managerRepository.get(sessionId)?.missionText, isDeliveryHeld: (sessionId) => managerRepository.get(sessionId)?.mode === 'disabled', isMessageObsolete: (message) => managerRepository.isObsoleteSleepHandoff(message), profileRecallOf: (sessionId) => profileRecallOf(managerRepository.get(sessionId) ?? {}), isCommandPolicyActive });
+  // Built once the worktree services exist, further down: a creation only calls it after boot.
+  let worktreeGrowth: WorktreeGrowthGuard;
+  const sessions = new SessionService({ db, bus, harnesses, baseUrl, worktreesRoot: config.worktreesRoot, diskGuard, worktreeGrowth: { check: (input) => worktreeGrowth.check(input) }, describeError, binaryHealth: options.binaryHealth, firstStartTimeoutMs: options.firstStartTimeoutMs, launchOutputTimeoutMs: DEFAULT_LAUNCH_OUTPUT_TIMEOUT_MS, missionOf: (sessionId) => managerRepository.get(sessionId)?.missionText, isDeliveryHeld: (sessionId) => managerRepository.get(sessionId)?.mode === 'disabled', isMessageObsolete: (message) => managerRepository.isObsoleteSleepHandoff(message), profileRecallOf: (sessionId) => profileRecallOf(managerRepository.get(sessionId) ?? {}), isCommandPolicyActive });
   const approvals = new ApprovalService({ db, bus, timeoutMs: options.approvalTimeoutMs });
   // A row still 'pending' from before this boot has no live waiter any more (AUD-07): the pre-restart
   // process that would have decided it is gone with the old daemon.
@@ -503,6 +508,13 @@ export async function startDaemon(config: Config, options: DaemonOptions = {}): 
     gh: options.worktreeGc?.gh ?? createGhRepositoryPullRequestsPort(), githubRepositoryOf: (repoPath) => githubRepositoryOfOrigin(repoPath), processCwds: options.worktreeGc?.processCwds ?? processWorkingDirectories,
     announce: (summary) => { log('info', worktreeGcLineOf(summary)); systemActivity.worktreeGc(worktreeGcLineOf(summary)); },
     daily: new WorktreeGcDailyRepository(db), announceDaily: (line) => systemActivity.worktreeGc(line),
+    onRepositoryCounted: (counted) => worktreeGrowth.noteRemovableCount(counted),
+  });
+  worktreeGrowth = new WorktreeGrowthGuard({
+    state: worktreeGcState, projects, limit: loadWorktreeGrowthLimit(join(config.home, 'config.json')),
+    heal: (target) => worktreeGc.passOfRepository(target), repositoryRootOf: async (directory) => (await mainWorktreeOf(directory)) ?? directory,
+    listedWorktreePathsOf: async (repoPath) => (await worktrees.listWorktreesOf(repoPath)).map(({ path }) => path),
+    announce: (warning) => { log('warn', worktreeGrowthLogLineOf(warning)); systemActivity.worktreeGc(worktreeGrowthActivityLineOf(warning)); },
   });
   const scheduledEvents = new ScheduledEventService({ repository: new ScheduledEventRepository(db), sessions, managers: managerRepository, bus });
   const childSilence = new ChildSilenceWatch({

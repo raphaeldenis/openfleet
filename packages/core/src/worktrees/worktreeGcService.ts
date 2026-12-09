@@ -55,6 +55,8 @@ export interface WorktreeGcDeps {
   daily: WorktreeGcDailyRepository;
   /** Records the daily line once a UTC day, whether or not anything changed; answers false when it could not be stored, which leaves the day open. */
   announceDaily?: (line: string) => boolean;
+  /** Told at the end of every pass of a repository how many removable worktrees remain there. */
+  onRepositoryCounted?: (counted: { repoPath: string; removableCount: number }) => void;
   /** Told once per pass that changed a count or removed a worktree. */
   announce?: (summary: WorktreeGcPassSummary) => void;
   /** Runs once the decisions of a pass are taken, right before one worktree is considered for removal: lets a test change the world in that window. */
@@ -209,7 +211,7 @@ export class WorktreeGcService {
   }
 
   /** A second request for a repository whose pass is running waits for that pass instead of starting another. */
-  private passOfRepository(target: { projectId: string; repoPath: string }): Promise<void> {
+  passOfRepository(target: { projectId: string; repoPath: string }): Promise<void> {
     const running = this.passesInFlight.get(target.repoPath);
     if (running) return running;
     const pass = this.runPass(target).finally(() => this.passesInFlight.delete(target.repoPath));
@@ -238,6 +240,7 @@ export class WorktreeGcService {
     const removed = mode === 'remove' ? await this.removeDecided({ projectId, repoPath, decided }) : 0;
 
     const counts = countsOf(decided.map(({ record }) => record));
+    this.deps.onRepositoryCounted?.({ repoPath, removableCount: counts.removable - removed });
     const previousCounts = countsOf(recordedBefore);
     const hasCountChanged = (Object.keys(counts) as WorktreeDecision[]).some((decision) => counts[decision] !== previousCounts[decision]);
     if (!hasCountChanged && removed === 0) return;

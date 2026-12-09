@@ -7,6 +7,7 @@ import { EventBus } from '../events/eventBus.js';
 import { createWorktreeWithHook, overlayOf, postCreateHookOf } from '../git/worktreeCreation.js';
 import type { Harness, HarnessHandle } from '../harness/harness.js';
 import { DiskGuard } from '../diskGuard/diskGuard.js';
+import type { WorktreeGrowthGuard, WorktreeGrowthWarning } from '../worktrees/worktreeGrowthGuard.js';
 import { BinaryHealthCheck, brokenBinaryError, type BinaryHealth } from '../harness/binaryHealth.js';
 import { claudeProjectsDir } from '../harness/claudeProjectsDir.js';
 import { newId, newToken } from '../ids.js';
@@ -50,7 +51,9 @@ export interface SessionServiceDeps { db: DatabaseSync; bus: EventBus; harnesses
   /** False when the command policy neither judges commands nor converts permission dialogs: the sessions then report no enforcement at all. */
   isCommandPolicyActive?: () => boolean;
   /** Refuses a spawn, a worktree creation and a resume while the disk is under the free-space threshold; absent, nothing is refused. */
-  diskGuard?: DiskGuard }
+  diskGuard?: DiskGuard;
+  /** Judges a new worktree against the number of removable ones in its repository; absent, nothing is judged. */
+  worktreeGrowth?: Pick<WorktreeGrowthGuard, 'check'> }
 
 // `failure`: the typed error that made a launch fail; announced in place of the generic launch_failed when it is not internal.
 interface SessionClosure { exitCode?: number; reason?: SessionCloseReason; failure?: unknown }
@@ -605,17 +608,23 @@ export class SessionService {
   }
 
   /** The session carries `warnings` (never stored) when the project's post-create hook failed: the worktree and the session exist regardless. */
-  async createInWorktree(spec: SessionSpec & { repoPath: string; branchName: string }): Promise<Session & { warnings?: WorktreeWarning[] }> {
+  async createInWorktree(spec: SessionSpec & { repoPath: string; branchName: string }): Promise<Session & { warnings?: WorktreeWarning[]; growthWarning?: WorktreeGrowthWarning }> {
     this.assertEnoughDiskSpace();
     const repoPath = this.realDirectoryOf(spec.repoPath);
     this.assertHarnessAccepts({ harness: spec.harness, directory: repoPath });
     this.assertProjectExists(spec.projectId);
+    const growthWarning = await this.judgeWorktreeGrowth({ projectId: spec.projectId, directory: repoPath });
     const project = spec.projectId === undefined ? undefined : this.projects.get(spec.projectId);
     const hook = postCreateHookOf(project);
     const overlay = overlayOf(project, this.deps.worktreesRoot);
     const worktree = await createWorktreeWithHook({ repoPath, branchName: spec.branchName, worktreesRoot: this.deps.worktreesRoot, env: this.deps.env, hook, overlay });
     const session = await this.create({ ...spec, directory: worktree.path }, { branch: worktree.branch });
-    return worktree.warnings ? { ...session, warnings: worktree.warnings } : session;
+    return { ...session, ...(worktree.warnings && { warnings: worktree.warnings }), ...(growthWarning && { growthWarning }) };
+  }
+
+  /** Throws `worktree_growth_limit` for a project whose removal is on and whose repository keeps too many removable worktrees; returns the warning for any other project at the limit. */
+  judgeWorktreeGrowth({ projectId, directory }: { projectId?: string; directory: string }): Promise<WorktreeGrowthWarning | undefined> {
+    return this.deps.worktreeGrowth?.check({ projectId, directory }) ?? Promise.resolve(undefined);
   }
 
   /** Throws the refusal of the harness for a session judged on `directory`; asked before anything is written, probed or run. */

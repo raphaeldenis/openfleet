@@ -27,7 +27,7 @@ Retry rules: `never` means fix the input; `after_refresh` means reload what move
 | `not_found` | 404 | 26 |
 | `conflict` | 409 | 59 |
 | `too_large` | 413 | 4 |
-| `unavailable` | 503 | 14 |
+| `unavailable` | 503 | 15 |
 | `internal` | 500 | 4 |
 
 ## Codes
@@ -193,6 +193,7 @@ Retry rules: `never` means fix the input; `after_refresh` means reload what move
 | `harness_exited` | 503 | `never` |
 | `claude_not_found` | 503 | `never` |
 | `disk_space_low` | 503 | `later` |
+| `worktree_growth_limit` | 503 | `later` |
 | `git_unavailable` | 503 | `never` |
 | `gh_unavailable` | 503 | `never` |
 | `gh_not_authenticated` | 503 | `never` |
