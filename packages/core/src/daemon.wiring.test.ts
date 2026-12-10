@@ -440,6 +440,22 @@ describe('daemon boots over what the previous run left behind', () => {
     expect(existsSync(staleLaunchFile.path)).toBe(false);
   });
 
+  it('removes the Gemini settings file (it holds the MCP token) of a turn the previous daemon left, before any session is resumed', async () => {
+    const leftSettingsFile = { path: '' };
+    const settingsFileWhenResumeStarts: { existed?: boolean } = {};
+    vi.spyOn(SessionService.prototype, 'resumeAll').mockImplementation(async () => { settingsFileWhenResumeStarts.existed = existsSync(leftSettingsFile.path); });
+
+    await bootDaemon(undefined, { seedPreviousRun: (config) => {
+      const geminiDirectory = join(config.sessionsRoot, 'gemini', 'some-repository', 'sessions', 'gone-session', '.gemini');
+      mkdirSync(geminiDirectory, { recursive: true });
+      leftSettingsFile.path = join(geminiDirectory, 'settings.json');
+      writeFileSync(leftSettingsFile.path, '{"mcpServers":{"openfleet":{"headers":{"Authorization":"Bearer left-by-the-previous-daemon"}}}}');
+    } });
+
+    expect(settingsFileWhenResumeStarts.existed).toBe(false);
+    expect(existsSync(leftSettingsFile.path)).toBe(false);
+  });
+
   it('resumes a session that was generating when the previous daemon stopped', async () => {
     await bootDaemon(undefined, { seedPreviousRun: (config) => seedPreviousRun(config, { sessions: [{ id: 'was-generating', state: 'generating' }] }) });
 

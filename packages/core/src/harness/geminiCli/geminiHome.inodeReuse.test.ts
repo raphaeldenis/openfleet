@@ -98,13 +98,15 @@ describe('removeSettingsAfterTurn — a freed inode handed to the next settings 
     expect(existsSync(turn.settingsPath)).toBe(false);
   });
 
-  it('still deletes the file of a turn prepared before a restart of the process, whose memory is gone', async () => {
-    const turnBeforeRestart = prepareGeminiHome(inputFor({ mcpToken: 'token-before-restart' }));
+  // A path the module never prepared (a fresh module instance) has no later turn to protect: (dev, ino) and the content decide.
+  // It describes the module, not a daemon path: a restarted daemon sweeps the sessions root before any turn (daemon.wiring.test.ts).
+  it('deletes the file of a turn that a fresh module instance never prepared, when its (dev, ino) and content match', async () => {
+    const turnOfAnotherInstance = prepareGeminiHome(inputFor({ mcpToken: 'token-of-another-instance' }));
     vi.resetModules();
-    const { removeSettingsAfterTurn: removeAfterRestart } = await import('./geminiHome.js');
+    const { removeSettingsAfterTurn: removeInAFreshInstance } = await import('./geminiHome.js');
 
-    removeAfterRestart(turnBeforeRestart);
+    removeInAFreshInstance(turnOfAnotherInstance);
 
-    expect(existsSync(turnBeforeRestart.settingsPath)).toBe(false);
+    expect(existsSync(turnOfAnotherInstance.settingsPath)).toBe(false);
   });
 });
