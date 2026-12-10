@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { HarnessHandle } from '../harness.js';
 import { createFakeGemini, createTestWorkspace, launchFor, startHookServer, waitFor, type HookServer, type TestWorkspace } from './geminiCli.testkit.js';
 
-// The disk accepts the start of the settings JSON (the token included), fails before its end, and refuses to unlink the file.
+// The test injects a disk that accepts the settings JSON up to just before its last characters (the token is already written), fails, and refuses to unlink the file. A real partial write may stop earlier, before the token.
 const disk = vi.hoisted(() => ({ writeIsShortAndFails: false, unlinkOfTheSettingsFileIsBlocked: false }));
 
 vi.mock('node:fs', async (importOriginal) => {

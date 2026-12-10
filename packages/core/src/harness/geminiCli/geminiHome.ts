@@ -11,7 +11,13 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'nod
 // on the preparation counter and the content digest this process holds in memory (never logged, never written).
 // A process that restarted holds none of them and has no turn of the previous process to clean: at boot the daemon
 // sweeps every entry of the sessions root (`sweepStaleSessions` in harness/claudeCli/tokenFiles.ts, called by
-// `startDaemon` in daemon.ts before `resumeAll`), which removes the settings file of an interrupted turn.
+// `startDaemon` in daemon.ts before `resumeAll`), which removes the settings file of an interrupted turn; that
+// guarantee holds for a start that reaches `resumeAll`: an error of `rmSync` interrupts the sweep.
+// Limits: (1) the proof without digest (a write that failed) assumes every write goes through this service; an
+// external rewrite of the same inode is not detected. (2) The registry keeps an entry while the unlink of a file
+// fails and its handle is abandoned; it is bounded by the number of files left on disk and lost at a restart, where
+// the sweep takes over. (3) A failed `close` may leave the complete JSON on disk, and a partial write may stop before
+// the token or after it: the code treats every failed write as a file that may hold the token.
 // What the module does check: links and hard links present before a write, the identity of the settings file
 // (taken from the descriptor that wrote it) and of the `.gemini` folder before a delete.
 
@@ -130,7 +136,11 @@ export function removeSettingsAfterTurn(settings: SettingsFileToRemove): void {
   forgetTheTurnIfStillTheLatest({ settingsPath: settings.settingsPath, generation: settings.settingsOwnership.generation });
 }
 
-/** A removal that throws never reaches this line: the turn stays tracked until its file is gone or is not its own. */
+/**
+ * A removal that throws never reaches this line: the turn stays tracked while the unlink of its file fails.
+ * If the handle is abandoned meanwhile, the entry stays: the registry is bounded by the number of files left on disk
+ * and is lost at a restart, where the sweep of the sessions root takes over.
+ */
 function forgetTheTurnIfStillTheLatest({ settingsPath, generation }: { settingsPath: string; generation: number }): void {
   if (latestGenerationBySettingsPath.get(settingsPath) === generation) latestGenerationBySettingsPath.delete(settingsPath);
 }
@@ -167,7 +177,7 @@ function isTheSettingsFileInPlaceOfThisTurn({ geminiDir, geminiDirIdentity, sett
   return digestOf(readFileSync(settingsPath, 'utf8')) === settingsOwnership.contentDigest;
 }
 
-/** A path this process never prepared (the process restarted since) has no later turn to protect. */
+/** A path with no entry has no later turn to protect: this process never prepared it, or its entry was forgotten in this same process (turn over, or removal done). */
 function isLatestGeneration({ settingsPath, generation }: { settingsPath: string; generation: number }): boolean {
   const latestGeneration = latestGenerationBySettingsPath.get(settingsPath);
   return latestGeneration === undefined || latestGeneration === generation;
