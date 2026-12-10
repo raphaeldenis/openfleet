@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -534,5 +534,19 @@ describe('assert_pinned_node', () => {
 
     expect(status).toBe(1);
     expect(stderr).toContain('the node probe failed (exit 0, output "")');
+  });
+});
+
+describe('lint scope', () => {
+  const ROOT_PACKAGE_JSON = join(dirname(fileURLToPath(import.meta.url)), '..', 'package.json');
+  const lintScriptTargets = (): string[] => {
+    const { scripts } = JSON.parse(readFileSync(ROOT_PACKAGE_JSON, 'utf8')) as { scripts: Record<string, string> };
+    return scripts.lint.split(' ');
+  };
+
+  it('lints the e2e specs, where the pre-push and CI lint step would otherwise let an unbounded exec through', () => {
+    const targets = lintScriptTargets();
+
+    expect(targets).toContain('apps/desktop/e2e');
   });
 });
