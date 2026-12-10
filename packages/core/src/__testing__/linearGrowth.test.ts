@@ -51,6 +51,29 @@ describe('linearGrowthProblems', () => {
     expect(linearGrowthProblems(contendedQuadraticRuns, { ...budget, rounds: 5 })).toHaveLength(1);
   });
 
+  it('keeps measuring when the first rounds are all contended: a linear cost passes once one round runs clean', () => {
+    const contendedFirstFiveRoundsThenCleanRounds = replayed({
+      1000: [50, 50, 50, 50, 50, 50, 50],
+      4000: [900, 800, 700, 900, 800, 200, 200],
+    });
+
+    expect(linearGrowthProblems(contendedFirstFiveRoundsThenCleanRounds, { ...budget, rounds: 5 })).toEqual([]);
+  });
+
+  it('still fails a quadratic cost after the extra rounds: contention never makes a run cheaper than the real cost', () => {
+    const quadraticWithSomeContendedRounds = (size: number) => quadraticCost(size) + (Math.random() < 0.5 ? 40 : 0);
+
+    expect(linearGrowthProblems(quadraticWithSomeContendedRounds, { ...budget, rounds: 5 })).toHaveLength(1);
+  });
+
+  it('stops after the extra rounds when the cost stays superlinear', () => {
+    const sizesInCallOrder: number[] = [];
+
+    linearGrowthProblems((size) => (sizesInCallOrder.push(size), quadraticCost(size)), { ...budget, rounds: 5 });
+
+    expect(sizesInCallOrder).toHaveLength(2 * 5 * 5);
+  });
+
   it('times the small and the large input alternately', () => {
     const sizesInCallOrder: number[] = [];
 
