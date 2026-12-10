@@ -3,7 +3,7 @@ import { OpenFleetError } from '@openfleet/shared';
 import type { Harness, HarnessHandle, HarnessLaunch, HarnessRefusalRequest } from '../harness.js';
 import { log } from '../../logger.js';
 import { buildGeminiEnvironment } from './geminiEnvironment.js';
-import { prepareGeminiHome, removeSettingsAfterTurn, repositoryHomeFor, SettingsFileNotRemovedError, sessionHomeFor, type PreparedGeminiHome, type SettingsFileToRemove } from './geminiHome.js';
+import { assertSettingsFileIsInPlace, prepareGeminiHome, removeSettingsAfterTurn, repositoryHomeFor, SettingsFileNotRemovedError, sessionHomeFor, type PreparedGeminiHome, type SettingsFileToRemove } from './geminiHome.js';
 import { createGeminiHookReporter, type GeminiHookReporter } from './geminiHookReporter.js';
 import { buildGeminiLaunchConfig, refuseAnUnsafeGeminiLaunch } from './geminiLaunchConfig.js';
 import { prepareLaunchDirectory } from './geminiLaunchDirectory.js';
@@ -198,6 +198,7 @@ class GeminiCliHandle implements HarnessHandle {
         conversationId: launch.cliSessionId ?? launch.sessionId, isFirstTurn, model: launch.model,
         adminPolicyPath: prepared.adminPolicyPath, permissionMode: launch.permissionMode,
       });
+      assertSettingsFileIsInPlace(prepared);
       const run = runGeminiTurn({
         binaryPath: options.binaryPath, args: config.args, environment: buildGeminiEnvironment({ sessionHome, googleCloudProject: options.googleCloudProject }),
         cwd: launchDirectory, stdin: body, timeoutMs: options.turnTimeoutMs ?? DEFAULT_TURN_TIMEOUT_MS,
