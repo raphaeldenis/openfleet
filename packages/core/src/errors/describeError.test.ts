@@ -152,9 +152,11 @@ describe('describeError: every Error subclass of core is mapped or internal on p
   // and store_read_too_large; only the playbook runner reads or writes a store through them, so no REST route or MCP tool throws them.
   // SettingsFileNotRemovedError is thrown by the Gemini home preparation and caught by the Gemini handle (geminiCliHarness.ts), which reports it
   // as a Notification and a Stop of the turn: it never reaches a REST route or an MCP tool.
+  // SettingsFileNotInPlaceError is thrown by the same module before a Gemini launch and surfaces through the same handle catch:
+  // it never reaches a REST route or an MCP tool, and it has no wire error code.
   const INTERNAL_ON_PURPOSE = [
     'Refusal', 'ConfigFileError', 'DatabaseOpenError', 'PortInUseError', 'DataStoreWriteError', 'BackupFailedError', 'MigrationFailedError', 'SchemaNewerThanCodeError', 'ScapeImportError', 'KernelError',
-    'NaturalKeyMismatchError', 'ReadBudgetExceededError', 'SettingsFileNotRemovedError',
+    'NaturalKeyMismatchError', 'ReadBudgetExceededError', 'SettingsFileNotRemovedError', 'SettingsFileNotInPlaceError',
   ];
 
   const declaredErrorClasses = (): string[] =>
