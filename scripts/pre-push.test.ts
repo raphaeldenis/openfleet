@@ -539,10 +539,30 @@ describe('assert_pinned_node', () => {
 
 describe('lint scope', () => {
   const ROOT_PACKAGE_JSON = join(dirname(fileURLToPath(import.meta.url)), '..', 'package.json');
-  const lintScriptTargets = (): string[] => {
-    const { scripts } = JSON.parse(readFileSync(ROOT_PACKAGE_JSON, 'utf8')) as { scripts: Record<string, string> };
-    return scripts.lint.split(' ');
+  const readLintScript = (): string => {
+    const packageJson: { scripts?: Record<string, string> } = JSON.parse(readFileSync(ROOT_PACKAGE_JSON, 'utf8'));
+    const lintScript = packageJson.scripts?.lint;
+    if (typeof lintScript !== 'string') throw new Error('package.json has no "lint" script');
+    return lintScript;
   };
+
+  const positionalTargetsOf = (command: string): string[] => {
+    const [, ...argumentsAfterExecutable] = command.split(/\s+/);
+    const targets: string[] = [];
+    let isNextArgumentAnOptionValue = false;
+    for (const argument of argumentsAfterExecutable) {
+      if (isNextArgumentAnOptionValue) {
+        isNextArgumentAnOptionValue = false;
+        continue;
+      }
+      const isOption = argument.startsWith('-');
+      if (isOption) isNextArgumentAnOptionValue = true;
+      else targets.push(argument);
+    }
+    return targets;
+  };
+
+  const lintScriptTargets = (): string[] => positionalTargetsOf(readLintScript());
 
   it('lints the e2e specs, where the pre-push and CI lint step would otherwise let an unbounded exec through', () => {
     const targets = lintScriptTargets();
