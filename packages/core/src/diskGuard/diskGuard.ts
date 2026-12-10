@@ -60,7 +60,8 @@ export class DiskGuard {
     });
   }
 
-  private fullestFreeBytes(): number | undefined {
+  /** The free bytes of the fullest watched filesystem; undefined when it cannot be measured. */
+  fullestFreeBytes(): number | undefined {
     const measurements = this.measurementsOrFailureCode();
     if (typeof measurements === 'string') {
       log('warn', `disk guard: the free space could not be measured, the call is allowed (reason: ${measurements})`);

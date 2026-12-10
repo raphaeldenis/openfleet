@@ -1,5 +1,5 @@
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -43,6 +43,15 @@ const bundleInto = (out: string) => runBundle(['--target', ARM64_TARGET, '--out'
 const topLevelEntriesIn = (folder: string) => readdirSync(folder).sort();
 const sqlFilesIn = (folder: string) => readdirSync(folder).filter((name) => name.endsWith('.sql')).sort();
 const prebuildFoldersIn = (out: string) => readdirSync(join(out, 'node_modules/node-pty/prebuilds')).sort();
+
+// The generic tmpdir() is not a machine path of the build: on Linux it is "/tmp", a substring any dependency may quote.
+// The build's own folder (its unique mkdtemp name, plus its symlink-resolved form) is what would betray the build machine.
+const machinePathsOfTheBuild = ({ buildFolder, home }: { buildFolder: string; home: string | undefined }) => {
+  const resolvedBuildFolder = existsSync(buildFolder) ? realpathSync(buildFolder) : buildFolder;
+  const homeDirectory = home && home !== '/' ? [home] : [];
+  return [...new Set([REPO_ROOT, ...homeDirectory, buildFolder, resolvedBuildFolder])];
+};
+const findLeakedMachinePaths = (content: string, machinePaths: string[]) => machinePaths.filter((machinePath) => content.includes(machinePath));
 
 let scratch: string;
 let tauriConf: string;
@@ -469,13 +478,36 @@ describe('reproducibility', () => {
     expect(readFileSync(join(deepOut, 'daemon.bundle.mjs')).equals(readFileSync(join(arm64Out, 'daemon.bundle.mjs')))).toBe(true);
   }, BOOT_TIMEOUT_MS);
 
+  describe('the machine paths the build must not leak', () => {
+    const LINUX_BUILD_FOLDER = '/tmp/of-bundle-AbC123';
+    const linuxMachinePaths = machinePathsOfTheBuild({ buildFolder: LINUX_BUILD_FOLDER, home: '/home/runner' });
+
+    it('ignores the generic "/tmp" a dependency quotes in its own text', () => {
+      const dependencyText = 'writes to /tmp/cache and reads /tmp';
+
+      expect(findLeakedMachinePaths(dependencyText, linuxMachinePaths)).toEqual([]);
+    });
+
+    it.each([
+      ['the repository root', REPO_ROOT],
+      ['the home directory', '/home/runner/.config/x'],
+      ['the temporary folder of the build', `${LINUX_BUILD_FOLDER}/arm64/daemon.mjs`],
+    ])('reports %s when it is embedded', (_name, embeddedPath) => {
+      const content = `before ${embeddedPath} after`;
+
+      const leaked = findLeakedMachinePaths(content, [...linuxMachinePaths, REPO_ROOT]);
+
+      expect(leaked.length).toBeGreaterThan(0);
+    });
+  });
+
   it('embeds no machine path in the bundle, its inline sourcemap or the launcher', () => {
-    const machinePaths = [REPO_ROOT, tmpdir(), process.env.HOME ?? REPO_ROOT];
+    const machinePaths = machinePathsOfTheBuild({ buildFolder: scratch, home: process.env.HOME });
     const sourcemapBase64 = /sourceMappingURL=data:application\/json;base64,(\S+)/.exec(readFileSync(join(arm64Out, 'daemon.bundle.mjs'), 'utf8'))![1]!;
     const sourcemap = Buffer.from(sourcemapBase64, 'base64').toString('utf8');
 
     for (const content of [readFileSync(join(arm64Out, 'daemon.bundle.mjs'), 'utf8'), sourcemap, readFileSync(join(arm64Out, 'daemon.mjs'), 'utf8')]) {
-      for (const machinePath of machinePaths) expect(content).not.toContain(machinePath);
+      expect(findLeakedMachinePaths(content, machinePaths)).toEqual([]);
     }
   });
 });
@@ -569,7 +601,10 @@ describe('the bundled daemon', () => {
       child.once('exit', (code) => reject(new Error(`daemon exited with ${code} before listening:\n${output}`)));
     });
 
-  it('boots outside the repo, reports the baked version, applies every migration and stops cleanly on SIGTERM', async () => {
+  // The package assembled here targets macOS (darwin-arm64 prebuilds); the host node cannot load them elsewhere.
+  const runsOnlyOnDarwin = process.platform === 'darwin';
+
+  it.skipIf(!runsOnlyOnDarwin)('boots outside the repo, reports the baked version, applies every migration and stops cleanly on SIGTERM', async () => {
     const home = join(makeScratchFolder(), 'home');
     mkdirSync(home);
     const outsideTheRepo = makeScratchFolder();

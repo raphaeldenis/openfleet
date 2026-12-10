@@ -1,9 +1,23 @@
-import { chmodSync, closeSync, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync, type Stats } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { chmodSync, closeSync, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync, type Stats } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
 // Assumption: no process of the same account replaces a managed folder or a login source while a turn runs.
 // The checks and the operations resolve a path by name one after the other, so a parent swapped between two of
 // them is not detected; the guarantee against that belongs to the OS boundary the runner puts around a turn.
+// Open window: the launch check of the settings file and the read of that file by Gemini are two steps; a file
+// removed or replaced between them is not detected, and Gemini would then start without its exclusions and token.
+// A filesystem may hand the inode of a removed file to the next one, so the ownership of the settings file also rests
+// on the preparation counter and the content digest this process holds in memory (never logged, never written).
+// A process that restarted holds none of them and has no turn of the previous process to clean: at boot the daemon
+// sweeps every entry of the sessions root (`sweepStaleSessions` in harness/claudeCli/tokenFiles.ts, called by
+// `startDaemon` in daemon.ts before `resumeAll`), which removes the settings file of an interrupted turn; that
+// guarantee holds for a start that reaches `resumeAll`: an error of `rmSync` interrupts the sweep.
+// Limits: (1) the proof without digest (a write that failed) assumes every write goes through this service; an
+// external rewrite of the same inode is not detected. (2) The registry keeps an entry while the unlink of a file
+// fails and its handle is abandoned; it is bounded by the number of files left on disk and lost at a restart, where
+// the sweep takes over. (3) A failed `close` may leave the complete JSON on disk, and a partial write may stop before
+// the token or after it: the code treats every failed write as a file that may hold the token.
 // What the module does check: links and hard links present before a write, the identity of the settings file
 // (taken from the descriptor that wrote it) and of the `.gemini` folder before a delete.
 
@@ -38,7 +52,28 @@ export interface FileIdentity {
 }
 
 /** What `removeSettingsAfterTurn` needs to find the settings file of a turn again. */
-export type SettingsFileToRemove = Pick<PreparedGeminiHome, 'geminiDir' | 'geminiDirIdentity' | 'settingsPath' | 'settingsIdentity'>;
+export type SettingsFileToRemove = Pick<PreparedGeminiHome, 'geminiDir' | 'geminiDirIdentity' | 'settingsPath' | 'settingsIdentity' | 'settingsOwnership'>;
+
+/** What the process knows about the settings file it wrote: which preparation of the path wrote it, and the digest of its content. */
+export interface SettingsOwnership {
+  generation: number;
+  /** Digest of the whole settings JSON; absent once a write failed, because the file then holds an unknown prefix of it and (dev, ino) with the generation alone prove it is ours. */
+  contentDigest: string | undefined;
+}
+
+// The most recent preparation of each settings path, held by this process only. A filesystem may hand the inode
+// of a removed file to the next file created, so (dev, ino) alone cannot tell two turns apart.
+const latestGenerationBySettingsPath = new Map<string, number>();
+let lastGeneration = 0;
+
+/** How many settings paths this process still tracks; a turn that is over or failed to prepare leaves none. */
+export function countTrackedSettingsPaths(): number {
+  return latestGenerationBySettingsPath.size;
+}
+
+function digestOf(content: string): string {
+  return createHash('sha256').update(content).digest('hex');
+}
 
 /** Thrown when a preparation failed after the token was written and the file could not be removed: it names the file that stays. */
 export class SettingsFileNotRemovedError extends AggregateError {
@@ -58,6 +93,8 @@ export interface PreparedGeminiHome {
   settingsPath: string;
   /** Tells the settings file of this turn from the one a later turn writes at the same path. */
   settingsIdentity: FileIdentity;
+  /** Tells the settings file of this turn from a file with the same (dev, ino) that a later turn or someone else wrote. */
+  settingsOwnership: SettingsOwnership;
   adminPolicyPath: string;
 }
 
@@ -89,19 +126,61 @@ export function prepareGeminiHome(input: GeminiHomeInput): PreparedGeminiHome {
   linkLoginFiles({ repositoryGeminiDir: join(input.repositoryHome, GEMINI_DIR_NAME), geminiDir });
   assertGeminiDirHoldsOnlyAllowedEntries(geminiDir);
 
-  const { settingsPath, settingsIdentity } = writeSettingsHoldingTheToken({ geminiDir, geminiDirIdentity, input });
-  return { geminiDir, geminiDirIdentity, settingsPath, settingsIdentity, adminPolicyPath };
+  const { settingsPath, settingsIdentity, settingsOwnership } = writeSettingsHoldingTheToken({ geminiDir, geminiDirIdentity, input });
+  return { geminiDir, geminiDirIdentity, settingsPath, settingsIdentity, settingsOwnership, adminPolicyPath };
 }
 
 /** Deletes the settings file this turn wrote, the only file that holds the MCP token; a file or folder another turn put there since stays. */
-export function removeSettingsAfterTurn({ geminiDir, geminiDirIdentity, settingsPath, settingsIdentity }: SettingsFileToRemove): void {
+export function removeSettingsAfterTurn(settings: SettingsFileToRemove): void {
+  if (isTheSettingsFileInPlaceOfThisTurn(settings)) rmSync(settings.settingsPath, { force: true });
+  forgetTheTurnIfStillTheLatest({ settingsPath: settings.settingsPath, generation: settings.settingsOwnership.generation });
+}
+
+/**
+ * A removal that throws never reaches this line: the turn stays tracked while the unlink of its file fails.
+ * If the handle is abandoned meanwhile, the entry stays: the registry is bounded by the number of files left on disk
+ * and is lost at a restart, where the sweep of the sessions root takes over.
+ */
+function forgetTheTurnIfStillTheLatest({ settingsPath, generation }: { settingsPath: string; generation: number }): void {
+  if (latestGenerationBySettingsPath.get(settingsPath) === generation) latestGenerationBySettingsPath.delete(settingsPath);
+}
+
+/** Thrown before a launch when the settings file in place is not the one this turn prepared. It is internal to the harness: it has no wire error code. */
+export class SettingsFileNotInPlaceError extends Error {
+  constructor(settingsPath: string) {
+    super(`the Gemini settings file in place is not the one this turn prepared: "${settingsPath}"`);
+    this.name = 'SettingsFileNotInPlaceError';
+  }
+}
+
+/** Refuses a launch whose settings file (token, excluded tools) is missing or is not the file this turn wrote. */
+export function assertSettingsFileIsInPlace(settings: SettingsFileToRemove): void {
+  if (isTheSettingsFileInPlaceOfThisTurn(settings)) return;
+  throw new SettingsFileNotInPlaceError(settings.settingsPath);
+}
+
+// The proof shared by the cleanup and the launch check: the folder, the (dev, ino), the latest preparation known to this process, the content.
+function isTheSettingsFileInPlaceOfThisTurn({ geminiDir, geminiDirIdentity, settingsPath, settingsIdentity, settingsOwnership }: SettingsFileToRemove): boolean {
   const geminiDirEntry = lstatOrUndefined(geminiDir);
   const isTheFolderOfThisTurn = geminiDirEntry?.isDirectory() === true && hasIdentity(geminiDirEntry, geminiDirIdentity);
-  if (!isTheFolderOfThisTurn) return;
+  if (!isTheFolderOfThisTurn) return false;
 
   const settingsEntry = lstatOrUndefined(settingsPath);
-  const isTheFileOfThisTurn = settingsEntry?.isFile() === true && hasIdentity(settingsEntry, settingsIdentity);
-  if (isTheFileOfThisTurn) rmSync(settingsPath, { force: true });
+  const hasTheIdentityOfThisTurn = settingsEntry?.isFile() === true && hasIdentity(settingsEntry, settingsIdentity);
+  if (!hasTheIdentityOfThisTurn) return false;
+
+  const isTheLatestPreparationOfThePath = isLatestGeneration({ settingsPath, generation: settingsOwnership.generation });
+  if (!isTheLatestPreparationOfThePath) return false;
+
+  const isAnUnfinishedWrite = settingsOwnership.contentDigest === undefined;
+  if (isAnUnfinishedWrite) return true;
+  return digestOf(readFileSync(settingsPath, 'utf8')) === settingsOwnership.contentDigest;
+}
+
+/** A path with no entry has no later turn to protect: this process never prepared it, or its entry was forgotten in this same process (turn over, or removal done). */
+function isLatestGeneration({ settingsPath, generation }: { settingsPath: string; generation: number }): boolean {
+  const latestGeneration = latestGenerationBySettingsPath.get(settingsPath);
+  return latestGeneration === undefined || latestGeneration === generation;
 }
 
 function hasIdentity(entry: Stats, identity: FileIdentity): boolean {
@@ -116,16 +195,19 @@ function identityOfFolderAt(path: string): FileIdentity {
 // The token is the last thing written, so a failure before this point leaves no file that holds it; a failure
 // inside removes the file before the error leaves, or names the file that stays. The identity comes from the descriptor
 // and is taken before the token is written, so a file that holds the token is always one the caller can find again.
-function writeSettingsHoldingTheToken({ geminiDir, geminiDirIdentity, input }: { geminiDir: string; geminiDirIdentity: FileIdentity; input: GeminiHomeInput }): { settingsPath: string; settingsIdentity: FileIdentity } {
+function writeSettingsHoldingTheToken({ geminiDir, geminiDirIdentity, input }: { geminiDir: string; geminiDirIdentity: FileIdentity; input: GeminiHomeInput }): { settingsPath: string; settingsIdentity: FileIdentity; settingsOwnership: SettingsOwnership } {
   const settingsPath = join(geminiDir, SETTINGS_FILE_NAME);
+  const settingsContent = JSON.stringify(settingsFor(input));
+  const settingsOwnership: SettingsOwnership = { generation: ++lastGeneration, contentDigest: digestOf(settingsContent) };
   rmSync(settingsPath, { force: true });
   const descriptor = openSync(settingsPath, 'wx', OWNER_ONLY_FILE);
+  latestGenerationBySettingsPath.set(settingsPath, settingsOwnership.generation);
   const preparationErrors: unknown[] = [];
   let settingsIdentity: FileIdentity | undefined;
   try {
     const { dev, ino } = fstatSync(descriptor);
     settingsIdentity = { device: dev, inode: ino };
-    writeFileSync(descriptor, JSON.stringify(settingsFor(input)));
+    writeFileSync(descriptor, settingsContent);
   } catch (writeError) {
     preparationErrors.push(writeError);
   }
@@ -135,17 +217,19 @@ function writeSettingsHoldingTheToken({ geminiDir, geminiDirIdentity, input }: {
     preparationErrors.push(closeError);
   }
   const hasNoPreparationError = preparationErrors.length === 0;
-  if (hasNoPreparationError && settingsIdentity !== undefined) return { settingsPath, settingsIdentity };
-  const remaining = settingsIdentity === undefined ? undefined : { geminiDir, geminiDirIdentity, settingsPath, settingsIdentity };
-  return throwAfterRemovingTheSettingsFile({ settingsPath, preparationErrors, remaining });
+  if (hasNoPreparationError && settingsIdentity !== undefined) return { settingsPath, settingsIdentity, settingsOwnership };
+  const ownershipOfAnUnfinishedWrite: SettingsOwnership = { generation: settingsOwnership.generation, contentDigest: undefined };
+  const remaining = settingsIdentity === undefined ? undefined : { geminiDir, geminiDirIdentity, settingsPath, settingsIdentity, settingsOwnership: ownershipOfAnUnfinishedWrite };
+  return throwAfterRemovingTheSettingsFile({ settingsPath, generation: settingsOwnership.generation, preparationErrors, remaining });
 }
 
 // The write, the close and the removal each report their own error: one error leaves as it is, several leave together.
 // A file that could not be removed leaves as a SettingsFileNotRemovedError; with no identity (the descriptor was never read) no token was written.
-function throwAfterRemovingTheSettingsFile({ settingsPath, preparationErrors, remaining }: { settingsPath: string; preparationErrors: unknown[]; remaining: SettingsFileToRemove | undefined }): never {
+function throwAfterRemovingTheSettingsFile({ settingsPath, generation, preparationErrors, remaining }: { settingsPath: string; generation: number; preparationErrors: unknown[]; remaining: SettingsFileToRemove | undefined }): never {
   const errors = [...preparationErrors];
   try {
     rmSync(settingsPath, { force: true });
+    forgetTheTurnIfStillTheLatest({ settingsPath, generation });
   } catch (removalError) {
     errors.push(removalError);
     if (remaining !== undefined) throw new SettingsFileNotRemovedError({ errors, settingsPath, remaining });
