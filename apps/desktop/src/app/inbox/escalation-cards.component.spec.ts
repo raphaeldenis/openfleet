@@ -40,7 +40,7 @@ async function setup(escalations: EscalationView[], { apiPatch = {}, onNoCardLef
 }
 
 const answerField = (questionText: string) => screen.getByRole<HTMLTextAreaElement>('textbox', { name: questionText });
-const submitButton = () => screen.getByRole('button', { name: /^Send answers/ });
+const submitButton = () => screen.getByRole<HTMLButtonElement>('button', { name: /^Send answers/ });
 
 afterEach(() => {
   vi.useRealTimers();
@@ -250,6 +250,11 @@ describe('EscalationCardsComponent', () => {
 
   describe('focus', () => {
     const createdMinutesAgo = (minutes: number): string => new Date(Date.now() - minutes * MINUTE_MS).toISOString();
+    const loseFocusLikeChromiumDoesWhenTheButtonTurnsDisabled = (button: HTMLButtonElement): void => {
+      button.disabled = false;
+      button.blur();
+      button.disabled = true;
+    };
 
     it('hands the focus to the answer field of the card that takes the place of the answered card', async () => {
       const second = escalationOf({ id: 'e2', ticket: 'CCM-2', createdAt: createdMinutesAgo(5), questions: [questionOf('q1', { text: 'Other question?' })] });
@@ -275,6 +280,72 @@ describe('EscalationCardsComponent', () => {
 
       await waitFor(() => expect(answerField('Older question?')).toHaveFocus());
       expect(onNoCardLeft).not.toHaveBeenCalled();
+    });
+
+    it('hands the focus to the card that takes the place of a card resolved from another client', async () => {
+      const second = escalationOf({ id: 'e2', ticket: 'CCM-2', createdAt: createdMinutesAgo(5), questions: [questionOf('q1', { text: 'Other question?' })] });
+      const first = escalationOf({ createdAt: createdMinutesAgo(10), questions: [questionOf('q1')] });
+      const { resolveEscalationOnDaemon } = await setup([first, second]);
+      await userEvent.type(answerField('Question q1?'), 'Typing');
+
+      resolveEscalationOnDaemon(first);
+
+      await waitFor(() => expect(answerField('Other question?')).toHaveFocus());
+    });
+
+    it('tells its host when the card resolved from another client was the only one', async () => {
+      const onNoCardLeft = vi.fn();
+      const only = escalationOf({ questions: [questionOf('q1')] });
+      const { resolveEscalationOnDaemon } = await setup([only], { onNoCardLeft });
+      await userEvent.type(answerField('Question q1?'), 'Typing');
+
+      resolveEscalationOnDaemon(only);
+
+      await waitFor(() => expect(onNoCardLeft).toHaveBeenCalledTimes(1));
+    });
+
+    it('leaves the focus where it is when a card resolved while the human works in another card', async () => {
+      const sent = escalationOf({ createdAt: createdMinutesAgo(10), questions: [questionOf('q1', { text: 'Sent question?' })] });
+      const worked = escalationOf({ id: 'e2', ticket: 'CCM-2', createdAt: createdMinutesAgo(5), questions: [questionOf('q1', { text: 'Worked first?' }), questionOf('q2', { text: 'Worked second?' })] });
+      const { resolveEscalationOnDaemon, fixture } = await setup([sent, worked]);
+      await userEvent.type(answerField('Sent question?'), 'Yes');
+      await userEvent.click(screen.getByRole('button', { name: 'Send answers for CCM-1' }));
+      await userEvent.click(answerField('Worked second?'));
+
+      resolveEscalationOnDaemon(sent);
+
+      await waitFor(() => expect(screen.queryByRole('textbox', { name: 'Sent question?' })).toBeNull());
+      await fixture.whenStable();
+      expect(answerField('Worked second?')).toHaveFocus();
+    });
+
+    it('hands the focus on when the send button lost it by turning disabled while the answer is in flight', async () => {
+      const answerEscalation = vi.fn(() => new Promise<void>(() => undefined));
+      const second = escalationOf({ id: 'e2', ticket: 'CCM-2', createdAt: createdMinutesAgo(5), questions: [questionOf('q1', { text: 'Other question?' })] });
+      const first = escalationOf({ createdAt: createdMinutesAgo(10), questions: [questionOf('q1')] });
+      const { resolveEscalationOnDaemon } = await setup([first, second], { apiPatch: { answerEscalation } });
+      await userEvent.type(answerField('Question q1?'), 'Yes');
+      await userEvent.click(screen.getByRole('button', { name: 'Send answers for CCM-1' }));
+      loseFocusLikeChromiumDoesWhenTheButtonTurnsDisabled(screen.getByRole<HTMLButtonElement>('button', { name: 'Send answers for CCM-1' }));
+      expect(document.activeElement).toBe(document.body);
+
+      resolveEscalationOnDaemon(first);
+
+      await waitFor(() => expect(answerField('Other question?')).toHaveFocus());
+    });
+
+    it('tells its host when the only card lost the focus by turning disabled while the answer is in flight', async () => {
+      const onNoCardLeft = vi.fn();
+      const answerEscalation = vi.fn(() => new Promise<void>(() => undefined));
+      const only = escalationOf({ questions: [questionOf('q1')] });
+      const { resolveEscalationOnDaemon } = await setup([only], { apiPatch: { answerEscalation }, onNoCardLeft });
+      await userEvent.type(answerField('Question q1?'), 'Yes');
+      await userEvent.click(submitButton());
+      loseFocusLikeChromiumDoesWhenTheButtonTurnsDisabled(submitButton());
+
+      resolveEscalationOnDaemon(only);
+
+      await waitFor(() => expect(onNoCardLeft).toHaveBeenCalledTimes(1));
     });
 
     it('tells its host when no card is left to take the focus', async () => {

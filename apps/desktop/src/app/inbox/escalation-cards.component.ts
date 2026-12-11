@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, ElementRef, Injector, afterNextRender, computed, effect, inject, output, signal, untracked } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, Injector, afterNextRender, computed, effect, inject, output, signal, untracked } from '@angular/core';
 import type { EscalationQuestionView, EscalationView } from '@openfleet/shared';
 import { showBidiControlsAsEscapes, showInvisibleControlsAsEscapes } from '../core/bidi-escapes';
 import { copyFor } from '../core/error-copy';
@@ -13,6 +13,9 @@ const UNKNOWN_MANAGER_NAME = 'Unknown manager';
 const CLOSED_MANAGER_NAME = 'Closed manager';
 
 const draftKeyOf = (escalationId: string, questionId: string): string => `${escalationId}/${questionId}`;
+
+const idOfCardContaining = (element: Element | null): string | undefined =>
+  element?.closest<HTMLElement>('[data-escalation-id]')?.dataset['escalationId'];
 
 const isAwaitingHuman = ({ status }: EscalationQuestionView): boolean => status === 'pending_human';
 
@@ -126,9 +129,15 @@ export class EscalationCardsComponent {
   private readonly retryingIds = signal<ReadonlySet<string>>(new Set());
   private readonly errorsById = signal<Readonly<Record<string, string>>>({});
   private cardIdsBeforeRender: readonly string[] = [];
-  private cardKeepingFocusId: string | undefined;
+  private cardLastHoldingFocusId: string | undefined;
 
   constructor() {
+    const document = this.host.nativeElement.ownerDocument;
+    const rememberCardWhereFocusLands = (event: FocusEvent): void => {
+      this.cardLastHoldingFocusId = idOfCardContaining(event.target as Element | null);
+    };
+    document.addEventListener('focusin', rememberCardWhereFocusLands);
+    inject(DestroyRef).onDestroy(() => document.removeEventListener('focusin', rememberCardWhereFocusLands));
     effect(() => {
       const cardIds = this.cards().map((card) => card.id);
       untracked(() => this.passFocusOnWhenItsCardLeft(cardIds));
@@ -192,7 +201,6 @@ export class EscalationCardsComponent {
     if (this.pendingIds().has(escalationId)) return;
     const card = this.cards().find((candidate) => candidate.id === escalationId);
     if (!card?.canSubmit) return;
-    this.cardKeepingFocusId = this.idOfCardHoldingFocus();
     this.setPending(escalationId, true);
     this.errorsById.update((errors) => Object.fromEntries(Object.entries(errors).filter(([id]) => id !== escalationId)));
     try {
@@ -218,17 +226,18 @@ export class EscalationCardsComponent {
   }
 
   private idOfCardHoldingFocus(): string | undefined {
-    const focused = this.host.nativeElement.ownerDocument.activeElement;
-    return focused?.closest<HTMLElement>('[data-escalation-id]')?.dataset['escalationId'];
+    const { activeElement, body } = this.host.nativeElement.ownerDocument;
+    const hasFocusFallenToBody = activeElement === null || activeElement === body;
+    return hasFocusFallenToBody ? this.cardLastHoldingFocusId : idOfCardContaining(activeElement);
   }
 
   private passFocusOnWhenItsCardLeft(cardIds: readonly string[]): void {
     const idsBefore = this.cardIdsBeforeRender;
     this.cardIdsBeforeRender = cardIds;
-    const focusedId = this.cardKeepingFocusId;
+    const focusedId = this.idOfCardHoldingFocus();
     const hasFocusedCardLeft = focusedId !== undefined && idsBefore.includes(focusedId) && !cardIds.includes(focusedId);
     if (!hasFocusedCardLeft) return;
-    this.cardKeepingFocusId = undefined;
+    this.cardLastHoldingFocusId = undefined;
     const indexOfLeftCard = idsBefore.indexOf(focusedId);
     afterNextRender(
       () => {
