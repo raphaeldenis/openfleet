@@ -57,7 +57,7 @@ The release flow tags and pushes only once its own checklist is green (`RELEASIN
 
 ### The pre-push hook
 
-`pnpm install` sets up a husky hook (`package.json:23`). `.husky/pre-push` runs `sh scripts/pre-push.sh "$@"`. The script says it "runs the checks CI runs" (`scripts/pre-push.sh:2`). Run it by hand from the repo root with `sh scripts/pre-push.sh`. With no input from git, it treats the current `HEAD` as the push (`pre-push.sh:86-91`).
+`pnpm install` sets up a husky hook (`package.json:23`). `.husky/pre-push` runs `sh scripts/pre-push.sh "$@"`. The script says it "runs the checks CI runs" (`scripts/pre-push.sh:2`). Run it by hand from the repo root with `sh scripts/pre-push.sh`. When its standard input is a terminal (a manual run, no refs piped by git), it treats the current `HEAD` as the push; otherwise it reads the pushed refs from standard input (`pre-push.sh:86-91`).
 
 Steps, in order, stopping at the first failure (`pre-push.sh:102-123`; `run_step` aborts at `pre-push.sh:26`):
 
@@ -66,16 +66,16 @@ Steps, in order, stopping at the first failure (`pre-push.sh:102-123`; `run_step
 3. `pnpm typecheck`
 4. `pnpm --filter @openfleet/desktop build`, only if the push touches `apps/desktop/src`, the files at the root of `apps/desktop`, or `packages/shared` (`pre-push-lib.sh:6`, `pre-push.sh:105-109`)
 5. `pnpm test`
-6. core tests with only `node` and `pnpm` on `PATH`, no `claude`, an empty `HOME` (`pre-push-lib.sh:84-105`); skipped when `claude` is not installed (`pre-push.sh:111-115`)
+6. core tests with a `PATH` of `node` and `pnpm` plus `/usr/bin` and `/bin`, no `claude`, an empty `HOME` (`pre-push-lib.sh:84-105`); skipped without failing when `pnpm --version` cannot run in that environment (`pre-push-lib.sh:93-96`), and skipped when `claude` is not installed (`pre-push.sh:111-115`)
 7. `pnpm --filter @openfleet/desktop test`
 8. `cargo test --lib` (Rust 1.88.0 read from `Cargo.toml`) and Clippy 1.99.0 with `-D warnings`, only if the push touches `apps/desktop/src-tauri` (`pre-push-lib.sh:5`, `pre-push.sh:50-58,118-122`). The hook fails if Cargo or rustup is missing (`pre-push.sh:51-52`).
-9. `pnpm e2e`, only if the push touches `apps/desktop/src`, `packages/core/src/api` or `packages/shared/src` (`pre-push-lib.sh:8`, `pre-push.sh:60-69`)
+9. `pnpm e2e`, when the push touches `apps/desktop/src`, `packages/core/src/api` or `packages/shared/src` (`pre-push-lib.sh:8`), or whenever `OPENFLEET_PREPUSH_E2E=1` forces it, whatever the files; `OPENFLEET_PREPUSH_E2E=0` skips it (`pre-push-lib.sh:137-144`, `pre-push.sh:60-69`)
 
 Switches and guards:
 
 | What | Effect | Source |
 | --- | --- | --- |
-| `OPENFLEET_PREPUSH_DRYRUN=1` | prints the steps, runs nothing | `pre-push.sh:4,20-23` |
+| `OPENFLEET_PREPUSH_DRYRUN=1` | prints each step instead of running it (`run_step`); the Node check, the untracked-file check and the file listing still run, and when the Cargo step is planned its Cargo and rustup checks run too | `pre-push.sh:4,20-23` |
 | `OPENFLEET_PREPUSH_E2E=1` / `=0` | forces / skips the e2e | `pre-push.sh:5`, `pre-push-lib.sh:137-144` |
 | Node other than the version in `scripts/release/node-version.txt` | the hook refuses to run, naming the expected version | `pre-push.sh:83`, `pre-push-lib.sh:107-135` (`assert_pinned_node`) |
 | Untracked, non-ignored files under `packages`, `apps`, `scripts` | the hook fails: CI's clean clone would not have them | `pre-push.sh:38-42,97`, `pre-push-lib.sh:7,59-62` |
@@ -84,7 +84,7 @@ Switches and guards:
 
 A worktree can have no hook: `.husky/_` is generated and untracked, so a worktree without it pushes unchecked. Check with `test -f .husky/_/pre-push`; one `pnpm install` generates it (`README.md:224`).
 
-What the hook does not replay: `pnpm install --frozen-lockfile`, the Playwright browser install, and the macOS CI runner (`README.md:216,218`).
+What the hook does not replay: `pnpm install --frozen-lockfile`, the Playwright browser install, and the CI runners, macOS and Ubuntu (`ci.yml:12,65,81,93,109`; `README.md:216,218`).
 
 `scripts/ci-hook-parity.test.ts` fails when `ci.yml` runs a `pnpm` command that the hook neither runs nor lists as an exception (`README.md:220`; the exceptions are the `EXCEPTIONS` table at `ci-hook-parity.test.ts:16-19`).
 
@@ -98,7 +98,7 @@ What the hook does not replay: `pnpm install --frozen-lockfile`, the Playwright 
 
 The worktree path is the one argument, or the `WORKTREE` variable. Without it the script prints its usage and exits 2 (`verify.sh:4-8`). It also exits 2 when the path is not a git worktree or has no `package.json` (`verify.sh:11-15`, `shim-guards.sh:3-11`).
 
-`verify.sh` is a subset of CI: it does not run `pnpm lint`, the desktop build, the desktop tests, the root `pnpm test`, Cargo, or the e2e (compare `verify.sh:17-19` with `ci.yml:73-78`). A green `verify.sh` does not mean a green CI. `scripts/pre-push.sh` is the closest local replay, but not a full one: it runs the CI commands on your machine, with conditional steps (the desktop build, Cargo and e2e depend on the pushed files; the claude-free core tests need `claude` installed) and with exceptions (`pnpm install --frozen-lockfile` and the Playwright browser install are never run, `scripts/ci-hook-parity.test.ts:16-19`; the macOS runner is not reproduced).
+`verify.sh` is a subset of CI: it does not run `pnpm lint`, the desktop build, the desktop tests, the root `pnpm test`, Cargo, or the e2e (compare `verify.sh:17-19` with `ci.yml:73-78`). A green `verify.sh` does not mean a green CI. `scripts/pre-push.sh` is the closest local replay, but not a full one: it runs the CI commands on your machine, with conditional steps (the desktop build and Cargo depend on the pushed files, the e2e on the pushed files or on `OPENFLEET_PREPUSH_E2E=1`; the claude-free core tests need `claude` installed) and with exceptions (`pnpm install --frozen-lockfile` and the Playwright browser install are never run, `scripts/ci-hook-parity.test.ts:16-19`; the macOS and Ubuntu runners are not reproduced).
 
 ## Read a failure
 
