@@ -339,7 +339,7 @@ describe('claude_free_core_tests', () => {
 
   const installFakePnpm = ({ versionExitCode, suiteExitCode }: { versionExitCode: number; suiteExitCode: number }) => {
     installFakeTool('node', 'exit 0');
-    installFakeTool('pnpm', `[ "$1" = "--version" ] && exit ${versionExitCode}\necho "suite args=$* tmpdir=$TMPDIR corepack=$COREPACK_ENABLE_DOWNLOAD_PROMPT claude=$(command -v claude)"\nexit ${suiteExitCode}`);
+    installFakeTool('pnpm', `[ "$1" = "--version" ] && exit ${versionExitCode}\necho "suite args=$* tmpdir=$TMPDIR corepack=$COREPACK_ENABLE_DOWNLOAD_PROMPT verifydeps=$PNPM_CONFIG_VERIFY_DEPS_BEFORE_RUN claude=$(command -v claude)"\nexit ${suiteExitCode}`);
   };
 
   const runClaudeFreeCoreTests = (prefix = '') => runLibCapturingAll(`${prefix}claude_free_core_tests`, { env: { PATH: `${fakeBin}:/usr/bin:/bin` } });
@@ -361,6 +361,14 @@ describe('claude_free_core_tests', () => {
     expect(stdout).toContain('suite args=--filter @openfleet/core test');
     expect(stdout).toContain('corepack=0');
     expect(stdout).toContain('claude=\n');
+  });
+
+  it('tells pnpm never to install before the suite: the empty HOME points at a store the node_modules were not linked from', () => {
+    installFakePnpm({ versionExitCode: 0, suiteExitCode: 0 });
+
+    const { stdout } = runClaudeFreeCoreTests();
+
+    expect(stdout).toContain('verifydeps=false');
   });
 
   it('fails with a clear message when pnpm is not installed at all', () => {
