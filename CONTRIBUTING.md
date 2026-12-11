@@ -27,7 +27,7 @@ Read [docs/house-rules.md](docs/house-rules.md) first. Build, test and run comma
 
 ## Checks before and after the push
 
-- The `pre-push` hook (`scripts/pre-push.sh`) runs `pnpm arch`, `pnpm typecheck`, `pnpm test`, the desktop tests, plus Cargo and e2e steps when the push touches the matching paths (README:130-140). Node exactly as in `scripts/release/node-version.txt`.
+- The `pre-push` hook (`scripts/pre-push.sh`) runs `pnpm arch`, `pnpm typecheck`, `pnpm test`, the desktop tests, plus Cargo and e2e steps when the push touches the matching paths (README:196-224). Node exactly as in `scripts/release/node-version.txt`.
 - CI runs on `pull_request` and on pushes to `main` (`.github/workflows/ci.yml:3-5`). Five jobs: `rust`, `test`, `e2e`, `test-ubuntu`, `e2e-ubuntu` (`ci.yml:11,64,80,92,108`). A branch pushed without a PR does not run CI (README:156).
 - `scripts/ci-hook-parity.test.ts` keeps hook and CI aligned (`docs/house-rules.md:16`).
 - Which checks are required to merge: UNVERIFIED (branch protection is a GitHub setting).
