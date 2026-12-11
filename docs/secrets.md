@@ -48,7 +48,7 @@ The mechanics the code supports:
 - The daemon masks secrets in error envelopes and structured logs with one shared rule (`packages/core/src/redact.ts:1`). It hides any value under a key matching `token|secret|authorization|password|cookie|ticket|api[_-]?key` unless the value is a finite number (`redact.ts:11`, `redact.ts:14`), and masks as `***` (`redact.ts:15`). The ceilings it leaves readable are at `redact.ts:3-8`.
 - Known secret formats in a session's todo text are masked before the text leaves the daemon (`README.md:39`).
 - The desktop log and the support bundle (Settings → Diagnostics) are rebuilt from an allowlist; free text becomes `[text:<len>:<tag>]` with a bucketed length (`CHANGELOG.md:20-24`).
-- A `redaction-audit` check does not exist in this repository: no script, workflow job or document of this repo carries that name. The rule of `redaction-audit : pass` belongs to the manager of openfleet-kb and is not visible here. UNVERIFIED for this repository; the masking tests run with `pnpm test`, which `ci.yml:75` runs.
+- A `redaction-audit` check does not exist in this repository: no script, workflow job or document of this repo carries that name. The rule of `redaction-audit : pass` belongs to the manager of openfleet-kb and is not visible here. UNVERIFIED for this repository; the masking tests run with `pnpm test`, which `ci.yml:77` runs.
 
 ## Purging the approvals stored before the masking
 
