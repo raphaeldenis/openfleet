@@ -6,8 +6,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { adminHeaders, api, signInAsAdmin } from './support/daemon';
 
+const GIT_TIMEOUT_MS = 10_000;
+
 const uniqueName = (prefix: string) => `${prefix} ${randomUUID().slice(0, 8)}`;
-const git = (cwd: string, ...args: string[]) => execFileSync('git', ['-c', 'user.email=e2e@example.com', '-c', 'user.name=e2e', ...args], { cwd, encoding: 'utf8' });
+const git = (cwd: string, ...args: string[]) => execFileSync('git', ['-c', 'user.email=e2e@example.com', '-c', 'user.name=e2e', ...args], { cwd, encoding: 'utf8', timeout: GIT_TIMEOUT_MS });
 
 interface Fixture {
   projectId: string;
