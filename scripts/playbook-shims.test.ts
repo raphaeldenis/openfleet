@@ -55,6 +55,16 @@ function runShim(input: { name: string; args?: string[]; toolExit?: string; gitE
   return { ...result, calls: readLog(callLog, '\0'), gitCalls: readLog(gitLog, '\n') };
 }
 
+function gitSubcommandOf(gitCall: string): string | undefined {
+  const words = gitCall.split(' ');
+  const wordsAfterWorktreeOption = words[0] === '-C' ? words.slice(2) : words;
+  return wordsAfterWorktreeOption.find((word) => !word.startsWith('-'));
+}
+
+function isPushCall(gitCall: string): boolean {
+  return gitSubcommandOf(gitCall) === 'push';
+}
+
 function openPrArgs(overrides: { head?: string | null; bodyFile: string }): string[] {
   const head = overrides.head === null ? [] : ['--head', overrides.head ?? 'feature-x'];
   return ['--repo', 'owner/project', '--title', 'feat: literal $(touch bad)', '--body-file', overrides.bodyFile, '--base', 'main', ...head];
@@ -146,9 +156,10 @@ describe('open-pr.sh', () => {
   });
 
   it('checks the selected worktree and never pushes', () => {
-    const result = runShim({ name: 'open-pr.sh', args: [...openPrArgs({ bodyFile: writeBodyFile() }), '--worktree', worktree] });
+    const worktreeWhosePathMentionsPush = join(workDir, 'prepush-worktree');
+    const result = runShim({ name: 'open-pr.sh', args: [...openPrArgs({ bodyFile: writeBodyFile() }), '--worktree', worktreeWhosePathMentionsPush] });
     expect(result.status).toBe(0);
-    expect(result.gitCalls).toContain(`-C ${worktree} rev-parse --is-inside-work-tree`);
-    expect(result.gitCalls.filter((call) => call.includes('push'))).toEqual([]);
+    expect(result.gitCalls).toContain(`-C ${worktreeWhosePathMentionsPush} rev-parse --is-inside-work-tree`);
+    expect(result.gitCalls.filter(isPushCall)).toEqual([]);
   });
 });
