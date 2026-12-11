@@ -233,7 +233,9 @@ export class EscalationCardsComponent {
     afterNextRender(
       () => {
         const cardElements = this.host.nativeElement.querySelectorAll<HTMLElement>('[data-escalation-id]');
-        const firstField = cardElements[indexOfLeftCard]?.querySelector<HTMLElement>('textarea');
+        const indexOfLastCard = cardElements.length - 1;
+        const indexOfCardTakingItsPlace = Math.min(indexOfLeftCard, indexOfLastCard);
+        const firstField = cardElements[indexOfCardTakingItsPlace]?.querySelector<HTMLElement>('textarea');
         if (firstField) firstField.focus();
         else this.noCardLeft.emit();
       },

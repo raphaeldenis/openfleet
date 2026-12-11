@@ -249,15 +249,32 @@ describe('EscalationCardsComponent', () => {
   });
 
   describe('focus', () => {
-    it('hands the focus to the answer field of the next card when the answered card leaves', async () => {
-      const second = escalationOf({ id: 'e2', ticket: 'CCM-2', questions: [questionOf('q1', { text: 'Other question?' })] });
-      const { resolveEscalationOnDaemon } = await setup([escalationOf({ questions: [questionOf('q1')] }), second]);
+    const createdMinutesAgo = (minutes: number): string => new Date(Date.now() - minutes * MINUTE_MS).toISOString();
+
+    it('hands the focus to the answer field of the card that takes the place of the answered card', async () => {
+      const second = escalationOf({ id: 'e2', ticket: 'CCM-2', createdAt: createdMinutesAgo(5), questions: [questionOf('q1', { text: 'Other question?' })] });
+      const first = escalationOf({ createdAt: createdMinutesAgo(10), questions: [questionOf('q1')] });
+      const { resolveEscalationOnDaemon } = await setup([first, second]);
       await userEvent.type(answerField('Question q1?'), 'Yes');
       await userEvent.click(screen.getByRole('button', { name: 'Send answers for CCM-1' }));
 
       resolveEscalationOnDaemon(escalationOf({ questions: [questionOf('q1')] }));
 
       await waitFor(() => expect(answerField('Other question?')).toHaveFocus());
+    });
+
+    it('hands the focus to the card above when the answered card was the last one', async () => {
+      const onNoCardLeft = vi.fn();
+      const older = escalationOf({ createdAt: createdMinutesAgo(10), questions: [questionOf('q1', { text: 'Older question?' })] });
+      const newer = escalationOf({ id: 'e2', ticket: 'CCM-2', createdAt: createdMinutesAgo(5), questions: [questionOf('q1')] });
+      const { resolveEscalationOnDaemon } = await setup([older, newer], { onNoCardLeft });
+      await userEvent.type(answerField('Question q1?'), 'Yes');
+      await userEvent.click(screen.getByRole('button', { name: 'Send answers for CCM-2' }));
+
+      resolveEscalationOnDaemon(newer);
+
+      await waitFor(() => expect(answerField('Older question?')).toHaveFocus());
+      expect(onNoCardLeft).not.toHaveBeenCalled();
     });
 
     it('tells its host when no card is left to take the focus', async () => {
