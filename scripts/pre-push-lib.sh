@@ -99,9 +99,9 @@ claude_free_core_tests() {
   return 1
 }
 
-# Runs a command with only node and pnpm on PATH and no network-fetching package manager switch.
+# Runs a command with only node and pnpm on PATH, no network-fetching package manager switch, and no install before the script (the empty HOME names a store the node_modules are not linked from).
 run_without_claude() {
-  env -i PATH="$claude_free_workdir/bin:/usr/bin:/bin" HOME="$claude_free_workdir/home" TMPDIR="$claude_free_tmpdir" COREPACK_ENABLE_DOWNLOAD_PROMPT=0 COREPACK_ENABLE_NETWORK=0 npm_config_manage_package_manager_versions=false "$@"
+  env -i PATH="$claude_free_workdir/bin:/usr/bin:/bin" HOME="$claude_free_workdir/home" TMPDIR="$claude_free_tmpdir" COREPACK_ENABLE_DOWNLOAD_PROMPT=0 COREPACK_ENABLE_NETWORK=0 npm_config_manage_package_manager_versions=false PNPM_CONFIG_VERIFY_DEPS_BEFORE_RUN=false "$@"
 }
 
 # Succeeds when the node on the PATH is exactly the version written in the given file; otherwise names the expected and found versions on stderr and returns 1.
