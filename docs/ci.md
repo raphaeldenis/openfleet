@@ -2,7 +2,7 @@
 
 ## En bref
 
-Every pull request and every push to `main` runs three GitHub Actions jobs: `rust`, `test` and `e2e` (`.github/workflows/ci.yml:2-5,11,64,78`). They run in parallel. If one is red, the change is not safe to merge. The same checks run on your machine before each push through a git hook, so most failures show up before CI starts. Whether GitHub actually blocks a merge on red checks is a repository setting that this repo does not record: see [Branch protection](#branch-protection).
+Every pull request and every push to `main` runs five GitHub Actions jobs: `rust`, `test`, `e2e`, `test-ubuntu` and `e2e-ubuntu` (`.github/workflows/ci.yml:2-5,11,64,80,92,108`). They run in parallel. If one is red, the change is not safe to merge. The same checks run on your machine before each push through a git hook, so most failures show up before CI starts. Whether GitHub actually blocks a merge on red checks is a repository setting that this repo does not record: see [Branch protection](#branch-protection).
 
 ## What CI runs
 
@@ -11,10 +11,12 @@ Workflow `ci` (`.github/workflows/ci.yml`). It triggers on `push` to `main` and 
 | Job | Runner | What it does | Source |
 | --- | --- | --- | --- |
 | `rust` | `macos-latest`, 30 min timeout | `cargo +1.88.0 test --locked --lib` on the Tauri crate, then Clippy 1.99.0 on all targets with `-D warnings` through `scripts/cargo-clippy.sh` | `ci.yml:11-13,39-42` |
-| `test` | `macos-latest` | `pnpm install --frozen-lockfile`, `pnpm arch`, `pnpm typecheck`, desktop production build, `pnpm test`, desktop tests | `ci.yml:64-76` |
-| `e2e` | `macos-latest` | `pnpm install --frozen-lockfile`, installs Chromium for Playwright, `pnpm e2e` | `ci.yml:78-87` |
+| `test` | `macos-latest`, 30 min timeout | `pnpm install --frozen-lockfile`, `pnpm arch`, `pnpm lint`, `pnpm typecheck`, desktop production build, `pnpm test`, desktop tests | `ci.yml:64-78` |
+| `e2e` | `macos-latest`, 30 min timeout | `pnpm install --frozen-lockfile`, installs Chromium for Playwright, `pnpm e2e` | `ci.yml:80-90` |
+| `test-ubuntu` | `ubuntu-latest`, 30 min timeout | The same steps as `test` | `ci.yml:92-106` |
+| `e2e-ubuntu` | `ubuntu-latest`, 30 min timeout | The same steps as `e2e` | `ci.yml:108-118` |
 
-`test` and `e2e` also carry a 30 min timeout. Two more jobs, `test-ubuntu` and `e2e-ubuntu`, run the same steps as `test` and `e2e` on `ubuntu-latest` with a 30 min timeout and `continue-on-error: true`. They are a non-blocking trial against the macOS runner starvation: a red Ubuntu job never blocks a merge, and the macOS jobs keep their names and steps. Tests that need macOS skip themselves on Linux.
+All five jobs are blocking: if `rust`, `test`, `e2e`, `test-ubuntu` or `e2e-ubuntu` is red, the change is not safe to merge. The four `test` and `e2e` jobs carry a 30 min timeout, as does `rust`. The Ubuntu jobs catch failures that only happen on Linux (inode reuse, macOS path assumptions) and give an independent runner pool when the macOS runners are starved. Tests that need macOS skip themselves on Linux.
 
 Details:
 
@@ -30,7 +32,7 @@ A second workflow, `live` (`.github/workflows/live.yml`), never runs on push or 
 
 ## Required checks to merge
 
-What the code defines: three jobs, `rust`, `test` and `e2e`, each report a status on the pull request.
+What the code defines: five jobs, `rust`, `test`, `e2e`, `test-ubuntu` and `e2e-ubuntu`, each report a status on the pull request.
 
 What the code does not define: which of them GitHub treats as required. No file in the repo configures this (searched in `.github/`, `README.md`, `RELEASING.md`, `docs/`).
 

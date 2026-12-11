@@ -28,7 +28,7 @@ Build, test and run commands are in [Dev](#dev). Before contributing, read [docs
 - [CHANGELOG.md](CHANGELOG.md): the changes per version.
 - [RELEASING.md](RELEASING.md): how a local dmg release is prepared, built, checked and rolled back.
 - [docs/house-rules.md](docs/house-rules.md): rules for contributors.
-- [docs/ci.md](docs/ci.md): the three CI jobs (`rust`, `test`, `e2e`) that run on every pull request and push to `main`, and how the pre-push hook mirrors them.
+- [docs/ci.md](docs/ci.md): the five CI jobs (`rust`, `test`, `e2e`, `test-ubuntu`, `e2e-ubuntu`) that run on every pull request and push to `main`, and how the pre-push hook mirrors them.
 - [SECURITY.md](SECURITY.md): the security policy: no private reporting channel is established yet, and what the code does today.
 - [docs/secrets.md](docs/secrets.md): where the repository's secrets live (`CLAUDE_CODE_OAUTH_TOKEN` in the `live` environment, the daemon's `admin.token`), by name and never by value.
 - [docs/health.md](docs/health.md): what the daemon's `/health` answers, proves and does not prove.
