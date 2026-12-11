@@ -16,7 +16,7 @@ Workflow `ci` (`.github/workflows/ci.yml`). It triggers on `push` to `main` and 
 | `test-ubuntu` | `ubuntu-latest`, 30 min timeout | The same steps as `test` | `ci.yml:92-106` |
 | `e2e-ubuntu` | `ubuntu-latest`, 30 min timeout | The same steps as `e2e` | `ci.yml:108-118` |
 
-All five jobs are blocking: if `rust`, `test`, `e2e`, `test-ubuntu` or `e2e-ubuntu` is red, the change is not safe to merge. The four `test` and `e2e` jobs carry a 30 min timeout, as does `rust`. The Ubuntu jobs catch failures that only happen on Linux (inode reuse, macOS path assumptions) and give an independent runner pool when the macOS runners are starved. Tests that need macOS skip themselves on Linux.
+None of the five jobs carries `continue-on-error`: a red `rust`, `test`, `e2e`, `test-ubuntu` or `e2e-ubuntu` fails the workflow and the change is not safe to merge. Whether GitHub refuses the merge on a red job depends on the required checks of `main`, which this repo does not record (see [Branch protection](#branch-protection)); `test-ubuntu` and `e2e-ubuntu` block a merge only if that list names them. The four `test` and `e2e` jobs carry a 30 min timeout, as does `rust`. The Ubuntu jobs catch failures that only happen on Linux (inode reuse, macOS path assumptions) and give an independent runner pool when the macOS runners are starved. Tests that need macOS skip themselves on Linux.
 
 Details:
 
