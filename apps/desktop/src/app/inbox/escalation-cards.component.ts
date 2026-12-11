@@ -126,7 +126,6 @@ export class EscalationCardsComponent {
   private readonly retryingIds = signal<ReadonlySet<string>>(new Set());
   private readonly errorsById = signal<Readonly<Record<string, string>>>({});
   private cardIdsBeforeRender: readonly string[] = [];
-  private cardKeepingFocusId: string | undefined;
 
   constructor() {
     effect(() => {
@@ -192,7 +191,6 @@ export class EscalationCardsComponent {
     if (this.pendingIds().has(escalationId)) return;
     const card = this.cards().find((candidate) => candidate.id === escalationId);
     if (!card?.canSubmit) return;
-    this.cardKeepingFocusId = this.idOfCardHoldingFocus();
     this.setPending(escalationId, true);
     this.errorsById.update((errors) => Object.fromEntries(Object.entries(errors).filter(([id]) => id !== escalationId)));
     try {
@@ -225,10 +223,9 @@ export class EscalationCardsComponent {
   private passFocusOnWhenItsCardLeft(cardIds: readonly string[]): void {
     const idsBefore = this.cardIdsBeforeRender;
     this.cardIdsBeforeRender = cardIds;
-    const focusedId = this.cardKeepingFocusId;
+    const focusedId = this.idOfCardHoldingFocus();
     const hasFocusedCardLeft = focusedId !== undefined && idsBefore.includes(focusedId) && !cardIds.includes(focusedId);
     if (!hasFocusedCardLeft) return;
-    this.cardKeepingFocusId = undefined;
     const indexOfLeftCard = idsBefore.indexOf(focusedId);
     afterNextRender(
       () => {

@@ -277,6 +277,43 @@ describe('EscalationCardsComponent', () => {
       expect(onNoCardLeft).not.toHaveBeenCalled();
     });
 
+    it('hands the focus to the card that takes the place of a card resolved from another client', async () => {
+      const second = escalationOf({ id: 'e2', ticket: 'CCM-2', createdAt: createdMinutesAgo(5), questions: [questionOf('q1', { text: 'Other question?' })] });
+      const first = escalationOf({ createdAt: createdMinutesAgo(10), questions: [questionOf('q1')] });
+      const { resolveEscalationOnDaemon } = await setup([first, second]);
+      await userEvent.type(answerField('Question q1?'), 'Typing');
+
+      resolveEscalationOnDaemon(first);
+
+      await waitFor(() => expect(answerField('Other question?')).toHaveFocus());
+    });
+
+    it('tells its host when the card resolved from another client was the only one', async () => {
+      const onNoCardLeft = vi.fn();
+      const only = escalationOf({ questions: [questionOf('q1')] });
+      const { resolveEscalationOnDaemon } = await setup([only], { onNoCardLeft });
+      await userEvent.type(answerField('Question q1?'), 'Typing');
+
+      resolveEscalationOnDaemon(only);
+
+      await waitFor(() => expect(onNoCardLeft).toHaveBeenCalledTimes(1));
+    });
+
+    it('leaves the focus where it is when a card resolved while the human works in another card', async () => {
+      const sent = escalationOf({ createdAt: createdMinutesAgo(10), questions: [questionOf('q1', { text: 'Sent question?' })] });
+      const worked = escalationOf({ id: 'e2', ticket: 'CCM-2', createdAt: createdMinutesAgo(5), questions: [questionOf('q1', { text: 'Worked first?' }), questionOf('q2', { text: 'Worked second?' })] });
+      const { resolveEscalationOnDaemon, fixture } = await setup([sent, worked]);
+      await userEvent.type(answerField('Sent question?'), 'Yes');
+      await userEvent.click(screen.getByRole('button', { name: 'Send answers for CCM-1' }));
+      await userEvent.click(answerField('Worked second?'));
+
+      resolveEscalationOnDaemon(sent);
+
+      await waitFor(() => expect(screen.queryByRole('textbox', { name: 'Sent question?' })).toBeNull());
+      await fixture.whenStable();
+      expect(answerField('Worked second?')).toHaveFocus();
+    });
+
     it('tells its host when no card is left to take the focus', async () => {
       const onNoCardLeft = vi.fn();
       const { resolveEscalationOnDaemon } = await setup([escalationOf({ questions: [questionOf('q1')] })], { onNoCardLeft });
