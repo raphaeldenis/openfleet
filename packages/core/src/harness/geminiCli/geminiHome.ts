@@ -37,8 +37,12 @@ const DENY_SHELL_POLICY = ['[[rule]]', 'toolName = "run_shell_command"', 'decisi
 
 export interface GeminiHomeInput {
   sessionHome: string;
-  /** Holds the login files the session home links to. */
+  /** Holds the login files the session home links to; a folder of the login root. */
   repositoryHome: string;
+  /** The folder every repository home sits in; never the sessions root, nor inside it, nor around it. */
+  loginRoot: string;
+  /** The folder the boot sweep empties. */
+  sessionsRoot: string;
   /** The home of the user: its `.gemini` folder is never touched. */
   userHome: string;
   repositoryDirectory: string;
@@ -98,15 +102,18 @@ export interface PreparedGeminiHome {
   adminPolicyPath: string;
 }
 
-export function repositoryHomeFor({ sessionsRoot, repositoryName }: { sessionsRoot: string; repositoryName: string }): string {
-  requireAbsolutePath(sessionsRoot, 'sessions root');
+/** The login of a repository lives under the login root, outside the sessions root the daemon sweeps at every boot. */
+export function repositoryHomeFor({ loginRoot, repositoryName }: { loginRoot: string; repositoryName: string }): string {
+  requireAbsolutePath(loginRoot, 'login root');
   requireSingleFolderName(repositoryName, 'repository name');
-  return join(sessionsRoot, 'gemini', repositoryName);
+  return join(loginRoot, repositoryName);
 }
 
 export function sessionHomeFor({ sessionsRoot, repositoryName, sessionId }: { sessionsRoot: string; repositoryName: string; sessionId: string }): string {
+  requireAbsolutePath(sessionsRoot, 'sessions root');
+  requireSingleFolderName(repositoryName, 'repository name');
   requireSingleFolderName(sessionId, 'session id');
-  return join(repositoryHomeFor({ sessionsRoot, repositoryName }), 'sessions', sessionId);
+  return join(sessionsRoot, 'gemini', repositoryName, 'sessions', sessionId);
 }
 
 /** Refuses an unsafe home, then writes the settings, the deny policy and the login links the next Gemini turn reads. */
@@ -117,6 +124,7 @@ export function prepareGeminiHome(input: GeminiHomeInput): PreparedGeminiHome {
 
   const geminiDir = join(input.sessionHome, GEMINI_DIR_NAME);
   refuseSymbolicLinksOnManagedPaths(input.sessionHome);
+  refuseASessionHomeThatLeavesTheSessionsRoot(input);
   assertGeminiDirHoldsOnlyAllowedEntries(geminiDir);
 
   createOwnerOnlyDirectory(input.sessionHome);
@@ -258,9 +266,11 @@ function settingsFor({ mcpUrl, mcpToken }: GeminiHomeInput): Record<string, unkn
   };
 }
 
-function requireAbsolutePaths({ sessionHome, repositoryHome, userHome, repositoryDirectory }: GeminiHomeInput): void {
+function requireAbsolutePaths({ sessionHome, repositoryHome, loginRoot, sessionsRoot, userHome, repositoryDirectory }: GeminiHomeInput): void {
   requireAbsolutePath(sessionHome, 'session home');
   requireAbsolutePath(repositoryHome, 'repository home');
+  requireAbsolutePath(loginRoot, 'login root');
+  requireAbsolutePath(sessionsRoot, 'sessions root');
   requireAbsolutePath(userHome, 'user home');
   requireAbsolutePath(repositoryDirectory, 'repository directory');
 }
@@ -268,6 +278,13 @@ function requireAbsolutePaths({ sessionHome, repositoryHome, userHome, repositor
 function requireAbsolutePath(path: string, label: string): void {
   if (isAbsolute(path)) return;
   throw new Error(`refusing a ${label} that is not an absolute path: "${path}"`);
+}
+
+function refuseASessionHomeThatLeavesTheSessionsRoot({ sessionHome, sessionsRoot }: GeminiHomeInput): void {
+  const realSessionHome = resolveThroughSymlinks(sessionHome);
+  const realSessionsRoot = resolveThroughSymlinks(sessionsRoot);
+  const isStrictlyInsideSessionsRoot = realSessionHome !== realSessionsRoot && isSameOrInside({ path: realSessionHome, folder: realSessionsRoot });
+  if (!isStrictlyInsideSessionsRoot) throw new Error(`refusing a Gemini session home that resolves outside the sessions root: "${sessionHome}"`);
 }
 
 function refuseASessionHomeThatIsUnsafe({ sessionHome, userHome, repositoryDirectory }: GeminiHomeInput): void {
@@ -285,8 +302,22 @@ function refuseASessionHomeThatIsUnsafe({ sessionHome, userHome, repositoryDirec
   if (isInsideRepository) throw new Error(`refusing a Gemini session home inside the repository: "${sessionHome}"`);
 }
 
-function refuseARepositoryHomeThatIsUnsafe({ repositoryHome, userHome, repositoryDirectory }: GeminiHomeInput): void {
+function refuseALoginRootThatTheBootSweepReaches({ loginRoot, sessionsRoot }: GeminiHomeInput): void {
+  const realLoginRoot = resolveThroughSymlinks(loginRoot);
+  const realSessionsRoot = resolveThroughSymlinks(sessionsRoot);
+  const isSweptWithTheSessionsRoot = isSameOrInside({ path: realLoginRoot, folder: realSessionsRoot });
+  const containsTheSessionsRoot = isSameOrInside({ path: realSessionsRoot, folder: realLoginRoot });
+  if (isSweptWithTheSessionsRoot || containsTheSessionsRoot) {
+    throw new Error(`refusing a login root that is, contains or sits inside the sessions root: "${loginRoot}"`);
+  }
+}
+
+function refuseARepositoryHomeThatIsUnsafe(input: GeminiHomeInput): void {
+  refuseALoginRootThatTheBootSweepReaches(input);
+  const { repositoryHome, loginRoot, userHome, repositoryDirectory } = input;
   const realRepositoryHome = resolveThroughSymlinks(repositoryHome);
+  const isInsideLoginRoot = isSameOrInside({ path: realRepositoryHome, folder: resolveThroughSymlinks(loginRoot) });
+  if (!isInsideLoginRoot) throw new Error(`refusing a repository home that resolves outside the login root: "${repositoryHome}"`);
   const realUserGeminiDir = resolveThroughSymlinks(join(userHome, GEMINI_DIR_NAME));
   const realRepositoryDirectory = resolveThroughSymlinks(repositoryDirectory);
 

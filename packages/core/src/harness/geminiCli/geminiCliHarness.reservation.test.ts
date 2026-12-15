@@ -19,7 +19,7 @@ function repositoryWithOrigin({ workspace, origin }: { workspace: TestWorkspace;
 
 function harnessReserving({ workspace, reservedRepositories }: { workspace: TestWorkspace; reservedRepositories: string[] }): GeminiCliHarness {
   const { binaryPath } = createFakeGemini({ root: workspace.root, turns: [] });
-  return new GeminiCliHarness({ binaryPath, sessionsRoot: workspace.sessionsRoot, userHome: workspace.userHome, systemPoliciesDirectory: workspace.absentSystemPoliciesDirectory, reservedRepositories });
+  return new GeminiCliHarness({ binaryPath, sessionsRoot: workspace.sessionsRoot, loginRoot: workspace.loginRoot, userHome: workspace.userHome, systemPoliciesDirectory: workspace.absentSystemPoliciesDirectory, reservedRepositories });
 }
 
 describe('the repository reservation of the Gemini adapter', () => {

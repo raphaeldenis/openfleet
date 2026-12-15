@@ -39,6 +39,7 @@ export interface FakeGemini {
 export interface TestWorkspace {
   root: string;
   sessionsRoot: string;
+  loginRoot: string;
   userHome: string;
   repositoryDirectory: string;
   /** A system policy folder that does not exist: the tests never read the real one. */
@@ -65,7 +66,7 @@ function makeEveryFolderWritable(path: string): void {
 export function createTestWorkspace(): TestWorkspace {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'gemini-l4-')));
   createdRoots.push(root);
-  const workspace = { root, sessionsRoot: join(root, 'sessions'), userHome: join(root, 'user'), repositoryDirectory: join(root, 'repository'), absentSystemPoliciesDirectory: join(root, 'no-system-policies') };
+  const workspace = { root, sessionsRoot: join(root, 'sessions'), loginRoot: join(root, 'gemini-login'), userHome: join(root, 'user'), repositoryDirectory: join(root, 'repository'), absentSystemPoliciesDirectory: join(root, 'no-system-policies') };
   [workspace.sessionsRoot, workspace.userHome, workspace.repositoryDirectory].forEach((directory) => mkdirSync(directory, { recursive: true }));
   return workspace;
 }

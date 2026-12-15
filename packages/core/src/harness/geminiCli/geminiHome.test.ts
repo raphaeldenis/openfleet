@@ -1,6 +1,6 @@
-import { chmodSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { buildGeminiEnvironment } from './geminiEnvironment.js';
 import { buildGeminiLaunchConfig } from './geminiLaunchConfig.js';
@@ -23,13 +23,16 @@ let sandbox: string;
 let userHome: string;
 let repositoryDirectory: string;
 let sessionsRoot: string;
+let loginRoot: string;
 
 const permissionBitsOf = (path: string) => statSync(path).mode & 0o777;
 
 function inputFor(overrides: Partial<GeminiHomeInput> = {}): GeminiHomeInput {
   return {
     sessionHome: sessionHomeFor({ sessionsRoot, repositoryName: REPOSITORY_NAME, sessionId: SESSION_ID }),
-    repositoryHome: repositoryHomeFor({ sessionsRoot, repositoryName: REPOSITORY_NAME }),
+    repositoryHome: repositoryHomeFor({ loginRoot, repositoryName: REPOSITORY_NAME }),
+    sessionsRoot,
+    loginRoot,
     userHome,
     repositoryDirectory,
     mcpUrl: MCP_URL,
@@ -43,6 +46,7 @@ beforeEach(() => {
   userHome = join(sandbox, 'user-home');
   repositoryDirectory = join(sandbox, 'repo');
   sessionsRoot = join(userHome, '.openfleet', 'sessions');
+  loginRoot = join(userHome, '.openfleet', 'gemini-login');
   mkdirSync(join(userHome, '.gemini'), { recursive: true });
   mkdirSync(repositoryDirectory, { recursive: true });
 });
@@ -56,12 +60,12 @@ describe('sessionHomeFor and repositoryHomeFor', () => {
     expect(sessionHomeFor({ sessionsRoot, repositoryName: REPOSITORY_NAME, sessionId: SESSION_ID })).toBe(join(sessionsRoot, 'gemini', REPOSITORY_NAME, 'sessions', SESSION_ID));
   });
 
-  it('puts the repository home next to its sessions', () => {
-    expect(repositoryHomeFor({ sessionsRoot, repositoryName: REPOSITORY_NAME })).toBe(join(sessionsRoot, 'gemini', REPOSITORY_NAME));
+  it('puts the repository home under the login root, outside the sessions root', () => {
+    expect(repositoryHomeFor({ loginRoot, repositoryName: REPOSITORY_NAME })).toBe(join(loginRoot, REPOSITORY_NAME));
   });
 
   it.each(['../escape', 'a/b', '..', '.', '', 'x\u0000y'])('refuses the repository name %j, which is not a single folder name', (repositoryName) => {
-    expect(() => repositoryHomeFor({ sessionsRoot, repositoryName })).toThrow(/repository name/);
+    expect(() => repositoryHomeFor({ loginRoot, repositoryName })).toThrow(/repository name/);
   });
 
   it.each(['../escape', 'a/b', '..', ''])('refuses the session id %j, which is not a single folder name', (sessionId) => {
@@ -225,7 +229,7 @@ describe('prepareGeminiHome — the token never leaves the settings file', () =>
 
 describe('prepareGeminiHome — login files', () => {
   const writeLoginFilesInRepositoryHome = (names: string[]) => {
-    const repositoryGeminiDir = join(repositoryHomeFor({ sessionsRoot, repositoryName: REPOSITORY_NAME }), '.gemini');
+    const repositoryGeminiDir = join(repositoryHomeFor({ loginRoot, repositoryName: REPOSITORY_NAME }), '.gemini');
     mkdirSync(repositoryGeminiDir, { recursive: true });
     names.forEach((name) => writeFileSync(join(repositoryGeminiDir, name), `content of ${name}`));
     return repositoryGeminiDir;
@@ -381,15 +385,15 @@ describe('prepareGeminiHome — no symbolic link on the managed paths', () => {
 });
 
 describe('absolute paths are required everywhere', () => {
-  it('refuses a relative sessions root when it builds the repository home', () => {
-    expect(() => repositoryHomeFor({ sessionsRoot: 'relative/sessions', repositoryName: REPOSITORY_NAME })).toThrow(/absolute/);
+  it('refuses a relative login root when it builds the repository home', () => {
+    expect(() => repositoryHomeFor({ loginRoot: 'relative/login', repositoryName: REPOSITORY_NAME })).toThrow(/absolute/);
   });
 
   it('refuses a relative sessions root when it builds the session home', () => {
     expect(() => sessionHomeFor({ sessionsRoot: 'relative/sessions', repositoryName: REPOSITORY_NAME, sessionId: SESSION_ID })).toThrow(/absolute/);
   });
 
-  it.each(['repositoryHome', 'userHome', 'repositoryDirectory'] as const)('refuses a relative %s and writes nothing', (field) => {
+  it.each(['repositoryHome', 'loginRoot', 'sessionsRoot', 'userHome', 'repositoryDirectory'] as const)('refuses a relative %s and writes nothing', (field) => {
     expect(() => prepareGeminiHome(inputFor({ [field]: 'relative/path' }))).toThrow(/absolute/);
     expect(entryExists(inputFor().sessionHome)).toBe(false);
   });
@@ -426,7 +430,7 @@ describe('prepareGeminiHome — the repository home', () => {
   });
 
   it('refuses a repository home whose .gemini is a link', () => {
-    const repositoryHome = repositoryHomeFor({ sessionsRoot, repositoryName: REPOSITORY_NAME });
+    const repositoryHome = repositoryHomeFor({ loginRoot, repositoryName: REPOSITORY_NAME });
     mkdirSync(repositoryHome, { recursive: true });
     symlinkSync(join(userHome, '.gemini'), join(repositoryHome, '.gemini'));
 
@@ -434,8 +438,96 @@ describe('prepareGeminiHome — the repository home', () => {
   });
 });
 
+describe('prepareGeminiHome — the homes reached through links', () => {
+  const settingsFilesUnder = (folder: string) => readdirSync(folder, { recursive: true, encoding: 'utf8' }).filter((path) => basename(path) === 'settings.json');
+
+  it('refuses a session home that a link in its parents moves under the login root, and writes no settings file anywhere', () => {
+    mkdirSync(sessionsRoot, { recursive: true });
+    mkdirSync(loginRoot, { recursive: true });
+    symlinkSync(loginRoot, join(sessionsRoot, 'gemini'));
+
+    expect(() => prepareGeminiHome(inputFor())).toThrow(/session home.*sessions root/);
+
+    expect(settingsFilesUnder(sandbox)).toEqual([]);
+    expect(entryExists(join(loginRoot, REPOSITORY_NAME))).toBe(false);
+  });
+
+  it('refuses a repository home that is a link to a folder under the sessions root', () => {
+    const legacyFolder = join(sessionsRoot, 'legacy');
+    mkdirSync(legacyFolder, { recursive: true });
+    mkdirSync(loginRoot, { recursive: true });
+    symlinkSync(legacyFolder, repositoryHomeFor({ loginRoot, repositoryName: REPOSITORY_NAME }));
+
+    expect(() => prepareGeminiHome(inputFor())).toThrow(/repository home.*login root/);
+
+    expect(entryExists(inputFor().sessionHome)).toBe(false);
+  });
+});
+
+describe('prepareGeminiHome — the login root', () => {
+  const refusedWithNothingWritten = (overrides: Partial<GeminiHomeInput>) => {
+    const loginRootOfTheCase = overrides.loginRoot ?? loginRoot;
+    const repositoryHome = repositoryHomeFor({ loginRoot: loginRootOfTheCase, repositoryName: REPOSITORY_NAME });
+    expect(() => prepareGeminiHome(inputFor({ repositoryHome, ...overrides }))).toThrow(/login root/);
+    expect(entryExists(inputFor().sessionHome)).toBe(false);
+  };
+
+  it('refuses the sessions root, which the boot sweep empties', () => {
+    refusedWithNothingWritten({ loginRoot: sessionsRoot });
+  });
+
+  it('refuses a folder inside the sessions root', () => {
+    refusedWithNothingWritten({ loginRoot: join(sessionsRoot, 'gemini-login') });
+  });
+
+  it('refuses a folder that contains the sessions root', () => {
+    refusedWithNothingWritten({ loginRoot: dirname(sessionsRoot) });
+  });
+
+  it('refuses an alias of the sessions root', () => {
+    const aliasOfSessionsRoot = join(sandbox, 'alias-of-sessions-root');
+    mkdirSync(sessionsRoot, { recursive: true });
+    symlinkSync(sessionsRoot, aliasOfSessionsRoot);
+
+    refusedWithNothingWritten({ loginRoot: aliasOfSessionsRoot });
+  });
+
+  it('accepts a folder next to the sessions root', () => {
+    const loginRootNextToSessionsRoot = join(sandbox, 'elsewhere');
+    const repositoryHome = repositoryHomeFor({ loginRoot: loginRootNextToSessionsRoot, repositoryName: REPOSITORY_NAME });
+
+    expect(() => prepareGeminiHome(inputFor({ loginRoot: loginRootNextToSessionsRoot, repositoryHome }))).not.toThrow();
+  });
+});
+
+describe('prepareGeminiHome — a login file with another name or a folder is never linked', () => {
+  const linkOfSession = (name: string) => join(inputFor().sessionHome, '.gemini', name);
+  const loginFolder = () => join(repositoryHomeFor({ loginRoot, repositoryName: REPOSITORY_NAME }), '.gemini');
+
+  beforeEach(() => {
+    mkdirSync(loginFolder(), { recursive: true });
+  });
+
+  it.each(LOGIN_FILES)('does not link %s when it has two hard links', (name) => {
+    writeFileSync(join(loginFolder(), name), 'creds');
+    linkSync(join(loginFolder(), name), join(sandbox, `second-name-of-${name}`));
+
+    prepareGeminiHome(inputFor());
+
+    expect(entryExists(linkOfSession(name))).toBe(false);
+  });
+
+  it.each(LOGIN_FILES)('does not link %s when it is a folder', (name) => {
+    mkdirSync(join(loginFolder(), name));
+
+    prepareGeminiHome(inputFor());
+
+    expect(entryExists(linkOfSession(name))).toBe(false);
+  });
+});
+
 describe('prepareGeminiHome — only a regular login file inside the repository home is linked', () => {
-  const repositoryGeminiDir = () => join(repositoryHomeFor({ sessionsRoot, repositoryName: REPOSITORY_NAME }), '.gemini');
+  const repositoryGeminiDir = () => join(repositoryHomeFor({ loginRoot, repositoryName: REPOSITORY_NAME }), '.gemini');
   const linkOfSession = () => join(inputFor().sessionHome, '.gemini', 'oauth_creds.json');
 
   beforeEach(() => {

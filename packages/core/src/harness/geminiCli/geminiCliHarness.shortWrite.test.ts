@@ -42,7 +42,7 @@ describe('GeminiCliHarness when the settings file is partly written after the to
     workspace = createTestWorkspace();
     hookServer = await startHookServer();
     fakeGemini = createFakeGemini({ root: workspace.root, turns: [{ mode: 'success', response: 'back' }] });
-    const harness = new GeminiCliHarness({ binaryPath: fakeGemini.binaryPath, sessionsRoot: workspace.sessionsRoot, userHome: workspace.userHome, systemPoliciesDirectory: workspace.absentSystemPoliciesDirectory });
+    const harness = new GeminiCliHarness({ binaryPath: fakeGemini.binaryPath, sessionsRoot: workspace.sessionsRoot, loginRoot: workspace.loginRoot, userHome: workspace.userHome, systemPoliciesDirectory: workspace.absentSystemPoliciesDirectory });
     handle = harness.start(launchFor({ workspace, hookUrl: hookServer.url }));
   });
 

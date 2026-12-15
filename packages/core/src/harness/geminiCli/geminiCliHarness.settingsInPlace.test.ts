@@ -27,7 +27,7 @@ describe('GeminiCliHarness launch check of the settings file', () => {
       return prepared;
     };
     const fakeGemini = createFakeGemini({ root: workspace.root, turns: [{ mode: 'success', response: 'an answer' }] });
-    const harness = new GeminiCliHarness({ binaryPath: fakeGemini.binaryPath, sessionsRoot: workspace.sessionsRoot, userHome: workspace.userHome, systemPoliciesDirectory: workspace.absentSystemPoliciesDirectory, prepareHome });
+    const harness = new GeminiCliHarness({ binaryPath: fakeGemini.binaryPath, sessionsRoot: workspace.sessionsRoot, loginRoot: workspace.loginRoot, userHome: workspace.userHome, systemPoliciesDirectory: workspace.absentSystemPoliciesDirectory, prepareHome });
     handle = harness.start(launchFor({ workspace, hookUrl: hookServer.url }));
     handle.typeMessage('hello');
     handle.write('\r');

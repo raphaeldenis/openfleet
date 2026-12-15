@@ -26,7 +26,7 @@ describe('GeminiCliHarness refuses a launch folder it does not fully control, be
 
   async function runOneTurn() {
     const fakeGemini = createFakeGemini({ root: workspace.root, turns: [{ mode: 'success' }] });
-    const harness = new GeminiCliHarness({ binaryPath: fakeGemini.binaryPath, sessionsRoot: workspace.sessionsRoot, userHome: workspace.userHome, systemPoliciesDirectory: workspace.absentSystemPoliciesDirectory });
+    const harness = new GeminiCliHarness({ binaryPath: fakeGemini.binaryPath, sessionsRoot: workspace.sessionsRoot, loginRoot: workspace.loginRoot, userHome: workspace.userHome, systemPoliciesDirectory: workspace.absentSystemPoliciesDirectory });
     const handle = harness.start(launchFor({ workspace, hookUrl: hookServer.url }));
     handles.push(handle);
     handle.typeMessage('hello');

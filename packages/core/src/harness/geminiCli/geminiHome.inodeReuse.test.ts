@@ -35,11 +35,14 @@ const REPOSITORY_NAME = 'some-repository';
 
 let sandbox: string;
 let sessionsRoot: string;
+let loginRoot: string;
 
 function inputFor(overrides: Partial<GeminiHomeInput> = {}): GeminiHomeInput {
   return {
     sessionHome: sessionHomeFor({ sessionsRoot, repositoryName: REPOSITORY_NAME, sessionId: SESSION_ID }),
-    repositoryHome: repositoryHomeFor({ sessionsRoot, repositoryName: REPOSITORY_NAME }),
+    repositoryHome: repositoryHomeFor({ loginRoot, repositoryName: REPOSITORY_NAME }),
+    sessionsRoot,
+    loginRoot,
     userHome: join(sandbox, 'user-home'),
     repositoryDirectory: join(sandbox, 'repository'),
     mcpUrl: 'http://127.0.0.1:7331/mcp',
@@ -51,6 +54,7 @@ function inputFor(overrides: Partial<GeminiHomeInput> = {}): GeminiHomeInput {
 beforeEach(() => {
   sandbox = mkdtempSync(join(tmpdir(), 'gemini-inode-reuse-'));
   sessionsRoot = join(sandbox, 'sessions');
+  loginRoot = join(sandbox, 'gemini-login');
   mkdirSync(join(sandbox, 'repository'), { recursive: true });
   mkdirSync(join(sandbox, 'user-home'), { recursive: true });
 });

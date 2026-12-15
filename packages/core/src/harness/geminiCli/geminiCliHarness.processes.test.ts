@@ -32,7 +32,7 @@ describe('GeminiCliHarness leaves no process behind, grandchildren of the binary
   async function startATurnWithAGrandchild(harnessOverrides: Partial<GeminiCliHarnessOptions> = {}) {
     const fakeGemini = createFakeGemini({ root: workspace.root, turns: [{ mode: 'child' }] });
     fakeGeminis.push(fakeGemini);
-    const harness = new GeminiCliHarness({ binaryPath: fakeGemini.binaryPath, sessionsRoot: workspace.sessionsRoot, userHome: workspace.userHome, systemPoliciesDirectory: workspace.absentSystemPoliciesDirectory, ...harnessOverrides });
+    const harness = new GeminiCliHarness({ binaryPath: fakeGemini.binaryPath, sessionsRoot: workspace.sessionsRoot, loginRoot: workspace.loginRoot, userHome: workspace.userHome, systemPoliciesDirectory: workspace.absentSystemPoliciesDirectory, ...harnessOverrides });
     const handle = harness.start(launchFor({ workspace, hookUrl: hookServer.url }));
     handles.push(handle);
     const exits: number[] = [];
@@ -66,7 +66,7 @@ describe('GeminiCliHarness leaves no process behind, grandchildren of the binary
   it('honors kill({ force: true }) requested after a soft kill() on a binary that ignores SIGINT and SIGTERM', async () => {
     const fakeGemini = createFakeGemini({ root: workspace.root, turns: [{ mode: 'hang-ignoring-signals' }] });
     fakeGeminis.push(fakeGemini);
-    const harness = new GeminiCliHarness({ binaryPath: fakeGemini.binaryPath, sessionsRoot: workspace.sessionsRoot, userHome: workspace.userHome, systemPoliciesDirectory: workspace.absentSystemPoliciesDirectory });
+    const harness = new GeminiCliHarness({ binaryPath: fakeGemini.binaryPath, sessionsRoot: workspace.sessionsRoot, loginRoot: workspace.loginRoot, userHome: workspace.userHome, systemPoliciesDirectory: workspace.absentSystemPoliciesDirectory });
     const handle = harness.start(launchFor({ workspace, hookUrl: hookServer.url }));
     handles.push(handle);
     const exits: number[] = [];

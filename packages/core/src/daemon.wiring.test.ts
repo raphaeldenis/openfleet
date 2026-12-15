@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
 import { Server } from 'node:http';
 import { join } from 'node:path';
 import { E2E_FLAG_ENV, E2E_FLAG_ON } from '@openfleet/shared';
@@ -12,6 +12,8 @@ import { defaultCommandPolicySettings } from './policy/commandPolicySettings.js'
 import { openDatabase } from './db/database.js';
 import { ArbiterRunner } from './escalation/arbiterRunner.js';
 import { makeRepo } from './git/testRepo.js';
+import { createFakeGemini, SESSION_ID as GEMINI_SESSION_ID, startHookServer, waitFor } from './harness/geminiCli/geminiCli.testkit.js';
+import { sessionHomeFor } from './harness/geminiCli/geminiHome.js';
 import { ManagerRepository } from './managers/managerRepository.js';
 import { PulseScheduler } from './managers/pulseScheduler.js';
 import { SessionRepository } from './sessions/sessionRepository.js';
@@ -454,6 +456,69 @@ describe('daemon boots over what the previous run left behind', () => {
 
     expect(settingsFileWhenResumeStarts.existed).toBe(false);
     expect(existsSync(leftSettingsFile.path)).toBe(false);
+  });
+
+  describe('the Gemini login of a repository', () => {
+    const FAKE_SETTINGS_TOKEN = 'fake-token-left-by-the-previous-daemon';
+    const LOGIN_FILES_WITH_CONTENT = { 'oauth_creds.json': '{"fake":"oauth credentials"}', installation_id: 'fake-installation-id' };
+    const REPOSITORY_NAME = 'some-repository';
+
+    const filesUnder = (folder: string): string[] => readdirSync(folder, { withFileTypes: true }).flatMap((entry) => {
+      const path = join(folder, entry.name);
+      return entry.isDirectory() ? filesUnder(path) : [path];
+    });
+
+    async function bootOverALoginAndLeftSettings() {
+      const fakeGemini = createFakeGemini({ root: tempDirs.make('of-fake-gemini-'), turns: [{ mode: 'success' }] });
+      const repositoryDirectory = join(tempDirs.make('of-gemini-repository-'), REPOSITORY_NAME);
+      mkdirSync(repositoryDirectory);
+      const sessionsRootWhenResumeStarts: { entries?: string[] } = {};
+      let loginFolder = '';
+      vi.spyOn(SessionService.prototype, 'resumeAll').mockImplementation(async () => { sessionsRootWhenResumeStarts.entries = readdirSync(bootedConfig.sessionsRoot); });
+
+      await bootDaemon({ geminiCli: { reservedRepositories: ['acme/some-repository.git'], binaryPath: fakeGemini.binaryPath } }, { seedPreviousRun: (config) => {
+        loginFolder = join(config.home, 'gemini-login', REPOSITORY_NAME, '.gemini');
+        mkdirSync(loginFolder, { recursive: true });
+        Object.entries(LOGIN_FILES_WITH_CONTENT).forEach(([name, content]) => writeFileSync(join(loginFolder, name), content));
+        const leftSettings = `{"mcpServers":{"openfleet":{"headers":{"Authorization":"Bearer ${FAKE_SETTINGS_TOKEN}"}}}}`;
+        const plantedSettingsFile = join(config.sessionsRoot, 'settings.json');
+        const goneSessionGeminiDirectory = join(config.sessionsRoot, 'gemini', REPOSITORY_NAME, 'sessions', 'gone-session', '.gemini');
+        mkdirSync(goneSessionGeminiDirectory, { recursive: true });
+        writeFileSync(plantedSettingsFile, leftSettings);
+        writeFileSync(join(goneSessionGeminiDirectory, 'settings.json'), leftSettings);
+        symlinkSync(join(loginFolder, 'oauth_creds.json'), join(goneSessionGeminiDirectory, 'oauth_creds.json'));
+      } });
+      return { loginFolder, repositoryDirectory, sessionsRootWhenResumeStarts };
+    }
+
+    it('survives the boot sweep byte for byte while every token the previous daemon left is gone', async () => {
+      const { loginFolder, sessionsRootWhenResumeStarts } = await bootOverALoginAndLeftSettings();
+
+      expect(sessionsRootWhenResumeStarts.entries).toEqual([]);
+      expect(readdirSync(bootedConfig.sessionsRoot)).toEqual([]);
+      const filesHoldingTheToken = filesUnder(bootedConfig.home).filter((file) => !lstatSync(file).isSymbolicLink() && readFileSync(file).includes(FAKE_SETTINGS_TOKEN));
+      expect(filesHoldingTheToken).toEqual([]);
+      Object.entries(LOGIN_FILES_WITH_CONTENT).forEach(([name, content]) => expect(readFileSync(join(loginFolder, name), 'utf8')).toBe(content));
+    });
+
+    it('is the login a session prepared after the boot links to', async () => {
+      const { loginFolder, repositoryDirectory } = await bootOverALoginAndLeftSettings();
+      const geminiHarness = daemon!.harnesses.find((harness) => harness.id === 'gemini-cli')!;
+      const hookServer = await startHookServer();
+      const handle = geminiHarness.start({ sessionId: GEMINI_SESSION_ID, directory: repositoryDirectory, hookUrl: hookServer.url, mcpUrl: 'http://127.0.0.1:9/mcp', mcpToken: 'fake-mcp-token', displayName: 'gemini wiring' });
+
+      handle.typeMessage('hello');
+      handle.write('\r');
+      await waitFor(() => hookServer.eventNames().includes('Stop'), 'the Stop hook');
+      handle.kill({ force: true });
+      await hookServer.close();
+
+      const geminiDirectory = join(sessionHomeFor({ sessionsRoot: bootedConfig.sessionsRoot, repositoryName: REPOSITORY_NAME, sessionId: GEMINI_SESSION_ID }), '.gemini');
+      Object.entries(LOGIN_FILES_WITH_CONTENT).forEach(([name, content]) => {
+        expect(readlinkSync(join(geminiDirectory, name))).toBe(join(loginFolder, name));
+        expect(readFileSync(join(geminiDirectory, name), 'utf8')).toBe(content);
+      });
+    });
   });
 
   it('resumes a session that was generating when the previous daemon stopped', async () => {
