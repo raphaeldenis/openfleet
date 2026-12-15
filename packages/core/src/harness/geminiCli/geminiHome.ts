@@ -124,6 +124,7 @@ export function prepareGeminiHome(input: GeminiHomeInput): PreparedGeminiHome {
 
   const geminiDir = join(input.sessionHome, GEMINI_DIR_NAME);
   refuseSymbolicLinksOnManagedPaths(input.sessionHome);
+  refuseASessionHomeThatLeavesTheSessionsRoot(input);
   assertGeminiDirHoldsOnlyAllowedEntries(geminiDir);
 
   createOwnerOnlyDirectory(input.sessionHome);
@@ -279,6 +280,13 @@ function requireAbsolutePath(path: string, label: string): void {
   throw new Error(`refusing a ${label} that is not an absolute path: "${path}"`);
 }
 
+function refuseASessionHomeThatLeavesTheSessionsRoot({ sessionHome, sessionsRoot }: GeminiHomeInput): void {
+  const realSessionHome = resolveThroughSymlinks(sessionHome);
+  const realSessionsRoot = resolveThroughSymlinks(sessionsRoot);
+  const isStrictlyInsideSessionsRoot = realSessionHome !== realSessionsRoot && isSameOrInside({ path: realSessionHome, folder: realSessionsRoot });
+  if (!isStrictlyInsideSessionsRoot) throw new Error(`refusing a Gemini session home that resolves outside the sessions root: "${sessionHome}"`);
+}
+
 function refuseASessionHomeThatIsUnsafe({ sessionHome, userHome, repositoryDirectory }: GeminiHomeInput): void {
   const realSessionHome = resolveThroughSymlinks(sessionHome);
   const realUserGeminiDir = resolveThroughSymlinks(join(userHome, GEMINI_DIR_NAME));
@@ -306,8 +314,10 @@ function refuseALoginRootThatTheBootSweepReaches({ loginRoot, sessionsRoot }: Ge
 
 function refuseARepositoryHomeThatIsUnsafe(input: GeminiHomeInput): void {
   refuseALoginRootThatTheBootSweepReaches(input);
-  const { repositoryHome, userHome, repositoryDirectory } = input;
+  const { repositoryHome, loginRoot, userHome, repositoryDirectory } = input;
   const realRepositoryHome = resolveThroughSymlinks(repositoryHome);
+  const isInsideLoginRoot = isSameOrInside({ path: realRepositoryHome, folder: resolveThroughSymlinks(loginRoot) });
+  if (!isInsideLoginRoot) throw new Error(`refusing a repository home that resolves outside the login root: "${repositoryHome}"`);
   const realUserGeminiDir = resolveThroughSymlinks(join(userHome, GEMINI_DIR_NAME));
   const realRepositoryDirectory = resolveThroughSymlinks(repositoryDirectory);
 

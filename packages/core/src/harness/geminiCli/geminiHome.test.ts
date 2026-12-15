@@ -1,6 +1,6 @@
-import { chmodSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { buildGeminiEnvironment } from './geminiEnvironment.js';
 import { buildGeminiLaunchConfig } from './geminiLaunchConfig.js';
@@ -438,9 +438,37 @@ describe('prepareGeminiHome — the repository home', () => {
   });
 });
 
+describe('prepareGeminiHome — the homes reached through links', () => {
+  const settingsFilesUnder = (folder: string) => readdirSync(folder, { recursive: true, encoding: 'utf8' }).filter((path) => basename(path) === 'settings.json');
+
+  it('refuses a session home that a link in its parents moves under the login root, and writes no settings file anywhere', () => {
+    mkdirSync(sessionsRoot, { recursive: true });
+    mkdirSync(loginRoot, { recursive: true });
+    symlinkSync(loginRoot, join(sessionsRoot, 'gemini'));
+
+    expect(() => prepareGeminiHome(inputFor())).toThrow(/session home.*sessions root/);
+
+    expect(settingsFilesUnder(sandbox)).toEqual([]);
+    expect(entryExists(join(loginRoot, REPOSITORY_NAME))).toBe(false);
+  });
+
+  it('refuses a repository home that is a link to a folder under the sessions root', () => {
+    const legacyFolder = join(sessionsRoot, 'legacy');
+    mkdirSync(legacyFolder, { recursive: true });
+    mkdirSync(loginRoot, { recursive: true });
+    symlinkSync(legacyFolder, repositoryHomeFor({ loginRoot, repositoryName: REPOSITORY_NAME }));
+
+    expect(() => prepareGeminiHome(inputFor())).toThrow(/repository home.*login root/);
+
+    expect(entryExists(inputFor().sessionHome)).toBe(false);
+  });
+});
+
 describe('prepareGeminiHome — the login root', () => {
   const refusedWithNothingWritten = (overrides: Partial<GeminiHomeInput>) => {
-    expect(() => prepareGeminiHome(inputFor(overrides))).toThrow(/login root/);
+    const loginRootOfTheCase = overrides.loginRoot ?? loginRoot;
+    const repositoryHome = repositoryHomeFor({ loginRoot: loginRootOfTheCase, repositoryName: REPOSITORY_NAME });
+    expect(() => prepareGeminiHome(inputFor({ repositoryHome, ...overrides }))).toThrow(/login root/);
     expect(entryExists(inputFor().sessionHome)).toBe(false);
   };
 
@@ -465,7 +493,10 @@ describe('prepareGeminiHome — the login root', () => {
   });
 
   it('accepts a folder next to the sessions root', () => {
-    expect(() => prepareGeminiHome(inputFor({ loginRoot: join(sandbox, 'elsewhere') }))).not.toThrow();
+    const loginRootNextToSessionsRoot = join(sandbox, 'elsewhere');
+    const repositoryHome = repositoryHomeFor({ loginRoot: loginRootNextToSessionsRoot, repositoryName: REPOSITORY_NAME });
+
+    expect(() => prepareGeminiHome(inputFor({ loginRoot: loginRootNextToSessionsRoot, repositoryHome }))).not.toThrow();
   });
 });
 

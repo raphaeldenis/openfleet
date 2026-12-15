@@ -514,7 +514,10 @@ describe('daemon boots over what the previous run left behind', () => {
       await hookServer.close();
 
       const geminiDirectory = join(sessionHomeFor({ sessionsRoot: bootedConfig.sessionsRoot, repositoryName: REPOSITORY_NAME, sessionId: GEMINI_SESSION_ID }), '.gemini');
-      Object.keys(LOGIN_FILES_WITH_CONTENT).forEach((name) => expect(readlinkSync(join(geminiDirectory, name))).toBe(join(loginFolder, name)));
+      Object.entries(LOGIN_FILES_WITH_CONTENT).forEach(([name, content]) => {
+        expect(readlinkSync(join(geminiDirectory, name))).toBe(join(loginFolder, name));
+        expect(readFileSync(join(geminiDirectory, name), 'utf8')).toBe(content);
+      });
     });
   });
 
