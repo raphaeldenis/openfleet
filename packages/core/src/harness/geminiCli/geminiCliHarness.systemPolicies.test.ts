@@ -28,7 +28,7 @@ describe('GeminiCliHarness and the system policy folder of the CLI', () => {
 
   async function runOneTurn() {
     const fakeGemini = createFakeGemini({ root: workspace.root, turns: [{ mode: 'success' }] });
-    const harness = new GeminiCliHarness({ binaryPath: fakeGemini.binaryPath, sessionsRoot: workspace.sessionsRoot, userHome: workspace.userHome, systemPoliciesDirectory });
+    const harness = new GeminiCliHarness({ binaryPath: fakeGemini.binaryPath, sessionsRoot: workspace.sessionsRoot, loginRoot: workspace.loginRoot, userHome: workspace.userHome, systemPoliciesDirectory });
     const handle = harness.start(launchFor({ workspace, hookUrl: hookServer.url }));
     handles.push(handle);
     handle.typeMessage('hello');

@@ -23,7 +23,7 @@ describe('GeminiCliHarness state kept between turns and cleanup failures', () =>
 
   function startHarness({ turns, harnessOverrides }: { turns: FakeGeminiTurn[]; harnessOverrides: Partial<GeminiCliHarnessOptions> }) {
     const fakeGemini = createFakeGemini({ root: workspace.root, turns });
-    const harness = new GeminiCliHarness({ binaryPath: fakeGemini.binaryPath, sessionsRoot: workspace.sessionsRoot, userHome: workspace.userHome, systemPoliciesDirectory: workspace.absentSystemPoliciesDirectory, ...harnessOverrides });
+    const harness = new GeminiCliHarness({ binaryPath: fakeGemini.binaryPath, sessionsRoot: workspace.sessionsRoot, loginRoot: workspace.loginRoot, userHome: workspace.userHome, systemPoliciesDirectory: workspace.absentSystemPoliciesDirectory, ...harnessOverrides });
     const handle = harness.start(launchFor({ workspace, hookUrl: hookServer.url }));
     handles.push(handle);
     return { handle, fakeGemini };

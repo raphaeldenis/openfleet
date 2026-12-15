@@ -23,6 +23,8 @@ export interface GeminiCliHarnessOptions {
   /** The pinned Gemini executable: never the `gemini` of the PATH of the user. */
   binaryPath: string;
   sessionsRoot: string;
+  /** Holds the login of each repository; no default, and never inside the sessions root the daemon sweeps at boot. */
+  loginRoot: string;
   userHome: string;
   /** The folder the CLI reads system policies from; `defaultSystemPoliciesDirectory()` in production, a folder of its own in a test. */
   systemPoliciesDirectory: string;
@@ -186,9 +188,9 @@ class GeminiCliHandle implements HarnessHandle {
     try {
       const repositoryName = sanitizedFolderName(basename(launch.directory));
       const sessionHome = sessionHomeFor({ sessionsRoot: options.sessionsRoot, repositoryName, sessionId: launch.sessionId });
-      const repositoryHome = repositoryHomeFor({ sessionsRoot: options.sessionsRoot, repositoryName });
+      const repositoryHome = repositoryHomeFor({ loginRoot: options.loginRoot, repositoryName });
       const prepareHome = options.prepareHome ?? prepareGeminiHome;
-      prepared = prepareHome({ sessionHome, repositoryHome, userHome: options.userHome, repositoryDirectory: launch.directory, mcpUrl: launch.mcpUrl, mcpToken: launch.mcpToken });
+      prepared = prepareHome({ sessionHome, repositoryHome, loginRoot: options.loginRoot, sessionsRoot: options.sessionsRoot, userHome: options.userHome, repositoryDirectory: launch.directory, mcpUrl: launch.mcpUrl, mcpToken: launch.mcpToken });
       settingsToRemove = prepared;
       const launchDirectory = prepareLaunchDirectory({ sessionHome, repositoryDirectory: launch.directory });
       refuseAnAdminPolicyThatDoesNotDenyShell(prepared.adminPolicyPath);

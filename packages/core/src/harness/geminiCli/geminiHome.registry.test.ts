@@ -25,9 +25,12 @@ let sandbox: string;
 
 function inputForSession(sessionId: string) {
   const sessionsRoot = join(sandbox, 'sessions');
+  const loginRoot = join(sandbox, 'gemini-login');
   return {
     sessionHome: sessionHomeFor({ sessionsRoot, repositoryName: REPOSITORY_NAME, sessionId }),
-    repositoryHome: repositoryHomeFor({ sessionsRoot, repositoryName: REPOSITORY_NAME }),
+    repositoryHome: repositoryHomeFor({ loginRoot, repositoryName: REPOSITORY_NAME }),
+    sessionsRoot,
+    loginRoot,
     userHome: join(sandbox, 'user-home'),
     repositoryDirectory: join(sandbox, 'repository'),
     mcpUrl: 'http://127.0.0.1:7331/mcp',

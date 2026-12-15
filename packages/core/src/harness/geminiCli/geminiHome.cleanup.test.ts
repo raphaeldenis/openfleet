@@ -34,11 +34,14 @@ let sandbox: string;
 
 const prepareInSandbox = () => {
   const sessionsRoot = join(sandbox, 'user-home', '.openfleet', 'sessions');
+  const loginRoot = join(sandbox, 'user-home', '.openfleet', 'gemini-login');
   const sessionHome = sessionHomeFor({ sessionsRoot, repositoryName: 'repo', sessionId: 's1' });
   const prepare = () =>
     prepareGeminiHome({
       sessionHome,
-      repositoryHome: repositoryHomeFor({ sessionsRoot, repositoryName: 'repo' }),
+      repositoryHome: repositoryHomeFor({ loginRoot, repositoryName: 'repo' }),
+    sessionsRoot,
+    loginRoot,
       userHome: join(sandbox, 'user-home'),
       repositoryDirectory: join(sandbox, 'repo'),
       mcpUrl: 'http://127.0.0.1:7331/mcp',
