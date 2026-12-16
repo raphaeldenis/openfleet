@@ -83,6 +83,9 @@ describe('linearGrowthProblems', () => {
   });
 });
 
+/** The assertions bound CPU time; the wall-clock of a test stretches with the machine load, so only a hang reaches this ceiling. */
+const CPU_MEASUREMENT_TEST_TIMEOUT_MS = 120_000;
+
 describe('cpuMillisecondsToRun', () => {
   const budgetOfRealWork = { smallSize: 4_000, largeSize: 16_000 };
   const burn = (iterations: number) => {
@@ -96,13 +99,13 @@ describe('cpuMillisecondsToRun', () => {
     const measure = cpuMillisecondsToRun(textOfSize, (text) => burn(text.length * 2_000));
 
     expect(linearGrowthProblems(measure, budgetOfRealWork)).toEqual([]);
-  }, 30_000);
+  }, CPU_MEASUREMENT_TEST_TIMEOUT_MS);
 
   it('rejects a function whose real work grows quadratically', () => {
     const measure = cpuMillisecondsToRun(textOfSize, (text) => burn((text.length * text.length) / 4));
 
     expect(linearGrowthProblems(measure, budgetOfRealWork)).not.toEqual([]);
-  }, 30_000);
+  }, CPU_MEASUREMENT_TEST_TIMEOUT_MS);
 });
 
 describe('the shape of a list-of-short-strings test, as in describeError', () => {
