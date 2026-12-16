@@ -1,5 +1,5 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { createFakeGemini, createTestWorkspace, SESSION_ID } from './geminiCli.testkit.js';
 import { GeminiCliHarness } from './geminiCliHarness.js';
@@ -46,5 +46,13 @@ describe('whether a Gemini conversation exists for a session', () => {
 
     expect(presenceOf(SESSION_ID)).toBe('missing');
     expect(presenceOf(OTHER_SESSION_ID)).toBe('present');
+  });
+
+  it('cannot tell when the conversations folder is not a folder', () => {
+    const { conversationsFolderOf, presenceOf } = harnessOverAWorkspace();
+    mkdirSync(dirname(conversationsFolderOf(SESSION_ID)), { recursive: true });
+    writeFileSync(conversationsFolderOf(SESSION_ID), '');
+
+    expect(presenceOf(SESSION_ID)).toBe('unknown');
   });
 });

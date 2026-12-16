@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { createServer } from 'node:net';
-import { mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { E2E_FLAG_ENV, E2E_FLAG_ON } from '@openfleet/shared';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -14,6 +14,7 @@ import { NEW_CONVERSATION_NOTICE, SessionService } from './sessions/sessionServi
 import { createTempDirTracker } from './tempDirTracker.js';
 
 const GIT_TIMEOUT_MS = 10_000;
+const MAXIMUM_BOOT_ATTEMPTS = 3;
 const ANSWER_TIMEOUT_MS = 20_000;
 const OLD_TIMESTAMP = '2026-01-01T00:00:00.000Z';
 const STORED_CONVERSATION_ID = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
@@ -24,6 +25,20 @@ let daemon: Daemon | undefined;
 afterEach(async () => { vi.restoreAllMocks(); await daemon?.close(); daemon = undefined; tempDirs.removeAll(); });
 
 // The hook URL of a launch is built from the configured port, so the daemon needs a real one, not 0.
+// A port released before the daemon binds it can be taken meanwhile: the boot is retried on another one.
+async function startDaemonOnAFreePort(home: string): Promise<Config> {
+  for (let attempt = 1; ; attempt += 1) {
+    const config = loadConfig({ OPENFLEET_HOME: home, OPENFLEET_PORT: String(await aFreePort()), [E2E_FLAG_ENV]: E2E_FLAG_ON });
+    try {
+      daemon = await startDaemon(config);
+      return config;
+    } catch (error) {
+      const isPortTaken = String(error).includes('EADDRINUSE');
+      if (!isPortTaken || attempt === MAXIMUM_BOOT_ATTEMPTS) throw error;
+    }
+  }
+}
+
 async function aFreePort(): Promise<number> {
   const server = createServer();
   await new Promise<void>((resolveListening) => server.listen(0, '127.0.0.1', resolveListening));
@@ -32,10 +47,10 @@ async function aFreePort(): Promise<number> {
   return port;
 }
 
-type PreviousRun = { isConversationSolicited: boolean; conversationSurvivesTheSweep?: boolean };
+type PreviousRun = { isConversationSolicited: boolean; conversationSurvivesTheSweep?: boolean; isDirectoryALinkToTheRepository?: boolean };
 
 /** Boots a daemon over a Gemini session the previous run left, wired to a fake `gemini` that records its arguments. */
-async function bootOverAGeminiSessionLeftByThePreviousRun({ isConversationSolicited, conversationSurvivesTheSweep = false }: PreviousRun) {
+async function bootOverAGeminiSessionLeftByThePreviousRun({ isConversationSolicited, conversationSurvivesTheSweep = false, isDirectoryALinkToTheRepository = false }: PreviousRun) {
   const fakeGemini = createFakeGemini({ root: tempDirs.make('of-fake-gemini-'), turns: [{ mode: 'success', response: 'fake answer' }] });
   const repositoryDirectory = realpathSync(tempDirs.make('of-gemini-repository-'));
   const git = (...args: string[]) => execFileSync('git', args, { cwd: repositoryDirectory, timeout: GIT_TIMEOUT_MS, stdio: 'ignore' });
@@ -43,12 +58,14 @@ async function bootOverAGeminiSessionLeftByThePreviousRun({ isConversationSolici
   git('remote', 'add', 'origin', 'git@example.test:acme/some-repository.git');
   const home = tempDirs.make('of-daemon-gemini-resume-');
   writeFileSync(join(home, 'config.json'), JSON.stringify({ geminiCli: { reservedRepositories: ['acme/some-repository.git'], binaryPath: fakeGemini.binaryPath } }));
-  const config = loadConfig({ OPENFLEET_HOME: home, OPENFLEET_PORT: String(await aFreePort()), [E2E_FLAG_ENV]: E2E_FLAG_ON });
+  const config = loadConfig({ OPENFLEET_HOME: home, OPENFLEET_PORT: '0', [E2E_FLAG_ENV]: E2E_FLAG_ON });
+  const sessionDirectory = isDirectoryALinkToTheRepository ? join(tempDirs.make('of-gemini-link-'), 'a-link-named-otherwise') : repositoryDirectory;
+  if (isDirectoryALinkToTheRepository) symlinkSync(repositoryDirectory, sessionDirectory);
   const conversationsFolder = join(sessionHomeFor({ sessionsRoot: config.sessionsRoot, repositoryName: basename(repositoryDirectory), sessionId: SESSION_ID }), '.gemini', 'tmp');
 
   const db = openDatabase(config.dbPath);
   const sessionRepository = new SessionRepository(db);
-  sessionRepository.insert({ id: SESSION_ID, name: 'gemini', emoji: '🤖', directory: repositoryDirectory, worktree: null, model: null, parent_id: null, role: null, harness: 'gemini-cli',
+  sessionRepository.insert({ id: SESSION_ID, name: 'gemini', emoji: '🤖', directory: sessionDirectory, worktree: null, model: null, parent_id: null, role: null, harness: 'gemini-cli',
     state: 'idle' as never, state_since: OLD_TIMESTAMP, hook_token: 'hook-token', mcp_token: 'mcp-token', permission_mode: null, branch: null, created_at: OLD_TIMESTAMP });
   sessionRepository.setDirectoryRealpath(SESSION_ID, repositoryDirectory);
   sessionRepository.setCliSessionId(SESSION_ID, STORED_CONVERSATION_ID);
@@ -64,8 +81,8 @@ async function bootOverAGeminiSessionLeftByThePreviousRun({ isConversationSolici
     const resumeAll = SessionService.prototype.resumeAll;
     vi.spyOn(SessionService.prototype, 'resumeAll').mockImplementation(function (this: SessionService, ...args) { writeTheConversation(); return resumeAll.apply(this, args); });
   }
-  daemon = await startDaemon(config);
-  return { config, fakeGemini };
+  const bootedConfig = await startDaemonOnAFreePort(home);
+  return { config: bootedConfig, fakeGemini };
 }
 
 async function sendAMessageToTheSession({ adminToken }: Config): Promise<void> {
@@ -124,7 +141,15 @@ describe('a Gemini session resumed by a daemon that restarted', () => {
     expect(await outputOfTheSession(config)).not.toContain(NEW_CONVERSATION_NOTICE);
   });
 
-  it('leaves no file holding the MCP token outside the sessions root, the database aside', async () => {
+  it('resumes the latest conversation when the session directory is a link to the repository under another name', async () => {
+    const { args } = await firstTurnArguments({ isConversationSolicited: true, conversationSurvivesTheSweep: true, isDirectoryALinkToTheRepository: true });
+
+    expect(valueAfter(args, '--resume')).toBe('latest');
+    expect(args).not.toContain('--session-id');
+  });
+
+  // Scope: the files under the daemon home (database aside) once the first turn has answered; the fake binary's own call records are elsewhere.
+  it('leaves no file under the daemon home, the database aside, that holds the MCP token of the resumed session', async () => {
     const { config } = await firstTurnArguments({ isConversationSolicited: true });
     const mcpToken = (() => { const db = openDatabase(config.dbPath); try { return (db.prepare('SELECT mcp_token FROM sessions WHERE id = ?').get(SESSION_ID) as { mcp_token: string }).mcp_token; } finally { db.close(); } })();
 

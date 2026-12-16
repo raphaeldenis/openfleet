@@ -2318,7 +2318,7 @@ export class SessionService {
     let freshStartNotice: string | undefined;
     const readDirectoriesToResume = this.readDirectoriesToResumeOf(session.id);
     try {
-      const conversation = isConversationFresh ? { cliSessionId: newId(), isResumed: false, isNewConversationAnnounced: false } : this.conversationToLaunch(session, harness);
+      const conversation = isConversationFresh ? { cliSessionId: newId(), isResumed: false, isNewConversationAnnounced: false } : this.conversationToLaunch({ session, harness, launchDirectory });
       const freshStart = isConversationFresh ? this.freshStartSeedOf(session) : undefined;
       const seededPrompt = freshStart ? freshStart.seededPrompt : this.plainLaunchPromptOf(session, conversation);
       handle = harness.start({
@@ -2414,9 +2414,9 @@ export class SessionService {
   // resumes it; the launch id is never the fallback (it would silently undo a /clear). A conversation that never
   // got a prompt has no file either, and nothing was lost: it is launched again under its own id, without notice.
   // A conversation the harness cannot inspect is resumed as stored: only a file that is not there proves it gone.
-  private conversationToLaunch(session: Session, harness: Harness): { cliSessionId: string; isResumed: boolean; isNewConversationAnnounced: boolean } {
+  private conversationToLaunch({ session, harness, launchDirectory }: { session: Session; harness: Harness; launchDirectory: string }): { cliSessionId: string; isResumed: boolean; isNewConversationAnnounced: boolean } {
     const currentCliSessionId = this.currentCliSessionIdOf(session.id);
-    const presence = harness.conversationExists?.({ sessionId: session.id, cliSessionId: currentCliSessionId, directory: session.directory, configDir: this.repo.configDirOf(session.id) }) ?? 'present';
+    const presence = harness.conversationExists?.({ sessionId: session.id, cliSessionId: currentCliSessionId, directory: launchDirectory, configDir: this.repo.configDirOf(session.id) }) ?? 'present';
     if (presence === 'present') return { cliSessionId: currentCliSessionId, isResumed: true, isNewConversationAnnounced: false };
     if (presence === 'unknown') {
       log('warn', `resume: conversation state unknown, resuming the stored one: session ${session.id}, conversation ${currentCliSessionId}`);
