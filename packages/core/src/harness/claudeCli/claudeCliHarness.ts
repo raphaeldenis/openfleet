@@ -6,6 +6,8 @@ import { findExecutable, pathDirectoriesOf } from '../../process/executableOnPat
 import type { ConversationPresence, Harness, HarnessHandle, HarnessLaunch } from '../harness.js';
 import { childEnvironmentForClaudeCli } from '../../process/childEnvironment.js';
 import { sharedCargoTargetFor } from '../../process/sharedCargoTarget.js';
+import { probePtyUsage as probeSystemPtyUsage, type PtyUsageProbe } from '../../process/ptyUsage.js';
+import { classifyPtySpawnFailure } from '../ptySpawnFailure.js';
 import { log } from '../../logger.js';
 import { frameForPaste } from './bracketedPaste.js';
 import { probeProcess } from './probeProcess.js';
@@ -25,6 +27,7 @@ export class ClaudeCliHarness implements Harness {
     private readonly claudeConfigPath: string = join(homedir(), '.claude.json'),
     /** The root of the shared Cargo target directories; absent leaves the child's Cargo target alone. */
     private readonly cargoTargetRoot?: string,
+    private readonly probePtyUsage: PtyUsageProbe = probeSystemPtyUsage,
   ) {}
 
   conversationExists(conversation: { cliSessionId: string; directory: string; configDir?: string }): ConversationPresence {
@@ -65,7 +68,7 @@ export class ClaudeCliHarness implements Harness {
       });
     } catch (err) {
       deleteTokenFiles(tokenFilesDir);
-      throw err;
+      throw classifyPtySpawnFailure(err, this.probePtyUsage);
     }
     let cleanedUp = false;
     process.onExit(() => {
