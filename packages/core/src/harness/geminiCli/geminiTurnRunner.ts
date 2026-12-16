@@ -6,8 +6,8 @@ const MAX_CAPTURED_CHARS = 8 * 1024 * 1024;
 const MAX_ERROR_MESSAGE_CHARS = 300;
 const MAX_SCANNED_STREAM_CHARS = 200_000;
 const MAX_PARSED_OBJECTS_PER_STREAM = 100;
-const GRACE_BEFORE_SIGKILL_MS = 3000;
-const CLOSE_WAIT_AFTER_LEADER_EXIT_MS = 5000;
+export const GRACE_BEFORE_SIGKILL_MS = 3000;
+export const CLOSE_WAIT_AFTER_LEADER_EXIT_MS = 5000;
 
 export type GeminiTurnOutcome =
   | { kind: 'answered'; response: string }
