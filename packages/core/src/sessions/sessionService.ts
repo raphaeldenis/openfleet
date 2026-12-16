@@ -2416,7 +2416,7 @@ export class SessionService {
   // A conversation the harness cannot inspect is resumed as stored: only a file that is not there proves it gone.
   private conversationToLaunch(session: Session, harness: Harness): { cliSessionId: string; isResumed: boolean; isNewConversationAnnounced: boolean } {
     const currentCliSessionId = this.currentCliSessionIdOf(session.id);
-    const presence = harness.conversationExists?.({ cliSessionId: currentCliSessionId, directory: session.directory, configDir: this.repo.configDirOf(session.id) }) ?? 'present';
+    const presence = harness.conversationExists?.({ sessionId: session.id, cliSessionId: currentCliSessionId, directory: session.directory, configDir: this.repo.configDirOf(session.id) }) ?? 'present';
     if (presence === 'present') return { cliSessionId: currentCliSessionId, isResumed: true, isNewConversationAnnounced: false };
     if (presence === 'unknown') {
       log('warn', `resume: conversation state unknown, resuming the stored one: session ${session.id}, conversation ${currentCliSessionId}`);

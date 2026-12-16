@@ -1,6 +1,7 @@
-import { basename } from 'node:path';
+import { readdirSync } from 'node:fs';
+import { basename, join } from 'node:path';
 import { OpenFleetError } from '@openfleet/shared';
-import type { Harness, HarnessHandle, HarnessLaunch, HarnessRefusalRequest } from '../harness.js';
+import type { ConversationPresence, Harness, HarnessHandle, HarnessLaunch, HarnessRefusalRequest } from '../harness.js';
 import { log } from '../../logger.js';
 import { buildGeminiEnvironment } from './geminiEnvironment.js';
 import { assertSettingsFileIsInPlace, prepareGeminiHome, removeSettingsAfterTurn, repositoryHomeFor, SettingsFileNotRemovedError, sessionHomeFor, type PreparedGeminiHome, type SettingsFileToRemove } from './geminiHome.js';
@@ -18,6 +19,7 @@ const EXIT_CODE_AFTER_SIGTERM = 143;
 const EXIT_CODE_AFTER_SIGKILL = 137;
 const DEFAULT_TURN_TIMEOUT_MS = 10 * 60 * 1000;
 const OPENFLEET_NOTICE_PREFIX = '[openfleet]';
+const CONVERSATIONS_FOLDER_PARTS = ['.gemini', 'tmp'];
 
 export interface GeminiCliHarnessOptions {
   /** The pinned Gemini executable: never the `gemini` of the PATH of the user. */
@@ -76,6 +78,19 @@ export class GeminiCliHarness implements Harness {
     const isReserved = originUrl !== undefined && isReservedOrigin({ originUrl, reservedRepositories });
     if (isReserved) return undefined;
     return new OpenFleetError('gemini_repo_not_reserved', 'this repository is not reserved for Gemini CLI.', { hint: 'Add the organisation/name.git of the repository to geminiCli.reservedRepositories in config.json.' });
+  }
+
+  // Only a conversations folder that is gone or empty proves the conversation lost (the boot sweep removes the whole session home); its content is never read.
+  conversationExists({ sessionId, directory }: { sessionId: string; directory: string }): ConversationPresence {
+    const repositoryName = sanitizedFolderName(basename(directory));
+    const sessionHome = sessionHomeFor({ sessionsRoot: this.options.sessionsRoot, repositoryName, sessionId });
+    try {
+      const hasConversations = readdirSync(join(sessionHome, ...CONVERSATIONS_FOLDER_PARTS)).length > 0;
+      return hasConversations ? 'present' : 'missing';
+    } catch (error) {
+      const isFolderGone = (error as NodeJS.ErrnoException).code === 'ENOENT';
+      return isFolderGone ? 'missing' : 'unknown';
+    }
   }
 
   start(launch: HarnessLaunch): HarnessHandle {
