@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { loadConfig, type Config } from './config.js';
 import { startDaemon, type Daemon } from './daemon.js';
 import { openDatabase } from './db/database.js';
+import { PortInUseError } from './errors/portInUseError.js';
 import { createFakeGemini, SESSION_ID, waitFor } from './harness/geminiCli/geminiCli.testkit.js';
 import { sessionHomeFor } from './harness/geminiCli/geminiHome.js';
 import { SessionRepository } from './sessions/sessionRepository.js';
@@ -33,7 +34,7 @@ async function startDaemonOnAFreePort(home: string): Promise<Config> {
       daemon = await startDaemon(config);
       return config;
     } catch (error) {
-      const isPortTaken = String(error).includes('EADDRINUSE');
+      const isPortTaken = error instanceof PortInUseError;
       if (!isPortTaken || attempt === MAXIMUM_BOOT_ATTEMPTS) throw error;
     }
   }
