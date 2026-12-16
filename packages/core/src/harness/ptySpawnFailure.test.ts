@@ -60,6 +60,28 @@ describe('classifyPtySpawnFailure', () => {
     expect(classifyPtySpawnFailure(original, unknownUsage)).toBe(original);
   });
 
+  it('keeps ENOENT as the original error even when every pty is in use', () => {
+    const original = failureWithErrno('ENOENT');
+
+    expect(classifyPtySpawnFailure(original, everyPtyInUse)).toBe(original);
+  });
+
+  it('keeps a non-Error value as is even when every pty is in use', () => {
+    expect(classifyPtySpawnFailure('boom', everyPtyInUse)).toBe('boom');
+  });
+
+  it('keeps a failure that is not the ambiguous node-pty spawn message as the original error when every pty is in use', () => {
+    const original = new Error('Could not set master fd to nonblocking.');
+
+    expect(classifyPtySpawnFailure(original, everyPtyInUse)).toBe(original);
+  });
+
+  it('names the forkpty(3) failure without errno pty_exhausted when every pty is in use', () => {
+    const classified = classifyPtySpawnFailure(new Error('forkpty(3) failed.'), everyPtyInUse) as OpenFleetError;
+
+    expect(classified.code).toBe('pty_exhausted');
+  });
+
   it('keeps a thrown non-error value as is', () => {
     expect(classifyPtySpawnFailure('boom', fewPtysInUse)).toBe('boom');
   });

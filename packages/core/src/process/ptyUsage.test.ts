@@ -1,5 +1,9 @@
-import { describe, expect, it } from 'vitest';
-import { probePtyUsage } from './ptyUsage.js';
+import { describe, expect, it, vi } from 'vitest';
+
+const execFileSync = vi.fn(() => '511\n');
+vi.mock('node:child_process', () => ({ execFileSync }));
+
+const { probePtyUsage, readPtyLimit } = await import('./ptyUsage.js');
 
 const onMac = (overrides: Partial<Parameters<typeof probePtyUsage>[0]> = {}) => ({
   platform: 'darwin' as NodeJS.Platform,
@@ -25,7 +29,17 @@ describe('probePtyUsage', () => {
     expect(probePtyUsage(onMac({ readLimit: () => 'garbage' }))).toBeUndefined();
   });
 
+  it('is unknown when the limit has anything after its digits', () => {
+    expect(probePtyUsage(onMac({ readLimit: () => '1x' }))).toBeUndefined();
+  });
+
   it('is unknown when the device listing throws', () => {
     expect(probePtyUsage(onMac({ listDevices: () => { throw new Error('EACCES'); } }))).toBeUndefined();
+  });
+
+  it('reads the limit with the absolute sysctl path, a timeout and a SIGKILL on timeout', () => {
+    readPtyLimit();
+
+    expect(execFileSync).toHaveBeenCalledWith('/usr/sbin/sysctl', ['-n', 'kern.tty.ptmx_max'], expect.objectContaining({ timeout: 1000, killSignal: 'SIGKILL' }));
   });
 });

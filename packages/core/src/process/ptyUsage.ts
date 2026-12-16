@@ -19,9 +19,16 @@ export interface PtyUsageReads {
 
 const SLAVE_DEVICE_NAME = /^ttys\d+$/;
 
+const SYSCTL_TIMEOUT_MS = 1000;
+const DECIMAL_INTEGER = /^\d+$/;
+
+/** The text of `sysctl -n kern.tty.ptmx_max`; the absolute path is used because the daemon PATH may lack /usr/sbin. */
+export const readPtyLimit = (): string =>
+  execFileSync('/usr/sbin/sysctl', ['-n', 'kern.tty.ptmx_max'], { encoding: 'utf8', timeout: SYSCTL_TIMEOUT_MS, killSignal: 'SIGKILL' });
+
 const systemReads: PtyUsageReads = {
   platform: process.platform,
-  readLimit: () => execFileSync('sysctl', ['-n', 'kern.tty.ptmx_max'], { encoding: 'utf8', timeout: 1000 }),
+  readLimit: readPtyLimit,
   listDevices: () => readdirSync('/dev'),
 };
 
@@ -29,9 +36,10 @@ const systemReads: PtyUsageReads = {
 export function probePtyUsage(reads: PtyUsageReads = systemReads): PtyUsage | undefined {
   if (reads.platform !== 'darwin') return undefined;
   try {
-    const limit = Number.parseInt(reads.readLimit(), 10);
-    const isLimitUsable = Number.isInteger(limit) && limit > 0;
-    if (!isLimitUsable) return undefined;
+    const limitText = reads.readLimit().trim();
+    if (!DECIMAL_INTEGER.test(limitText)) return undefined;
+    const limit = Number(limitText);
+    if (limit === 0) return undefined;
     const inUse = reads.listDevices().filter((name) => SLAVE_DEVICE_NAME.test(name)).length;
     return { inUse, limit };
   } catch {

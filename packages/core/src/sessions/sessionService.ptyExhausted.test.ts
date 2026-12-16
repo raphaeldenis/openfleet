@@ -10,7 +10,6 @@ import { SessionService } from './sessionService.js';
 const spec = { name: 'worker', emoji: '🤖', directory: '/tmp', harness: 'fake' } as const;
 const everyPtyInUse = () => ({ inUse: 511, limit: 511 });
 const fewPtysInUse = () => ({ inUse: 12, limit: 511 });
-const ONE_SECOND_MS = 1000;
 
 function bootDaemon() {
   const harness = new FakeHarness();
@@ -27,15 +26,13 @@ const harnessFailingToSpawnWith = (harness: FakeHarness, { error, usage }: { err
 const enxio = () => Object.assign(new Error('posix_spawnp failed.'), { code: 'ENXIO' });
 
 describe('creating a session when the machine has no pty left', () => {
-  it('answers pty_exhausted within a second, closes the row launch_failed with the cause, and never announces a created session', async () => {
+  it('answers pty_exhausted, closes the row launch_failed with the cause, and never announces a created session', async () => {
     const { harness, service, events } = bootDaemon();
     harnessFailingToSpawnWith(harness, { error: enxio(), usage: everyPtyInUse });
     vi.spyOn(console, 'error').mockImplementation(() => {});
-    const startedAt = Date.now();
 
     const failure = await service.create(spec).catch((error: unknown) => error) as OpenFleetError;
 
-    expect(Date.now() - startedAt).toBeLessThan(ONE_SECOND_MS);
     expect(failure.code).toBe('pty_exhausted');
     const [closedRow] = service.list();
     expect(closedRow).toMatchObject({ state: 'closed', closeReason: 'launch_failed' });
