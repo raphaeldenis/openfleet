@@ -65,6 +65,7 @@ import { loadManagerBase, managerBaseView, type ManagerBase } from './managers/m
 import { sweepStaleSessions } from './harness/claudeCli/tokenFiles.js';
 import { FakeHarness, postSessionStartHook } from './harness/fakeHarness.js';
 import { geminiHarnessesFromConfig } from './harness/geminiCli/geminiCliRegistration.js';
+import { refuseASessionsRootThatOverlapsTheLoginRoot } from './harness/geminiCli/geminiHome.js';
 import { DiskGuard } from './diskGuard/diskGuard.js';
 import { loadDiskGuardSettings } from './diskGuard/diskGuardSettings.js';
 import { announceDiskLow } from './diskGuard/diskLowAnnouncer.js';
@@ -315,7 +316,8 @@ export async function startDaemon(config: Config, options: DaemonOptions = {}): 
   const { shared: isCargoTargetShared } = loadCargoTargetSettings(join(config.home, 'config.json'));
   const cargoTargetRoot = isCargoTargetShared ? join(config.home, 'cargo-target') : undefined;
   const claudeCliHarness = new ClaudeCliHarness(config.sessionsRoot, process.env, options.claudeConfigPath, cargoTargetRoot);
-  const geminiHarnesses = geminiHarnessesFromConfig({ configPath: join(config.home, 'config.json'), sessionsRoot: config.sessionsRoot, loginRoot: join(config.home, 'gemini-login') });
+  const geminiLoginRoot = join(config.home, 'gemini-login');
+  const geminiHarnesses = geminiHarnessesFromConfig({ configPath: join(config.home, 'config.json'), sessionsRoot: config.sessionsRoot, loginRoot: geminiLoginRoot });
   const productionHarnesses = [claudeCliHarness, ...geminiHarnesses];
   const harnesses = config.e2eEnabled ? [...productionHarnesses, new FakeHarness({ reportSessionStart: postSessionStartHook })] : productionHarnesses;
   if (config.e2eEnabled) log('warn', 'e2e test surface enabled (OPENFLEET_E2E=1): fake harness, fake-output route and fake-propose-law route are registered');
@@ -664,6 +666,7 @@ export async function startDaemon(config: Config, options: DaemonOptions = {}): 
     // A launch dir a crashed or killed daemon never cleaned up would otherwise sit on disk carrying a live
     // token indefinitely; every resume below rewrites its own launch dir from scratch with rotated tokens
     // anyway, so nothing here is worth preserving across a restart (AUD-11).
+    refuseASessionsRootThatOverlapsTheLoginRoot({ sessionsRoot: config.sessionsRoot, loginRoot: geminiLoginRoot });
     sweepStaleSessions(config.sessionsRoot);
     docsFolders.start();
     sleepGuard.start();

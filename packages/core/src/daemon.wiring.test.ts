@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
 import { Server } from 'node:http';
 import { join } from 'node:path';
 import { E2E_FLAG_ENV, E2E_FLAG_ON } from '@openfleet/shared';
@@ -460,7 +460,8 @@ describe('daemon boots over what the previous run left behind', () => {
 
   describe('the Gemini login of a repository', () => {
     const FAKE_SETTINGS_TOKEN = 'fake-token-left-by-the-previous-daemon';
-    const LOGIN_FILES_WITH_CONTENT = { 'oauth_creds.json': '{"fake":"oauth credentials"}', installation_id: 'fake-installation-id' };
+    const LOGIN_FILE_NAMES = ['oauth_creds.json', 'google_accounts.json', 'installation_id', 'projects.json', 'state.json', 'trustedFolders.json'];
+    const LOGIN_FILES_WITH_CONTENT = Object.fromEntries(LOGIN_FILE_NAMES.map((name) => [name, `fake content of ${name}`]));
     const REPOSITORY_NAME = 'some-repository';
 
     const filesUnder = (folder: string): string[] => readdirSync(folder, { withFileTypes: true }).flatMap((entry) => {
@@ -501,7 +502,7 @@ describe('daemon boots over what the previous run left behind', () => {
       Object.entries(LOGIN_FILES_WITH_CONTENT).forEach(([name, content]) => expect(readFileSync(join(loginFolder, name), 'utf8')).toBe(content));
     });
 
-    it('is the login a session prepared after the boot links to', async () => {
+    async function prepareASessionAfterTheBoot() {
       const { loginFolder, repositoryDirectory } = await bootOverALoginAndLeftSettings();
       const geminiHarness = daemon!.harnesses.find((harness) => harness.id === 'gemini-cli')!;
       const hookServer = await startHookServer();
@@ -514,10 +515,81 @@ describe('daemon boots over what the previous run left behind', () => {
       await hookServer.close();
 
       const geminiDirectory = join(sessionHomeFor({ sessionsRoot: bootedConfig.sessionsRoot, repositoryName: REPOSITORY_NAME, sessionId: GEMINI_SESSION_ID }), '.gemini');
-      Object.entries(LOGIN_FILES_WITH_CONTENT).forEach(([name, content]) => {
-        expect(readlinkSync(join(geminiDirectory, name))).toBe(join(loginFolder, name));
-        expect(readFileSync(join(geminiDirectory, name), 'utf8')).toBe(content);
-      });
+      return { loginFolder, geminiDirectory };
+    }
+
+    it('is the login a session prepared after the boot links to', async () => {
+      const { loginFolder, geminiDirectory } = await prepareASessionAfterTheBoot();
+
+      Object.keys(LOGIN_FILES_WITH_CONTENT).forEach((name) => expect(readlinkSync(join(geminiDirectory, name))).toBe(join(loginFolder, name)));
+    });
+
+    it('lets the session read the own content of each of the six login files through its links', async () => {
+      const { geminiDirectory } = await prepareASessionAfterTheBoot();
+
+      const contentReadThroughTheLinks = Object.fromEntries(LOGIN_FILE_NAMES.map((name) => [name, readFileSync(join(geminiDirectory, name), 'utf8')]));
+      expect(contentReadThroughTheLinks).toEqual(LOGIN_FILES_WITH_CONTENT);
+    });
+  });
+
+  describe('the sessions root of the home', () => {
+    const FAKE_LOGIN_CONTENT = 'fake login content';
+    const bootFromHome = async (home: string): Promise<void> => {
+      const config = loadConfig({ OPENFLEET_HOME: home, OPENFLEET_PORT: '0' });
+      bootedConfig = config;
+      adminToken = config.adminToken;
+      daemon = await startDaemon(config);
+    };
+    const spyOnResumeAll = () => vi.spyOn(SessionService.prototype, 'resumeAll').mockResolvedValue(undefined as never);
+    const plantALoginFileIn = (folder: string): string => {
+      mkdirSync(folder, { recursive: true });
+      chmodSync(folder, 0o755);
+      const loginFile = join(folder, 'oauth_creds.json');
+      writeFileSync(loginFile, FAKE_LOGIN_CONTENT);
+      return loginFile;
+    };
+
+    it.each([
+      { target: 'the login folder of the home', targetIn: (home: string) => join(home, 'gemini-login') },
+      { target: 'a third-party folder outside the home', targetIn: () => tempDirs.make('of-third-party-') },
+    ])('refuses to boot when the sessions root is a link to $target, and deletes nothing there', async ({ targetIn }) => {
+      const home = tempDirs.make('of-daemon-wiring-');
+      const target = targetIn(home);
+      const loginFile = plantALoginFileIn(target);
+      symlinkSync(target, join(home, 'sessions'));
+      const resumeAll = spyOnResumeAll();
+
+      await expect(bootFromHome(home)).rejects.toThrow('refusing a sessions root that is a symbolic link');
+
+      expect(resumeAll).not.toHaveBeenCalled();
+      expect(readFileSync(loginFile, 'utf8')).toBe(FAKE_LOGIN_CONTENT);
+      expect(lstatSync(target).mode & 0o777).toBe(0o755);
+    });
+
+    it('refuses to boot when the login folder is a link to the inside of the sessions root, before the sweep deletes anything', async () => {
+      const resumeAll = spyOnResumeAll();
+      const fileInsideSessionsRoot = { path: '' };
+
+      await expect(bootDaemon(undefined, { seedPreviousRun: (config) => {
+        fileInsideSessionsRoot.path = plantALoginFileIn(join(config.sessionsRoot, 'inside'));
+        symlinkSync(join(config.sessionsRoot, 'inside'), join(config.home, 'gemini-login'));
+      } })).rejects.toThrow('refusing a login root that is, contains or sits inside the sessions root');
+
+      expect(resumeAll).not.toHaveBeenCalled();
+      expect(readFileSync(fileInsideSessionsRoot.path, 'utf8')).toBe(FAKE_LOGIN_CONTENT);
+    });
+
+    it('boots and sweeps the stale token when the home sits under a linked ancestor', async () => {
+      const realParent = tempDirs.make('of-real-parent-');
+      const linkedParent = join(tempDirs.make('of-link-holder-'), 'linked-parent');
+      symlinkSync(realParent, linkedParent);
+      const staleToken = join(realParent, 'home', 'sessions', 'gone-session', 'settings.json');
+      mkdirSync(join(realParent, 'home', 'sessions', 'gone-session'), { recursive: true });
+      writeFileSync(staleToken, 'fake stale token');
+
+      await bootFromHome(join(linkedParent, 'home'));
+
+      expect(existsSync(staleToken)).toBe(false);
     });
   });
 

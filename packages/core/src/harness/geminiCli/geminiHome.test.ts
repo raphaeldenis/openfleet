@@ -7,6 +7,7 @@ import { buildGeminiLaunchConfig } from './geminiLaunchConfig.js';
 import {
   assertGeminiDirHoldsOnlyAllowedEntries,
   prepareGeminiHome,
+  refuseASessionsRootThatOverlapsTheLoginRoot,
   removeSettingsAfterTurn,
   repositoryHomeFor,
   sessionHomeFor,
@@ -244,6 +245,14 @@ describe('prepareGeminiHome — login files', () => {
     expect(readlinkSync(join(geminiDir, name))).toBe(join(repositoryGeminiDir, name));
   });
 
+  it.each(LOGIN_FILES)('lets the session read the own content of %s through its link', (name) => {
+    writeLoginFilesInRepositoryHome(LOGIN_FILES);
+
+    const { geminiDir } = prepareGeminiHome(inputFor());
+
+    expect(readFileSync(join(geminiDir, name), 'utf8')).toBe(`content of ${name}`);
+  });
+
   it('does not link a login file the repository home does not have', () => {
     writeLoginFilesInRepositoryHome(['oauth_creds.json']);
 
@@ -400,33 +409,57 @@ describe('absolute paths are required everywhere', () => {
 });
 
 describe('prepareGeminiHome — the repository home', () => {
-  const refusedWithNothingWritten = (repositoryHome: string, message: RegExp) => {
-    expect(() => prepareGeminiHome(inputFor({ repositoryHome }))).toThrow(message);
+  const messageOfARefusalNextToTheUserOrTheRepository = (repositoryHome: string) => `refusing a repository home that is, contains or sits inside the user gemini folder or the repository: "${repositoryHome}"`;
+
+  beforeEach(() => {
+    loginRoot = join(sandbox, 'login-parent');
+    userHome = join(loginRoot, 'user-home');
+    repositoryDirectory = join(loginRoot, 'repo');
+    sessionsRoot = join(sandbox, 'sessions-elsewhere');
+    mkdirSync(join(userHome, '.gemini'), { recursive: true });
+    mkdirSync(repositoryDirectory, { recursive: true });
+  });
+
+  const refusedWithNothingWritten = (repositoryHome: string, message: string) => {
+    expect(() => prepareGeminiHome(inputFor({ repositoryHome }))).toThrow(new Error(message));
     expect(entryExists(inputFor().sessionHome)).toBe(false);
   };
 
   it('refuses the home of the user', () => {
-    refusedWithNothingWritten(userHome, /repository home/);
+    refusedWithNothingWritten(userHome, messageOfARefusalNextToTheUserOrTheRepository(userHome));
   });
 
   it('refuses an alias of the home of the user', () => {
-    const aliasOfUserHome = join(sandbox, 'alias-of-user-home');
+    const aliasOfUserHome = join(loginRoot, 'alias-of-user-home');
     symlinkSync(userHome, aliasOfUserHome);
 
-    refusedWithNothingWritten(aliasOfUserHome, /repository home/);
+    refusedWithNothingWritten(aliasOfUserHome, messageOfARefusalNextToTheUserOrTheRepository(aliasOfUserHome));
   });
 
   it('refuses a folder that contains the Gemini folder of the user', () => {
-    refusedWithNothingWritten(sandbox, /repository home/);
+    refusedWithNothingWritten(loginRoot, messageOfARefusalNextToTheUserOrTheRepository(loginRoot));
   });
 
   it('refuses a folder inside the Gemini folder of the user', () => {
-    refusedWithNothingWritten(join(userHome, '.gemini', 'reserved'), /repository home/);
+    const folderInsideUserGeminiDir = join(userHome, '.gemini', 'reserved');
+
+    refusedWithNothingWritten(folderInsideUserGeminiDir, messageOfARefusalNextToTheUserOrTheRepository(folderInsideUserGeminiDir));
   });
 
-  it('refuses the repository directory and a folder inside it', () => {
-    refusedWithNothingWritten(repositoryDirectory, /repository home/);
-    refusedWithNothingWritten(join(repositoryDirectory, 'reserved'), /repository home/);
+  it('refuses the repository directory', () => {
+    refusedWithNothingWritten(repositoryDirectory, messageOfARefusalNextToTheUserOrTheRepository(repositoryDirectory));
+  });
+
+  it('refuses a folder inside the repository directory', () => {
+    const folderInsideRepository = join(repositoryDirectory, 'reserved');
+
+    refusedWithNothingWritten(folderInsideRepository, messageOfARefusalNextToTheUserOrTheRepository(folderInsideRepository));
+  });
+
+  it('refuses a folder outside the login root', () => {
+    const folderOutsideLoginRoot = join(sandbox, 'outside-the-login-root');
+
+    refusedWithNothingWritten(folderOutsideLoginRoot, `refusing a repository home that resolves outside the login root: "${folderOutsideLoginRoot}"`);
   });
 
   it('refuses a repository home whose .gemini is a link', () => {
@@ -434,7 +467,7 @@ describe('prepareGeminiHome — the repository home', () => {
     mkdirSync(repositoryHome, { recursive: true });
     symlinkSync(join(userHome, '.gemini'), join(repositoryHome, '.gemini'));
 
-    refusedWithNothingWritten(repositoryHome, /symbolic link/);
+    refusedWithNothingWritten(repositoryHome, `refusing a symbolic link at a path the Gemini home manages: "${join(repositoryHome, '.gemini')}"`);
   });
 });
 
@@ -461,6 +494,49 @@ describe('prepareGeminiHome — the homes reached through links', () => {
     expect(() => prepareGeminiHome(inputFor())).toThrow(/repository home.*login root/);
 
     expect(entryExists(inputFor().sessionHome)).toBe(false);
+  });
+
+  it('refuses a repository home that is a link to a folder outside the login root, and creates no session home', () => {
+    const elsewhereFolder = join(sandbox, 'elsewhere-folder');
+    const repositoryHome = repositoryHomeFor({ loginRoot, repositoryName: REPOSITORY_NAME });
+    mkdirSync(elsewhereFolder, { recursive: true });
+    mkdirSync(loginRoot, { recursive: true });
+    symlinkSync(elsewhereFolder, repositoryHome);
+
+    expect(() => prepareGeminiHome(inputFor())).toThrow(new Error(`refusing a repository home that resolves outside the login root: "${repositoryHome}"`));
+
+    expect(entryExists(inputFor().sessionHome)).toBe(false);
+  });
+});
+
+describe('refuseASessionsRootThatOverlapsTheLoginRoot', () => {
+  const refusal = (loginRootOfTheCase: string) => new Error(`refusing a login root that is, contains or sits inside the sessions root: "${loginRootOfTheCase}"`);
+
+  it('refuses a login root equal to the sessions root', () => {
+    expect(() => refuseASessionsRootThatOverlapsTheLoginRoot({ sessionsRoot, loginRoot: sessionsRoot })).toThrow(refusal(sessionsRoot));
+  });
+
+  it('refuses a login root nested in the sessions root', () => {
+    const nestedLoginRoot = join(sessionsRoot, 'gemini-login');
+
+    expect(() => refuseASessionsRootThatOverlapsTheLoginRoot({ sessionsRoot, loginRoot: nestedLoginRoot })).toThrow(refusal(nestedLoginRoot));
+  });
+
+  it('refuses a login root that encloses the sessions root', () => {
+    const enclosingLoginRoot = dirname(sessionsRoot);
+
+    expect(() => refuseASessionsRootThatOverlapsTheLoginRoot({ sessionsRoot, loginRoot: enclosingLoginRoot })).toThrow(refusal(enclosingLoginRoot));
+  });
+
+  it('refuses a login root that is a link to the inside of the sessions root', () => {
+    mkdirSync(join(sessionsRoot, 'inside'), { recursive: true });
+    symlinkSync(join(sessionsRoot, 'inside'), loginRoot);
+
+    expect(() => refuseASessionsRootThatOverlapsTheLoginRoot({ sessionsRoot, loginRoot })).toThrow(refusal(loginRoot));
+  });
+
+  it('accepts a login root next to the sessions root', () => {
+    expect(() => refuseASessionsRootThatOverlapsTheLoginRoot({ sessionsRoot, loginRoot })).not.toThrow();
   });
 });
 

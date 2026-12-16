@@ -1,4 +1,4 @@
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { E2E_FLAG_ENV, E2E_FLAG_ON } from '@openfleet/shared';
@@ -110,5 +110,47 @@ describe('loadConfig', () => {
     const home = makeHome();
     writeFileSync(join(home, 'admin.token'), 'too-short');
     expect(() => loadConfig({ OPENFLEET_HOME: home })).toThrow(/admin token/i);
+  });
+});
+
+describe('loadConfig — a sessions root that is a symbolic link', () => {
+  const refusalOf = (sessionsRoot: string) => new Error(`refusing a sessions root that is a symbolic link: "${sessionsRoot}"; remove the link (to move the data, set OPENFLEET_HOME)`);
+
+  it.each([
+    { target: 'a folder of the home', targetPathIn: (home: string) => join(home, 'gemini-login') },
+    { target: 'a folder outside the home', targetPathIn: () => makeHome() },
+  ])('refuses a link to $target, leaves its mode and its files as they are', ({ targetPathIn }) => {
+    const home = makeHome();
+    const target = targetPathIn(home);
+    const sentinel = join(target, 'login-file');
+    mkdirSync(target, { recursive: true });
+    writeFileSync(sentinel, 'fake login content');
+    chmodSync(target, 0o755);
+    symlinkSync(target, join(home, 'sessions'));
+
+    expect(() => loadConfig({ OPENFLEET_HOME: home })).toThrow(refusalOf(join(home, 'sessions')));
+
+    expect(modeOf(target)).toBe(0o755);
+    expect(readFileSync(sentinel, 'utf8')).toBe('fake login content');
+  });
+
+  it('refuses a dangling link and does not create its target', () => {
+    const home = makeHome();
+    const missingTarget = join(home, 'nowhere');
+    symlinkSync(missingTarget, join(home, 'sessions'));
+
+    expect(() => loadConfig({ OPENFLEET_HOME: home })).toThrow(refusalOf(join(home, 'sessions')));
+
+    expect(existsSync(missingTarget)).toBe(false);
+  });
+
+  it('accepts a home reached through a linked ancestor', () => {
+    const realParent = makeHome();
+    const linkedParent = join(makeHome(), 'linked-parent');
+    symlinkSync(realParent, linkedParent);
+
+    const config = loadConfig({ OPENFLEET_HOME: join(linkedParent, 'home') });
+
+    expect(modeOf(config.sessionsRoot)).toBe(0o700);
   });
 });
