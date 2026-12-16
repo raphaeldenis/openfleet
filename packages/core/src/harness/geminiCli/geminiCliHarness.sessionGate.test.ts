@@ -1,0 +1,195 @@
+import { existsSync } from 'node:fs';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { HarnessHandle } from '../harness.js';
+import { GeminiCliHarness, type GeminiCliHarnessOptions } from './geminiCliHarness.js';
+import { createFakeGemini, createTestWorkspace, isProcessAlive, launchFor, SESSION_ID, startHookServer, waitFor, type FakeGeminiTurn, type HookServer, type TestWorkspace } from './geminiCli.testkit.js';
+import { prepareGeminiHome } from './geminiHome.js';
+
+const SUBMIT = '\r';
+const SHORT_GATE_BOUND_MS = 300;
+const OTHER_SESSION_ID = '99999999-2222-4333-8444-555555555555';
+
+describe('GeminiCliHarness turns of one session home, observed through a fake gemini binary', () => {
+  let workspace: TestWorkspace;
+  let hookServer: HookServer;
+  let handles: HarnessHandle[];
+
+  beforeEach(async () => {
+    workspace = createTestWorkspace();
+    hookServer = await startHookServer();
+    handles = [];
+  });
+
+  afterEach(async () => {
+    handles.forEach((handle) => handle.kill({ force: true }));
+    await hookServer.close();
+  });
+
+  function startHarness({ turns, harnessOverrides = {} }: { turns: FakeGeminiTurn[]; harnessOverrides?: Partial<GeminiCliHarnessOptions> }) {
+    const fakeGemini = createFakeGemini({ root: workspace.root, turns });
+    const harness = new GeminiCliHarness({ binaryPath: fakeGemini.binaryPath, sessionsRoot: workspace.sessionsRoot, loginRoot: workspace.loginRoot, userHome: workspace.userHome, systemPoliciesDirectory: workspace.absentSystemPoliciesDirectory, ...harnessOverrides });
+    const startHandle = (sessionId = SESSION_ID) => {
+      const handle = harness.start(launchFor({ workspace, hookUrl: hookServer.url, overrides: { sessionId } }));
+      handles.push(handle);
+      const exitTimesMs: number[] = [];
+      handle.onExit(() => exitTimesMs.push(Date.now()));
+      return { handle, exitTimesMs };
+    };
+    return { startHandle, fakeGemini };
+  }
+
+  const stopMessages = () => hookServer.hooks.filter((hook) => hook.body['hook_event_name'] === 'Stop').map((hook) => String(hook.body['last_assistant_message']));
+  const submittedPrompts = () => hookServer.eventNames().filter((name) => name === 'UserPromptSubmit').length;
+
+  function submit(handle: HarnessHandle, body: string): void {
+    handle.typeMessage(body);
+    handle.write(SUBMIT);
+  }
+
+  describe('a second handle on a session whose first handle is closing', () => {
+    it('launches its turn only after the first handle exited, so its settings are never removed under it', async () => {
+      const preparedHomes: ReturnType<typeof prepareGeminiHome>[] = [];
+      const seenAtSecondPreparation: { firstProcessAlive: boolean; firstSettingsStillOnDisk: boolean }[] = [];
+      const { startHandle, fakeGemini } = startHarness({
+        turns: [{ mode: 'hang-ignoring-signals' }, { mode: 'success', response: 'second answer' }],
+        harnessOverrides: {
+          prepareHome: (input) => {
+            const isSecondPreparation = preparedHomes.length === 1;
+            if (isSecondPreparation) seenAtSecondPreparation.push({ firstProcessAlive: isProcessAlive(fakeGemini.calls()[0]!.pid), firstSettingsStillOnDisk: existsSync(preparedHomes[0]!.settingsPath) });
+            const prepared = prepareGeminiHome(input);
+            preparedHomes.push(prepared);
+            return prepared;
+          },
+        },
+      });
+      const first = startHandle();
+      submit(first.handle, 'first');
+      await waitFor(() => fakeGemini.calls().length === 1, 'the first turn to spawn');
+      first.handle.kill();
+      const second = startHandle();
+
+      submit(second.handle, 'second');
+      await waitFor(() => stopMessages().length === 1, 'the Stop of the second handle');
+
+      expect(seenAtSecondPreparation).toEqual([{ firstProcessAlive: false, firstSettingsStillOnDisk: false }]);
+      expect(stopMessages()).toEqual(['second answer']);
+    });
+
+    it('refuses the turn of the second handle, named and without a spawn, once the wait exceeds the bound, then runs the next one', async () => {
+      const { startHandle, fakeGemini } = startHarness({
+        turns: [{ mode: 'hang-ignoring-signals' }, { mode: 'success', response: 'second answer' }],
+        harnessOverrides: { sessionGateMaxWaitMs: SHORT_GATE_BOUND_MS },
+      });
+      const first = startHandle();
+      submit(first.handle, 'first');
+      await waitFor(() => fakeGemini.calls().length === 1, 'the first turn to spawn');
+      first.handle.kill();
+      const second = startHandle();
+
+      submit(second.handle, 'second');
+      await waitFor(() => stopMessages().length === 1, 'the refusal of the second turn', 10_000);
+
+      expect(stopMessages()[0]).toContain('session_turn_still_running');
+      expect(fakeGemini.calls()).toHaveLength(1);
+
+      await waitFor(() => first.exitTimesMs.length === 1, 'the first handle to exit');
+      submit(second.handle, 'again');
+      await waitFor(() => stopMessages().length === 2, 'the Stop of the retried turn');
+
+      expect(stopMessages()[1]).toBe('second answer');
+      expect(fakeGemini.calls()).toHaveLength(2);
+    });
+
+    it('exits without a spawn when it is closed while it waits, and leaves the session free for a third handle', async () => {
+      const { startHandle, fakeGemini } = startHarness({ turns: [{ mode: 'hang' }, { mode: 'success', response: 'third answer' }] });
+      const first = startHandle();
+      submit(first.handle, 'first');
+      await waitFor(() => fakeGemini.calls().length === 1, 'the first turn to spawn');
+      const second = startHandle();
+      submit(second.handle, 'second');
+      await waitFor(() => submittedPrompts() === 2, 'the second turn to wait at the gate');
+
+      second.handle.kill();
+      await waitFor(() => second.exitTimesMs.length === 1, 'the exit of the second handle');
+      expect(fakeGemini.calls()).toHaveLength(1);
+
+      first.handle.kill({ force: true });
+      const third = startHandle();
+      submit(third.handle, 'third');
+      await waitFor(() => stopMessages().length === 1, 'the Stop of the third handle');
+
+      expect(stopMessages()).toEqual(['third answer']);
+      expect(fakeGemini.calls()).toHaveLength(2);
+    });
+  });
+
+  it('releases the session home when the preparation of a turn throws, so the other handle still runs', async () => {
+    let preparations = 0;
+    const { startHandle, fakeGemini } = startHarness({
+      turns: [{ mode: 'success', response: 'survivor answer' }],
+      harnessOverrides: { prepareHome: (input) => { preparations += 1; if (preparations === 1) throw new Error('the home is not safe'); return prepareGeminiHome(input); } },
+    });
+    const first = startHandle();
+    const second = startHandle();
+
+    submit(first.handle, 'first');
+    submit(second.handle, 'second');
+    await waitFor(() => stopMessages().length === 2, 'both Stop hooks');
+
+    expect([...stopMessages()].sort()).toEqual(['[openfleet] the home is not safe', 'survivor answer']);
+    expect(fakeGemini.calls()).toHaveLength(1);
+  });
+
+  it('does not serialise two different sessions', async () => {
+    const firstHarness = startHarness({ turns: [{ mode: 'slow', delayMs: 800 }] });
+    const secondHarness = startHarness({ turns: [{ mode: 'slow', delayMs: 800 }] });
+    const first = firstHarness.startHandle(SESSION_ID);
+    const second = secondHarness.startHandle(OTHER_SESSION_ID);
+
+    submit(first.handle, 'first');
+    submit(second.handle, 'second');
+    await waitFor(() => stopMessages().length === 2, 'both Stop hooks');
+
+    const [one] = firstHarness.fakeGemini.calls();
+    const [other] = secondHarness.fakeGemini.calls();
+    expect(one!.startedAtMs).toBeLessThan(other!.endedAtMs!);
+    expect(other!.startedAtMs).toBeLessThan(one!.endedAtMs!);
+  });
+
+  // Characterisation: these hold with the gate, and are the observable cases of the race the gate removes.
+  describe('characterisation: the cleanup of an earlier turn and the turn of a later handle', () => {
+    function startWithPreparedHomes(turns: FakeGeminiTurn[]) {
+      const preparedHomes: ReturnType<typeof prepareGeminiHome>[] = [];
+      const started = startHarness({ turns, harnessOverrides: { prepareHome: (input) => { const prepared = prepareGeminiHome(input); preparedHomes.push(prepared); return prepared; } } });
+      return { ...started, preparedHomes };
+    }
+
+    it('keeps the settings file in place at the spawn of a turn prepared while an earlier turn ends', async () => {
+      const { startHandle, fakeGemini } = startWithPreparedHomes([{ mode: 'slow', delayMs: 300 }, { mode: 'success' }]);
+      const first = startHandle();
+      submit(first.handle, 'first');
+      await waitFor(() => fakeGemini.calls().length === 1, 'the first turn to spawn');
+      const second = startHandle();
+
+      submit(second.handle, 'second');
+      await waitFor(() => stopMessages().length === 2, 'both Stop hooks');
+
+      expect(fakeGemini.calls()[1]!.settingsText).toContain('mcp-token-canary');
+    });
+
+    it('keeps the settings file in place during the whole turn of the later handle', async () => {
+      const { startHandle, fakeGemini, preparedHomes } = startWithPreparedHomes([{ mode: 'slow', delayMs: 300 }, { mode: 'slow', delayMs: 800 }]);
+      const first = startHandle();
+      submit(first.handle, 'first');
+      await waitFor(() => fakeGemini.calls().length === 1, 'the first turn to spawn');
+      const second = startHandle();
+      submit(second.handle, 'second');
+      await waitFor(() => fakeGemini.calls().length === 2, 'the second turn to spawn');
+
+      const firstSettingsPath = preparedHomes[0]!.settingsPath;
+      await new Promise((resolveWait) => setTimeout(resolveWait, 400));
+
+      expect(existsSync(firstSettingsPath)).toBe(true);
+    });
+  });
+});

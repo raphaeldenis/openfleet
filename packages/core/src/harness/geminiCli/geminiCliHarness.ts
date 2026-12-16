@@ -10,7 +10,8 @@ import { prepareLaunchDirectory } from './geminiLaunchDirectory.js';
 import { refuseAnAdminPolicyThatDoesNotDenyShell, refuseASystemPolicyFolderThatOverridesTheAdminPolicy } from './geminiPolicyCheck.js';
 import { isReservedOrigin } from './geminiReservation.js';
 import { readOriginUrl } from './gitOriginReader.js';
-import { runGeminiTurn, type GeminiTurnOutcome, type GeminiTurnRun } from './geminiTurnRunner.js';
+import { acquireSessionGate } from './geminiSessionGate.js';
+import { CLOSE_WAIT_AFTER_LEADER_EXIT_MS, GRACE_BEFORE_SIGKILL_MS, runGeminiTurn, type GeminiTurnOutcome, type GeminiTurnRun } from './geminiTurnRunner.js';
 
 const SUBMIT_KEY = '\r';
 const INTERRUPT_KEYS: ReadonlySet<string> = new Set(['\u001b', '\u0003']);
@@ -18,6 +19,9 @@ const EXIT_CODE_AFTER_SIGTERM = 143;
 const EXIT_CODE_AFTER_SIGKILL = 137;
 const DEFAULT_TURN_TIMEOUT_MS = 10 * 60 * 1000;
 const OPENFLEET_NOTICE_PREFIX = '[openfleet]';
+const GATE_WAIT_MARGIN_MS = 2000;
+/** A handle only waits for the end of a replaced handle: its soft stop, the SIGKILL escalation and the wait for the output to close, plus a margin. */
+const DEFAULT_SESSION_GATE_MAX_WAIT_MS = GRACE_BEFORE_SIGKILL_MS + CLOSE_WAIT_AFTER_LEADER_EXIT_MS + GATE_WAIT_MARGIN_MS;
 
 export interface GeminiCliHarnessOptions {
   /** The pinned Gemini executable: never the `gemini` of the PATH of the user. */
@@ -32,6 +36,8 @@ export interface GeminiCliHarnessOptions {
   /** The `organisation/name.git` entries of the repositories reserved for Gemini (`acme/example-app.git`); absent or empty reserves none. */
   reservedRepositories?: string[];
   turnTimeoutMs?: number;
+  /** How long a turn waits for the turn of another handle on the same session home before it is refused; defaults to the closing time of a handle plus a margin. */
+  sessionGateMaxWaitMs?: number;
   /** Writes the home of a turn; the default is `prepareGeminiHome`. */
   prepareHome?: typeof prepareGeminiHome;
 }
@@ -53,8 +59,9 @@ export interface GeminiCliHarnessOptions {
  *   conversation that may not exist; to confirm against the real CLI in the live lot.
  * - Threat assumption of `geminiHome.ts` (no process of the same account replaces a managed folder during a turn) is kept as it is:
  *   the turns of a session run one after the other, and no further check is made at the start of a turn.
- * - Not covered here, left to lot 5 (daemon): one lock that serialises the turns of two handles started for the same session
- *   (the queue is per handle), a semantic check of the TOML policy (the admin policy check reads the file text and the system
+ * - The turns of the handles of one session home never overlap inside this process (`geminiSessionGate.ts`); a turn that waits longer
+ *   than `sessionGateMaxWaitMs` is refused. Not covered: a gemini orphaned by a killed daemon, and two daemon processes.
+ * - Not covered here, left to lot 5 (daemon): a semantic check of the TOML policy (the admin policy check reads the file text and the system
  *   policy folder check looks for a `.toml` file), and a link or a folder swapped by a process of the same account during a turn.
  * - The launch folder must be empty and private at the start of every turn, and no ancestor may hold `.env` or `.gemini/.env`:
  *   a real CLI that writes into its working folder would make the next turn refuse. Not verified against the real CLI.
@@ -97,6 +104,8 @@ class GeminiCliHandle implements HarnessHandle {
   private currentRun: GeminiTurnRun | undefined;
   private turnsStarted = 0;
   private closed = false;
+  /** Aborts when the handle is closed, so a turn waiting for the session home stops waiting. */
+  private readonly closing = new AbortController();
   /** The turn whose settings file (it holds the MCP token) is still on disk; no turn runs until it is removed. */
   private unremovedSettings: SettingsFileToRemove | undefined;
   /** What went wrong while the handle was closing: posted as Notifications before the SessionEnd. */
@@ -131,6 +140,7 @@ class GeminiCliHandle implements HarnessHandle {
       return;
     }
     this.closed = true;
+    this.closing.abort();
     this.pendingBodies.length = 0;
     this.composer = '';
     this.currentRun?.kill({ force });
@@ -176,8 +186,27 @@ class GeminiCliHandle implements HarnessHandle {
     await this.report(() => this.reporter.stop(turnReport.stopMessage));
   }
 
+  // The turn holds the session home from before its preparation until its settings file is removed, so two handles of one session never overlap.
   private async runOneTurn(body: string): Promise<TurnReport> {
     if (this.closed) return 'closed';
+    const { launch, options } = this.context;
+    let sessionHome: string;
+    try {
+      sessionHome = sessionHomeFor({ sessionsRoot: options.sessionsRoot, repositoryName: sanitizedFolderName(basename(launch.directory)), sessionId: launch.sessionId });
+    } catch (error) {
+      return failureReportOf(error);
+    }
+    const gate = await acquireSessionGate({ key: sessionHome, maxWaitMs: options.sessionGateMaxWaitMs ?? DEFAULT_SESSION_GATE_MAX_WAIT_MS, abandonSignal: this.closing.signal });
+    if (gate.kind === 'timed_out') return sessionTurnStillRunningReport();
+    if (gate.kind === 'abandoned') return 'closed';
+    try {
+      return this.closed ? 'closed' : await this.runOneTurnHoldingTheSessionHome({ body, sessionHome });
+    } finally {
+      gate.release();
+    }
+  }
+
+  private async runOneTurnHoldingTheSessionHome({ body, sessionHome }: { body: string; sessionHome: string }): Promise<TurnReport> {
     const refusal = this.refusalWhileTheSettingsFileRemains();
     if (refusal !== undefined) return refusal;
     const { launch, options } = this.context;
@@ -187,7 +216,6 @@ class GeminiCliHandle implements HarnessHandle {
     let report: TurnReport;
     try {
       const repositoryName = sanitizedFolderName(basename(launch.directory));
-      const sessionHome = sessionHomeFor({ sessionsRoot: options.sessionsRoot, repositoryName, sessionId: launch.sessionId });
       const repositoryHome = repositoryHomeFor({ loginRoot: options.loginRoot, repositoryName });
       const prepareHome = options.prepareHome ?? prepareGeminiHome;
       prepared = prepareHome({ sessionHome, repositoryHome, loginRoot: options.loginRoot, sessionsRoot: options.sessionsRoot, userHome: options.userHome, repositoryDirectory: launch.directory, mcpUrl: launch.mcpUrl, mcpToken: launch.mcpToken });
@@ -213,8 +241,7 @@ class GeminiCliHandle implements HarnessHandle {
       report = this.closed ? 'closed' : reportOf(outcome);
     } catch (error) {
       if (error instanceof SettingsFileNotRemovedError) settingsToRemove = error.remaining;
-      const message = error instanceof Error ? error.message : String(error);
-      report = { stopMessage: `${OPENFLEET_NOTICE_PREFIX} ${message}`, notification: message };
+      report = failureReportOf(error);
     }
     this.currentRun = undefined;
     const removalFailure = settingsToRemove === undefined ? undefined : removeSettingsOf(settingsToRemove);
@@ -258,6 +285,15 @@ class GeminiCliHandle implements HarnessHandle {
     this.reporting = this.reporting.then(post);
     return this.reporting;
   }
+}
+
+function failureReportOf(error: unknown): TurnReport {
+  const message = error instanceof Error ? error.message : String(error);
+  return { stopMessage: `${OPENFLEET_NOTICE_PREFIX} ${message}`, notification: message };
+}
+
+function sessionTurnStillRunningReport(): TurnReport {
+  return failureReportOf(new Error('session_turn_still_running: another turn of this session is still running or being cleaned up, so this turn was not started; send it again.'));
 }
 
 function reportOf(outcome: GeminiTurnOutcome): TurnReport {
