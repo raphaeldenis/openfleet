@@ -62,6 +62,9 @@ export interface GeminiCliHarnessOptions {
  *   the turns of a session run one after the other, and no further check is made at the start of a turn.
  * - The turns of the handles of one session home never overlap inside this process (`geminiSessionGate.ts`); a turn that waits longer
  *   than `sessionGateMaxWaitMs` is refused. Not covered: a gemini orphaned by a killed daemon, and two daemon processes.
+ * - The gate is held until the runner settles the turn. The runner settles, 8 s after the stop request (3 s grace + 5 s close wait), a turn
+ *   whose process cannot be terminated while that process may still live: the next turn of the same session, of the same handle or
+ *   of another one, may then start in the same home.
  * - Not covered here, left to lot 5 (daemon): a semantic check of the TOML policy (the admin policy check reads the file text and the system
  *   policy folder check looks for a `.toml` file), and a link or a folder swapped by a process of the same account during a turn.
  * - The launch folder must be empty and private at the start of every turn, and no ancestor may hold `.env` or `.gemini/.env`:

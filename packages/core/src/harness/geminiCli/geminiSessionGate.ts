@@ -12,10 +12,12 @@ type WaitOutcome = 'holder_ended' | 'timed_out' | 'abandoned';
  * Waits at most `maxWaitMs` for the holder to end, and stops waiting as soon as `abandonSignal` aborts.
  */
 export async function acquireSessionGate({ key, maxWaitMs, abandonSignal }: { key: string; maxWaitMs: number; abandonSignal: AbortSignal }): Promise<SessionGateAcquisition> {
-  const deadlineAtMs = Date.now() + maxWaitMs;
+  const deadlineAtMs = performance.now() + maxWaitMs;
   for (let holder = holders.get(key); holder !== undefined; holder = holders.get(key)) {
-    const outcome = await waitForHolder({ holder, maxWaitMs: deadlineAtMs - Date.now(), abandonSignal });
-    if (outcome !== 'holder_ended') return { kind: outcome };
+    const outcome = await waitForHolder({ holder, maxWaitMs: deadlineAtMs - performance.now(), abandonSignal });
+    if (outcome === 'abandoned') return { kind: 'abandoned' };
+    const isPastTheDeadline = outcome === 'timed_out' || performance.now() >= deadlineAtMs;
+    if (isPastTheDeadline) return { kind: 'timed_out' };
   }
   let endOfTurn: () => void = () => undefined;
   const held = new Promise<void>((resolveHeld) => { endOfTurn = resolveHeld; });

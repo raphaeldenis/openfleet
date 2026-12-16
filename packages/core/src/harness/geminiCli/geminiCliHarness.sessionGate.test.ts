@@ -1,9 +1,16 @@
 import { existsSync } from 'node:fs';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { HarnessHandle } from '../harness.js';
 import { GeminiCliHarness, type GeminiCliHarnessOptions } from './geminiCliHarness.js';
 import { createFakeGemini, createTestWorkspace, isProcessAlive, launchFor, SESSION_ID, startHookServer, waitFor, type FakeGeminiTurn, type HookServer, type TestWorkspace } from './geminiCli.testkit.js';
 import { prepareGeminiHome } from './geminiHome.js';
+
+// Counts, without changing it, how many turns reached the gate: the direct signal that a turn is waiting there.
+const gateEntries = vi.hoisted(() => ({ count: 0 }));
+vi.mock('./geminiSessionGate.js', async (importOriginal) => {
+  const original = await importOriginal<typeof import('./geminiSessionGate.js')>();
+  return { ...original, acquireSessionGate: (input: Parameters<typeof original.acquireSessionGate>[0]) => { gateEntries.count += 1; return original.acquireSessionGate(input); } };
+});
 
 const SUBMIT = '\r';
 const SHORT_GATE_BOUND_MS = 300;
@@ -18,6 +25,7 @@ describe('GeminiCliHarness turns of one session home, observed through a fake ge
     workspace = createTestWorkspace();
     hookServer = await startHookServer();
     handles = [];
+    gateEntries.count = 0;
   });
 
   afterEach(async () => {
@@ -39,7 +47,6 @@ describe('GeminiCliHarness turns of one session home, observed through a fake ge
   }
 
   const stopMessages = () => hookServer.hooks.filter((hook) => hook.body['hook_event_name'] === 'Stop').map((hook) => String(hook.body['last_assistant_message']));
-  const submittedPrompts = () => hookServer.eventNames().filter((name) => name === 'UserPromptSubmit').length;
 
   function submit(handle: HarnessHandle, body: string): void {
     handle.typeMessage(body);
@@ -86,9 +93,14 @@ describe('GeminiCliHarness turns of one session home, observed through a fake ge
       first.handle.kill();
       const second = startHandle();
 
+      const submittedAtMs = Date.now();
       submit(second.handle, 'second');
       await waitFor(() => stopMessages().length === 1, 'the refusal of the second turn', 10_000);
+      const waitedMs = Date.now() - submittedAtMs;
+      const firstProcessWasStillRunning = isProcessAlive(fakeGemini.calls()[0]!.pid);
 
+      expect(waitedMs).toBeGreaterThanOrEqual(SHORT_GATE_BOUND_MS);
+      expect(firstProcessWasStillRunning).toBe(true);
       expect(stopMessages()[0]).toContain('session_turn_still_running');
       expect(fakeGemini.calls()).toHaveLength(1);
 
@@ -107,7 +119,7 @@ describe('GeminiCliHarness turns of one session home, observed through a fake ge
       await waitFor(() => fakeGemini.calls().length === 1, 'the first turn to spawn');
       const second = startHandle();
       submit(second.handle, 'second');
-      await waitFor(() => submittedPrompts() === 2, 'the second turn to wait at the gate');
+      await waitFor(() => gateEntries.count === 2, 'the second turn to wait at the gate');
 
       second.handle.kill();
       await waitFor(() => second.exitTimesMs.length === 1, 'the exit of the second handle');
@@ -178,18 +190,17 @@ describe('GeminiCliHarness turns of one session home, observed through a fake ge
     });
 
     it('keeps the settings file in place during the whole turn of the later handle', async () => {
-      const { startHandle, fakeGemini, preparedHomes } = startWithPreparedHomes([{ mode: 'slow', delayMs: 300 }, { mode: 'slow', delayMs: 800 }]);
+      const { startHandle, fakeGemini, preparedHomes } = startWithPreparedHomes([{ mode: 'slow', delayMs: 300 }, { mode: 'hang' }]);
       const first = startHandle();
       submit(first.handle, 'first');
       await waitFor(() => fakeGemini.calls().length === 1, 'the first turn to spawn');
       const second = startHandle();
       submit(second.handle, 'second');
-      await waitFor(() => fakeGemini.calls().length === 2, 'the second turn to spawn');
+      await waitFor(() => stopMessages().length === 1 && fakeGemini.calls().length === 2, 'the first turn to end and the second, still running, to spawn');
 
-      const firstSettingsPath = preparedHomes[0]!.settingsPath;
-      await new Promise((resolveWait) => setTimeout(resolveWait, 400));
+      expect(existsSync(preparedHomes[0]!.settingsPath)).toBe(true);
 
-      expect(existsSync(firstSettingsPath)).toBe(true);
+      second.handle.kill({ force: true });
     });
   });
 });

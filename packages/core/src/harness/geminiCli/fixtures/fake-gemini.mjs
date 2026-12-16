@@ -62,7 +62,9 @@ function answer(response) {
 }
 
 record.stdin = await readStdin();
-save();
+// A turn that ignores signals publishes its call only once its handlers are installed: a test that kills on the record never beats them.
+const publishesAfterInstallingHandlers = turn.mode === 'hang-ignoring-signals' || turn.mode === 'hang-ignoring-sigint';
+if (!publishesAfterInstallingHandlers) save();
 
 switch (turn.mode) {
   case 'success':
@@ -101,11 +103,13 @@ switch (turn.mode) {
   }
   case 'hang-ignoring-sigint':
     process.on('SIGINT', () => undefined);
+    save();
     await hangForever();
     break;
   case 'hang-ignoring-signals':
     process.on('SIGINT', () => undefined);
     process.on('SIGTERM', () => undefined);
+    save();
     await hangForever();
     break;
   default:
