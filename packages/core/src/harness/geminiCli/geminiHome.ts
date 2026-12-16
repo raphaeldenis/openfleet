@@ -302,7 +302,8 @@ function refuseASessionHomeThatIsUnsafe({ sessionHome, userHome, repositoryDirec
   if (isInsideRepository) throw new Error(`refusing a Gemini session home inside the repository: "${sessionHome}"`);
 }
 
-function refuseALoginRootThatTheBootSweepReaches({ loginRoot, sessionsRoot }: GeminiHomeInput): void {
+/** Refuses a login root that the boot sweep of the sessions root reaches or that contains the sessions root; both paths are compared by real path. */
+export function refuseASessionsRootThatOverlapsTheLoginRoot({ loginRoot, sessionsRoot }: { loginRoot: string; sessionsRoot: string }): void {
   const realLoginRoot = resolveThroughSymlinks(loginRoot);
   const realSessionsRoot = resolveThroughSymlinks(sessionsRoot);
   const isSweptWithTheSessionsRoot = isSameOrInside({ path: realLoginRoot, folder: realSessionsRoot });
@@ -313,7 +314,7 @@ function refuseALoginRootThatTheBootSweepReaches({ loginRoot, sessionsRoot }: Ge
 }
 
 function refuseARepositoryHomeThatIsUnsafe(input: GeminiHomeInput): void {
-  refuseALoginRootThatTheBootSweepReaches(input);
+  refuseASessionsRootThatOverlapsTheLoginRoot(input);
   const { repositoryHome, loginRoot, userHome, repositoryDirectory } = input;
   const realRepositoryHome = resolveThroughSymlinks(repositoryHome);
   const isInsideLoginRoot = isSameOrInside({ path: realRepositoryHome, folder: resolveThroughSymlinks(loginRoot) });
