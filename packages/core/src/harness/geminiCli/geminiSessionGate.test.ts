@@ -20,7 +20,10 @@ describe('acquireSessionGate', () => {
 
     if (holder.kind === 'acquired') holder.release();
 
-    expect((await waiter).kind).toBe('acquired');
+    const acquisition = await waiter;
+    if (acquisition.kind === 'acquired') acquisition.release();
+
+    expect(acquisition.kind).toBe('acquired');
   });
 
   it('refuses a waiter whose holder ends only after the bound because the event loop was late, even though the holder ended first', async () => {
