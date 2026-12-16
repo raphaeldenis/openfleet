@@ -668,7 +668,8 @@ describe('resolved model recording from a session\'s transcript', () => {
     await expect.poll(() => harness.launches.length).toBe(2);
     await sendHook(id, preToolUse, transcriptPathOf(id));
     const afterLaunchName = await listed(id);
-    // Written only now: the clear's own retry (RECORDING_RETRY_DELAY_MS after its hook) reads this file if it exists while the retry is still armed.
+    // Written only now: the clear's own retry (RECORDING_RETRY_DELAY_MS after its hook)
+    // reads this file if it exists while the retry is still armed.
     writeFileSync(transcriptPathOf(clearedCliSessionId), assistantLine({ model: 'claude-model-of-the-cleared-session', at: inOneSecond() }));
     await sendHook(id, preToolUse, transcriptPathOf(clearedCliSessionId));
 
