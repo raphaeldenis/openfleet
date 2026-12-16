@@ -20,6 +20,7 @@ const EXIT_CODE_AFTER_SIGKILL = 137;
 const DEFAULT_TURN_TIMEOUT_MS = 10 * 60 * 1000;
 const OPENFLEET_NOTICE_PREFIX = '[openfleet]';
 const GATE_WAIT_MARGIN_MS = 2000;
+const SESSION_TURN_STILL_RUNNING_MESSAGE = 'session_turn_still_running: another turn of this session is still running or being cleaned up, so this turn was not started; send it again.';
 /** A handle only waits for the end of a replaced handle: its soft stop, the SIGKILL escalation and the wait for the output to close, plus a margin. */
 const DEFAULT_SESSION_GATE_MAX_WAIT_MS = GRACE_BEFORE_SIGKILL_MS + CLOSE_WAIT_AFTER_LEADER_EXIT_MS + GATE_WAIT_MARGIN_MS;
 
@@ -104,7 +105,6 @@ class GeminiCliHandle implements HarnessHandle {
   private currentRun: GeminiTurnRun | undefined;
   private turnsStarted = 0;
   private closed = false;
-  /** Aborts when the handle is closed, so a turn waiting for the session home stops waiting. */
   private readonly closing = new AbortController();
   /** The turn whose settings file (it holds the MCP token) is still on disk; no turn runs until it is removed. */
   private unremovedSettings: SettingsFileToRemove | undefined;
@@ -186,7 +186,6 @@ class GeminiCliHandle implements HarnessHandle {
     await this.report(() => this.reporter.stop(turnReport.stopMessage));
   }
 
-  // The turn holds the session home from before its preparation until its settings file is removed, so two handles of one session never overlap.
   private async runOneTurn(body: string): Promise<TurnReport> {
     if (this.closed) return 'closed';
     const { launch, options } = this.context;
@@ -197,7 +196,7 @@ class GeminiCliHandle implements HarnessHandle {
       return failureReportOf(error);
     }
     const gate = await acquireSessionGate({ key: sessionHome, maxWaitMs: options.sessionGateMaxWaitMs ?? DEFAULT_SESSION_GATE_MAX_WAIT_MS, abandonSignal: this.closing.signal });
-    if (gate.kind === 'timed_out') return sessionTurnStillRunningReport();
+    if (gate.kind === 'timed_out') return failureReportOf(SESSION_TURN_STILL_RUNNING_MESSAGE);
     if (gate.kind === 'abandoned') return 'closed';
     try {
       return this.closed ? 'closed' : await this.runOneTurnHoldingTheSessionHome({ body, sessionHome });
@@ -290,10 +289,6 @@ class GeminiCliHandle implements HarnessHandle {
 function failureReportOf(error: unknown): TurnReport {
   const message = error instanceof Error ? error.message : String(error);
   return { stopMessage: `${OPENFLEET_NOTICE_PREFIX} ${message}`, notification: message };
-}
-
-function sessionTurnStillRunningReport(): TurnReport {
-  return failureReportOf(new Error('session_turn_still_running: another turn of this session is still running or being cleaned up, so this turn was not started; send it again.'));
 }
 
 function reportOf(outcome: GeminiTurnOutcome): TurnReport {
