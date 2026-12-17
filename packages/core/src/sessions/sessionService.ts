@@ -7,6 +7,7 @@ import { EventBus } from '../events/eventBus.js';
 import { createWorktreeWithHook, overlayOf, postCreateHookOf } from '../git/worktreeCreation.js';
 import type { Harness, HarnessHandle } from '../harness/harness.js';
 import { DiskGuard } from '../diskGuard/diskGuard.js';
+import type { LeftoverProcessesWatch } from '../process/leftoverProcesses/leftoverProcessesWatch.js';
 import type { WorktreeGrowthGuard, WorktreeGrowthWarning } from '../worktrees/worktreeGrowthGuard.js';
 import { BinaryHealthCheck, brokenBinaryError, type BinaryHealth } from '../harness/binaryHealth.js';
 import { claudeProjectsDir } from '../harness/claudeProjectsDir.js';
@@ -53,7 +54,9 @@ export interface SessionServiceDeps { db: DatabaseSync; bus: EventBus; harnesses
   /** Refuses a spawn, a worktree creation and a resume while the disk is under the free-space threshold; absent, nothing is refused. */
   diskGuard?: DiskGuard;
   /** Judges a new worktree against the number of removable ones in its repository; absent, nothing is judged. */
-  worktreeGrowth?: Pick<WorktreeGrowthGuard, 'check'> }
+  worktreeGrowth?: Pick<WorktreeGrowthGuard, 'check'>;
+  /** Told of each session that has just closed, to look for the processes it left in its worktree; absent, nothing is looked for. */
+  leftoverProcesses?: Pick<LeftoverProcessesWatch, 'onSessionClosed'> }
 
 // `failure`: the typed error that made a launch fail; announced in place of the generic launch_failed when it is not internal.
 interface SessionClosure { exitCode?: number; reason?: SessionCloseReason; failure?: unknown }
@@ -2274,6 +2277,15 @@ export class SessionService {
     } finally {
       this.idsClosingByParent.delete(sessionId);
       this.launchedAtBySessionId.delete(sessionId);
+      this.lookForLeftoverProcessesOf(session);
+    }
+  }
+
+  private lookForLeftoverProcessesOf(session: Session): void {
+    try {
+      this.deps.leftoverProcesses?.onSessionClosed(session);
+    } catch (err) {
+      log('warn', `session ${session.id}: looking for the processes it left behind failed`, err);
     }
   }
 

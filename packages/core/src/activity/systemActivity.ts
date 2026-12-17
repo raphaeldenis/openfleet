@@ -54,6 +54,14 @@ export class SystemActivity {
     return this.recorder.record({ actorKind: 'system', actorLabel: 'worktree-gc', source: 'daemon', action: 'worktree.gc', outcome: 'ok', detail: line });
   }
 
+  /** A closed session left processes in its worktree: the line holds the count and the plain command names only (see `leftoverProcessesLineOf`). */
+  leftoverProcesses({ session, line }: { session: Pick<Session, 'id' | 'name'>; line: string }): void {
+    this.recorder.record({
+      actorKind: 'system', actorLabel: 'daemon', source: 'daemon', action: 'session.leftover_processes', sessionId: session.id,
+      entityKind: 'session', entityId: session.id, entityLabel: session.name, outcome: 'error', detail: line,
+    });
+  }
+
   sessionResumed(session: Pick<Session, 'id' | 'name'>, managerId: string): void {
     this.recorder.record({
       actorKind: 'system', actorLabel: 'daemon', source: 'daemon', action: 'session.resume', sessionId: session.id, managerId,

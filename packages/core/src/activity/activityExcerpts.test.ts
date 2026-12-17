@@ -213,6 +213,18 @@ describe('the detail of a row', () => {
     expect([growthLine, `${growthLine} repo=openfleet`].map(keptDetail)).toEqual([growthLine, `[text len=${growthLine.length + 15}]`]);
   });
 
+  it('keeps the leftover processes line of a count and plain command names, with the number of unnamed ones', () => {
+    const lines = ['LEFTOVER_PROCESSES: 1 (node)', 'LEFTOVER_PROCESSES: 5 (node x4, vitest)', 'LEFTOVER_PROCESSES: 95 (node x90) et 5 autres'];
+
+    expect(lines.map(keptDetail)).toEqual(lines);
+  });
+
+  it('stands a leftover processes line that carries free text or a path as its length', () => {
+    const lines = ['LEFTOVER_PROCESSES: 1 (node --token abc)', 'LEFTOVER_PROCESSES: 1 (/usr/bin/node)', 'LEFTOVER_PROCESSES: 1 (node) in /Users/me/work'];
+
+    expect(lines.map(keptDetail)).toEqual(lines.map((line) => `[text len=${line.length}]`));
+  });
+
   it('keeps the worktree-gc daily line with five counts, or six with the free GiB, as it is', () => {
     const dailyLine = 'worktree-gc daily seen=3 removable=1 to_triage=1 kept=1 removed=0';
 
