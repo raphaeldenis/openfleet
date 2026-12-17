@@ -388,8 +388,8 @@ describe('QE — the findings gate, enforcing (the shipped mode)', () => {
     expect(reason).toContain('qe, qa, ponytail, adversarial go');
     expect(reason).toContain(`report_step_finding({ step: "qe" | "qa" | "ponytail", severity, claims: [...], sha: "${headOf(directory)}" })`);
     expect(reason).toContain(`report_ship_verdict({ verdict: "go", reasons: [...], sha: "${headOf(directory)}" })`);
-    expect(reason).toContain('curl -X POST <daemon-url>/api/review-findings/skips');
-    expect(reason).toContain('with the admin token');
+    expect(reason).toContain('through POST /api/review-findings/skips (admin token;');
+    expect(reason).not.toContain('curl');
     expect(reason).not.toContain(config.adminToken);
   });
 

@@ -6,7 +6,8 @@ import { childEnvironmentForGit } from '../process/childEnvironment.js';
 import { FindingsGate } from './findingsGate.js';
 
 const LONG_TICKET_BRANCH = 'CCM-4665-sales-amount-detail-page';
-const nothingLogged = { linesOf: () => [], skipsOf: () => [] };
+const WAIVE_SENTENCE_AT_THE_END = /A human can waive qe, qa, ponytail through POST \/api\/review-findings\/skips \(admin token; body: ticket "CCM-4665", step, reason, sha "[0-9a-f]{40}"\)\.$/;
+const nothingLogged ={ linesOf: () => [], skipsOf: () => [] };
 
 const repoOnBranch = (branch: string) => {
   const repo = makeRepo();
@@ -22,12 +23,12 @@ describe('the findings gate refusal, as the session reads it after truncation', 
 
     const refusalText = refusalTextOf({ ruleId: 'findings_required', reason: answer.reason, alternative: answer.alternative, isUnwatched: true });
 
-    const skipCommand = refusalText.slice(refusalText.indexOf('curl -X POST'), refusalText.indexOf('}\'') + 2);
     expect(refusalText).toContain('qe, qa, ponytail, adversarial go');
-    expect(skipCommand).toMatch(/-d '\{"ticket":"CCM-4665","step":"qe","reason":"\.\.\.","sha":"[0-9a-f]{40}"\}'$/);
+    expect(refusalText).not.toContain('curl');
+    expect(refusalText).toMatch(WAIVE_SENTENCE_AT_THE_END);
   });
 
-  it('keeps the complete skip command when every logged line has no evidence', async () => {
+  it('keeps the complete waive sentence when every logged line has no evidence', async () => {
     const repo = repoOnBranch(LONG_TICKET_BRANCH);
     const head = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repo, env: childEnvironmentForGit(process.env), encoding: 'utf8' }).trim();
     const lineWithoutEvidence = (step: 'qe' | 'qa' | 'ponytail' | 'adversarial', severity: 'clean' | 'go') =>
@@ -38,9 +39,9 @@ describe('the findings gate refusal, as the session reads it after truncation', 
 
     const refusalText = refusalTextOf({ ruleId: 'findings_required', reason: answer.reason, alternative: answer.alternative, isUnwatched: true });
 
-    const skipCommand = refusalText.slice(refusalText.indexOf('curl -X POST'), refusalText.indexOf('}\'') + 2);
     expect(refusalText).toContain('qe, qa, ponytail, adversarial lines have no evidence');
-    expect(skipCommand).toMatch(/-d '\{"ticket":"CCM-4665","step":"qe","reason":"\.\.\.","sha":"[0-9a-f]{40}"\}'$/);
+    expect(refusalText).not.toContain('curl');
+    expect(refusalText).toMatch(WAIVE_SENTENCE_AT_THE_END);
   });
 
   it('leaves a margin below the limit for a 19 character ticket id when every logged line has no evidence and no human is watching', async () => {
