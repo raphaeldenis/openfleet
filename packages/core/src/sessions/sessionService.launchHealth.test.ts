@@ -141,6 +141,7 @@ describe('a launch that produces no output', () => {
 
     const { body } = notifications.mock.calls[0]![0] as { body: string };
     expect(body).toContain(child.id);
+    expect(body).not.toContain('written by the child');
     expect(body.split(/\r\n|[\n\r\x85\p{Zl}\p{Zp}]/u)).toHaveLength(1);
     expect(body.match(/\[(openfleet|pulse|verdict|arbiter|sleep)\]/gi) ?? []).toHaveLength(1);
     expect(body.replace(/"(?:[^"\\]|\\.)*"/g, '')).not.toContain('rm -rf');

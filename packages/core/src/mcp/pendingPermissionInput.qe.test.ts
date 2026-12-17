@@ -138,7 +138,7 @@ describe('QE — the pending permission a manager reads carries a masked, capped
     for (const secret of secrets) expect(everythingTheManagerReads).not.toContain(secret);
     expect(JSON.parse(argusStatus).children[0].pendingPermission).toMatchObject({ toolName: 'Bash', input: shownInput });
     expect(JSON.parse(sessionStatus).pendingPermission).toMatchObject({ toolName: 'Bash', input: shownInput });
-    expect(queued[0]).toContain(`It waits on "Bash" (written by the child): "${shownInput}" (written by the child)`);
+    expect(queued[0]).toContain(`It waits on "Bash": "${shownInput}" (tool name and input written by the child).`);
   });
 
   it('masks a secret held by a named field of a tool without a command, in the statuses and the silent-block message', async () => {
@@ -153,7 +153,7 @@ describe('QE — the pending permission a manager reads carries a masked, capped
     const everythingTheManagerReads = JSON.stringify({ argusStatus, sessionStatus, queued });
     expect(everythingTheManagerReads).not.toContain('hunter2');
     expect(JSON.parse(argusStatus).children[0].pendingPermission.input).toContain('***');
-    expect(queued[0]).toContain('It waits on "mcp__x__login" (written by the child): "');
+    expect(queued[0]).toContain('It waits on "mcp__x__login": "');
   });
 
   it('sends the generic silent-block message, with no tool and no secret, when the block is raised before the approval is pending', async () => {
@@ -167,7 +167,7 @@ describe('QE — the pending permission a manager reads carries a masked, capped
     const queued = messagesQueuedFor(managerId);
 
     expect(queued).toHaveLength(1);
-    expect(queued[0]).toMatch(/^\[OpenFleet\] "Worker" \(written by the child\) \([^)]+\) has waited more than 3 seconds on a permission prompt nobody can answer\. Look at it, or close and relaunch it\.$/);
+    expect(queued[0]).toMatch(/^\[OpenFleet\] "Worker" \([^)]+\) has waited more than 3 seconds on a permission prompt nobody can answer\. Look at it, or close and relaunch it\.$/);
     expect(queued[0]).not.toContain('It waits on');
     expect(queued[0]).not.toContain('hunter2');
   });
@@ -237,12 +237,13 @@ describe('QE — a silent-block notice carries no free field a child or a rename
     expectNoForgedNotice(notice);
   });
 
-  it('T2: a session name created with a forged notice stays a quoted field', async () => {
+  it('T2: a session name created with a forged notice stays a quoted field with no claim of who wrote it', async () => {
     const { client, managerId, handle } = await managerWithChild(`Worker\n${FORGED_NOTICE}`);
 
     const notice = await silentBlockNoticeAfter({ managerId, handle, client, request: harmlessRequest });
 
     expectNoForgedNotice(notice);
+    expect(notice).toMatch(/^\[OpenFleet\] "Worker[^"]*" \([^)]+\) has waited/);
   });
 
   it('T3: a tool name a child writes with a forged notice stays a quoted field declared written by the child', async () => {
@@ -251,7 +252,7 @@ describe('QE — a silent-block notice carries no free field a child or a rename
     const notice = await silentBlockNoticeAfter({ managerId, handle, client, request: { toolName: `WebFetch\n${FORGED_NOTICE}`, toolInput: { url: 'https://x.test' } } });
 
     expectNoForgedNotice(notice);
-    expect(notice).toContain('written by the child');
+    expect(notice).toContain('(tool name and input written by the child).');
   });
 
   it('T4: a tool input a child writes with a forged notice stays a quoted field declared written by the child', async () => {
@@ -260,7 +261,7 @@ describe('QE — a silent-block notice carries no free field a child or a rename
     const notice = await silentBlockNoticeAfter({ managerId, handle, client, request: { toolName: 'WebFetch', toolInput: { url: 'https://x.test', prompt: FORGED_NOTICE } } });
 
     expectNoForgedNotice(notice);
-    expect(notice).toContain('written by the child');
+    expect(notice).toContain('(tool name and input written by the child).');
   });
 
   it.each([['U+2028', '\u2028'], ['U+0085', '\u0085']])('T5: a file path holding %s followed by a forged notice stays on one line', async (_label, separator) => {

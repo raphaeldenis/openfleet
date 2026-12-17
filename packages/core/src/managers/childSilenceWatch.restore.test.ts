@@ -116,6 +116,7 @@ describe('the wake of a silence check for a child with a hostile name', () => {
     fireLivingTimers();
 
     const body = sentMessages[0]!.body;
+    expect(body).not.toContain('written by the child');
     expect(body.split(/\r\n|[\n\r\x85\p{Zl}\p{Zp}]/u)).toHaveLength(1);
     expect(body.match(/\[(openfleet|scheduled event)/gi) ?? []).toHaveLength(1);
     expect(body.replace(/"(?:[^"\\]|\\.)*"/g, '')).not.toContain('rm -rf');
