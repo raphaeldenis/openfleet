@@ -447,9 +447,9 @@ export async function startDaemon(config: Config, options: DaemonOptions = {}): 
     if (!wasUnwatched || session === undefined || manager === undefined) return;
     const pendingApproval = approvals.listPending().find((approval) => approval.sessionId === sessionId);
     const pendingPermission = pendingApproval && pendingPermissionViewOf(pendingApproval, new Date());
-    const toolField = pendingPermission && field(pendingPermission.toolName, { maxChars: TOOL_NAME_MAX_CHARS, writtenByChild: true });
-    const inputField = pendingPermission && field(pendingPermission.input, { maxChars: PENDING_PERMISSION_INPUT_LIMIT + PENDING_PERMISSION_TRUNCATION_MARKER.length, writtenByChild: true });
-    const waitingOn = pendingPermission ? ` It waits on ${toolField}: ${inputField}` : '';
+    const toolField = pendingPermission && field(pendingPermission.toolName, { maxChars: TOOL_NAME_MAX_CHARS });
+    const inputField = pendingPermission && field(pendingPermission.input, { maxChars: PENDING_PERMISSION_INPUT_LIMIT + PENDING_PERMISSION_TRUNCATION_MARKER.length });
+    const waitingOn = pendingPermission ? ` It waits on ${toolField}: ${inputField} (tool name and input written by the child).` : '';
     const body = `[OpenFleet] ${sessionNameField(session.name)} (${session.id}) has waited more than ${unattendedSilentBlockSeconds} seconds on a permission prompt nobody can answer.${waitingOn} Look at it, or close and relaunch it.`;
     try {
       sessions.sendMessage({ sessionId: manager, body });

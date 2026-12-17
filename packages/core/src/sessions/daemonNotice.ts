@@ -24,5 +24,5 @@ export const field = (value: string, { maxChars, writtenByChild = false }: Field
   return writtenByChild ? `${quoted}${WRITTEN_BY_THE_CHILD}` : quoted;
 };
 
-/** Renders a session name, which a manager, a human or a child holding the admin token may have written. */
-export const sessionNameField = (name: string): string => field(name, { maxChars: SESSION_NAME_MAX_CHARS, writtenByChild: true });
+/** Renders a session name as a quoted, bounded field. A manager or a human writes it, or a child through the REST PATCH with the admin token, so it carries no claim of who wrote it. */
+export const sessionNameField = (name: string): string => field(name, { maxChars: SESSION_NAME_MAX_CHARS });
