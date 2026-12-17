@@ -149,6 +149,12 @@ import { ProjectService } from './projects/projectService.js';
 import { createGhRepositoryPullRequestsPort, type GhRepositoryPullRequestsPort } from './github/ghPullRequestPort.js';
 import { githubRepositoryOfOrigin } from './github/githubRepositoryOfOrigin.js';
 import { processWorkingDirectories } from './process/processWorkingDirectories.js';
+import { createLeftoverProcessesReporter } from './process/leftoverProcesses/leftoverProcessesReporter.js';
+import { LeftoverProcessesWatch, type LeftoverProcessesWatchDeps } from './process/leftoverProcesses/leftoverProcessesWatch.js';
+import type { ProcessWorkingDirectoriesSnapshot } from './process/leftoverProcesses/leftoverProcess.js';
+import { createLsofProcessSnapshot, runSystemLsof } from './process/leftoverProcesses/lsofProcessSnapshot.js';
+import { createWorktreeRootsResolver } from './process/leftoverProcesses/worktreeRootsResolver.js';
+import { realpath as realpathOfDirectory } from 'node:fs/promises';
 import { WorktreeGcService, worktreeGcLineOf } from './worktrees/worktreeGcService.js';
 import { WorktreeGrowthGuard, worktreeGrowthActivityLineOf, worktreeGrowthLogLineOf } from './worktrees/worktreeGrowthGuard.js';
 import { loadWorktreeGrowthLimit } from './worktrees/worktreeGrowthSettings.js';
@@ -240,6 +246,8 @@ export interface DaemonOptions {
   /** Replaces the filesystem probe of the disk guard, which the worktree-gc daily line reads too. */
   diskGuardProbe?: (path: string) => number;
   worktreeGc?: { gh?: GhRepositoryPullRequestsPort; intervalMs?: number; processCwds?: () => Promise<string[] | undefined> };
+  /** Replaces how the processes left in the worktree of a closed session are listed and when the listing runs, so a test needs no lsof and no wait. */
+  leftoverProcesses?: { takeSnapshot?: ProcessWorkingDirectoriesSnapshot; schedule?: LeftoverProcessesWatchDeps['schedule'] };
   /** Reads the pull requests of the list_github_prs and get_github_pr tools; defaults to the user's gh. */
   ghReader?: GhPullRequestReader;
   /** The injection point of the command policy: the settings the daemon enforces and the evaluator that applies them. */
@@ -338,7 +346,20 @@ export async function startDaemon(config: Config, options: DaemonOptions = {}): 
   });
   // Built once the worktree services exist, further down: a creation only calls it after boot.
   let worktreeGrowth: WorktreeGrowthGuard;
-  const sessions = new SessionService({ db, bus, harnesses, baseUrl, worktreesRoot: config.worktreesRoot, diskGuard, worktreeGrowth: { check: (input) => worktreeGrowth.check(input) }, describeError, binaryHealth: options.binaryHealth, firstStartTimeoutMs: options.firstStartTimeoutMs, launchOutputTimeoutMs: DEFAULT_LAUNCH_OUTPUT_TIMEOUT_MS, missionOf: (sessionId) => managerRepository.get(sessionId)?.missionText, isDeliveryHeld: (sessionId) => managerRepository.get(sessionId)?.mode === 'disabled', isMessageObsolete: (message) => managerRepository.isObsoleteSleepHandoff(message), profileRecallOf: (sessionId) => profileRecallOf(managerRepository.get(sessionId) ?? {}), isCommandPolicyActive });
+  // The reporter reaches `sessions` and `systemActivity`, built below: it only runs once a closed session's grace is over.
+  const leftoverProcesses = new LeftoverProcessesWatch({
+    takeSnapshot: options.leftoverProcesses?.takeSnapshot ?? createLsofProcessSnapshot({ runLsof: runSystemLsof }),
+    daemonPid: process.pid,
+    isClosureCurrent: ({ id, closedAt }): boolean => { const current = sessions.get(id); return current?.state === 'closed' && current.closedAt === closedAt; },
+    worktreeRootsOf: createWorktreeRootsResolver({ recordedRealPathOf: (sessionId): string | null | undefined => sessions.directoryRealpathOf(sessionId), realpath: realpathOfDirectory }),
+    schedule: options.leftoverProcesses?.schedule ?? ((task, delayMs) => scheduleOnRealClock(() => { void task(); }, delayMs)),
+    report: createLeftoverProcessesReporter({
+      journal: ({ session, line }) => systemActivity.leftoverProcesses({ sessionId: session.id, line }),
+      logWarning: (line) => log('warn', line),
+      tellParent: ({ parentId, body }) => { sessions.sendMessage({ sessionId: parentId, body }); },
+    }),
+  });
+  const sessions = new SessionService({ db, bus, harnesses, baseUrl, worktreesRoot: config.worktreesRoot, diskGuard, worktreeGrowth: { check: (input) => worktreeGrowth.check(input) }, leftoverProcesses, describeError, binaryHealth: options.binaryHealth, firstStartTimeoutMs: options.firstStartTimeoutMs, launchOutputTimeoutMs: DEFAULT_LAUNCH_OUTPUT_TIMEOUT_MS, missionOf: (sessionId) => managerRepository.get(sessionId)?.missionText, isDeliveryHeld: (sessionId) => managerRepository.get(sessionId)?.mode === 'disabled', isMessageObsolete: (message) => managerRepository.isObsoleteSleepHandoff(message), profileRecallOf: (sessionId) => profileRecallOf(managerRepository.get(sessionId) ?? {}), isCommandPolicyActive });
   const approvals = new ApprovalService({ db, bus, timeoutMs: options.approvalTimeoutMs });
   // A row still 'pending' from before this boot has no live waiter any more (AUD-07): the pre-restart
   // process that would have decided it is gone with the old daemon.
@@ -629,6 +650,7 @@ export async function startDaemon(config: Config, options: DaemonOptions = {}): 
   const expirySweep = setInterval(() => degraded.list(), ISSUE_EXPIRY_SWEEP_MS);
   expirySweep.unref();
   const close = async () => {
+    leftoverProcesses.stop();
     server.beginShutdown();
     clearInterval(expirySweep);
     unwatchDatabase();

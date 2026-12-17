@@ -1,3 +1,4 @@
+import { PLAIN_COMMAND_NAME_PATTERN } from '../process/leftoverProcesses/leftoverProcessesFinding.js';
 import { DAEMON_VERSION } from '../version.js';
 import { maskedActivityText } from './activityMasking.js';
 import { closedValuesOfKeyWord, ERROR_CODE_NAMES, IDENTIFIER_KEY_WORDS, isSafeToken, isUuid, type ParameterVocabulary } from './activityVocabulary.js';
@@ -160,12 +161,17 @@ const WORKTREE_GC_DAILY_LINE = /^worktree-gc daily seen=\d{1,9} removable=\d{1,9
 
 const WORKTREE_GC_GROWTH_LINE = /^worktree-gc growth removable=\d{1,9} limit=\d{1,9}$/;
 
-/** Returns an error code of the grammar, the name of an error class, the version of the daemon, the worktree-gc daily line (five counts, plus the free GiB when measured) or the worktree-gc growth line (two counts) as it is; any other text stands as its length. */
+const LEFTOVER_PROCESS_NAME_WITH_COUNT = `${PLAIN_COMMAND_NAME_PATTERN}(?: x\\d{1,9})?`;
+
+const LEFTOVER_PROCESSES_LINE = new RegExp(`^LEFTOVER_PROCESSES: \\d{1,9} \\(${LEFTOVER_PROCESS_NAME_WITH_COUNT}(?:, ${LEFTOVER_PROCESS_NAME_WITH_COUNT})*\\)(?: et \\d{1,9} autres)?$`);
+
+/** Returns an error code of the grammar, the name of an error class, the version of the daemon, the worktree-gc daily line (five counts, plus the free GiB when measured), the worktree-gc growth line (two counts) or the leftover processes line (a count and plain command names) as it is; any other text stands as its length. */
 export function keptDetail(text: string): string {
   const isErrorCode = ERROR_CODE_NAMES.has(text) || text === UNKNOWN_FAILURE;
   const isErrorClassName = text.length <= MAX_KEPT_SCALAR_CHARS && ERROR_CLASS_NAME.test(text);
   const isDaemonVersion = text === DAEMON_VERSION;
   const isWorktreeGcLine = WORKTREE_GC_DAILY_LINE.test(text) || WORKTREE_GC_GROWTH_LINE.test(text);
-  if (isErrorCode || isDaemonVersion || isWorktreeGcLine) return text;
+  const isLeftoverProcessesLine = LEFTOVER_PROCESSES_LINE.test(text);
+  if (isErrorCode || isDaemonVersion || isWorktreeGcLine || isLeftoverProcessesLine) return text;
   return isErrorClassName ? keptOrSecretMark(text) : textMark(text);
 }

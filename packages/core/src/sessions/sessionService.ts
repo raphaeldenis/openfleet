@@ -7,6 +7,7 @@ import { EventBus } from '../events/eventBus.js';
 import { createWorktreeWithHook, overlayOf, postCreateHookOf } from '../git/worktreeCreation.js';
 import type { Harness, HarnessHandle } from '../harness/harness.js';
 import { DiskGuard } from '../diskGuard/diskGuard.js';
+import type { LeftoverProcessesWatch } from '../process/leftoverProcesses/leftoverProcessesWatch.js';
 import type { WorktreeGrowthGuard, WorktreeGrowthWarning } from '../worktrees/worktreeGrowthGuard.js';
 import { BinaryHealthCheck, brokenBinaryError, type BinaryHealth } from '../harness/binaryHealth.js';
 import { claudeProjectsDir } from '../harness/claudeProjectsDir.js';
@@ -53,7 +54,9 @@ export interface SessionServiceDeps { db: DatabaseSync; bus: EventBus; harnesses
   /** Refuses a spawn, a worktree creation and a resume while the disk is under the free-space threshold; absent, nothing is refused. */
   diskGuard?: DiskGuard;
   /** Judges a new worktree against the number of removable ones in its repository; absent, nothing is judged. */
-  worktreeGrowth?: Pick<WorktreeGrowthGuard, 'check'> }
+  worktreeGrowth?: Pick<WorktreeGrowthGuard, 'check'>;
+  /** Told of each session that has just closed, to look for the processes it left in its worktree; absent, nothing is looked for. */
+  leftoverProcesses?: Pick<LeftoverProcessesWatch, 'onSessionClosed'> }
 
 // `failure`: the typed error that made a launch fail; announced in place of the generic launch_failed when it is not internal.
 interface SessionClosure { exitCode?: number; reason?: SessionCloseReason; failure?: unknown }
@@ -2265,7 +2268,8 @@ export class SessionService {
     // fresh pair on the way back up (resumeOne), so this never collides with that rotation.
     const isFailedStart = closure.reason === 'resume_timeout' || closure.reason === 'launch_failed'; // a start that failed stays closed: no boot retries it
     const closedByDaemonShutdown = isClosingForShutdown && !isFailedStart;
-    this.repo.setClosed(sessionId, exitCode, new Date().toISOString(), newToken(), newToken(), { closedByDaemonShutdown, closeReason: reason });
+    const closedAt = new Date().toISOString();
+    this.repo.setClosed(sessionId, exitCode, closedAt, newToken(), newToken(), { closedByDaemonShutdown, closeReason: reason });
     this.handles.delete(sessionId);
     activeHandleBySessionId.delete(sessionId);
     try {
@@ -2274,6 +2278,15 @@ export class SessionService {
     } finally {
       this.idsClosingByParent.delete(sessionId);
       this.launchedAtBySessionId.delete(sessionId);
+      this.lookForLeftoverProcessesOf(session, closedAt);
+    }
+  }
+
+  private lookForLeftoverProcessesOf({ id, directory, branch, parentId }: Session, closedAt: string): void {
+    try {
+      this.deps.leftoverProcesses?.onSessionClosed({ id, directory, branch, parentId, closedAt });
+    } catch (err) {
+      log('warn', `session ${id}: looking for the processes it left behind failed`, err);
     }
   }
 

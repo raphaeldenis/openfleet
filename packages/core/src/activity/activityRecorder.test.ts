@@ -3,7 +3,9 @@ import { DatabaseSync } from 'node:sqlite';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { applyMigrations } from '../db/migrate.js';
+import { leftoverProcessesFindingOf, leftoverProcessesLineOf } from '../process/leftoverProcesses/leftoverProcessesFinding.js';
 import { DAEMON_VERSION } from '../version.js';
+import { keptDetail } from './activityExcerpts.js';
 import { ActivityRecorder, type ActivityDraft } from './activityRecorder.js';
 import { ActivityRepository } from './activityRepository.js';
 import { SystemActivity } from './systemActivity.js';
@@ -159,6 +161,41 @@ describe('the labels and identifiers of a row', () => {
     recorder.record(aDraft({ detail: '0.15.0-other' }));
 
     expect(listAll().map((row) => row.detail)).toEqual(['[text len=12]', DAEMON_VERSION]);
+  });
+});
+
+describe('the processes a closed session leaves in its worktree', () => {
+  const SOME_PID = 1000;
+  const leftoverRowOf = (processes: Array<{ pid: number; name: string }>) => {
+    const line = leftoverProcessesLineOf(leftoverProcessesFindingOf(processes));
+    new SystemActivity(openRecorder()).leftoverProcesses({ sessionId: 'session-1', line });
+    return listAll()[0];
+  };
+
+  it('is journaled against the session with the count and the names of the processes', () => {
+    const row = leftoverRowOf(['node', 'node', 'vitest'].map((name, index) => ({ pid: SOME_PID + index, name })));
+
+    expect(row).toMatchObject({ actorKind: 'system', source: 'daemon', action: 'session.leftover_processes', sessionId: 'session-1', outcome: 'error', detail: 'LEFTOVER_PROCESSES: 3 (node x2, vitest)' });
+  });
+
+  it('re-reads as a valid line with the exact total when 91 distinct processes have varied names', () => {
+    const processes = Array.from({ length: 91 }, (_, index) => ({ pid: SOME_PID + index, name: `worker-${String(index).padStart(2, '0')}` }));
+
+    const row = leftoverRowOf(processes);
+
+    const detail = row?.detail ?? '';
+    expect(detail).toMatch(/^LEFTOVER_PROCESSES: 91 \(worker-00/);
+    expect(detail).toMatch(/\) et \d+ autres$/);
+    expect(keptDetail(detail)).toBe(detail);
+    const namedProcessCount = detail.match(/worker-\d\d/g)?.length ?? 0;
+    const othersCount = Number(detail.match(/et (\d+) autres$/)?.[1]);
+    expect(namedProcessCount + othersCount).toBe(91);
+  });
+
+  it('never journals a path or free text: a name that is not a plain command name reads unnamed', () => {
+    const row = leftoverRowOf(['/Users/me/work/node', 'node --token abc'].map((name, index) => ({ pid: SOME_PID + index, name })));
+
+    expect(row?.detail).toBe('LEFTOVER_PROCESSES: 2 (unnamed x2)');
   });
 });
 
