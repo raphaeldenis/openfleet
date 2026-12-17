@@ -650,6 +650,7 @@ export async function startDaemon(config: Config, options: DaemonOptions = {}): 
   const expirySweep = setInterval(() => degraded.list(), ISSUE_EXPIRY_SWEEP_MS);
   expirySweep.unref();
   const close = async () => {
+    leftoverProcesses.stop();
     server.beginShutdown();
     clearInterval(expirySweep);
     unwatchDatabase();
@@ -674,7 +675,6 @@ export async function startDaemon(config: Config, options: DaemonOptions = {}): 
     silentBlocks.stop();
     stopHandoffOnClose();
     docsFolders.stop();
-    leftoverProcesses.stop();
     try {
       await sessions.closeAll();
     } finally {

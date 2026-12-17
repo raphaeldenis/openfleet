@@ -34,6 +34,7 @@ export class LeftoverProcessesWatch {
   private readonly cancelsOfWaitingSessions = new Set<() => void>();
   private runningListing: Promise<void> | undefined;
   private queuedListing: Promise<Snapshot> | undefined;
+  private sessionsWaitingForTheQueuedListing: ClosedSession[] = [];
   private isStopped = false;
 
   constructor(private readonly deps: LeftoverProcessesWatchDeps) {}
@@ -55,7 +56,7 @@ export class LeftoverProcessesWatch {
   private async reportLeftovers(session: ClosedSession): Promise<void> {
     try {
       if (!this.canReportOn(session)) return;
-      const workingDirectories = await this.listTheMachine();
+      const workingDirectories = await this.listTheMachine(session);
       if (workingDirectories === undefined) return;
       const worktreeRoots = await this.deps.worktreeRootsOf(session);
       const leftovers = leftoversInWorktree({ workingDirectories, worktreeRoots, daemonPid: this.deps.daemonPid });
@@ -71,11 +72,18 @@ export class LeftoverProcessesWatch {
     return !this.isStopped && this.deps.isClosureCurrent(session);
   }
 
-  /** One listing at a time: the sessions due while a listing runs, or in the same instant, wait for the next one and share it. */
-  private listTheMachine(): Promise<Snapshot> {
+  /**
+   * One listing at a time: the sessions due while a listing runs, or in the same instant, wait for the next one and share it.
+   * The listing starts only if the watch is not stopped and a session waiting for it still has its close.
+   */
+  private listTheMachine(session: ClosedSession): Promise<Snapshot> {
+    this.sessionsWaitingForTheQueuedListing.push(session);
     this.queuedListing ??= (this.runningListing ?? Promise.resolve()).then(() => {
+      const waitingSessions = this.sessionsWaitingForTheQueuedListing;
+      this.sessionsWaitingForTheQueuedListing = [];
       this.queuedListing = undefined;
-      return this.startListing();
+      const isAnyoneStillWaiting = waitingSessions.some((waitingSession) => this.canReportOn(waitingSession));
+      return isAnyoneStillWaiting ? this.startListing() : undefined;
     });
     return this.queuedListing;
   }

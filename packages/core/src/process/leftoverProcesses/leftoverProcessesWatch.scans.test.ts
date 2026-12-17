@@ -21,12 +21,12 @@ function aMachineListedOnDemand(processes: ProcessWorkingDirectory[]) {
   return { takeSnapshot, state, endTheOldestListing };
 }
 
-function aWatch({ takeSnapshot }: { takeSnapshot: () => Promise<ProcessWorkingDirectory[]> }) {
+function aWatch({ takeSnapshot, isClosureCurrent = () => true }: { takeSnapshot: () => Promise<ProcessWorkingDirectory[]>; isClosureCurrent?: (session: ClosedSession) => boolean }) {
   const tasks: Array<{ run: () => Promise<void>; cancelled: boolean }> = [];
   const reportedSessionIds: string[] = [];
   const watch = new LeftoverProcessesWatch({
     takeSnapshot, daemonPid: DAEMON_PID,
-    isClosureCurrent: () => true,
+    isClosureCurrent,
     worktreeRootsOf: async (session) => [session.directory],
     schedule: (run) => { const task = { run, cancelled: false }; tasks.push(task); return () => { task.cancelled = true; }; },
     report: (session) => { reportedSessionIds.push(session.id); },
@@ -74,6 +74,51 @@ describe('the listings of the leftover processes watch', () => {
     expect(machine.state.listingsStarted).toBe(2);
     expect(machine.state.mostListingsAtOnce).toBe(1);
     expect(reportedSessionIds.sort()).toEqual(['a', 'b', 'c']);
+  });
+});
+
+describe('a listing that waits its turn', () => {
+  it('is not started when the watch is stopped meanwhile: one listing in all, and no report', async () => {
+    const [scanned, queued] = ['a', 'b'].map(aClosedSession) as [ClosedSession, ClosedSession];
+    const machine = aMachineListedOnDemand([nodeIn(10, scanned), nodeIn(11, queued)]);
+    const { watch, dueTasks, reportedSessionIds } = aWatch(machine);
+    watch.onSessionClosed(scanned);
+    watch.onSessionClosed(queued);
+    const [scannedTask, queuedTask] = dueTasks();
+    const scannedDone = scannedTask!.run();
+    await flushMicrotasks();
+    const queuedDone = queuedTask!.run();
+    await flushMicrotasks();
+
+    watch.stop();
+    machine.endTheOldestListing();
+    await Promise.all([scannedDone, queuedDone]);
+    await flushMicrotasks();
+
+    expect(machine.state.listingsStarted).toBe(1);
+    expect(reportedSessionIds).toEqual([]);
+  });
+
+  it('is not started when every session waiting for it was reopened or deleted meanwhile', async () => {
+    const [scanned, queued] = ['a', 'b'].map(aClosedSession) as [ClosedSession, ClosedSession];
+    const machine = aMachineListedOnDemand([nodeIn(10, scanned), nodeIn(11, queued)]);
+    const closedSessionIds = new Set([scanned.id, queued.id]);
+    const { watch, dueTasks, reportedSessionIds } = aWatch({ ...machine, isClosureCurrent: (session) => closedSessionIds.has(session.id) });
+    watch.onSessionClosed(scanned);
+    watch.onSessionClosed(queued);
+    const [scannedTask, queuedTask] = dueTasks();
+    const scannedDone = scannedTask!.run();
+    await flushMicrotasks();
+    const queuedDone = queuedTask!.run();
+    await flushMicrotasks();
+
+    closedSessionIds.delete(queued.id);
+    machine.endTheOldestListing();
+    await Promise.all([scannedDone, queuedDone]);
+    await flushMicrotasks();
+
+    expect(machine.state.listingsStarted).toBe(1);
+    expect(reportedSessionIds).toEqual(['a']);
   });
 });
 
