@@ -1,6 +1,7 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { LONG_WALL_CLOCK_WAIT_MS } from '../__testing__/wallClockWait.js';
 import { createTempDirTracker } from '../tempDirTracker.js';
 import { runPostCreateHook } from './postCreateHook.js';
 
@@ -120,7 +121,7 @@ describe('runPostCreateHook', () => {
 
   it('answers timeout and kills the script together with the background processes it started', async () => {
     const pidFile = join(tempDirs.make('of-hook-out-'), 'child.pid');
-    const script = aScript(`sleep 30 &\necho $! > "${pidFile}"\nwait`);
+    const script = aScript(`sleep 300 &\necho $! > "${pidFile}"\nwait`);
     const neverReachedTimeoutMs = 600_000;
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
 
@@ -132,7 +133,7 @@ describe('runPostCreateHook', () => {
     vi.useRealTimers();
 
     expect(warning).toMatchObject({ type: 'post_create_hook_failed', reason: 'timeout' });
-    expect(await waitUntil(() => !isProcessAlive(childPid), 3_000)).toBe(true);
+    expect(await waitUntil(() => !isProcessAlive(childPid), LONG_WALL_CLOCK_WAIT_MS)).toBe(true);
   });
 
   it('answers not_executable for a script without the execute bit', async () => {

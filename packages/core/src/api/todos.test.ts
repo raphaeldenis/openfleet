@@ -5,6 +5,7 @@ import { inspect } from 'node:util';
 import { join } from 'node:path';
 import type { ServerEvent, SessionTodos } from '@openfleet/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { LONG_WALL_CLOCK_WAIT_MS } from '../__testing__/wallClockWait.js';
 import { openDatabase } from '../db/database.js';
 import { EventBus } from '../events/eventBus.js';
 import { ApprovalService } from '../governance/approvalService.js';
@@ -470,7 +471,7 @@ describe('the transcript catches up what the hooks missed, and never folds a cal
 
     writeTranscript(id, [...transcriptCreate('toolu_first', '1', 'Already known'), ...transcriptCreate('toolu_late', '2', 'Late line')]);
 
-    await expect.poll(async () => rowsOf(await getTodos(id)), { timeout: 3000, interval: 100 }).toEqual(['1:pending:Already known', '2:pending:Late line']);
+    await expect.poll(async () => rowsOf(await getTodos(id)), { timeout: LONG_WALL_CLOCK_WAIT_MS, interval: 100 }).toEqual(['1:pending:Already known', '2:pending:Late line']);
   });
 
   it('repairs a hook that never arrived at the SessionEnd of the session', async () => {

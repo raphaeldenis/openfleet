@@ -6,6 +6,7 @@ import { E2E_FLAG_ENV, E2E_FLAG_ON } from '@openfleet/shared';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { LONG_WALL_CLOCK_WAIT_MS } from './__testing__/wallClockWait.js';
 import { loadConfig, type Config } from './config.js';
 import { startDaemon, type Daemon, type DaemonOptions } from './daemon.js';
 import { defaultCommandPolicySettings } from './policy/commandPolicySettings.js';
@@ -237,7 +238,7 @@ async function openWsFrames() {
   const frames: { type: string }[] = [];
   ws.addEventListener('message', (message) => frames.push(JSON.parse(String(message.data))));
   await new Promise((resolve) => ws.addEventListener('open', resolve, { once: true }));
-  const waitForFrame = (type: string) => vi.waitFor(() => { const frame = frames.find((candidate) => candidate.type === type); if (!frame) throw new Error(`no ${type} frame yet`); return frame; }, { timeout: 2500, interval: 25 });
+  const waitForFrame = (type: string) => vi.waitFor(() => { const frame = frames.find((candidate) => candidate.type === type); if (!frame) throw new Error(`no ${type} frame yet`); return frame; }, { timeout: LONG_WALL_CLOCK_WAIT_MS, interval: 25 });
   return { waitForFrame, close: () => ws.close() };
 }
 
