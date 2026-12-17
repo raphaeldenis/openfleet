@@ -1,4 +1,6 @@
 import { execFile } from 'node:child_process';
+import { tmpdir } from 'node:os';
+import { parse } from 'node:path';
 import type { ProcessWorkingDirectoriesSnapshot, ProcessWorkingDirectory } from './leftoverProcess.js';
 
 /** Runs `lsof` and returns its field output; `undefined` when it is not installed, fails or times out. */
@@ -12,10 +14,32 @@ const PROCESS_ID_FIELD = 'p';
 const COMMAND_NAME_FIELD = 'c';
 const DIRECTORY_FIELD = 'n';
 
-/** Runs the real `lsof` on every process the user can see. */
-export const runSystemLsof: RunLsof = () => new Promise((resolve) => {
-  execFile('lsof', LSOF_ARGUMENTS, { timeout: LSOF_TIMEOUT_MS, maxBuffer: LSOF_MAX_BYTES }, (error, stdout) => resolve(error === null ? stdout : undefined));
-});
+/** How long after its timeout the answer is given up on, when the probe or a child of it still holds the output open. */
+export const LSOF_DEADLINE_MARGIN_MS = 1000;
+const NEUTRAL_DIRECTORY = parse(tmpdir()).root;
+
+interface SystemLsofRunnerOptions {
+  executable?: string;
+  timeoutMs?: number;
+  extraDeadlineMs?: number;
+}
+
+/**
+ * Runs `lsof` on every process the user can see, from a neutral directory so the probe is never counted in the folder it looks at.
+ * Only the probe the daemon started is ever killed (SIGKILL at the timeout); a deadline of its own ends the wait when the output stays open.
+ */
+export function createSystemLsofRunner({ executable = 'lsof', timeoutMs = LSOF_TIMEOUT_MS, extraDeadlineMs = LSOF_DEADLINE_MARGIN_MS }: SystemLsofRunnerOptions = {}): RunLsof {
+  return () => new Promise((resolve) => {
+    const probe = execFile(executable, LSOF_ARGUMENTS, { timeout: timeoutMs, killSignal: 'SIGKILL', maxBuffer: LSOF_MAX_BYTES, cwd: NEUTRAL_DIRECTORY }, (error, stdout) => {
+      clearTimeout(deadline);
+      resolve(error === null ? stdout : undefined);
+    });
+    const deadline = setTimeout(() => { probe.kill('SIGKILL'); resolve(undefined); }, timeoutMs + extraDeadlineMs);
+    deadline.unref();
+  });
+}
+
+export const runSystemLsof: RunLsof = createSystemLsofRunner();
 
 /** Reads lsof field output: a `p` line opens a process, its `c` line names it, each `n` line is one working directory. */
 function parseWorkingDirectories(lsofOutput: string): ProcessWorkingDirectory[] {
