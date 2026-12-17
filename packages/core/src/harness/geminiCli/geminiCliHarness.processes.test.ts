@@ -29,6 +29,12 @@ describe('GeminiCliHarness leaves no process behind, grandchildren of the binary
     if (pid !== undefined && isProcessAlive(pid)) process.kill(pid, 'SIGKILL');
   }
 
+  // The harness exit event does not guarantee that the descendants are gone:
+  // they receive SIGKILL when the leader exits and disappear shortly after.
+  async function waitForTheBinaryAndItsGrandchildToBeGone(pid: number, childPid: number): Promise<void> {
+    await waitFor(() => !isProcessAlive(pid) && !isProcessAlive(childPid), 'the binary and its grandchild to be gone');
+  }
+
   async function startATurnWithAGrandchild(harnessOverrides: Partial<GeminiCliHarnessOptions> = {}) {
     const fakeGemini = createFakeGemini({ root: workspace.root, turns: [{ mode: 'child' }] });
     fakeGeminis.push(fakeGemini);
@@ -51,6 +57,7 @@ describe('GeminiCliHarness leaves no process behind, grandchildren of the binary
     handle.write('\u001b');
     await waitFor(() => hookServer.eventNames().includes('Stop'), 'the Stop hook');
 
+    await waitForTheBinaryAndItsGrandchildToBeGone(pid, childPid);
     expect([isProcessAlive(pid), isProcessAlive(childPid)]).toEqual([false, false]);
   });
 
@@ -60,6 +67,7 @@ describe('GeminiCliHarness leaves no process behind, grandchildren of the binary
     handle.kill();
     await waitFor(() => exits.length === 1, 'the exit');
 
+    await waitForTheBinaryAndItsGrandchildToBeGone(pid, childPid);
     expect([isProcessAlive(pid), isProcessAlive(childPid)]).toEqual([false, false]);
   });
 
@@ -88,6 +96,7 @@ describe('GeminiCliHarness leaves no process behind, grandchildren of the binary
 
     await waitFor(() => hookServer.eventNames().includes('Stop'), 'the Stop hook');
 
+    await waitForTheBinaryAndItsGrandchildToBeGone(pid, childPid);
     expect([isProcessAlive(pid), isProcessAlive(childPid)]).toEqual([false, false]);
   });
 });
