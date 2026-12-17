@@ -121,7 +121,7 @@ describe('runPostCreateHook', () => {
 
   it('answers timeout and kills the script together with the background processes it started', async () => {
     const pidFile = join(tempDirs.make('of-hook-out-'), 'child.pid');
-    const script = aScript(`sleep 30 &\necho $! > "${pidFile}"\nwait`);
+    const script = aScript(`sleep 300 &\necho $! > "${pidFile}"\nwait`);
     const neverReachedTimeoutMs = 600_000;
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
 

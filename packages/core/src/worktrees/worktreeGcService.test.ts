@@ -95,12 +95,13 @@ const decisionOf = async (worktree: LinkedWorktree) => {
   return { decision: entry?.decision, reason: entry?.reason };
 };
 const gitLines = (): string[] => (existsSync(gitCallLog) ? readFileSync(gitCallLog, 'utf8').split('\n') : []);
-const passFailureLines = (): string[] => recentLogLines().filter((line) => line.includes('worktree-gc: a pass failed'));
+const passFailureLinesSince = (startedAt: string): string[] =>
+  recentLogLines().filter((line) => line.includes('worktree-gc: a pass failed') && (JSON.parse(line) as { ts: string }).ts >= startedAt);
 
 /** On failure or timeout, prints the "a pass failed" log lines emitted since this call, so a red run says whether the pass was slow or threw. */
 const reportPassFailuresIfTestFails = (): void => {
-  const failureLinesBefore = passFailureLines().length;
-  onTestFailed(() => console.error(['worktree-gc pass failures of this test:', ...passFailureLines().slice(failureLinesBefore)].join('\n')));
+  const startedAt = new Date().toISOString();
+  onTestFailed(() => console.error(['worktree-gc pass failures of this test:', ...passFailureLinesSince(startedAt)].join('\n')));
 };
 const registeredBranches = (): string[] => git(repoPath, 'branch', '--list', '--format=%(refname:short)').split('\n').filter((branch) => branch !== '');
 
@@ -682,11 +683,14 @@ describe('the sweep of every project', () => {
 
     reportPassFailuresIfTestFails();
     const sweep = stoppable.runAllProjects();
-    await firstRepositorySeen;
-    const stopped = stoppable.stop();
-    releaseProbe();
-    await stopped;
-    await sweep;
+    try {
+      await firstRepositorySeen;
+    } finally {
+      const stopped = stoppable.stop();
+      releaseProbe();
+      await stopped;
+      await sweep;
+    }
 
     expect(seenRepositories).toEqual([repoPath]);
     expect(state.get(first.path)).toMatchObject({ decision: 'removable' });
@@ -720,8 +724,11 @@ describe('the periodic pass', () => {
     reportPassFailuresIfTestFails();
 
     service.start();
-    await firstAnnouncement;
-    await service.stop();
+    try {
+      await firstAnnouncement;
+    } finally {
+      await service.stop();
+    }
 
     expect(await decisionOf(worktree)).toEqual({ decision: 'removable', reason: 'merged' });
   });
