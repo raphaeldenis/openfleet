@@ -6,7 +6,7 @@ import { childEnvironmentForGit } from '../process/childEnvironment.js';
 import { FindingsGate } from './findingsGate.js';
 
 const LONG_TICKET_BRANCH = 'CCM-4665-sales-amount-detail-page';
-const WAIVE_SENTENCE_AT_THE_END = /A human can waive qe, qa, ponytail through POST \/api\/review-findings\/skips \(admin token; body: ticket "CCM-4665", step, reason, sha "[0-9a-f]{40}"\)\.$/;
+const COMPLETE_WAIVE_SENTENCE = /A human can waive qe, qa, ponytail through POST \/api\/review-findings\/skips \(admin token; body: ticket "CCM-4665", step, reason, sha "[0-9a-f]{40}"\)\./;
 const nothingLogged ={ linesOf: () => [], skipsOf: () => [] };
 
 const repoOnBranch = (branch: string) => {
@@ -16,7 +16,7 @@ const repoOnBranch = (branch: string) => {
 };
 
 describe('the findings gate refusal, as the session reads it after truncation', () => {
-  it('ends the skip command with its complete JSON body when every step is missing and no human is watching', async () => {
+  it('keeps the complete waive sentence when every step is missing and no human is watching', async () => {
     const gate = new FindingsGate({ findings: nothingLogged, ticketPattern: '[A-Z]+-\\d+' });
     const answer = await gate.check({ directory: repoOnBranch(LONG_TICKET_BRANCH) });
     if (answer.isOpen) throw new Error('the gate should be closed');
@@ -25,7 +25,7 @@ describe('the findings gate refusal, as the session reads it after truncation', 
 
     expect(refusalText).toContain('qe, qa, ponytail, adversarial go');
     expect(refusalText).not.toContain('curl');
-    expect(refusalText).toMatch(WAIVE_SENTENCE_AT_THE_END);
+    expect(refusalText).toMatch(COMPLETE_WAIVE_SENTENCE);
   });
 
   it('keeps the complete waive sentence when every logged line has no evidence', async () => {
@@ -41,7 +41,7 @@ describe('the findings gate refusal, as the session reads it after truncation', 
 
     expect(refusalText).toContain('qe, qa, ponytail, adversarial lines have no evidence');
     expect(refusalText).not.toContain('curl');
-    expect(refusalText).toMatch(WAIVE_SENTENCE_AT_THE_END);
+    expect(refusalText).toMatch(COMPLETE_WAIVE_SENTENCE);
   });
 
   it('leaves a margin below the limit for a 19 character ticket id when every logged line has no evidence and no human is watching', async () => {

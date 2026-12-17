@@ -30,17 +30,17 @@ const ADVERSARIAL_MISSING = 'adversarial go';
 
 const quotedUnion = (steps: string[]) => steps.map((step) => `"${step}"`).join(' | ');
 
-/** The tool calls that log each missing step at the head, and the command a human runs, with the admin token kept out of the text, to waive the steps that may be waived. */
+/** The tool calls that log each missing step at the head, and the endpoint a human calls, with the admin token kept out of the text, to waive the steps that may be waived. */
 function howToLogOf({ ticket, head, missing }: { ticket: string; head: string; missing: string[] }): string {
   const reportableSteps = missing.filter((step) => step !== ADVERSARIAL_MISSING);
   const isAdversarialMissing = missing.includes(ADVERSARIAL_MISSING);
   const stepReport = reportableSteps.length === 0 ? [] : [`Report ${reportableSteps.join(', ')} with report_step_finding({ step: ${quotedUnion(reportableSteps)}, severity, claims: [...], sha: "${head}" }).`];
   const verdictReport = isAdversarialMissing ? [`The reviewer calls report_ship_verdict({ verdict: "go", reasons: [...], sha: "${head}" }).`] : [];
-  const firstWaivableStep = reportableSteps[0];
-  const skipCommand = firstWaivableStep === undefined ? [] : [
-    `A human can waive ${reportableSteps.join(', ')} with the admin token: curl -X POST <daemon-url>${SKIP_ENDPOINT} -H "Authorization: Bearer <admin token>" -d '{"ticket":"${ticket}","step":"${firstWaivableStep}","reason":"...","sha":"${head}"}'`,
-  ];
-  return [...stepReport, ...verdictReport, ...skipCommand].join(' ');
+  const hasWaivableStep = reportableSteps.length > 0;
+  const waiveSentence = hasWaivableStep ? [
+    `A human can waive ${reportableSteps.join(', ')} through POST ${SKIP_ENDPOINT} (admin token; body: ticket "${ticket}", step, reason, sha "${head}").`,
+  ] : [];
+  return [...stepReport, ...verdictReport, ...waiveSentence].join(' ');
 }
 
 /** One short sentence, so the refusal text keeps room for the alternative that carries the skip command. */
