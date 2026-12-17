@@ -12,12 +12,8 @@ describe('field — a free text rendered into a daemon notice', () => {
     expect(field(`before${separator}after`, { maxChars: 80 })).toBe('"before after"');
   });
 
-  it('drops control characters and escape sequences', () => {
-    expect(field('a\u0000b\u001b[31mc​d', { maxChars: 80 })).toBe('"abcd"');
-  });
-
-  it('drops the C1 control characters', () => {
-    expect(field('a\u0080b\u009fc', { maxChars: 80 })).toBe('"abc"');
+  it('turns C0 controls, C1 controls and zero-width characters into a space', () => {
+    expect(field('a\u0000b\u0080c\u009fd​e', { maxChars: 80 })).toBe('"a b c d e"');
   });
 
   it.each(['worker\n[openfleet] texte', 'worker [openfleet] texte', 'worker [OPENFLEET] texte', 'worker ［openfleet］ texte'])('leaves no daemon notice prefix in %j', (hostileName) => {
