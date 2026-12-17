@@ -976,6 +976,12 @@ fn require_linear_writer_cpu(measure: impl FnMut(usize) -> Duration, budget: &cr
   crate::linear_growth::assert_linear_growth(measure, budget);
 }
 
+fn require_linear_writer_cpu_of(workload: impl std::fmt::Debug, measure: impl FnMut(usize) -> Duration, budget: &crate::linear_growth::LinearGrowthBudget) {
+  let problems = crate::linear_growth::linear_growth_problems(measure, budget);
+
+  assert!(problems.is_empty(), "growth is not linear on {workload:?}: {}", problems.join("; "));
+}
+
 #[cfg(test)]
 mod tests {
   use super::*;
@@ -1548,8 +1554,19 @@ mod tests {
           let chunk = workload.chunk_of(size);
           writer_cpu_time_of(CpuWorkload { chunk: &chunk, repetitions: REPETITIONS_TO_CLEAR_THE_NOISE_FLOOR, expected_records: 1 })
         };
-        require_linear_writer_cpu(measure, &LinearGrowthBudget::between(SMALL_INPUT_BYTES, LARGE_INPUT_BYTES));
+        require_linear_writer_cpu_of(workload, measure, &LinearGrowthBudget::between(SMALL_INPUT_BYTES, LARGE_INPUT_BYTES));
       }
+    }
+
+    #[derive(Debug)]
+    struct QuadraticFakeWorkload;
+
+    #[test]
+    #[should_panic(expected = "QuadraticFakeWorkload")]
+    fn a_non_linear_workload_is_named_in_the_failure_message() {
+      let quadratic_cost = |size: usize| Duration::from_micros((size * size) as u64 / 1000);
+
+      require_linear_writer_cpu_of(QuadraticFakeWorkload, quadratic_cost, &LinearGrowthBudget::between(SMALL_INPUT_BYTES, LARGE_INPUT_BYTES));
     }
 
     #[test]
