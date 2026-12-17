@@ -19,8 +19,12 @@ function aScript(body: string, mode = 0o700): string {
   return path;
 }
 
+const GENEROUS_HOOK_TIMEOUT_MS = 60_000;
+/** Covers the 6 s script plus the machine load: only a hang reaches it. */
+const SLOW_SCRIPT_TEST_TIMEOUT_MS = 120_000;
+
 const hookInput = (script: string, worktreePath = aWorktreeDirectory()) => ({
-  script, worktreePath, branch: 'task/CCM-1', repoPath: '/repos/fleet', projectId: 'project-1', timeoutMs: 5_000,
+  script, worktreePath, branch: 'task/CCM-1', repoPath: '/repos/fleet', projectId: 'project-1', timeoutMs: GENEROUS_HOOK_TIMEOUT_MS,
 });
 
 const isProcessAlive = (pid: number): boolean => {
@@ -105,6 +109,14 @@ describe('runPostCreateHook', () => {
     expect(warning).toMatchObject({ type: 'post_create_hook_failed', reason: 'exit_nonzero', exitCode: 3 });
     expect(warning?.outputTail).toContain('installing deps');
   });
+
+  it('answers no warning for a script slower than 5 seconds', async () => {
+    const script = aScript('sleep 6');
+
+    const warning = await runPostCreateHook(hookInput(script));
+
+    expect(warning).toBeUndefined();
+  }, SLOW_SCRIPT_TEST_TIMEOUT_MS);
 
   it('answers timeout and kills the script together with the background processes it started', async () => {
     const pidFile = join(tempDirs.make('of-hook-out-'), 'child.pid');
