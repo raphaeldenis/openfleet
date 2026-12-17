@@ -2,6 +2,7 @@ import { MANAGER_ROLE } from '@openfleet/shared';
 import type { EventBus } from '../events/eventBus.js';
 import { log } from '../logger.js';
 import { SCHEDULED_EVENT_PREFIX } from '../sessions/daemonLines.js';
+import { sessionNameField } from '../sessions/daemonNotice.js';
 import type { AgentMessageSent, SessionService } from '../sessions/sessionService.js';
 import { localDateTimeOf } from './localDateTime.js';
 import type { ChildSilenceRepository, StoredSilenceCheck } from './childSilenceRepository.js';
@@ -145,7 +146,7 @@ export class ChildSilenceWatch {
     const signOfLifeSentence = check.isRestoredAfterRestart
       ? 'its last known sign of life unknown after a restart'
       : `its last sign of life is ${minutesBetween(lastSignOfLifeAt, now)} min old`;
-    const body = `${SCHEDULED_EVENT_PREFIX} "${SILENCE_CHECK_TITLE}", due ${localDateTimeOf(new Date(now))}] ${child.name} (${child.id}) has not answered your message of ${silentMinutes} min ago; ${signOfLifeSentence} (state ${child.state}). Look at it with get_session_card, or message it again. ${NOT_A_SCHEDULED_EVENT_NOTICE}`;
+    const body = `${SCHEDULED_EVENT_PREFIX} "${SILENCE_CHECK_TITLE}", due ${localDateTimeOf(new Date(now))}] ${sessionNameField(child.name)} (${child.id}) has not answered your message of ${silentMinutes} min ago; ${signOfLifeSentence} (state ${child.state}). Look at it with get_session_card, or message it again. ${NOT_A_SCHEDULED_EVENT_NOTICE}`;
     try {
       this.deps.sessions.sendMessage({ sessionId: check.managerId, body });
     } catch (error) {

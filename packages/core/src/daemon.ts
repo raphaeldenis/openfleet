@@ -121,7 +121,8 @@ import { PlaybookRunner } from './playbooks/playbookRunner.js';
 import { PlaybookManualRequestRepository } from './playbooks/playbookManualRequestRepository.js';
 import { PlaybookRunRepository } from './playbooks/playbookRunRepository.js';
 import { ScriptLocator } from './playbooks/scriptLocator.js';
-import { pendingPermissionViewOf } from './mcp/pendingPermissionView.js';
+import { PENDING_PERMISSION_INPUT_LIMIT, PENDING_PERMISSION_TRUNCATION_MARKER, pendingPermissionViewOf } from './mcp/pendingPermissionView.js';
+import { field, sessionNameField, TOOL_NAME_MAX_CHARS } from './sessions/daemonNotice.js';
 import { KnowledgeRepository } from './knowledge/knowledgeRepository.js';
 import { KnowledgeRepoScope } from './knowledge/knowledgeRepoScope.js';
 import { KnowledgeSearchService } from './knowledge/knowledgeSearchService.js';
@@ -446,8 +447,10 @@ export async function startDaemon(config: Config, options: DaemonOptions = {}): 
     if (!wasUnwatched || session === undefined || manager === undefined) return;
     const pendingApproval = approvals.listPending().find((approval) => approval.sessionId === sessionId);
     const pendingPermission = pendingApproval && pendingPermissionViewOf(pendingApproval, new Date());
-    const waitingOn = pendingPermission ? ` It waits on ${pendingPermission.toolName}: ${pendingPermission.input}` : '';
-    const body = `[OpenFleet] ${session.name} (${session.id}) has waited more than ${unattendedSilentBlockSeconds} seconds on a permission prompt nobody can answer.${waitingOn} Look at it, or close and relaunch it.`;
+    const toolField = pendingPermission && field(pendingPermission.toolName, { maxChars: TOOL_NAME_MAX_CHARS, writtenByChild: true });
+    const inputField = pendingPermission && field(pendingPermission.input, { maxChars: PENDING_PERMISSION_INPUT_LIMIT + PENDING_PERMISSION_TRUNCATION_MARKER.length, writtenByChild: true });
+    const waitingOn = pendingPermission ? ` It waits on ${toolField}: ${inputField}` : '';
+    const body = `[OpenFleet] ${sessionNameField(session.name)} (${session.id}) has waited more than ${unattendedSilentBlockSeconds} seconds on a permission prompt nobody can answer.${waitingOn} Look at it, or close and relaunch it.`;
     try {
       sessions.sendMessage({ sessionId: manager, body });
     } catch (error) {

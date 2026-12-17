@@ -138,7 +138,7 @@ describe('QE — the pending permission a manager reads carries a masked, capped
     for (const secret of secrets) expect(everythingTheManagerReads).not.toContain(secret);
     expect(JSON.parse(argusStatus).children[0].pendingPermission).toMatchObject({ toolName: 'Bash', input: shownInput });
     expect(JSON.parse(sessionStatus).pendingPermission).toMatchObject({ toolName: 'Bash', input: shownInput });
-    expect(queued[0]).toContain(`It waits on Bash: ${shownInput}`);
+    expect(queued[0]).toContain(`It waits on "Bash" (written by the child): "${shownInput}" (written by the child)`);
   });
 
   it('masks a secret held by a named field of a tool without a command, in the statuses and the silent-block message', async () => {
@@ -153,7 +153,7 @@ describe('QE — the pending permission a manager reads carries a masked, capped
     const everythingTheManagerReads = JSON.stringify({ argusStatus, sessionStatus, queued });
     expect(everythingTheManagerReads).not.toContain('hunter2');
     expect(JSON.parse(argusStatus).children[0].pendingPermission.input).toContain('***');
-    expect(queued[0]).toContain('It waits on mcp__x__login:');
+    expect(queued[0]).toContain('It waits on "mcp__x__login" (written by the child): "');
   });
 
   it('sends the generic silent-block message, with no tool and no secret, when the block is raised before the approval is pending', async () => {
@@ -167,7 +167,7 @@ describe('QE — the pending permission a manager reads carries a masked, capped
     const queued = messagesQueuedFor(managerId);
 
     expect(queued).toHaveLength(1);
-    expect(queued[0]).toMatch(/^\[OpenFleet\] Worker \([^)]+\) has waited more than 3 seconds on a permission prompt nobody can answer\. Look at it, or close and relaunch it\.$/);
+    expect(queued[0]).toMatch(/^\[OpenFleet\] "Worker" \(written by the child\) \([^)]+\) has waited more than 3 seconds on a permission prompt nobody can answer\. Look at it, or close and relaunch it\.$/);
     expect(queued[0]).not.toContain('It waits on');
     expect(queued[0]).not.toContain('hunter2');
   });
