@@ -1,3 +1,4 @@
+import { realpathSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { ActivityRepository } from '../../activity/activityRepository.js';
 import { startGovernanceFixture } from '../../governance/governanceQueue.testkit.js';
@@ -21,7 +22,8 @@ async function bootDaemonWhereTheseProcessesStayBehind(leftovers: LeftoverProces
   const elapseTheGrace = async () => { for (const { task } of scheduled.splice(0)) await task(); };
   const leftoverRows = () => new ActivityRepository(fixture.db).list({ limit: 50, action: 'session.leftover_processes' }).items;
   const closeSession = (sessionId: string) => fixture.api(`/api/sessions/${sessionId}/close`, { method: 'POST', body: '{}' });
-  const leaveTheProcessesIn = (directory: string) => { directoryOfTheProcesses = directory; };
+  // lsof reports the real path of a working directory, whatever alias the session was created with.
+  const leaveTheProcessesIn = (directory: string) => { directoryOfTheProcesses = realpathSync(directory); };
   return { fixture, scheduled, snapshotsTaken: () => snapshotsTaken, elapseTheGrace, leftoverRows, closeSession, leaveTheProcessesIn };
 }
 

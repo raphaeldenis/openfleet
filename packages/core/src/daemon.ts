@@ -153,6 +153,8 @@ import { createLeftoverProcessesReporter } from './process/leftoverProcesses/lef
 import { LeftoverProcessesWatch, type LeftoverProcessesWatchDeps } from './process/leftoverProcesses/leftoverProcessesWatch.js';
 import type { ProcessWorkingDirectoriesSnapshot } from './process/leftoverProcesses/leftoverProcess.js';
 import { createLsofProcessSnapshot, runSystemLsof } from './process/leftoverProcesses/lsofProcessSnapshot.js';
+import { createWorktreeRootsResolver } from './process/leftoverProcesses/worktreeRootsResolver.js';
+import { realpath as realpathOfDirectory } from 'node:fs/promises';
 import { WorktreeGcService, worktreeGcLineOf } from './worktrees/worktreeGcService.js';
 import { WorktreeGrowthGuard, worktreeGrowthActivityLineOf, worktreeGrowthLogLineOf } from './worktrees/worktreeGrowthGuard.js';
 import { loadWorktreeGrowthLimit } from './worktrees/worktreeGrowthSettings.js';
@@ -348,7 +350,7 @@ export async function startDaemon(config: Config, options: DaemonOptions = {}): 
   const leftoverProcesses = new LeftoverProcessesWatch({
     takeSnapshot: options.leftoverProcesses?.takeSnapshot ?? createLsofProcessSnapshot({ runLsof: runSystemLsof }),
     daemonPid: process.pid,
-    worktreeRootsOf: async ({ directory }) => [directory, realpathSync.native(directory)],
+    worktreeRootsOf: createWorktreeRootsResolver({ recordedRealPathOf: (sessionId): string | null | undefined => sessions.directoryRealpathOf(sessionId), realpath: realpathOfDirectory }),
     schedule: options.leftoverProcesses?.schedule ?? ((task, delayMs) => { scheduleOnRealClock(() => { void task(); }, delayMs); }),
     report: createLeftoverProcessesReporter({
       journal: ({ session, line }) => systemActivity.leftoverProcesses({ sessionId: session.id, line }),
