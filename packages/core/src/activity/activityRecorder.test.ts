@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { applyMigrations } from '../db/migrate.js';
 import { leftoverProcessesFindingOf, leftoverProcessesLineOf } from '../process/leftoverProcesses/leftoverProcessesFinding.js';
 import { DAEMON_VERSION } from '../version.js';
+import { keptDetail } from './activityExcerpts.js';
 import { ActivityRecorder, type ActivityDraft } from './activityRecorder.js';
 import { ActivityRepository } from './activityRepository.js';
 import { SystemActivity } from './systemActivity.js';
@@ -174,6 +175,21 @@ describe('the processes a closed session leaves in its worktree', () => {
     const row = leftoverRowOf([{ pid: 7, name: 'node' }, { pid: 8, name: 'node' }, { pid: 9, name: 'vitest' }]);
 
     expect(row).toMatchObject({ actorKind: 'system', source: 'daemon', action: 'session.leftover_processes', sessionId: 'session-1', outcome: 'error', detail: 'LEFTOVER_PROCESSES: 3 (node x2, vitest)' });
+  });
+
+  it('re-reads as a valid line with the exact total when 91 distinct processes have varied names', () => {
+    const FIRST_PID = 1000;
+    const processes = Array.from({ length: 91 }, (_, index) => ({ pid: FIRST_PID + index, name: `worker-${String(index).padStart(2, '0')}` }));
+
+    const row = leftoverRowOf(processes);
+
+    const detail = row?.detail ?? '';
+    expect(detail).toMatch(/^LEFTOVER_PROCESSES: 91 \(worker-00/);
+    expect(detail).toMatch(/\) et \d+ autres$/);
+    expect(keptDetail(detail)).toBe(detail);
+    const namedProcessCount = detail.match(/worker-\d\d/g)?.length ?? 0;
+    const othersCount = Number(detail.match(/et (\d+) autres$/)?.[1]);
+    expect(namedProcessCount + othersCount).toBe(91);
   });
 
   it('never journals a path or free text: a name that is not a plain command name reads unnamed', () => {

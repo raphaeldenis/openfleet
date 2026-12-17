@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { leftoverProcessesFindingOf, leftoverProcessesLineOf } from './leftoverProcessesFinding.js';
+import { LEFTOVER_PROCESSES_LINE_MAX_CHARS, leftoverProcessesFindingOf, leftoverProcessesLineOf } from './leftoverProcessesFinding.js';
 
 const processesNamed = (name: string, howMany: number, firstPid = 1) => Array.from({ length: howMany }, (_, index) => ({ pid: firstPid + index, name }));
 
@@ -36,6 +36,16 @@ describe('the leftover processes line', () => {
     const line = leftoverProcessesLineOf(leftoverProcessesFindingOf([...processesNamed('node', 4), { pid: 99, name: 'vitest' }]));
 
     expect(line).toBe('LEFTOVER_PROCESSES: 5 (node x4, vitest)');
+  });
+
+  it('never builds a line longer than the limit of the journal, whatever the names: the processes that do not fit become others', () => {
+    const processes = Array.from({ length: 91 }, (_, index) => ({ pid: index + 1, name: `worker-${index}-${'x'.repeat(20)}` }));
+
+    const line = leftoverProcessesLineOf(leftoverProcessesFindingOf(processes));
+
+    expect(line.length).toBeLessThanOrEqual(LEFTOVER_PROCESSES_LINE_MAX_CHARS);
+    expect(line).toMatch(/^LEFTOVER_PROCESSES: 91 \(worker-0-x+/);
+    expect(line).toMatch(/\) et \d+ autres$/);
   });
 
   it('says how many more there are beyond the named ones', () => {
