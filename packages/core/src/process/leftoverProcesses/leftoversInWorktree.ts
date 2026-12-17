@@ -1,5 +1,7 @@
-import { sep } from 'node:path';
 import type { LeftoverProcess, ProcessWorkingDirectory } from './leftoverProcess.js';
+
+/** lsof reports POSIX paths. */
+const PATH_SEPARATOR = '/';
 
 interface LeftoversQuery {
   workingDirectories: ProcessWorkingDirectory[];
@@ -10,7 +12,7 @@ interface LeftoversQuery {
 
 /** Returns each process once, in the order the machine listed them, however many working directories it reported. */
 export function leftoversInWorktree({ workingDirectories, worktreeRoots, daemonPid }: LeftoversQuery): LeftoverProcess[] {
-  const isInsideWorktree = (directory: string) => worktreeRoots.some((root) => directory === root || directory.startsWith(root + sep));
+  const isInsideWorktree = (directory: string) => worktreeRoots.some((root) => directory === root || directory.startsWith(root + PATH_SEPARATOR));
   const leftoverByPid = new Map<number, LeftoverProcess>();
   for (const { pid, name, directory } of workingDirectories) {
     const isDaemon = pid === daemonPid;

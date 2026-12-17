@@ -2268,7 +2268,8 @@ export class SessionService {
     // fresh pair on the way back up (resumeOne), so this never collides with that rotation.
     const isFailedStart = closure.reason === 'resume_timeout' || closure.reason === 'launch_failed'; // a start that failed stays closed: no boot retries it
     const closedByDaemonShutdown = isClosingForShutdown && !isFailedStart;
-    this.repo.setClosed(sessionId, exitCode, new Date().toISOString(), newToken(), newToken(), { closedByDaemonShutdown, closeReason: reason });
+    const closedAt = new Date().toISOString();
+    this.repo.setClosed(sessionId, exitCode, closedAt, newToken(), newToken(), { closedByDaemonShutdown, closeReason: reason });
     this.handles.delete(sessionId);
     activeHandleBySessionId.delete(sessionId);
     try {
@@ -2277,19 +2278,15 @@ export class SessionService {
     } finally {
       this.idsClosingByParent.delete(sessionId);
       this.launchedAtBySessionId.delete(sessionId);
-      this.lookForLeftoverProcessesOf(sessionId);
+      this.lookForLeftoverProcessesOf(session, closedAt);
     }
   }
 
-  private lookForLeftoverProcessesOf(sessionId: string): void {
+  private lookForLeftoverProcessesOf({ id, directory, branch, parentId }: Session, closedAt: string): void {
     try {
-      const closedSession = this.repo.get(sessionId);
-      const closedAt = closedSession?.closedAt;
-      if (closedSession === undefined || closedAt === undefined) return;
-      const { id, directory, branch, parentId } = closedSession;
       this.deps.leftoverProcesses?.onSessionClosed({ id, directory, branch, parentId, closedAt });
     } catch (err) {
-      log('warn', `session ${sessionId}: looking for the processes it left behind failed`, err);
+      log('warn', `session ${id}: looking for the processes it left behind failed`, err);
     }
   }
 
