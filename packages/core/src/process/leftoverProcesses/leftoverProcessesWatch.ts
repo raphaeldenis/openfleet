@@ -1,5 +1,5 @@
 import { leftoverProcessesFindingOf, type LeftoverProcessesFinding } from './leftoverProcessesFinding.js';
-import type { ProcessWorkingDirectoriesSnapshot } from './leftoverProcess.js';
+import type { ProcessWorkingDirectoriesSnapshot, ProcessWorkingDirectory } from './leftoverProcess.js';
 import { leftoversInWorktree } from './leftoversInWorktree.js';
 
 /** After the end of a session its own processes get this long to exit before the worktree is looked at. */
@@ -22,33 +22,70 @@ export interface LeftoverProcessesWatchDeps {
   isClosureCurrent: (session: ClosedSession) => boolean;
   /** Every path the worktree of the session is known by; none when it can no longer be told. */
   worktreeRootsOf: (session: ClosedSession) => Promise<string[]>;
-  /** Runs the task once after the delay; the clock is injected so no test waits on real time. */
-  schedule: (task: () => Promise<void>, delayMs: number) => void;
+  /** Runs the task once after the delay and returns how to cancel it; the clock is injected so no test waits on real time. */
+  schedule: (task: () => Promise<void>, delayMs: number) => () => void;
   report: (session: ClosedSession, finding: LeftoverProcessesFinding) => void;
 }
 
+type Snapshot = ProcessWorkingDirectory[] | undefined;
+
 /** Reports, never kills: a process the daemon did not start is not the daemon's to stop. */
 export class LeftoverProcessesWatch {
+  private readonly cancelsOfWaitingSessions = new Set<() => void>();
+  private runningListing: Promise<void> | undefined;
+  private queuedListing: Promise<Snapshot> | undefined;
+  private isStopped = false;
+
   constructor(private readonly deps: LeftoverProcessesWatchDeps) {}
 
   onSessionClosed(session: ClosedSession): void {
     const ownsItsWorktree = session.branch !== undefined;
-    if (!ownsItsWorktree) return;
-    this.deps.schedule(() => this.reportLeftovers(session), LEFTOVER_PROCESSES_GRACE_MS);
+    if (!ownsItsWorktree || this.isStopped) return;
+    const cancel = this.deps.schedule(() => { this.cancelsOfWaitingSessions.delete(cancel); return this.reportLeftovers(session); }, LEFTOVER_PROCESSES_GRACE_MS);
+    this.cancelsOfWaitingSessions.add(cancel);
+  }
+
+  /** Cancels the sessions still waiting for their grace; a listing already running ends without a report. */
+  stop(): void {
+    this.isStopped = true;
+    this.cancelsOfWaitingSessions.forEach((cancel) => cancel());
+    this.cancelsOfWaitingSessions.clear();
   }
 
   private async reportLeftovers(session: ClosedSession): Promise<void> {
     try {
-      if (!this.deps.isClosureCurrent(session)) return;
-      const workingDirectories = await this.deps.takeSnapshot();
+      if (!this.canReportOn(session)) return;
+      const workingDirectories = await this.listTheMachine();
       if (workingDirectories === undefined) return;
       const worktreeRoots = await this.deps.worktreeRootsOf(session);
       const leftovers = leftoversInWorktree({ workingDirectories, worktreeRoots, daemonPid: this.deps.daemonPid });
       const hasNoLeftover = leftovers.length === 0;
-      if (hasNoLeftover || !this.deps.isClosureCurrent(session)) return;
+      if (hasNoLeftover || !this.canReportOn(session)) return;
       this.deps.report(session, leftoverProcessesFindingOf(leftovers));
     } catch {
       // Looking for leftovers never breaks the end of a session.
     }
+  }
+
+  private canReportOn(session: ClosedSession): boolean {
+    return !this.isStopped && this.deps.isClosureCurrent(session);
+  }
+
+  /** One listing at a time: the sessions due while a listing runs, or in the same instant, wait for the next one and share it. */
+  private listTheMachine(): Promise<Snapshot> {
+    this.queuedListing ??= (this.runningListing ?? Promise.resolve()).then(() => {
+      this.queuedListing = undefined;
+      return this.startListing();
+    });
+    return this.queuedListing;
+  }
+
+  private startListing(): Promise<Snapshot> {
+    const listing = this.deps.takeSnapshot();
+    const settled: Promise<void> = listing.then(() => undefined, () => undefined).then(() => {
+      if (this.runningListing === settled) this.runningListing = undefined;
+    });
+    this.runningListing = settled;
+    return listing;
   }
 }

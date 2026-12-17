@@ -352,7 +352,7 @@ export async function startDaemon(config: Config, options: DaemonOptions = {}): 
     daemonPid: process.pid,
     isClosureCurrent: ({ id, closedAt }): boolean => { const current = sessions.get(id); return current?.state === 'closed' && current.closedAt === closedAt; },
     worktreeRootsOf: createWorktreeRootsResolver({ recordedRealPathOf: (sessionId): string | null | undefined => sessions.directoryRealpathOf(sessionId), realpath: realpathOfDirectory }),
-    schedule: options.leftoverProcesses?.schedule ?? ((task, delayMs) => { scheduleOnRealClock(() => { void task(); }, delayMs); }),
+    schedule: options.leftoverProcesses?.schedule ?? ((task, delayMs) => scheduleOnRealClock(() => { void task(); }, delayMs)),
     report: createLeftoverProcessesReporter({
       journal: ({ session, line }) => systemActivity.leftoverProcesses({ sessionId: session.id, line }),
       logWarning: (line) => log('warn', line),
@@ -674,6 +674,7 @@ export async function startDaemon(config: Config, options: DaemonOptions = {}): 
     silentBlocks.stop();
     stopHandoffOnClose();
     docsFolders.stop();
+    leftoverProcesses.stop();
     try {
       await sessions.closeAll();
     } finally {

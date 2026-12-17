@@ -16,7 +16,7 @@ async function bootDaemonWhereTheseProcessesStayBehind(leftovers: LeftoverProces
   const fixture = await startGovernanceFixture({
     leftoverProcesses: {
       takeSnapshot: async () => { snapshotsTaken += 1; return leftovers.map((leftover) => ({ ...leftover, directory: directoryOfTheProcesses })); },
-      schedule: (task, delayMs) => { scheduled.push({ task, delayMs }); },
+      schedule: (task, delayMs) => { scheduled.push({ task, delayMs }); return () => {}; },
     },
   });
   const elapseTheGrace = async () => { for (const { task } of scheduled.splice(0)) await task(); };

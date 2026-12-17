@@ -28,7 +28,7 @@ function aWatch({ snapshot }: { snapshot: ProcessWorkingDirectory[] | undefined 
     isClosureCurrent: (session) => sessionStore.currentClosedAt === session.closedAt,
     daemonPid: DAEMON_PID,
     worktreeRootsOf: async (session) => [session.directory],
-    schedule: (run, delayMs) => { scheduled.push({ run, delayMs }); },
+    schedule: (run, delayMs) => { scheduled.push({ run, delayMs }); return () => {}; },
     report: (session, finding) => { reports.push({ sessionId: session.id, finding }); },
   });
   const elapseTheGrace = async () => { for (const { run } of scheduled.splice(0)) await run(); };
