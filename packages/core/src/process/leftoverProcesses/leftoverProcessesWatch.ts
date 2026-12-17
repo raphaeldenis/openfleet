@@ -1,5 +1,6 @@
 import { leftoverProcessesFindingOf, type LeftoverProcessesFinding } from './leftoverProcessesFinding.js';
-import type { LeftoverProcessLister } from './lsofLeftoverProcessLister.js';
+import type { ProcessWorkingDirectoriesSnapshot } from './leftoverProcess.js';
+import { leftoversInWorktree } from './leftoversInWorktree.js';
 
 /** After the end of a session its own processes get this long to exit before the worktree is looked at. */
 export const LEFTOVER_PROCESSES_GRACE_MS = 2000;
@@ -13,7 +14,10 @@ export interface ClosedSession {
 }
 
 export interface LeftoverProcessesWatchDeps {
-  lister: LeftoverProcessLister;
+  takeSnapshot: ProcessWorkingDirectoriesSnapshot;
+  daemonPid: number;
+  /** Every path the worktree of the session is known by; none when it can no longer be told. */
+  worktreeRootsOf: (session: ClosedSession) => Promise<string[]>;
   /** Runs the task once after the delay; the clock is injected so no test waits on real time. */
   schedule: (task: () => Promise<void>, delayMs: number) => void;
   report: (session: ClosedSession, finding: LeftoverProcessesFinding) => void;
@@ -31,8 +35,11 @@ export class LeftoverProcessesWatch {
 
   private async reportLeftovers(session: ClosedSession): Promise<void> {
     try {
-      const leftovers = await this.deps.lister({ worktreePath: session.directory });
-      const hasNoLeftover = leftovers === undefined || leftovers.length === 0;
+      const workingDirectories = await this.deps.takeSnapshot();
+      if (workingDirectories === undefined) return;
+      const worktreeRoots = await this.deps.worktreeRootsOf(session);
+      const leftovers = leftoversInWorktree({ workingDirectories, worktreeRoots, daemonPid: this.deps.daemonPid });
+      const hasNoLeftover = leftovers.length === 0;
       if (hasNoLeftover) return;
       this.deps.report(session, leftoverProcessesFindingOf(leftovers));
     } catch {

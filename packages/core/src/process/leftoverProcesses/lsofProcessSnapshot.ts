@@ -1,15 +1,5 @@
 import { execFile } from 'node:child_process';
-import { realpathSync } from 'node:fs';
-import { sep } from 'node:path';
-
-export interface LeftoverProcess {
-  pid: number;
-  /** The short command name (lsof field `c`), never the command line. */
-  name: string;
-}
-
-/** Lists the processes whose working directory is inside a worktree; `undefined` when the listing is unavailable. */
-export type LeftoverProcessLister = (input: { worktreePath: string }) => Promise<LeftoverProcess[] | undefined>;
+import type { ProcessWorkingDirectoriesSnapshot, ProcessWorkingDirectory } from './leftoverProcess.js';
 
 /** Runs `lsof` and returns its field output; `undefined` when it is not installed, fails or times out. */
 export type RunLsof = () => Promise<string | undefined>;
@@ -21,10 +11,6 @@ const LSOF_ARGUMENTS = ['-d', 'cwd', '-Fpcn', '+c', '0'];
 const PROCESS_ID_FIELD = 'p';
 const COMMAND_NAME_FIELD = 'c';
 const DIRECTORY_FIELD = 'n';
-
-interface ProcessWorkingDirectory extends LeftoverProcess {
-  directory: string;
-}
 
 /** Runs the real `lsof` on every process the user can see. */
 export const runSystemLsof: RunLsof = () => new Promise((resolve) => {
@@ -46,18 +32,9 @@ function parseWorkingDirectories(lsofOutput: string): ProcessWorkingDirectory[] 
   return found;
 }
 
-const realPathOrSelf = (path: string): string => {
-  try { return realpathSync.native(path); } catch { return path; }
-};
-
-export function createLsofLeftoverProcessLister({ runLsof, daemonPid }: { runLsof: RunLsof; daemonPid: number }): LeftoverProcessLister {
-  return async ({ worktreePath }) => {
+export function createLsofProcessSnapshot({ runLsof }: { runLsof: RunLsof }): ProcessWorkingDirectoriesSnapshot {
+  return async () => {
     const lsofOutput = await runLsof().catch(() => undefined);
-    if (lsofOutput === undefined) return undefined;
-    const worktreeRoots = [worktreePath, realPathOrSelf(worktreePath)];
-    const isInsideWorktree = (directory: string) => worktreeRoots.some((root) => directory === root || directory.startsWith(root + sep));
-    return parseWorkingDirectories(lsofOutput)
-      .filter(({ pid, directory }) => pid !== daemonPid && isInsideWorktree(directory))
-      .map(({ pid, name }) => ({ pid, name }));
+    return lsofOutput === undefined ? undefined : parseWorkingDirectories(lsofOutput);
   };
 }

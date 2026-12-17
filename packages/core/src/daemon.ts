@@ -151,7 +151,8 @@ import { githubRepositoryOfOrigin } from './github/githubRepositoryOfOrigin.js';
 import { processWorkingDirectories } from './process/processWorkingDirectories.js';
 import { createLeftoverProcessesReporter } from './process/leftoverProcesses/leftoverProcessesReporter.js';
 import { LeftoverProcessesWatch, type LeftoverProcessesWatchDeps } from './process/leftoverProcesses/leftoverProcessesWatch.js';
-import { createLsofLeftoverProcessLister, runSystemLsof, type LeftoverProcessLister } from './process/leftoverProcesses/lsofLeftoverProcessLister.js';
+import type { ProcessWorkingDirectoriesSnapshot } from './process/leftoverProcesses/leftoverProcess.js';
+import { createLsofProcessSnapshot, runSystemLsof } from './process/leftoverProcesses/lsofProcessSnapshot.js';
 import { WorktreeGcService, worktreeGcLineOf } from './worktrees/worktreeGcService.js';
 import { WorktreeGrowthGuard, worktreeGrowthActivityLineOf, worktreeGrowthLogLineOf } from './worktrees/worktreeGrowthGuard.js';
 import { loadWorktreeGrowthLimit } from './worktrees/worktreeGrowthSettings.js';
@@ -244,7 +245,7 @@ export interface DaemonOptions {
   diskGuardProbe?: (path: string) => number;
   worktreeGc?: { gh?: GhRepositoryPullRequestsPort; intervalMs?: number; processCwds?: () => Promise<string[] | undefined> };
   /** Replaces how the processes left in the worktree of a closed session are listed and when the listing runs, so a test needs no lsof and no wait. */
-  leftoverProcesses?: { lister?: LeftoverProcessLister; schedule?: LeftoverProcessesWatchDeps['schedule'] };
+  leftoverProcesses?: { takeSnapshot?: ProcessWorkingDirectoriesSnapshot; schedule?: LeftoverProcessesWatchDeps['schedule'] };
   /** Reads the pull requests of the list_github_prs and get_github_pr tools; defaults to the user's gh. */
   ghReader?: GhPullRequestReader;
   /** The injection point of the command policy: the settings the daemon enforces and the evaluator that applies them. */
@@ -345,7 +346,9 @@ export async function startDaemon(config: Config, options: DaemonOptions = {}): 
   let worktreeGrowth: WorktreeGrowthGuard;
   // The reporter reaches `sessions` and `systemActivity`, built below: it only runs once a closed session's grace is over.
   const leftoverProcesses = new LeftoverProcessesWatch({
-    lister: options.leftoverProcesses?.lister ?? createLsofLeftoverProcessLister({ runLsof: runSystemLsof, daemonPid: process.pid }),
+    takeSnapshot: options.leftoverProcesses?.takeSnapshot ?? createLsofProcessSnapshot({ runLsof: runSystemLsof }),
+    daemonPid: process.pid,
+    worktreeRootsOf: async ({ directory }) => [directory, realpathSync.native(directory)],
     schedule: options.leftoverProcesses?.schedule ?? ((task, delayMs) => { scheduleOnRealClock(() => { void task(); }, delayMs); }),
     report: createLeftoverProcessesReporter({
       journal: ({ session, line }) => systemActivity.leftoverProcesses({ sessionId: session.id, line }),

@@ -1,4 +1,4 @@
-import type { LeftoverProcess } from './lsofLeftoverProcessLister.js';
+import type { LeftoverProcess } from './leftoverProcess.js';
 
 export const LEFTOVER_PROCESSES_CODE = 'LEFTOVER_PROCESSES';
 export const MAX_NAMED_LEFTOVER_PROCESSES = 90;

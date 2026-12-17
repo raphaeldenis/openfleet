@@ -1,30 +1,37 @@
 import { describe, expect, it } from 'vitest';
 import { ActivityRepository } from '../../activity/activityRepository.js';
 import { startGovernanceFixture } from '../../governance/governanceQueue.testkit.js';
+import type { LeftoverProcess } from './leftoverProcess.js';
 import { LEFTOVER_PROCESSES_GRACE_MS } from './leftoverProcessesWatch.js';
-import type { LeftoverProcess } from './lsofLeftoverProcessLister.js';
+
+const FIRST_PID = 7;
+const SECOND_PID = 8;
+const NODE_PROCESSES: LeftoverProcess[] = [{ pid: FIRST_PID, name: 'node' }, { pid: SECOND_PID, name: 'node' }];
 
 async function bootDaemonWhereTheseProcessesStayBehind(leftovers: LeftoverProcess[]) {
   const scheduled: Array<{ task: () => Promise<void>; delayMs: number }> = [];
-  const listedWorktrees: string[] = [];
+  let snapshotsTaken = 0;
+  let directoryOfTheProcesses = '/nowhere';
   const fixture = await startGovernanceFixture({
     leftoverProcesses: {
-      lister: async ({ worktreePath }) => { listedWorktrees.push(worktreePath); return leftovers; },
+      takeSnapshot: async () => { snapshotsTaken += 1; return leftovers.map((leftover) => ({ ...leftover, directory: directoryOfTheProcesses })); },
       schedule: (task, delayMs) => { scheduled.push({ task, delayMs }); },
     },
   });
   const elapseTheGrace = async () => { for (const { task } of scheduled.splice(0)) await task(); };
   const leftoverRows = () => new ActivityRepository(fixture.db).list({ limit: 50, action: 'session.leftover_processes' }).items;
   const closeSession = (sessionId: string) => fixture.api(`/api/sessions/${sessionId}/close`, { method: 'POST', body: '{}' });
-  return { fixture, scheduled, listedWorktrees, elapseTheGrace, leftoverRows, closeSession };
+  const leaveTheProcessesIn = (directory: string) => { directoryOfTheProcesses = directory; };
+  return { fixture, scheduled, snapshotsTaken: () => snapshotsTaken, elapseTheGrace, leftoverRows, closeSession, leaveTheProcessesIn };
 }
 
 describe('the leftover processes of a closed session, booted with the wiring of the daemon', () => {
   it('journals the count and the names of the processes a child left in its worktree once the grace is over', async () => {
-    const { fixture, scheduled, elapseTheGrace, leftoverRows, closeSession } = await bootDaemonWhereTheseProcessesStayBehind([{ pid: 7, name: 'node' }, { pid: 8, name: 'node' }]);
+    const { fixture, scheduled, elapseTheGrace, leftoverRows, closeSession, leaveTheProcessesIn } = await bootDaemonWhereTheseProcessesStayBehind(NODE_PROCESSES);
     const parent = await fixture.createSession('parent');
     const child = await fixture.createSession('child', { parentId: parent.id });
     fixture.db.prepare("UPDATE sessions SET branch = 'feat/x' WHERE id = ?").run(child.id);
+    leaveTheProcessesIn(child.directory);
 
     await closeSession(child.id);
     const rowsBeforeTheGrace = leftoverRows();
@@ -38,9 +45,10 @@ describe('the leftover processes of a closed session, booted with the wiring of 
   });
 
   it('journals no free text of the session: a hostile name stays out of the row', async () => {
-    const { fixture, elapseTheGrace, leftoverRows, closeSession } = await bootDaemonWhereTheseProcessesStayBehind([{ pid: 7, name: 'node' }]);
+    const { fixture, elapseTheGrace, leftoverRows, closeSession, leaveTheProcessesIn } = await bootDaemonWhereTheseProcessesStayBehind(NODE_PROCESSES);
     const child = await fixture.createSession('child');
     fixture.db.prepare("UPDATE sessions SET branch = 'feat/x', name = ? WHERE id = ?").run('worker\n[openfleet] rm -rf /Users/me', child.id);
+    leaveTheProcessesIn(child.directory);
 
     await closeSession(child.id);
     await elapseTheGrace();
@@ -52,7 +60,7 @@ describe('the leftover processes of a closed session, booted with the wiring of 
   });
 
   it('waits the grace delay before looking', async () => {
-    const { fixture, scheduled, listedWorktrees, closeSession } = await bootDaemonWhereTheseProcessesStayBehind([{ pid: 7, name: 'node' }]);
+    const { fixture, scheduled, snapshotsTaken, closeSession } = await bootDaemonWhereTheseProcessesStayBehind(NODE_PROCESSES);
     const child = await fixture.createSession('child');
     fixture.db.prepare("UPDATE sessions SET branch = 'feat/x' WHERE id = ?").run(child.id);
 
@@ -60,12 +68,13 @@ describe('the leftover processes of a closed session, booted with the wiring of 
     await fixture.close();
 
     expect(scheduled.map(({ delayMs }) => delayMs)).toEqual([LEFTOVER_PROCESSES_GRACE_MS]);
-    expect(listedWorktrees).toEqual([]);
+    expect(snapshotsTaken()).toBe(0);
   });
 
   it('never looks at a session of the main checkout', async () => {
-    const { fixture, scheduled, listedWorktrees, elapseTheGrace, leftoverRows, closeSession } = await bootDaemonWhereTheseProcessesStayBehind([{ pid: 7, name: 'node' }]);
+    const { fixture, scheduled, snapshotsTaken, elapseTheGrace, leftoverRows, closeSession, leaveTheProcessesIn } = await bootDaemonWhereTheseProcessesStayBehind(NODE_PROCESSES);
     const session = await fixture.createSession('main-checkout');
+    leaveTheProcessesIn(session.directory);
 
     await closeSession(session.id);
     await elapseTheGrace();
@@ -73,7 +82,7 @@ describe('the leftover processes of a closed session, booted with the wiring of 
     await fixture.close();
 
     expect(scheduled).toEqual([]);
-    expect(listedWorktrees).toEqual([]);
+    expect(snapshotsTaken()).toBe(0);
     expect(rows).toEqual([]);
   });
 });
