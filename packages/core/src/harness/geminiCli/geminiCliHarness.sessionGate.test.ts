@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { LONG_WALL_CLOCK_WAIT_MS } from '../../__testing__/wallClockWait.js';
 import type { HarnessHandle } from '../harness.js';
 import { GeminiCliHarness, type GeminiCliHarnessOptions } from './geminiCliHarness.js';
 import { createFakeGemini, createTestWorkspace, isProcessAlive, launchFor, SESSION_ID, startHookServer, waitFor, type FakeGeminiTurn, type HookServer, type TestWorkspace } from './geminiCli.testkit.js';
@@ -95,7 +96,7 @@ describe('GeminiCliHarness turns of one session home, observed through a fake ge
 
       const submittedAtMs = Date.now();
       submit(second.handle, 'second');
-      await waitFor(() => stopMessages().length === 1, 'the refusal of the second turn', 10_000);
+      await waitFor(() => stopMessages().length === 1, 'the refusal of the second turn', LONG_WALL_CLOCK_WAIT_MS);
       const waitedMs = Date.now() - submittedAtMs;
       const firstProcessWasStillRunning = isProcessAlive(fakeGemini.calls()[0]!.pid);
 

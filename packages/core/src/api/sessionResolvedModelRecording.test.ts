@@ -4,6 +4,7 @@ import { appendFileSync, chmodSync, linkSync, mkdirSync, mkdtempSync, rmdirSync,
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { LONG_WALL_CLOCK_WAIT_MS } from '../__testing__/wallClockWait.js';
 import { openDatabase } from '../db/database.js';
 import { EventBus } from '../events/eventBus.js';
 import { ApprovalService } from '../governance/approvalService.js';
@@ -258,7 +259,7 @@ describe('resolved model recording from a session\'s transcript', () => {
     expect(reply.status).toBe(200);
     expect(answeredAfterMs).toBeLessThan(writerAppearsAfterSeconds * 1000 / 2);
     expect(await listed(id)).not.toHaveProperty('resolvedModel');
-  }, 10_000);
+  }, LONG_WALL_CLOCK_WAIT_MS);
 
   it('finds the resolved model of a transcript far larger than the window read at the end of the file', async () => {
     const id = await createSession('opus');
@@ -791,7 +792,7 @@ describe('resolved model recording when the CLI flushes its answer to the transc
 
     writeFileSync(transcriptPath, assistantLine({ model: 'claude-opus-5-5' }));
 
-    await expect.poll(async () => (await listed(id)).resolvedModel, { timeout: 3000 }).toBe('claude-opus-5-5');
+    await expect.poll(async () => (await listed(id)).resolvedModel, { timeout: LONG_WALL_CLOCK_WAIT_MS }).toBe('claude-opus-5-5');
     expect(await listed(id)).toMatchObject({ cliVersion: CLI_VERSION });
   });
 

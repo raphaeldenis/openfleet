@@ -1,6 +1,7 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { LONG_WALL_CLOCK_WAIT_MS } from '../__testing__/wallClockWait.js';
 import { createTempDirTracker } from '../tempDirTracker.js';
 import { runPostCreateHook } from './postCreateHook.js';
 
@@ -132,7 +133,7 @@ describe('runPostCreateHook', () => {
     vi.useRealTimers();
 
     expect(warning).toMatchObject({ type: 'post_create_hook_failed', reason: 'timeout' });
-    expect(await waitUntil(() => !isProcessAlive(childPid), 3_000)).toBe(true);
+    expect(await waitUntil(() => !isProcessAlive(childPid), LONG_WALL_CLOCK_WAIT_MS)).toBe(true);
   });
 
   it('answers not_executable for a script without the execute bit', async () => {

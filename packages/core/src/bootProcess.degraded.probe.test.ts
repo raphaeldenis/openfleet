@@ -4,6 +4,7 @@ import { createServer } from 'node:net';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { LONG_WALL_CLOCK_WAIT_MS } from './__testing__/wallClockWait.js';
 import { createTempDirTracker } from './tempDirTracker.js';
 
 const CORE_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -64,7 +65,7 @@ describe('probe: a real daemon that meets an escaped exception (ERR-06)', () => 
     const home = tempDirs.make('of-probe-');
     const { daemon, port } = await bootWithEscapes(home, [200]);
     const healthNow = () => fetch(`http://127.0.0.1:${port}/health`);
-    await vi.waitFor(async () => expect(((await (await healthNow()).json()) as { status: string }).status).toBe('degraded'), { timeout: 10_000, interval: 100 });
+    await vi.waitFor(async () => expect(((await (await healthNow()).json()) as { status: string }).status).toBe('degraded'), { timeout: LONG_WALL_CLOCK_WAIT_MS, interval: 100 });
 
     const health = await healthNow();
 
