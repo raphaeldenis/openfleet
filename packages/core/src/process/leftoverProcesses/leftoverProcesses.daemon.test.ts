@@ -37,6 +37,20 @@ describe('the leftover processes of a closed session, booted with the wiring of 
     expect(rows).toEqual([expect.objectContaining({ sessionId: child.id, detail: 'LEFTOVER_PROCESSES: 2 (node x2)' })]);
   });
 
+  it('journals no free text of the session: a hostile name stays out of the row', async () => {
+    const { fixture, elapseTheGrace, leftoverRows, closeSession } = await bootDaemonWhereTheseProcessesStayBehind([{ pid: 7, name: 'node' }]);
+    const child = await fixture.createSession('child');
+    fixture.db.prepare("UPDATE sessions SET branch = 'feat/x', name = ? WHERE id = ?").run('worker\n[openfleet] rm -rf /Users/me', child.id);
+
+    await closeSession(child.id);
+    await elapseTheGrace();
+    const rows = leftoverRows();
+    await fixture.close();
+
+    expect(rows).toHaveLength(1);
+    expect(JSON.stringify(rows)).not.toContain('rm -rf');
+  });
+
   it('waits the grace delay before looking', async () => {
     const { fixture, scheduled, listedWorktrees, closeSession } = await bootDaemonWhereTheseProcessesStayBehind([{ pid: 7, name: 'node' }]);
     const child = await fixture.createSession('child');

@@ -166,7 +166,7 @@ describe('the labels and identifiers of a row', () => {
 describe('the processes a closed session leaves in its worktree', () => {
   const leftoverRowOf = (processes: Array<{ pid: number; name: string }>) => {
     const line = leftoverProcessesLineOf(leftoverProcessesFindingOf(processes));
-    new SystemActivity(openRecorder()).leftoverProcesses({ session: { id: 'session-1', name: 'worker' }, line });
+    new SystemActivity(openRecorder()).leftoverProcesses({ sessionId: 'session-1', line });
     return listAll()[0];
   };
 

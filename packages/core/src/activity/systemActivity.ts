@@ -55,10 +55,10 @@ export class SystemActivity {
   }
 
   /** A closed session left processes in its worktree: the line holds the count and the plain command names only (see `leftoverProcessesLineOf`). */
-  leftoverProcesses({ session, line }: { session: Pick<Session, 'id' | 'name'>; line: string }): void {
+  leftoverProcesses({ sessionId, line }: { sessionId: string; line: string }): void {
     this.recorder.record({
-      actorKind: 'system', actorLabel: 'daemon', source: 'daemon', action: 'session.leftover_processes', sessionId: session.id,
-      entityKind: 'session', entityId: session.id, entityLabel: session.name, outcome: 'error', detail: line,
+      actorKind: 'system', actorLabel: 'daemon', source: 'daemon', action: 'session.leftover_processes', sessionId,
+      entityKind: 'session', entityId: sessionId, outcome: 'error', detail: line,
     });
   }
 

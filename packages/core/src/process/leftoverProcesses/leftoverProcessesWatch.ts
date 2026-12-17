@@ -6,7 +6,6 @@ export const LEFTOVER_PROCESSES_GRACE_MS = 2000;
 
 export interface ClosedSession {
   id: string;
-  name: string;
   directory: string;
   /** Set only for a session created in a worktree of its own. */
   branch?: string;

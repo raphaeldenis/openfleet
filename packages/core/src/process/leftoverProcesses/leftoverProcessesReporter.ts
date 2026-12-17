@@ -15,7 +15,7 @@ export function createLeftoverProcessesReporter({ journal, logWarning, tellParen
     journal({ session, line });
     logWarning(`session ${session.id}: ${line}`);
     if (session.parentId === undefined) return;
-    const body = `${OPENFLEET_NOTICE_PREFIX} child session ${session.name} (${session.id}) ended and left processes running in its worktree, not stopped by the daemon: ${line}`;
+    const body = `${OPENFLEET_NOTICE_PREFIX} child session ${session.id} ended and left processes running in its worktree, not stopped by the daemon: ${line}`;
     try {
       tellParent({ parentId: session.parentId, body });
     } catch (err) {

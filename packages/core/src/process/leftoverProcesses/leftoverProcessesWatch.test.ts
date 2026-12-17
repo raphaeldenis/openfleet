@@ -4,7 +4,7 @@ import { LeftoverProcessesWatch, LEFTOVER_PROCESSES_GRACE_MS } from './leftoverP
 import type { LeftoverProcess, LeftoverProcessLister } from './lsofLeftoverProcessLister.js';
 
 const WORKTREE = '/worktrees/feat-x';
-const closedChild = { id: 'child-1', name: 'worker', directory: WORKTREE, branch: 'feat/x', parentId: 'parent-1' };
+const closedChild = { id: 'child-1',directory: WORKTREE, branch: 'feat/x', parentId: 'parent-1' };
 
 function aWatch({ listed }: { listed: LeftoverProcess[] | undefined | 'throws' }) {
   const scheduled: Array<{ run: () => Promise<void>; delayMs: number }> = [];

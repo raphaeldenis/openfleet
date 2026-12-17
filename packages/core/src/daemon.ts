@@ -348,7 +348,7 @@ export async function startDaemon(config: Config, options: DaemonOptions = {}): 
     lister: options.leftoverProcesses?.lister ?? createLsofLeftoverProcessLister({ runLsof: runSystemLsof, daemonPid: process.pid }),
     schedule: options.leftoverProcesses?.schedule ?? ((task, delayMs) => { scheduleOnRealClock(() => { void task(); }, delayMs); }),
     report: createLeftoverProcessesReporter({
-      journal: (entry) => systemActivity.leftoverProcesses(entry),
+      journal: ({ session, line }) => systemActivity.leftoverProcesses({ sessionId: session.id, line }),
       logWarning: (line) => log('warn', line),
       tellParent: ({ parentId, body }) => { sessions.sendMessage({ sessionId: parentId, body }); },
     }),
