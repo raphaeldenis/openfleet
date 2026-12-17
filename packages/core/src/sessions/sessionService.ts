@@ -2277,15 +2277,19 @@ export class SessionService {
     } finally {
       this.idsClosingByParent.delete(sessionId);
       this.launchedAtBySessionId.delete(sessionId);
-      this.lookForLeftoverProcessesOf(session);
+      this.lookForLeftoverProcessesOf(sessionId);
     }
   }
 
-  private lookForLeftoverProcessesOf(session: Session): void {
+  private lookForLeftoverProcessesOf(sessionId: string): void {
     try {
-      this.deps.leftoverProcesses?.onSessionClosed(session);
+      const closedSession = this.repo.get(sessionId);
+      const closedAt = closedSession?.closedAt;
+      if (closedSession === undefined || closedAt === undefined) return;
+      const { id, directory, branch, parentId } = closedSession;
+      this.deps.leftoverProcesses?.onSessionClosed({ id, directory, branch, parentId, closedAt });
     } catch (err) {
-      log('warn', `session ${session.id}: looking for the processes it left behind failed`, err);
+      log('warn', `session ${sessionId}: looking for the processes it left behind failed`, err);
     }
   }
 

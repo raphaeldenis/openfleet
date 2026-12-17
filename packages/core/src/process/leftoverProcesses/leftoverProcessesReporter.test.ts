@@ -5,7 +5,7 @@ import { createLeftoverProcessesReporter } from './leftoverProcessesReporter.js'
 
 const finding = leftoverProcessesFindingOf([{ pid: 7, name: 'node' }, { pid: 8, name: 'node' }]);
 const LINE = 'LEFTOVER_PROCESSES: 2 (node x2)';
-const childWithParent = { id: 'child-1', directory: '/wt/x', branch: 'feat/x', parentId: 'parent-1' };
+const childWithParent = { id: 'child-1', directory: '/wt/x', branch: 'feat/x', parentId: 'parent-1', closedAt: '2026-12-17T10:00:00.000Z' };
 
 function aReporter({ tellParentThrows = false } = {}) {
   const journaled: Array<{ sessionId: string; line: string }> = [];

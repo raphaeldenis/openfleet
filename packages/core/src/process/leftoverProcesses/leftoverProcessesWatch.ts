@@ -11,11 +11,15 @@ export interface ClosedSession {
   /** Set only for a session created in a worktree of its own. */
   branch?: string;
   parentId?: string;
+  /** When this close happened: a session closed again later has another one. */
+  closedAt: string;
 }
 
 export interface LeftoverProcessesWatchDeps {
   takeSnapshot: ProcessWorkingDirectoriesSnapshot;
   daemonPid: number;
+  /** False once the session was reopened, closed again or deleted: a report about an older close is stale. */
+  isClosureCurrent: (session: ClosedSession) => boolean;
   /** Every path the worktree of the session is known by; none when it can no longer be told. */
   worktreeRootsOf: (session: ClosedSession) => Promise<string[]>;
   /** Runs the task once after the delay; the clock is injected so no test waits on real time. */
@@ -35,12 +39,13 @@ export class LeftoverProcessesWatch {
 
   private async reportLeftovers(session: ClosedSession): Promise<void> {
     try {
+      if (!this.deps.isClosureCurrent(session)) return;
       const workingDirectories = await this.deps.takeSnapshot();
       if (workingDirectories === undefined) return;
       const worktreeRoots = await this.deps.worktreeRootsOf(session);
       const leftovers = leftoversInWorktree({ workingDirectories, worktreeRoots, daemonPid: this.deps.daemonPid });
       const hasNoLeftover = leftovers.length === 0;
-      if (hasNoLeftover) return;
+      if (hasNoLeftover || !this.deps.isClosureCurrent(session)) return;
       this.deps.report(session, leftoverProcessesFindingOf(leftovers));
     } catch {
       // Looking for leftovers never breaks the end of a session.

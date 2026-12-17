@@ -350,6 +350,7 @@ export async function startDaemon(config: Config, options: DaemonOptions = {}): 
   const leftoverProcesses = new LeftoverProcessesWatch({
     takeSnapshot: options.leftoverProcesses?.takeSnapshot ?? createLsofProcessSnapshot({ runLsof: runSystemLsof }),
     daemonPid: process.pid,
+    isClosureCurrent: ({ id, closedAt }): boolean => { const current = sessions.get(id); return current?.state === 'closed' && current.closedAt === closedAt; },
     worktreeRootsOf: createWorktreeRootsResolver({ recordedRealPathOf: (sessionId): string | null | undefined => sessions.directoryRealpathOf(sessionId), realpath: realpathOfDirectory }),
     schedule: options.leftoverProcesses?.schedule ?? ((task, delayMs) => { scheduleOnRealClock(() => { void task(); }, delayMs); }),
     report: createLeftoverProcessesReporter({

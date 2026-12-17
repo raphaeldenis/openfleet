@@ -7,26 +7,32 @@ const WORKTREE = '/worktrees/feat-x';
 const DAEMON_PID = 1;
 const FIRST_PID = 7;
 const SECOND_PID = 8;
-const closedChild = { id: 'child-1', directory: WORKTREE, branch: 'feat/x', parentId: 'parent-1' };
+const FIRST_CLOSE = '2026-12-17T10:00:00.000Z';
+const SECOND_CLOSE = '2026-12-17T10:05:00.000Z';
+const closedChild = { id: 'child-1', directory: WORKTREE, branch: 'feat/x', parentId: 'parent-1', closedAt: FIRST_CLOSE };
 const nodeInWorktree = (pid: number): ProcessWorkingDirectory => ({ pid, name: 'node', directory: WORKTREE });
 
 function aWatch({ snapshot }: { snapshot: ProcessWorkingDirectory[] | undefined | 'throws' }) {
   const scheduled: Array<{ run: () => Promise<void>; delayMs: number }> = [];
   const snapshotsTaken: number[] = [];
   const reports: Array<{ sessionId: string; finding: LeftoverProcessesFinding }> = [];
+  // The close the session is in now; `undefined` while it is open or once it is deleted.
+  const sessionStore: { currentClosedAt: string | undefined; whenSnapshotIsTaken: () => void } = { currentClosedAt: FIRST_CLOSE, whenSnapshotIsTaken: () => {} };
   const watch = new LeftoverProcessesWatch({
     takeSnapshot: async () => {
       snapshotsTaken.push(snapshotsTaken.length);
+      sessionStore.whenSnapshotIsTaken();
       if (snapshot === 'throws') throw new Error('lsof exploded');
       return snapshot;
     },
+    isClosureCurrent: (session) => sessionStore.currentClosedAt === session.closedAt,
     daemonPid: DAEMON_PID,
     worktreeRootsOf: async (session) => [session.directory],
     schedule: (run, delayMs) => { scheduled.push({ run, delayMs }); },
     report: (session, finding) => { reports.push({ sessionId: session.id, finding }); },
   });
   const elapseTheGrace = async () => { for (const { run } of scheduled.splice(0)) await run(); };
-  return { watch, scheduled, snapshotsTaken, reports, elapseTheGrace };
+  return { watch, scheduled, snapshotsTaken, reports, elapseTheGrace, sessionStore };
 }
 
 describe('the leftover processes watch on a closed session', () => {
@@ -80,6 +86,40 @@ describe('the leftover processes watch on a closed session', () => {
     watch.onSessionClosed(closedChild);
 
     await expect(elapseTheGrace()).resolves.toBeUndefined();
+    expect(reports).toEqual([]);
+  });
+
+  it('reports once, on the final state, when the session is closed, reopened and closed again', async () => {
+    const { watch, reports, elapseTheGrace, sessionStore, snapshotsTaken } = aWatch({ snapshot: [nodeInWorktree(FIRST_PID)] });
+    watch.onSessionClosed(closedChild);
+    sessionStore.currentClosedAt = undefined;
+    sessionStore.currentClosedAt = SECOND_CLOSE;
+    watch.onSessionClosed({ ...closedChild, closedAt: SECOND_CLOSE });
+
+    await elapseTheGrace();
+
+    expect(reports.map(({ sessionId }) => sessionId)).toEqual(['child-1']);
+    expect(snapshotsTaken).toHaveLength(1);
+  });
+
+  it('reports nothing for a session reopened during the grace', async () => {
+    const { watch, reports, elapseTheGrace, sessionStore, snapshotsTaken } = aWatch({ snapshot: [nodeInWorktree(FIRST_PID)] });
+    watch.onSessionClosed(closedChild);
+    sessionStore.currentClosedAt = undefined;
+
+    await elapseTheGrace();
+
+    expect(snapshotsTaken).toEqual([]);
+    expect(reports).toEqual([]);
+  });
+
+  it('reports nothing for a session deleted or reopened while the machine was being listed', async () => {
+    const { watch, reports, elapseTheGrace, sessionStore } = aWatch({ snapshot: [nodeInWorktree(FIRST_PID)] });
+    sessionStore.whenSnapshotIsTaken = () => { sessionStore.currentClosedAt = undefined; };
+    watch.onSessionClosed(closedChild);
+
+    await elapseTheGrace();
+
     expect(reports).toEqual([]);
   });
 

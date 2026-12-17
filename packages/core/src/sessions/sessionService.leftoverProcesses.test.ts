@@ -27,7 +27,8 @@ describe('the end of a session, seen by the leftover processes watch', () => {
 
     harness.handles[1]!.emitExit(PROCESS_EXIT_CODE);
 
-    expect(closed).toEqual([expect.objectContaining({ id, name: 'worker', directory: WORKTREE, branch: 'feat/x', parentId: parent.id })]);
+    expect(closed).toEqual([expect.objectContaining({ id, directory: WORKTREE, branch: 'feat/x', parentId: parent.id, closedAt: service.get(id)?.closedAt })]);
+    expect(closed[0]?.closedAt).toEqual(expect.any(String));
   });
 
   it('hands over the session when it is closed on request', async () => {
