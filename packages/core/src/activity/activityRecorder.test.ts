@@ -165,6 +165,7 @@ describe('the labels and identifiers of a row', () => {
 });
 
 describe('the processes a closed session leaves in its worktree', () => {
+  const SOME_PID = 1000;
   const leftoverRowOf = (processes: Array<{ pid: number; name: string }>) => {
     const line = leftoverProcessesLineOf(leftoverProcessesFindingOf(processes));
     new SystemActivity(openRecorder()).leftoverProcesses({ sessionId: 'session-1', line });
@@ -172,14 +173,13 @@ describe('the processes a closed session leaves in its worktree', () => {
   };
 
   it('is journaled against the session with the count and the names of the processes', () => {
-    const row = leftoverRowOf([{ pid: 7, name: 'node' }, { pid: 8, name: 'node' }, { pid: 9, name: 'vitest' }]);
+    const row = leftoverRowOf(['node', 'node', 'vitest'].map((name, index) => ({ pid: SOME_PID + index, name })));
 
     expect(row).toMatchObject({ actorKind: 'system', source: 'daemon', action: 'session.leftover_processes', sessionId: 'session-1', outcome: 'error', detail: 'LEFTOVER_PROCESSES: 3 (node x2, vitest)' });
   });
 
   it('re-reads as a valid line with the exact total when 91 distinct processes have varied names', () => {
-    const FIRST_PID = 1000;
-    const processes = Array.from({ length: 91 }, (_, index) => ({ pid: FIRST_PID + index, name: `worker-${String(index).padStart(2, '0')}` }));
+    const processes = Array.from({ length: 91 }, (_, index) => ({ pid: SOME_PID + index, name: `worker-${String(index).padStart(2, '0')}` }));
 
     const row = leftoverRowOf(processes);
 
@@ -193,7 +193,7 @@ describe('the processes a closed session leaves in its worktree', () => {
   });
 
   it('never journals a path or free text: a name that is not a plain command name reads unnamed', () => {
-    const row = leftoverRowOf([{ pid: 7, name: '/Users/me/work/node' }, { pid: 8, name: 'node --token abc' }]);
+    const row = leftoverRowOf(['/Users/me/work/node', 'node --token abc'].map((name, index) => ({ pid: SOME_PID + index, name })));
 
     expect(row?.detail).toBe('LEFTOVER_PROCESSES: 2 (unnamed x2)');
   });

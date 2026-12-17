@@ -3,7 +3,9 @@ import { OPENFLEET_NOTICE_PREFIX } from '../../sessions/daemonLines.js';
 import { leftoverProcessesFindingOf } from './leftoverProcessesFinding.js';
 import { createLeftoverProcessesReporter } from './leftoverProcessesReporter.js';
 
-const finding = leftoverProcessesFindingOf([{ pid: 7, name: 'node' }, { pid: 8, name: 'node' }]);
+const FIRST_PID = 7;
+const SECOND_PID = 8;
+const finding = leftoverProcessesFindingOf([{ pid: FIRST_PID, name: 'node' }, { pid: SECOND_PID, name: 'node' }]);
 const LINE = 'LEFTOVER_PROCESSES: 2 (node x2)';
 const childWithParent = { id: 'child-1', directory: '/wt/x', branch: 'feat/x', parentId: 'parent-1', closedAt: '2026-12-17T10:00:00.000Z' };
 
