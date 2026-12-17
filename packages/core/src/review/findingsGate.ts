@@ -11,7 +11,7 @@ export type FindingsGateEnforcement = 'observe' | 'enforce';
  */
 export const FINDINGS_GATE_ENFORCEMENT: FindingsGateEnforcement = 'enforce';
 
-export const SKIP_ENDPOINT = '/api/review-findings/skips';
+const HUMAN_WAIVE_DOC = 'docs/command-policy.md';
 
 export type GateAnswer = { isOpen: true } | { isOpen: false; reason: string; alternative: string };
 
@@ -30,15 +30,15 @@ const ADVERSARIAL_MISSING = 'adversarial go';
 
 const quotedUnion = (steps: string[]) => steps.map((step) => `"${step}"`).join(' | ');
 
-/** The tool calls that log each missing step at the head, and the endpoint a human calls, with the admin token kept out of the text, to waive the steps that may be waived. */
-function howToLogOf({ ticket, head, missing }: { ticket: string; head: string; missing: string[] }): string {
+/** The tool calls that log each missing step at the head, and the document that tells a human how to waive the steps that may be waived, with no route or token in the text. */
+function howToLogOf({ head, missing }: { head: string; missing: string[] }): string {
   const reportableSteps = missing.filter((step) => step !== ADVERSARIAL_MISSING);
   const isAdversarialMissing = missing.includes(ADVERSARIAL_MISSING);
   const stepReport = reportableSteps.length === 0 ? [] : [`Report ${reportableSteps.join(', ')} with report_step_finding({ step: ${quotedUnion(reportableSteps)}, severity, claims: [...], sha: "${head}" }).`];
   const verdictReport = isAdversarialMissing ? [`The reviewer calls report_ship_verdict({ verdict: "go", reasons: [...], sha: "${head}" }).`] : [];
   const hasWaivableStep = reportableSteps.length > 0;
   const waiveSentence = hasWaivableStep ? [
-    `A human can waive ${reportableSteps.join(', ')} through POST ${SKIP_ENDPOINT} (admin token; body: ticket "${ticket}", step, reason, sha "${head}").`,
+    `Only a human can waive ${reportableSteps.join(', ')}: ask them to, and do not try it yourself; the way is written in ${HUMAN_WAIVE_DOC}.`,
   ] : [];
   return [...stepReport, ...verdictReport, ...waiveSentence].join(' ');
 }
@@ -79,7 +79,7 @@ export class FindingsGate {
     if (missing.length === 0) return OPEN;
     return this.closed({
       reason: `findings_required: ${ticket} @${head.slice(0, SHORT_SHA_LENGTH)} lacks ${missing.join(', ')}.${noEvidenceNoteOf(withoutEvidence)}`,
-      alternative: howToLogOf({ ticket, head, missing }),
+      alternative: howToLogOf({ head, missing }),
     });
   }
 
