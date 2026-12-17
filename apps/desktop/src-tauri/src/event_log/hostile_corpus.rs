@@ -1562,7 +1562,7 @@ mod tests {
     struct QuadraticFakeWorkload;
 
     #[test]
-    #[should_panic(expected = "QuadraticFakeWorkload")]
+    #[should_panic(expected = "growth is not linear on QuadraticFakeWorkload")]
     fn a_non_linear_workload_is_named_in_the_failure_message() {
       let quadratic_cost = |size: usize| Duration::from_micros((size * size) as u64 / 1000);
 
