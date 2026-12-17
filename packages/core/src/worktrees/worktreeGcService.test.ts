@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFailed } from 'vitest';
 import { recentLogLines } from '../logger.js';
 import { openDatabase } from '../db/database.js';
 import { createFakeGh, listedPullRequest, type FakeGh } from '../github/fakeGh.testkit.js';
@@ -95,6 +95,13 @@ const decisionOf = async (worktree: LinkedWorktree) => {
   return { decision: entry?.decision, reason: entry?.reason };
 };
 const gitLines = (): string[] => (existsSync(gitCallLog) ? readFileSync(gitCallLog, 'utf8').split('\n') : []);
+const passFailureLines = (): string[] => recentLogLines().filter((line) => line.includes('worktree-gc: a pass failed'));
+
+/** On failure or timeout, prints the "a pass failed" log lines emitted since this call, so a red run says whether the pass was slow or threw. */
+const reportPassFailuresIfTestFails = (): void => {
+  const failureLinesBefore = passFailureLines().length;
+  onTestFailed(() => console.error(['worktree-gc pass failures of this test:', ...passFailureLines().slice(failureLinesBefore)].join('\n')));
+};
 const registeredBranches = (): string[] => git(repoPath, 'branch', '--list', '--format=%(refname:short)').split('\n').filter((branch) => branch !== '');
 
 beforeEach(() => {
@@ -665,14 +672,17 @@ describe('the sweep of every project', () => {
     processCwds = [];
     const blockedProbe = new Promise<string[]>((resolve) => { releaseProbe = () => resolve([]); });
     const seenRepositories: string[] = [];
-    githubRepositoryOf = async (repository) => { seenRepositories.push(repository); return GITHUB_REPOSITORY; };
+    let signalFirstRepositorySeen: () => void = () => {};
+    const firstRepositorySeen = new Promise<void>((resolve) => { signalFirstRepositorySeen = resolve; });
+    githubRepositoryOf = async (repository) => { seenRepositories.push(repository); signalFirstRepositorySeen(); return GITHUB_REPOSITORY; };
     const stoppable = new WorktreeGcService({
       projects, worktrees, state, worktreesRoot, env: gitEnv, clock: () => 'now', daily: new WorktreeGcDailyRepository(db), gh: createGhRepositoryPullRequestsPort({ ghExecutable: gh.executable }),
       githubRepositoryOf: (repository) => githubRepositoryOf(repository), processCwds: () => blockedProbe,
     });
 
+    reportPassFailuresIfTestFails();
     const sweep = stoppable.runAllProjects();
-    await expect.poll(() => seenRepositories.length, { timeout: 5000 }).toBe(1);
+    await firstRepositorySeen;
     const stopped = stoppable.stop();
     releaseProbe();
     await stopped;
@@ -701,13 +711,16 @@ describe('the periodic pass', () => {
   it('runs every interval after start and stops after stop', async () => {
     const worktree = await aWorktree('feat-merged');
     ghListsPullRequests(mergedFor(worktree));
+    let signalFirstAnnouncement: () => void = () => {};
+    const firstAnnouncement = new Promise<void>((resolve) => { signalFirstAnnouncement = resolve; });
     service = new WorktreeGcService({
       projects, worktrees, state, worktreesRoot, env: gitEnv, clock: () => now, intervalMs: 20, daily: new WorktreeGcDailyRepository(db),
-      gh: createGhRepositoryPullRequestsPort({ ghExecutable: gh.executable }), githubRepositoryOf: async () => GITHUB_REPOSITORY, processCwds: async () => [], announce: (summary) => announced.push(summary),
+      gh: createGhRepositoryPullRequestsPort({ ghExecutable: gh.executable }), githubRepositoryOf: async () => GITHUB_REPOSITORY, processCwds: async () => [], announce: (summary) => { announced.push(summary); signalFirstAnnouncement(); },
     });
+    reportPassFailuresIfTestFails();
 
     service.start();
-    await expect.poll(() => announced.length, { timeout: 5000 }).toBe(1);
+    await firstAnnouncement;
     await service.stop();
 
     expect(await decisionOf(worktree)).toEqual({ decision: 'removable', reason: 'merged' });
