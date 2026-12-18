@@ -21,8 +21,7 @@ import { NoteRepository } from '../notes/noteRepository.js';
 import { nodeHandoffFileReader } from '../notes/nodeHandoffFileReader.js';
 import { HumanDraft } from './humanDraft.js';
 import { MessageQueue, type ChildExchange } from './messageQueue.js';
-import { OPENFLEET_NOTICE_PREFIX } from './daemonLines.js';
-import { sessionNameField } from './daemonNotice.js';
+import { fixedText, idField, notice, sessionNameField, type Notice } from './daemonNotice.js';
 import { DeliveryReconciler, promptDigestsInTranscript } from './deliveryReconciler.js';
 import { SessionRuntime, type RuntimeProgress } from './sessionRuntime.js';
 import { findLatestContextTokens, findResolvedModel, readTranscriptTail } from './resolvedModel.js';
@@ -754,6 +753,11 @@ export class SessionService {
     if (isHandedToTerminal) return { status: 'delivered', messageId: message.id };
     this.deps.bus.emit({ type: 'message.queued', sessionId: session.id, messageId: message.id });
     return { status: 'queued', messageId: message.id, ...this.heldForOf(session.id, 'queued') };
+  }
+
+  /** Queues a daemon notice for the session: the notice is typed as written, with no agent message envelope, because the daemon is its author and every free text in it is a field. */
+  sendNotice(input: { sessionId: string; notice: Notice; messageId?: string }): ReturnType<SessionService['sendMessage']> {
+    return this.sendMessage({ sessionId: input.sessionId, body: input.notice, messageId: input.messageId });
   }
 
   /** Calls the listener for each new agent-to-agent message, never for the idempotent replay of one already queued. */
@@ -2564,9 +2568,9 @@ export class SessionService {
     const followUp = willRetry
       ? 'One automatic relaunch is under way.'
       : 'No further automatic retry: close it and spawn again, or check the harness binary.';
-    const body = `${OPENFLEET_NOTICE_PREFIX} child session ${sessionNameField(session.name)} (${session.id}) showed no PTY output and no transcript within ${seconds}s of launch: readiness failed, reason no_output_at_launch. ${followUp}`;
+    const stalledLaunchNotice = notice('openfleet')`child session ${sessionNameField(session.name)} (${idField(session.id)}) showed no PTY output and no transcript within ${seconds}s of launch: readiness failed, reason no_output_at_launch. ${fixedText(followUp)}`;
     try {
-      this.sendMessage({ sessionId: session.parentId, body });
+      this.sendNotice({ sessionId: session.parentId, notice: stalledLaunchNotice });
     } catch (err) {
       log('warn', `session ${session.id}: the parent ${session.parentId} could not be told about the stalled launch`, err);
     }
