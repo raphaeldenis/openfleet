@@ -122,8 +122,7 @@ import { PlaybookManualRequestRepository } from './playbooks/playbookManualReque
 import { PlaybookRunRepository } from './playbooks/playbookRunRepository.js';
 import { ScriptLocator } from './playbooks/scriptLocator.js';
 import { PENDING_PERMISSION_INPUT_LIMIT, PENDING_PERMISSION_TRUNCATION_MARKER, pendingPermissionViewOf } from './mcp/pendingPermissionView.js';
-import { OPENFLEET_NOTICE_PREFIX } from './sessions/daemonLines.js';
-import { field, sessionNameField, TOOL_NAME_MAX_CHARS } from './sessions/daemonNotice.js';
+import { field, idField, notice, sessionNameField, TOOL_NAME_MAX_CHARS } from './sessions/daemonNotice.js';
 import { KnowledgeRepository } from './knowledge/knowledgeRepository.js';
 import { KnowledgeRepoScope } from './knowledge/knowledgeRepoScope.js';
 import { KnowledgeSearchService } from './knowledge/knowledgeSearchService.js';
@@ -448,12 +447,12 @@ export async function startDaemon(config: Config, options: DaemonOptions = {}): 
     if (!wasUnwatched || session === undefined || manager === undefined) return;
     const pendingApproval = approvals.listPending().find((approval) => approval.sessionId === sessionId);
     const pendingPermission = pendingApproval && pendingPermissionViewOf(pendingApproval, new Date());
-    const toolField = pendingPermission && field(pendingPermission.toolName, { maxChars: TOOL_NAME_MAX_CHARS });
-    const inputField = pendingPermission && field(pendingPermission.input, { maxChars: PENDING_PERMISSION_INPUT_LIMIT + PENDING_PERMISSION_TRUNCATION_MARKER.length });
-    const waitingOn = pendingPermission ? ` It waits on ${toolField}: ${inputField} (tool name and input written by the child).` : '';
-    const body = `${OPENFLEET_NOTICE_PREFIX} ${sessionNameField(session.name)} (${session.id}) has waited more than ${unattendedSilentBlockSeconds} seconds on a permission prompt nobody can answer.${waitingOn} Look at it, or close and relaunch it.`;
+    const sessionField = sessionNameField(session.name);
+    const sessionIdField = idField(session.id);
+    const silentBlockNoticeWithoutTool = notice('openfleet')`${sessionField} (${sessionIdField}) has waited more than ${unattendedSilentBlockSeconds} seconds on a permission prompt nobody can answer. Look at it, or close and relaunch it.`;
+    const silentBlockNoticeWithTool = pendingPermission && notice('openfleet')`${sessionField} (${sessionIdField}) has waited more than ${unattendedSilentBlockSeconds} seconds on a permission prompt nobody can answer. It waits on ${field(pendingPermission.toolName, { maxChars: TOOL_NAME_MAX_CHARS })}: ${field(pendingPermission.input, { maxChars: PENDING_PERMISSION_INPUT_LIMIT + PENDING_PERMISSION_TRUNCATION_MARKER.length })} (tool name and input written by the child). Look at it, or close and relaunch it.`;
     try {
-      sessions.sendMessage({ sessionId: manager, body });
+      sessions.sendNotice({ sessionId: manager, notice: silentBlockNoticeWithTool ?? silentBlockNoticeWithoutTool });
     } catch (error) {
       log('warn', `silent block: the manager could not be told: ${describeError(error).error}`, sessionId);
     }
