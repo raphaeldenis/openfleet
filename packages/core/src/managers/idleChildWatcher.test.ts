@@ -25,7 +25,7 @@ const aWorld = () => {
       return undefined;
     },
     list: () => [sessions.get(MANAGER_ID)!, sessions.get(CHILD_ID)!],
-    sendMessage: (input: { sessionId: string; body: string }) => { sent.push(input); return { status: 'queued' as const, messageId: `m${sent.length}` }; },
+    sendNotice: (input: { sessionId: string; notice: string }) => { sent.push({ sessionId: input.sessionId, body: input.notice }); return { status: 'queued' as const, messageId: `m${sent.length}` }; },
     childExchangeOf: () => exchange,
   };
   const managers = {

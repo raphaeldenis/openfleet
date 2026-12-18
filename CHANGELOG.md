@@ -4,6 +4,8 @@ The MCP tool contract of the OpenFleet server. One section per `contract_version
 
 ## Unreleased — no contract_version change
 
+- SEC-NOTICE-FREE-FIELD-LOT3-NOTICE01 (core only; no tool, route, input schema, migration, error code or `contract_version` change; visible text only): `notice(kind)` and `SessionService.sendNotice` build and queue the stalled-launch, silent-block, policy-escalation, child restart and idle child notices, which accept only quoted fields, numbers and texts written in the source. The rule id of the policy escalation notice is a quoted field (`rule "no-curl"`); a session id that is not a generated uuid is quoted too.
+
 - SEC-NOTICE-FREE-FIELD-LOT3-PREFIX01 (core only; no tool, route, input schema, migration, error code or `contract_version` change; behaviour change): the silent-block notice and the policy escalation notice open with `[openfleet]` like every other daemon notice, instead of `[OpenFleet]`. `notADaemonLineCondition` compares case-sensitively, so these two notices were not recognised as daemon lines before: a session waiting on its human now skips them like the other daemon lines (`nextPending` with `skipDaemonLines`).
 
 - SEC-NOTICE-FREE-FIELD-LOT3-PULSE01 (core only; no tool, route, input schema, migration, error code or `contract_version` change; visible text only): in the `[pulse]` lines, the child name of a closed-child wake and each stale in-progress row label are JSON strings (a quote is escaped, square brackets become parentheses), so the stale rows read `"FIX-1", "FIX-2"` instead of `FIX-1, FIX-2`.
