@@ -2,9 +2,9 @@ import { ARBITER_ROLE, type ServerEvent } from '@openfleet/shared';
 import type { EventBus } from '../events/eventBus.js';
 import { log } from '../logger.js';
 import { CHILD_RESTARTED_PREFIX, CHILD_RESTART_EXHAUSTED_PREFIX, HARNESS_EXITED_PREFIX } from '../sessions/daemonLines.js';
+import { sessionNameField } from '../sessions/daemonNotice.js';
 import { EARLY_EXIT_WINDOW_MS, type SessionService } from '../sessions/sessionService.js';
 import type { ChildRestartLedger } from './childRestartLedger.js';
-import { toSingleLineName } from './singleLineName.js';
 import { modeOf, type ManagerRepository } from './managerRepository.js';
 
 /** The wait before each successive restart of a child inside the window; its length is the cap of restarts. */
@@ -151,7 +151,7 @@ export class ChildAutoRestarter {
   }
 
   private labelOf(child: { id: string; name: string }): string {
-    return `"${toSingleLineName(child.name)}" (${child.id})`;
+    return `${sessionNameField(child.name)} (${child.id})`;
   }
 
   // The announcement never stops the restart flow: a manager that closed meanwhile has no queue to receive it.

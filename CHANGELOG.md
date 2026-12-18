@@ -4,6 +4,8 @@ The MCP tool contract of the OpenFleet server. One section per `contract_version
 
 ## Unreleased — no contract_version change
 
+- SEC-NOTICE-FREE-FIELD-LOT3-RESTARTER01 (core only; no tool, route, input schema, migration, error code or `contract_version` change; visible text only): the `[child_restarted]`, `[child_restart_exhausted]` and `[harness_exited]` lines quote the child name as a JSON string (a quote is escaped, square brackets become parentheses).
+
 - SEC-NOTICE-FREE-FIELD-LOT3-IDLE01 (core only; no tool, route, input schema, migration, error code or `contract_version` change; visible text only): the `[pulse]` line that wakes a manager about an idle child quotes the child name and the last message of the child as JSON strings (a quote is escaped, square brackets become parentheses), cuts the message at 300 characters and marks it `(written by the child)`.
 
 - SEC-NOTICE-FREE-FIELD-LOT3-STATUS-TOOLNAME01 (core only; no tool, route, input schema, migration, error code or `contract_version` change; visible text only): the `toolName` of `pendingPermission` in `get_session_status` and `get_argus_status` is a quoted field cut at 64 characters and marked as written by the child (`"Bash" (written by the child)`), like in the silent-block notice. A pending permission input holding U+2028, U+2029, U+0085 or another line break or control character is shown on one line.
