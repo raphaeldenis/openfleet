@@ -108,7 +108,7 @@ describe('QE — a booted daemon serves compact MCP results on the real route', 
 
     expect(status!.manager).not.toBeNull();
     expect(status!.manager).not.toHaveProperty('sessionId');
-    expect(status!.children[0]!.pendingPermission).toMatchObject({ toolName: 'Bash', ageSeconds: expect.any(Number) });
+    expect(status!.children[0]!.pendingPermission).toMatchObject({ toolName: '"Bash" (written by the child)', ageSeconds: expect.any(Number) });
     void pendingDecision;
   });
 

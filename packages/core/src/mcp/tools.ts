@@ -31,6 +31,7 @@ import { lineageSessionView, managerView, sessionView } from './toolViews.js';
 import { resolveConfigDir } from '../sessions/configDir.js';
 import type { HeldFor, SessionService } from '../sessions/sessionService.js';
 import { sessionLastMessage } from './sessionLastMessage.js';
+import { field, TOOL_NAME_MAX_CHARS } from '../sessions/daemonNotice.js';
 import { pendingPermissionViewOf, type PendingPermissionView } from './pendingPermissionView.js';
 import { maskedSecrets } from '../redact.js';
 import type { ManagerDenials } from '../policy/managerDenials.js';
@@ -169,7 +170,9 @@ export function registerTools(server: McpServer, deps: RegisterToolsDeps): void 
 
   const pendingPermissionFor = (sessionId: string): PendingPermissionView | undefined => {
     const pending = approvals.listPending().find((a: Approval) => a.sessionId === sessionId);
-    return pending && pendingPermissionViewOf(pending, new Date());
+    if (!pending) return undefined;
+    const view = pendingPermissionViewOf(pending, new Date());
+    return { ...view, toolName: field(view.toolName, { maxChars: TOOL_NAME_MAX_CHARS, writtenByChild: true }) };
   };
 
   const isDescendant = (target: Session): boolean => {

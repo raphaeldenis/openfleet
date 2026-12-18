@@ -364,7 +364,7 @@ describe('agent reaches every MCP tool family of a booted daemon', () => {
     await api(`/api/approvals/${approval!.id}/decide`, { method: 'POST', body: JSON.stringify({ behavior: 'allow' }) });
     await hookAnswer;
 
-    expect(status.children[0]?.pendingPermission?.toolName).toBe('Bash');
+    expect(status.children[0]?.pendingPermission?.toolName).toBe('"Bash" (written by the child)');
   });
 });
 
