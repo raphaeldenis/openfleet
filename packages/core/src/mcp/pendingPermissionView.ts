@@ -2,7 +2,8 @@ import type { Approval } from '@openfleet/shared';
 import { maskedSecrets } from '../redact.js';
 
 export const PENDING_PERMISSION_INPUT_LIMIT = 200;
-export const PENDING_PERMISSION_TRUNCATION_MARKER = '…[truncated]';
+/** Plain ASCII: the NFKC normalisation of a daemon notice field rewrites `…` as three dots and would cut the marker. */
+export const PENDING_PERMISSION_TRUNCATION_MARKER = '...[truncated]';
 
 export interface PendingPermissionView {
   toolName: string;

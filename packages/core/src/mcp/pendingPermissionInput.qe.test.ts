@@ -185,6 +185,17 @@ describe('QE — the pending permission a manager reads carries a masked, capped
     }
   });
 
+  it('keeps the whole truncation marker of a 5000-character input in the silent-block message', async () => {
+    const { client, managerId, handle } = await managerWithChild();
+    await requestPermissionOnUnwatchedPrompt(handle, { toolName: 'mcp__scape__create_note', toolInput: { body_md: 'ab '.repeat(1700) } });
+    await pendingPermissionSeenByManager(client);
+    raiseUnattendedSilentBlock();
+
+    const [notice] = messagesQueuedFor(managerId);
+
+    expect(notice).toContain('...(truncated)" (tool name and input written by the child).');
+  });
+
   it('shows a short safe form for a tool without a command', async () => {
     const { client, handle } = await managerWithChild();
     await requestPermissionOnUnwatchedPrompt(handle, { toolName: 'mcp__scape__create_note', toolInput: { title: 'Plan', body_md: 'x' } });
