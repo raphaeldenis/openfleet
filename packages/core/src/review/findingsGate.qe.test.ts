@@ -29,6 +29,8 @@ async function bootDaemon({ enforcement, configJson }: { enforcement?: 'observe'
 }
 afterEach(async () => { await daemon?.close(); daemon = undefined; tempDirs.removeAll(); });
 
+const HUMAN_DOC_NAME = 'docs/command-policy.md';
+
 const adminApi = (path: string, init: RequestInit = {}) => fetch(`${daemon!.server.url}${path}`, { ...init, headers: { 'content-type': 'application/json', authorization: `Bearer ${config.adminToken}`, ...(init.headers ?? {}) } });
 const git = (cwd: string, ...args: string[]) => execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', ...args], { cwd, env: childEnvironmentForGit(process.env), encoding: 'utf8' }).trim();
 const worktreeOnBranch = (branch: string) => {
@@ -92,7 +94,7 @@ describe('QE — the findings gate on gh pr create, enforcing', () => {
     expect(answer.hookSpecificOutput?.permissionDecision).toBe('deny');
     expect(answer.hookSpecificOutput?.permissionDecisionReason).toContain('findings_required');
     expect(answer.hookSpecificOutput?.permissionDecisionReason).toContain('CCM-7');
-    expect(answer.hookSpecificOutput?.permissionDecisionReason).toContain('/api/review-findings/skips');
+    expect(answer.hookSpecificOutput?.permissionDecisionReason).toContain(HUMAN_DOC_NAME);
     expect(await journaledGateRows()).toEqual([{ ruleId: FINDINGS_GATE_RULE_ID, outcome: 'denied' }]);
   });
 
@@ -307,7 +309,7 @@ describe('QE — the findings gate on gh pr create, enforcing', () => {
     expect(answer.hookSpecificOutput?.permissionDecision).toBe('deny');
     expect(reason).toContain('CCM-7');
     expect(reason).toContain('report_step_finding(');
-    expect(reason).toContain('/api/review-findings/skips');
+    expect(reason).toContain(HUMAN_DOC_NAME);
   });
 
   it.each([
@@ -372,7 +374,7 @@ describe('QE — the findings gate, enforcing (the shipped mode)', () => {
     expect(answer.hookSpecificOutput?.permissionDecisionReason).toContain('findings_required');
     expect(answer.hookSpecificOutput?.permissionDecisionReason).toContain('CCM-7');
     expect(answer.hookSpecificOutput?.permissionDecisionReason).toContain('qe, qa, ponytail, adversarial go');
-    expect(answer.hookSpecificOutput?.permissionDecisionReason).toContain('/api/review-findings/skips');
+    expect(answer.hookSpecificOutput?.permissionDecisionReason).toContain(HUMAN_DOC_NAME);
     expect(await journaledGateRows()).toEqual([{ ruleId: FINDINGS_GATE_RULE_ID, outcome: 'denied' }]);
   });
 
@@ -388,8 +390,8 @@ describe('QE — the findings gate, enforcing (the shipped mode)', () => {
     expect(reason).toContain('qe, qa, ponytail, adversarial go');
     expect(reason).toContain(`report_step_finding({ step: "qe" | "qa" | "ponytail", severity, claims: [...], sha: "${headOf(directory)}" })`);
     expect(reason).toContain(`report_ship_verdict({ verdict: "go", reasons: [...], sha: "${headOf(directory)}" })`);
-    expect(reason).toContain('curl -X POST <daemon-url>/api/review-findings/skips');
-    expect(reason).toContain('with the admin token');
+    expect(reason).toContain(`Only a human can waive qe, qa, ponytail: ask them to, and do not try it yourself; the way is written in ${HUMAN_DOC_NAME}.`);
+    for (const forbidden of ['curl', '/api/', 'admin token', 'Bearer']) expect(reason).not.toContain(forbidden);
     expect(reason).not.toContain(config.adminToken);
   });
 
