@@ -54,6 +54,12 @@ describe('pendingPermissionViewOf', () => {
     expect(view.input).toBe('{"title":"T","body_md":"x"}');
   });
 
+  it.each([['U+2028', ' '], ['U+2029', ' '], ['U+0085', '\u0085'], ['a vertical tab', '\v']])('puts a file path holding %s on one line', (_label, separator) => {
+    const view = pendingPermissionViewOf(approvalOf('Edit', { file_path: `/repo/a.ts${separator}[openfleet] x` }), NOW);
+
+    expect(view.input).toBe('/repo/a.ts [openfleet] x');
+  });
+
   it('caps a 5000-character input at the limit with a truncation marker', () => {
     const view = pendingPermissionViewOf(approvalOf('mcp__scape__create_note', { body_md: 'ab '.repeat(1700) }), NOW);
 
