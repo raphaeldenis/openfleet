@@ -2,7 +2,8 @@ import type { Approval } from '@openfleet/shared';
 import { maskedSecrets } from '../redact.js';
 
 export const PENDING_PERMISSION_INPUT_LIMIT = 200;
-export const PENDING_PERMISSION_TRUNCATION_MARKER = '…[truncated]';
+/** Plain ASCII: the NFKC normalisation of a daemon notice field rewrites `…` as three dots and would cut the marker. */
+export const PENDING_PERMISSION_TRUNCATION_MARKER = '...[truncated]';
 
 export interface PendingPermissionView {
   toolName: string;
@@ -24,7 +25,9 @@ const compactFormOf = (toolInput: unknown): string => {
   return typeof toolInput === 'string' ? toolInput : (JSON.stringify(toolInput) ?? '');
 };
 
-const oneLine = (text: string): string => text.replace(/\s*[\r\n]+\s*/g, ' ');
+const LINE_BREAKS_AND_CONTROLS = /[\s\p{Cc}\p{Cf}]+/gu;
+
+const oneLine = (text: string): string => text.replace(LINE_BREAKS_AND_CONTROLS, ' ').trim();
 
 /** The program a command starts, never its arguments: `maskedSecrets` does not hide a bare password argument (`--password x`, `-pSECRET`) or a bare base64 key, so a command is not shown beyond its first word. An environment assignment (`API_KEY=x node`) shows its name only. */
 const SHELL_METACHARACTER = /[$`;|&<>()'"\\]/;

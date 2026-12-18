@@ -247,7 +247,7 @@ describe('QE — child close wake', () => {
 
     const [body] = handle.written;
     expect(body).not.toContain('\n');
-    expect(body).toBe('[pulse] Child "Evil" rm -rf /" closed (exit code 0).');
+    expect(body).toBe('[pulse] Child "Evil\\" rm -rf /" closed (exit code 0).');
   });
 
   it('a child name made of control characters and tabs collapses to one space', async () => {

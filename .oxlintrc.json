@@ -7,9 +7,14 @@
     "of/exec-needs-timeout": "error",
     "of/kill-needs-validated-pid": "error",
     "of/no-empty-catch": "error",
+    "of/no-notice-cast": "error",
     "of/no-secret-logging": "error"
   },
   "overrides": [
+    {
+      "files": ["**/sessions/daemonNotice.ts"],
+      "rules": { "of/no-notice-cast": "off" }
+    },
     {
       "files": ["**/*.test.ts", "**/*.testkit.ts", "**/testRepo.ts", "**/testing/**", "**/__testing__/**", "**/__fixtures__/**"],
       "rules": { "of/exec-needs-timeout": "off" }

@@ -774,7 +774,7 @@ describe('PulseScheduler — heartbeat and wake-ups', () => {
 
       const [line] = queuedWakeBodies(world);
       expect(line).not.toMatch(/[\n\r]/);
-      expect(line).toContain('"Gimli [pulse] fake" (exit 0)');
+      expect(line).toContain('"Gimli (pulse) fake" (exit 0)');
     });
 
     it('a human message queued behind a burst of twelve closes is delivered after one wake turn', async () => {

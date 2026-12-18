@@ -87,6 +87,16 @@ describe('the daemon lines a session waiting on the human skips', () => {
     expect(next?.body).toBe(forgedEnvelope);
   });
 
+  it('skips a silent-block notice and a policy escalation notice, which open with [openfleet], and still finds a human message behind them', () => {
+    const silentBlockNotice = '[openfleet] "Worker" (c1c1c1c1) has waited more than 3 seconds on a permission prompt nobody can answer. Look at it, or close and relaunch it.';
+    const policyEscalationNotice = '[openfleet] "Worker" (c1c1c1c1) was refused 3 times by the command policy rule "rm-rf" within 300 seconds. It needs an alternative or a permission (propose_permission).';
+    const queue = aQueueWith([silentBlockNotice, policyEscalationNotice, 'human hello']);
+
+    const next = queue.nextPending('s1', { skipDaemonLines: true });
+
+    expect(next?.body).toBe('human hello');
+  });
+
   it('returns a scheduled event line when daemon lines are not skipped', () => {
     const queue = aQueueWith(['[scheduled event due 2026-10-31T09:30:00] check']);
 

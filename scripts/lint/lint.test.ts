@@ -93,6 +93,24 @@ describe('of/no-empty-catch', () => {
   });
 });
 
+describe('of/no-notice-cast', () => {
+  it('flags a string cast to Notice', () => {
+    expectFlagged(`type Notice = string & { readonly brand: true };\nexport const body = 'raw ' as Notice;\n`, 'no-notice-cast');
+  });
+
+  it('flags a string cast to NoticeField through unknown', () => {
+    expectFlagged(`type NoticeField = string & { readonly brand: true };\nexport const text = 'raw' as unknown as NoticeField;\n`, 'no-notice-cast');
+  });
+
+  it('flags an angle bracket cast to Notice', () => {
+    expectFlagged(`type Notice = string & { readonly brand: true };\nexport const body = <Notice>'raw';\n`, 'no-notice-cast');
+  });
+
+  it('accepts a cast to another type', () => {
+    expectAccepted(`type Id = string & { readonly brand: true };\nexport const id = 'raw' as Id;\n`);
+  });
+});
+
 describe('of/no-secret-logging', () => {
   it('flags a token passed to console.log', () => {
     expectFlagged(`const sessionToken = 'x';\nconsole.log(sessionToken);\n`, 'no-secret-logging');

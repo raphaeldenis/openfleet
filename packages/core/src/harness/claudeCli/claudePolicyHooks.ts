@@ -10,7 +10,7 @@ import { log } from '../../logger.js';
 import type { DegradedRegistry } from '../../process/degradedRegistry.js';
 import type { CommandPolicySettings, PolicyEvaluate } from '../../policy/commandPolicySettings.js';
 import { ASK_USER_QUESTION_TOOL, FINDINGS_GATE_RULE_ID, ROOT_MANAGER_ASK_USER_EVENT_ID } from '../../policy/defaultCommandPolicy.js';
-import { sessionNameField } from '../../sessions/daemonNotice.js';
+import { field, idField, notice, sessionNameField, type Notice } from '../../sessions/daemonNotice.js';
 import { pullRequestCreationsOf } from '../../policy/ghPrCreate.js';
 import { profileNameOf } from '../../policy/policyEvaluator.js';
 import type { FindingsGate, FindingsGateEnforcement, GateAnswer } from '../../review/findingsGate.js';
@@ -27,6 +27,7 @@ const ASK_REFUSAL = {
   alternative: 'Rephrase with read-only commands inside your working directory, or ask your manager with `message_parent`.',
 };
 const MAX_LINEAGE_DEPTH = 32;
+const RULE_ID_MAX_CHARS = 80;
 const WRITE_TOOL = 'Write';
 const ARTIFACT_DIRECTORY_HINT = 'your manager\'s artifact directory (<docs folder>/artifacts/<manager>/)';
 const FILE_PATH_FIELDS = ['file_path', 'notebook_path'];
@@ -35,7 +36,7 @@ export interface ClaudePolicyHooksDeps {
   settings: () => CommandPolicySettings;
   evaluate: PolicyEvaluate;
   /** `list` lets a SendMessage addressed to a manager by name be recognised; absent, only uuids are. */
-  sessions: { get(id: string): Session | undefined; sendMessage(input: { sessionId: string; body: string }): unknown; list?(): readonly Session[] };
+  sessions: { get(id: string): Session | undefined; sendNotice(input: { sessionId: string; notice: Notice }): unknown; list?(): readonly Session[] };
   isManager: (sessionId: string) => boolean;
   journal: DenialJournal;
   bus: { emit(event: ServerEvent): void };
@@ -317,9 +318,10 @@ export class ClaudePolicyHooks implements CommandPolicyHooks {
     const isStuck = this.deps.repeatGuard.registerAndShouldEscalate({ sessionId: session.id, ruleId: draft.ruleId });
     if (!hasManagerToTell || !isStuck) return;
     const { count, windowSeconds } = this.deps.settings().unattended.escalateAfterRepeats;
-    const body = `[OpenFleet] ${sessionNameField(session.name)} (${session.id}) was refused ${count} times by the command policy rule ${draft.ruleId} within ${windowSeconds} seconds. It needs an alternative or a permission (propose_permission).`;
+    const ruleIdField = field(draft.ruleId, { maxChars: RULE_ID_MAX_CHARS });
+    const stuckChildNotice = notice('openfleet')`${sessionNameField(session.name)} (${idField(session.id)}) was refused ${count} times by the command policy rule ${ruleIdField} within ${windowSeconds} seconds. It needs an alternative or a permission (propose_permission).`;
     try {
-      this.deps.sessions.sendMessage({ sessionId: parentId, body });
+      this.deps.sessions.sendNotice({ sessionId: parentId, notice: stuckChildNotice });
     } catch (error) {
       log('warn', `command policy could not tell the manager of a stuck child: ${error instanceof Error ? error.message : String(error)}`, session.id);
     }

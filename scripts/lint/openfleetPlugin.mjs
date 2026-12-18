@@ -111,6 +111,27 @@ const noEmptyCatch = {
   },
 };
 
+const NOTICE_TYPE_NAMES = new Set(['Notice', 'NoticeField']);
+
+function isNoticeTypeAnnotation(typeAnnotation) {
+  const isTypeReference = typeAnnotation.type === 'TSTypeReference' && typeAnnotation.typeName.type === 'Identifier';
+  return isTypeReference && NOTICE_TYPE_NAMES.has(typeAnnotation.typeName.name);
+}
+
+function reportCastToNotice(context, node) {
+  if (!isNoticeTypeAnnotation(node.typeAnnotation)) return;
+  context.report({ node, message: 'A cast to Notice or NoticeField skips the neutralisation of a free text; build the notice with notice() and field() from sessions/daemonNotice.ts.' });
+}
+
+const noNoticeCast = {
+  create(context) {
+    return {
+      TSAsExpression: (node) => reportCastToNotice(context, node),
+      TSTypeAssertion: (node) => reportCastToNotice(context, node),
+    };
+  },
+};
+
 const noSecretLogging = {
   create(context) {
     return {
@@ -132,6 +153,7 @@ export default {
     'exec-needs-timeout': execNeedsTimeout,
     'kill-needs-validated-pid': killNeedsValidatedPid,
     'no-empty-catch': noEmptyCatch,
+    'no-notice-cast': noNoticeCast,
     'no-secret-logging': noSecretLogging,
   },
 };

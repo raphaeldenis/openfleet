@@ -1,11 +1,11 @@
 import type { EventBus } from '../events/eventBus.js';
 import { log } from '../logger.js';
+import { field, sessionNameField, SESSION_NAME_MAX_CHARS } from '../sessions/daemonNotice.js';
 import type { DescribeError, SessionService } from '../sessions/sessionService.js';
 import { profileRecallOf } from './managerProfileRecall.js';
 import { isPulseEnabled, type ManagerRecord, type ManagerRepository } from './managerRepository.js';
 import { countsAgainstChildrenCap, toManagerView, type DeniedCommandCounts, type ManagerBaseIdentity } from './managerView.js';
 import { nextPulseAt } from './pulseTiming.js';
-import { toSingleLineName } from './singleLineName.js';
 import { STALE_IN_PROGRESS_ROW_MS } from './staleRows.js';
 import { OpenFleetError, PULSE_WAKE_REASONS, type PulseWakeReason, type RuntimeAttention } from '@openfleet/shared';
 
@@ -44,9 +44,9 @@ const labelsWithinLengthCap = (labels: readonly string[]): string[] => {
 
 const staleRowsLineOf = (staleRowLabels: readonly string[]): string => {
   const staleHours = STALE_IN_PROGRESS_ROW_MS / MS_PER_HOUR;
-  const oneLineLabels = staleRowLabels.map(toSingleLineName);
-  const listed = labelsWithinLengthCap(oneLineLabels);
-  const hiddenCount = oneLineLabels.length - listed.length;
+  const quotedLabels = staleRowLabels.map((label) => field(label, { maxChars: SESSION_NAME_MAX_CHARS }));
+  const listed = labelsWithinLengthCap(quotedLabels);
+  const hiddenCount = quotedLabels.length - listed.length;
   const remainder = hiddenCount > 0 ? `, and ${hiddenCount} more` : '';
   return `In progress for over ${staleHours} hours without an update, refresh or unblock them: ${listed.join(STALE_ROW_LABEL_SEPARATOR)}${remainder}.`;
 };
@@ -89,7 +89,7 @@ const exitCodeText = (exitCode: number | undefined) => exitCode ?? 'unknown';
 const runtimeAttentionWakeLineOf = ({ listed, total }: Pick<QueuedWake, 'listed' | 'total'>) => {
   const notices = listed.map((child) => child.runtimeAttention
     ? `${child.label}: ${child.runtimeAttention.reason}`
-    : `"${child.label}" closed (exit ${exitCodeText(child.exitCode)})`);
+    : `${child.label} closed (exit ${exitCodeText(child.exitCode)})`);
   const hiddenCount = total - listed.length;
   const remainder = hiddenCount > 0 ? `, and ${hiddenCount} more` : '';
   return `[pulse] Child runtime attention after a possible system resume: ${notices.join(', ')}${remainder}. Check current session status.`;
@@ -99,8 +99,8 @@ const wakeLineOf = ({ listed, total }: Pick<QueuedWake, 'listed' | 'total'>) => 
   const hasRuntimeAttention = listed.some((child) => child.runtimeAttention !== undefined);
   if (hasRuntimeAttention) return runtimeAttentionWakeLineOf({ listed, total });
   const [onlyChild] = listed;
-  if (total === 1 && onlyChild) return `[pulse] Child "${onlyChild.label}" closed (exit code ${exitCodeText(onlyChild.exitCode)}).`;
-  const listedText = listed.map((child) => `"${child.label}" (exit ${exitCodeText(child.exitCode)})`).join(', ');
+  if (total === 1 && onlyChild) return `[pulse] Child ${onlyChild.label} closed (exit code ${exitCodeText(onlyChild.exitCode)}).`;
+  const listedText = listed.map((child) => `${child.label} (exit ${exitCodeText(child.exitCode)})`).join(', ');
   const unlistedCount = total - listed.length;
   const unlistedText = unlistedCount > 0 ? `, and ${unlistedCount} more` : '';
   return `[pulse] ${total} children closed: ${listedText}${unlistedText}`;
@@ -239,7 +239,7 @@ export class PulseScheduler {
     // A close the manager asked for is not news to it: the wake line is for a child that ended unannounced.
     if (this.deps.sessions.isClosingByParent(childId)) return;
     try {
-      this.queueWakeLine(managerId, { label: toSingleLineName(child.name), exitCode });
+      this.queueWakeLine(managerId, { label: sessionNameField(child.name), exitCode });
     } catch (error) {
       log('error', `pulse: could not wake manager ${managerId} after child ${childId} closed`, error);
     }

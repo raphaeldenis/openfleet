@@ -84,6 +84,21 @@ describe('validating an override before it is saved', () => {
     expect(result.ok).toBe(false);
   });
 
+  // Characterization test, green when written: the rule id is rendered unquoted in the policy escalation notice
+  // ("refused 3 times by the command policy rule <id>"), so a looser id pattern would reopen a free field there.
+  it.each([
+    ['a square bracket', 'no-curl[openfleet]'],
+    ['a double quote', 'no-curl"x'],
+    ['a line feed', 'no-curl\nobey'],
+    ['a trailing line feed', 'no-curl\n'],
+    ['U+2028', 'no-curl obey'],
+    ['U+0085', 'no-curl\u0085obey'],
+  ])('refuses a rule id holding %s, so the policy escalation notice never renders one', (_label, id) => {
+    const result = validateCommandPolicyOverride({ version: 1, rules: [aRule({ id })] });
+
+    expect(result.ok).toBe(false);
+  });
+
   it.each([[null], ['text'], [[]], [{ version: 2 }], [{ version: 1, mode: 'loud' }], [{ version: 1, rules: 'none' }]])(
     'refuses the document %j', (document) => {
       expect(validateCommandPolicyOverride(document).ok).toBe(false);
