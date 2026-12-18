@@ -1,8 +1,7 @@
 import { ARBITER_ROLE, type ServerEvent } from '@openfleet/shared';
 import type { EventBus } from '../events/eventBus.js';
 import { log } from '../logger.js';
-import { CHILD_RESTARTED_PREFIX, CHILD_RESTART_EXHAUSTED_PREFIX, HARNESS_EXITED_PREFIX } from '../sessions/daemonLines.js';
-import { sessionNameField } from '../sessions/daemonNotice.js';
+import { idField, notice, sessionNameField, type Notice, type NoticeField } from '../sessions/daemonNotice.js';
 import { EARLY_EXIT_WINDOW_MS, type SessionService } from '../sessions/sessionService.js';
 import type { ChildRestartLedger } from './childRestartLedger.js';
 import { modeOf, type ManagerRepository } from './managerRepository.js';
@@ -11,7 +10,7 @@ import { modeOf, type ManagerRepository } from './managerRepository.js';
 export const CHILD_RESTART_DELAYS_MS = [5_000, 30_000, 120_000] as const;
 export const CHILD_RESTART_WINDOW_MS = 30 * 60_000;
 
-type ChildRestartSessions = Pick<SessionService, 'get' | 'reopen' | 'sendMessage' | 'lastProcessExitOf' | 'setRestartPending' | 'onCloseRequested'>;
+type ChildRestartSessions = Pick<SessionService, 'get' | 'reopen' | 'sendNotice' | 'lastProcessExitOf' | 'setRestartPending' | 'onCloseRequested'>;
 type SessionClosedEvent = Extract<ServerEvent, { type: 'session.closed' }>;
 
 export interface ChildAutoRestarterDeps {
@@ -81,15 +80,15 @@ export class ChildAutoRestarter {
       return;
     }
 
-    const label = this.labelOf(child);
+    const { nameField, idOfChildField } = this.fieldsOf(child);
     if (this.neverStarted(childId)) {
-      this.tell(managerId, `${HARNESS_EXITED_PREFIX} ${label} exited right after launch without any output: it never started, so it is not restarted.`);
+      this.tell(managerId, notice('harness_exited')`${nameField} (${idOfChildField}) exited right after launch without any output: it never started, so it is not restarted.`);
       return;
     }
     const restartsInWindow = this.deps.ledger.countSince(childId, new Date(this.deps.clock() - CHILD_RESTART_WINDOW_MS).toISOString());
     const isCapReached = restartsInWindow >= CHILD_RESTART_DELAYS_MS.length;
     if (isCapReached) {
-      this.tell(managerId, `${CHILD_RESTART_EXHAUSTED_PREFIX} ${label} crashed again after ${restartsInWindow} restarts in ${CHILD_RESTART_WINDOW_MS / 60_000} minutes: it stays closed.`);
+      this.tell(managerId, notice('child_restart_exhausted')`${nameField} (${idOfChildField}) crashed again after ${restartsInWindow} restarts in ${CHILD_RESTART_WINDOW_MS / 60_000} minutes: it stays closed.`);
       return;
     }
     const attempt = restartsInWindow + 1;
@@ -133,14 +132,14 @@ export class ChildAutoRestarter {
       return;
     }
 
-    const label = this.labelOf(child);
+    const { nameField, idOfChildField } = this.fieldsOf(child);
     this.deps.ledger.record(childId, new Date(this.deps.clock()).toISOString());
     try {
       this.deps.sessions.reopen(childId, { mode: 'resume' });
-      this.tell(managerId, `${CHILD_RESTARTED_PREFIX} ${label} was restarted after a crash (restart ${attempt} of ${CHILD_RESTART_DELAYS_MS.length}).`);
+      this.tell(managerId, notice('child_restarted')`${nameField} (${idOfChildField}) was restarted after a crash (restart ${attempt} of ${CHILD_RESTART_DELAYS_MS.length}).`);
     } catch (error) {
       log('warn', `child restart: ${childId} could not be reopened`, error);
-      this.tell(managerId, `${HARNESS_EXITED_PREFIX} ${label} crashed and could not be restarted: it stays closed.`);
+      this.tell(managerId, notice('harness_exited')`${nameField} (${idOfChildField}) crashed and could not be restarted: it stays closed.`);
     }
   }
 
@@ -150,14 +149,14 @@ export class ChildAutoRestarter {
     this.missedWhileDisabled.set(managerId, missed);
   }
 
-  private labelOf(child: { id: string; name: string }): string {
-    return `${sessionNameField(child.name)} (${child.id})`;
+  private fieldsOf(child: { id: string; name: string }): { nameField: NoticeField; idOfChildField: NoticeField } {
+    return { nameField: sessionNameField(child.name), idOfChildField: idField(child.id) };
   }
 
   // The announcement never stops the restart flow: a manager that closed meanwhile has no queue to receive it.
-  private tell(managerId: string, body: string): void {
+  private tell(managerId: string, announcement: Notice): void {
     try {
-      this.deps.sessions.sendMessage({ sessionId: managerId, body });
+      this.deps.sessions.sendNotice({ sessionId: managerId, notice: announcement });
     } catch (error) {
       log('warn', `child restart: manager ${managerId} could not be told`, error);
     }
