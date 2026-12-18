@@ -4,6 +4,8 @@ The MCP tool contract of the OpenFleet server. One section per `contract_version
 
 ## Unreleased — no contract_version change
 
+- SEC-NOTICE-FREE-FIELD-LOT3-PULSE01 (core only; no tool, route, input schema, migration, error code or `contract_version` change; visible text only): in the `[pulse]` lines, the child name of a closed-child wake and each stale in-progress row label are JSON strings (a quote is escaped, square brackets become parentheses), so the stale rows read `"FIX-1", "FIX-2"` instead of `FIX-1, FIX-2`.
+
 - SEC-NOTICE-FREE-FIELD-LOT3-RESTARTER01 (core only; no tool, route, input schema, migration, error code or `contract_version` change; visible text only): the `[child_restarted]`, `[child_restart_exhausted]` and `[harness_exited]` lines quote the child name as a JSON string (a quote is escaped, square brackets become parentheses).
 
 - SEC-NOTICE-FREE-FIELD-LOT3-IDLE01 (core only; no tool, route, input schema, migration, error code or `contract_version` change; visible text only): the `[pulse]` line that wakes a manager about an idle child quotes the child name and the last message of the child as JSON strings (a quote is escaped, square brackets become parentheses), cuts the message at 300 characters and marks it `(written by the child)`.
