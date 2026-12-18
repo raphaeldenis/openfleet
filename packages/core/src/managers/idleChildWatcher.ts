@@ -1,14 +1,13 @@
 import { log } from '../logger.js';
 import type { SessionService } from '../sessions/sessionService.js';
 import { isPulseEnabled, type ManagerRepository } from './managerRepository.js';
-import { toSingleLineName } from './singleLineName.js';
+import { field, sessionNameField } from '../sessions/daemonNotice.js';
 
 export const CHILD_IDLE_WAKE_AFTER_MS = 5 * 60 * 1000;
 export const CHILD_IDLE_SWEEP_INTERVAL_MS = 30 * 1000;
 export const MAX_CHILD_MESSAGE_LENGTH = 300;
 
 const MS_PER_MINUTE = 60 * 1000;
-const ELLIPSIS = '…';
 
 export interface IdleChildWatcherDeps {
   sessions: Pick<SessionService, 'get' | 'list' | 'sendMessage' | 'childExchangeOf'>;
@@ -17,14 +16,10 @@ export interface IdleChildWatcherDeps {
   idleAfterMs?: number;
 }
 
-const toCappedOneLineMessage = (message: string): string => {
-  const characters = Array.from(message.replace(/[\s\p{Cc}\p{Cf}]+/gu, ' ').trim());
-  const isTooLong = characters.length > MAX_CHILD_MESSAGE_LENGTH;
-  return isTooLong ? `${characters.slice(0, MAX_CHILD_MESSAGE_LENGTH).join('')}${ELLIPSIS}` : characters.join('');
+const idleWakeLineOf = ({ childName, idleMinutes, lastChildMessage }: { childName: string; idleMinutes: number; lastChildMessage: string }): string => {
+  const lastMessageField = field(lastChildMessage, { maxChars: MAX_CHILD_MESSAGE_LENGTH, writtenByChild: true });
+  return `[pulse] Child ${sessionNameField(childName)} has been idle for ${idleMinutes} minutes and nothing was exchanged since its last message: ${lastMessageField}. Check on it.`;
 };
-
-const idleWakeLineOf = ({ childName, idleMinutes, lastChildMessage }: { childName: string; idleMinutes: number; lastChildMessage: string }): string =>
-  `[pulse] Child "${toSingleLineName(childName)}" has been idle for ${idleMinutes} minutes and nothing was exchanged since its last message: "${toCappedOneLineMessage(lastChildMessage)}". Check on it.`;
 
 /** Wakes an idle manager about a child that stayed idle past a threshold with no message exchanged since the child's last one. */
 export class IdleChildWatcher {
