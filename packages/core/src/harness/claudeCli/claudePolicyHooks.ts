@@ -10,6 +10,7 @@ import { log } from '../../logger.js';
 import type { DegradedRegistry } from '../../process/degradedRegistry.js';
 import type { CommandPolicySettings, PolicyEvaluate } from '../../policy/commandPolicySettings.js';
 import { ASK_USER_QUESTION_TOOL, FINDINGS_GATE_RULE_ID, ROOT_MANAGER_ASK_USER_EVENT_ID } from '../../policy/defaultCommandPolicy.js';
+import { OPENFLEET_NOTICE_PREFIX } from '../../sessions/daemonLines.js';
 import { sessionNameField } from '../../sessions/daemonNotice.js';
 import { pullRequestCreationsOf } from '../../policy/ghPrCreate.js';
 import { profileNameOf } from '../../policy/policyEvaluator.js';
@@ -317,7 +318,7 @@ export class ClaudePolicyHooks implements CommandPolicyHooks {
     const isStuck = this.deps.repeatGuard.registerAndShouldEscalate({ sessionId: session.id, ruleId: draft.ruleId });
     if (!hasManagerToTell || !isStuck) return;
     const { count, windowSeconds } = this.deps.settings().unattended.escalateAfterRepeats;
-    const body = `[OpenFleet] ${sessionNameField(session.name)} (${session.id}) was refused ${count} times by the command policy rule ${draft.ruleId} within ${windowSeconds} seconds. It needs an alternative or a permission (propose_permission).`;
+    const body = `${OPENFLEET_NOTICE_PREFIX} ${sessionNameField(session.name)} (${session.id}) was refused ${count} times by the command policy rule ${draft.ruleId} within ${windowSeconds} seconds. It needs an alternative or a permission (propose_permission).`;
     try {
       this.deps.sessions.sendMessage({ sessionId: parentId, body });
     } catch (error) {

@@ -4,6 +4,8 @@ The MCP tool contract of the OpenFleet server. One section per `contract_version
 
 ## Unreleased — no contract_version change
 
+- SEC-NOTICE-FREE-FIELD-LOT3-PREFIX01 (core only; no tool, route, input schema, migration, error code or `contract_version` change; behaviour change): the silent-block notice and the policy escalation notice open with `[openfleet]` like every other daemon notice, instead of `[OpenFleet]`. `notADaemonLineCondition` compares case-sensitively, so these two notices were not recognised as daemon lines before: a session waiting on its human now skips them like the other daemon lines (`nextPending` with `skipDaemonLines`).
+
 - SEC-NOTICE-FREE-FIELD-LOT3-PULSE01 (core only; no tool, route, input schema, migration, error code or `contract_version` change; visible text only): in the `[pulse]` lines, the child name of a closed-child wake and each stale in-progress row label are JSON strings (a quote is escaped, square brackets become parentheses), so the stale rows read `"FIX-1", "FIX-2"` instead of `FIX-1, FIX-2`.
 
 - SEC-NOTICE-FREE-FIELD-LOT3-RESTARTER01 (core only; no tool, route, input schema, migration, error code or `contract_version` change; visible text only): the `[child_restarted]`, `[child_restart_exhausted]` and `[harness_exited]` lines quote the child name as a JSON string (a quote is escaped, square brackets become parentheses).

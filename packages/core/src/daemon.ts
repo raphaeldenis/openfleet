@@ -122,6 +122,7 @@ import { PlaybookManualRequestRepository } from './playbooks/playbookManualReque
 import { PlaybookRunRepository } from './playbooks/playbookRunRepository.js';
 import { ScriptLocator } from './playbooks/scriptLocator.js';
 import { PENDING_PERMISSION_INPUT_LIMIT, PENDING_PERMISSION_TRUNCATION_MARKER, pendingPermissionViewOf } from './mcp/pendingPermissionView.js';
+import { OPENFLEET_NOTICE_PREFIX } from './sessions/daemonLines.js';
 import { field, sessionNameField, TOOL_NAME_MAX_CHARS } from './sessions/daemonNotice.js';
 import { KnowledgeRepository } from './knowledge/knowledgeRepository.js';
 import { KnowledgeRepoScope } from './knowledge/knowledgeRepoScope.js';
@@ -450,7 +451,7 @@ export async function startDaemon(config: Config, options: DaemonOptions = {}): 
     const toolField = pendingPermission && field(pendingPermission.toolName, { maxChars: TOOL_NAME_MAX_CHARS });
     const inputField = pendingPermission && field(pendingPermission.input, { maxChars: PENDING_PERMISSION_INPUT_LIMIT + PENDING_PERMISSION_TRUNCATION_MARKER.length });
     const waitingOn = pendingPermission ? ` It waits on ${toolField}: ${inputField} (tool name and input written by the child).` : '';
-    const body = `[OpenFleet] ${sessionNameField(session.name)} (${session.id}) has waited more than ${unattendedSilentBlockSeconds} seconds on a permission prompt nobody can answer.${waitingOn} Look at it, or close and relaunch it.`;
+    const body = `${OPENFLEET_NOTICE_PREFIX} ${sessionNameField(session.name)} (${session.id}) has waited more than ${unattendedSilentBlockSeconds} seconds on a permission prompt nobody can answer.${waitingOn} Look at it, or close and relaunch it.`;
     try {
       sessions.sendMessage({ sessionId: manager, body });
     } catch (error) {

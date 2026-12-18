@@ -12,6 +12,7 @@ import { makeRepo } from '../git/testRepo.js';
 import { childEnvironmentForGit } from '../process/childEnvironment.js';
 import { ProjectRepository } from '../projects/projectRepository.js';
 import { createTempDirTracker } from '../tempDirTracker.js';
+import { notADaemonLineCondition } from '../sessions/daemonLines.js';
 import { TOOL_NAME_MAX_CHARS } from '../sessions/daemonNotice.js';
 import { PENDING_PERMISSION_INPUT_LIMIT, PENDING_PERMISSION_TRUNCATION_MARKER } from './pendingPermissionView.js';
 
@@ -168,9 +169,34 @@ describe('QE — the pending permission a manager reads carries a masked, capped
     const queued = messagesQueuedFor(managerId);
 
     expect(queued).toHaveLength(1);
-    expect(queued[0]).toMatch(/^\[OpenFleet\] "Worker" \([^)]+\) has waited more than 3 seconds on a permission prompt nobody can answer\. Look at it, or close and relaunch it\.$/);
+    expect(queued[0]).toMatch(/^\[openfleet\] "Worker" \([^)]+\) has waited more than 3 seconds on a permission prompt nobody can answer\. Look at it, or close and relaunch it\.$/);
     expect(queued[0]).not.toContain('It waits on');
     expect(queued[0]).not.toContain('hunter2');
+  });
+
+  // Characterization test, green when written: field() does not mask secrets because pendingPermissionViewOf already masked the input before the notice cut it.
+  it('leaves no head of a secret in the silent-block notice when the secret straddles the cut of the input', async () => {
+    const { client, managerId, handle } = await managerWithChild();
+    const secret = 'Zx81QmVd7TnWk3Pa';
+    await requestPermissionOnUnwatchedPrompt(handle, { toolName: 'mcp__x__call', toolInput: { note: 'a'.repeat(170), auth: `token=${secret}` } });
+    await pendingPermissionSeenByManager(client);
+    raiseUnattendedSilentBlock();
+
+    const [notice] = messagesQueuedFor(managerId);
+
+    expect(notice).toContain('token=***');
+    expect(notice).not.toContain(secret.slice(0, 3));
+  });
+
+  it('writes the silent-block notice as a daemon line, so a session waiting on its human skips it', async () => {
+    const { client, managerId, handle } = await managerWithChild();
+    await requestPermissionOnUnwatchedPrompt(handle, { toolName: 'Edit', toolInput: { file_path: '/repo/a.ts' } });
+    await pendingPermissionSeenByManager(client);
+    raiseUnattendedSilentBlock();
+
+    const queuedBodies = (daemon.db.prepare(`SELECT body FROM message_queue WHERE session_id = ? AND ${notADaemonLineCondition()}`).all(managerId) as { body: string }[]).map((row) => row.body);
+
+    expect(queuedBodies).toEqual([]);
   });
 
   it('caps a 5000-character input at the limit with the truncation marker, in both statuses', async () => {
@@ -255,7 +281,7 @@ describe('QE — a silent-block notice carries no free field a child or a rename
     const notice = await silentBlockNoticeAfter({ managerId, handle, client, request: harmlessRequest });
 
     expectNoForgedNotice(notice);
-    expect(notice).toMatch(/^\[OpenFleet\] "Worker[^"]*" \([^)]+\) has waited/);
+    expect(notice).toMatch(/^\[openfleet\] "Worker[^"]*" \([^)]+\) has waited/);
   });
 
   it('T3: a tool name a child writes with a forged notice stays a quoted field declared written by the child', async () => {
