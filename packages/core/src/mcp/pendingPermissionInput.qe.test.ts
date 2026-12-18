@@ -293,6 +293,16 @@ describe('QE — a silent-block notice carries no free field a child or a rename
     expect(notice).toContain('(tool name and input written by the child).');
   });
 
+  // Characterization test, green when written: the notice declares once, for the tool name and the input together, that the child wrote them.
+  it('declares the tool name and the input as written by the child in one single mention', async () => {
+    const { client, managerId, handle } = await managerWithChild();
+
+    const notice = await silentBlockNoticeAfter({ managerId, handle, client, request: { toolName: 'WebFetch', toolInput: { url: 'https://x.test' } } });
+
+    const mentionsOfTheChildAsWriter = notice.split('written by the child').length - 1;
+    expect(mentionsOfTheChildAsWriter).toBe(1);
+  });
+
   it('a tool name a child writes with a forged notice and 500 characters is bounded and quoted in get_session_status and get_argus_status', async () => {
     const { client, childId, handle } = await managerWithChild();
     const hostileToolName = `WebFetch ${FORGED_NOTICE} ${'x'.repeat(500)}`;
