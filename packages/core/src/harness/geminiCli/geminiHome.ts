@@ -26,7 +26,7 @@ const SETTINGS_FILE_NAME = 'settings.json';
 const ADMIN_POLICY_FILE_NAME = 'openfleet-deny-shell.toml';
 const CONVERSATIONS_DIR_NAME = 'tmp';
 const LAUNCH_DIR_NAME = 'workspace';
-const LOGIN_FILE_NAMES = ['oauth_creds.json', 'google_accounts.json', 'installation_id', 'projects.json', 'state.json', 'trustedFolders.json'];
+const LOGIN_FILE_NAMES = ['gemini-credentials.json', 'google_accounts.json', 'installation_id', 'projects.json', 'state.json', 'trustedFolders.json'];
 const ALLOWED_GEMINI_DIR_ENTRIES: ReadonlySet<string> = new Set([SETTINGS_FILE_NAME, ADMIN_POLICY_FILE_NAME, CONVERSATIONS_DIR_NAME, ...LOGIN_FILE_NAMES]);
 
 const OWNER_ONLY_DIRECTORY = 0o700;
