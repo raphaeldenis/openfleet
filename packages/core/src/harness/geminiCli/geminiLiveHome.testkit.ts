@@ -9,6 +9,9 @@ import { GEMINI_LIVE_VARIABLE } from '../../testSetup/liveTestExclusion.testkit.
 
 const EXPLICIT_OPT_IN = '1';
 
+/** An error whose message is fixed and names no path, no entry and no cause: the only kind of error the live test lets reach the terminal. */
+export class LiveRefusal extends Error {}
+
 /** The name of each file Gemini keeps its login in; a file of a session home with one of these names is never opened. */
 const LOGIN_FILE_NAMES: ReadonlySet<string> = new Set(['gemini-credentials.json', 'google_accounts.json', 'installation_id', 'projects.json', 'state.json', 'trustedFolders.json']);
 
@@ -44,6 +47,8 @@ export const CODEX_SESSION_MARKERS_UNKNOWN: readonly string[] = [];
 
 export const REFUSAL_EXPLICIT_VARIABLE_MISSING = `refused: ${GEMINI_LIVE_VARIABLE}=1 is not set`;
 export const REFUSAL_CI = 'refused: CI is set, this test never runs in CI';
+export const REFUSAL_LOGIN_ABSENT = 'refused: connexion absente, voir la procédure';
+export const REFUSAL_ROOT_NOT_PLAIN = 'refused: racine de connexion non conforme';
 export const REFUSAL_FOLDER_NOT_INSPECTABLE = 'refused: a folder of the live test could not be inspected';
 export const REFUSAL_NOT_A_TERMINAL = 'refused: the standard input is not a terminal, only a person at a keyboard runs this test';
 export const REFUSAL_AGENT_SESSION = 'refused: the environment holds the marker of an agent session:';
@@ -51,13 +56,13 @@ export const REFUSAL_AGENT_SESSION = 'refused: the environment holds the marker 
 /** Throws before any process is started unless a person asked for the run explicitly, from a terminal, outside an agent session. */
 export function refuseUnlessItIsASafeInteractiveRun({ environment, stdinIsTerminal }: { environment: NodeJS.ProcessEnv; stdinIsTerminal: boolean }): void {
   const isExplicitlyAsked = environment[GEMINI_LIVE_VARIABLE] === EXPLICIT_OPT_IN;
-  if (!isExplicitlyAsked) throw new Error(REFUSAL_EXPLICIT_VARIABLE_MISSING);
+  if (!isExplicitlyAsked) throw new LiveRefusal(REFUSAL_EXPLICIT_VARIABLE_MISSING);
   const isCiRun = (environment['CI'] ?? '') !== '';
-  if (isCiRun) throw new Error(REFUSAL_CI);
-  if (!stdinIsTerminal) throw new Error(REFUSAL_NOT_A_TERMINAL);
+  if (isCiRun) throw new LiveRefusal(REFUSAL_CI);
+  if (!stdinIsTerminal) throw new LiveRefusal(REFUSAL_NOT_A_TERMINAL);
   const presentMarkers = [...AGENT_SESSION_MARKERS, ...CODEX_SESSION_MARKERS_UNKNOWN].filter((marker) => marker in environment);
   const isInsideAnAgentSession = presentMarkers.length > 0;
-  if (isInsideAnAgentSession) throw new Error(`${REFUSAL_AGENT_SESSION} ${presentMarkers.join(', ')}`);
+  if (isInsideAnAgentSession) throw new LiveRefusal(`${REFUSAL_AGENT_SESSION} ${presentMarkers.join(', ')}`);
 }
 
 /** A folder only its owner can enter (`mkdtemp` creates it with mode 0700), under the temporary folder of the system. */
@@ -96,6 +101,7 @@ const isAbsentEntry = (error: unknown): boolean => (error as NodeJS.ErrnoExcepti
  * while the snapshot is taken. Any other failure raises one fixed error: the system error carries a path and an entry name, which never leave this module.
  */
 export function snapshotOfTheRootEntries(root: string, fileSystem: SnapshotFileSystem = REAL_FILE_SYSTEM): RootSnapshot {
+  refuseARootThatIsNotAPlainFolder(root, fileSystem);
   try {
     const facts = fileSystem.readdir(root).flatMap((name): [string, EntryFacts][] => {
       const entry = lstatOrUndefinedWhenAbsent(fileSystem, join(root, name));
@@ -104,7 +110,33 @@ export function snapshotOfTheRootEntries(root: string, fileSystem: SnapshotFileS
     return new Map(facts);
   } catch (error) {
     if (isAbsentEntry(error)) return new Map();
-    throw new Error(REFUSAL_FOLDER_NOT_INSPECTABLE);
+    throw new LiveRefusal(REFUSAL_FOLDER_NOT_INSPECTABLE);
+  }
+}
+
+/**
+ * Looks at the root with `lstat`, which follows nothing: a symbolic link, a file or any other non-folder is refused with one fixed message, because
+ * listing or linking through it would reach a folder the path does not name. An absent root passes: it only means that nothing is there yet.
+ */
+export function refuseARootThatIsNotAPlainFolder(root: string, fileSystem: SnapshotFileSystem = REAL_FILE_SYSTEM): void {
+  const entry = lstatOfTheRoot(root, fileSystem);
+  const isAbsent = entry === undefined;
+  if (isAbsent) return;
+  const isPlainFolder = entry.isDirectory() && !entry.isSymbolicLink();
+  if (!isPlainFolder) throw new LiveRefusal(REFUSAL_ROOT_NOT_PLAIN);
+}
+
+/** A login root that is not there means no login was made: the run stops before any process, so no real request is spent to learn it. */
+export function refuseAnAbsentLoginRoot(root: string, fileSystem: SnapshotFileSystem = REAL_FILE_SYSTEM): void {
+  const isAbsent = lstatOfTheRoot(root, fileSystem) === undefined;
+  if (isAbsent) throw new LiveRefusal(REFUSAL_LOGIN_ABSENT);
+}
+
+function lstatOfTheRoot(root: string, fileSystem: SnapshotFileSystem): Stats | undefined {
+  try {
+    return lstatOrUndefinedWhenAbsent(fileSystem, root);
+  } catch {
+    throw new LiveRefusal(REFUSAL_FOLDER_NOT_INSPECTABLE);
   }
 }
 
@@ -163,13 +195,19 @@ export function outcomeOfTheTurn({ loginLinkVerdict, turnSucceeded }: { loginLin
   return turnSucceeded ? 'tour réussi' : 'lien présent et tour refusé';
 }
 
-/** The paths of the regular files under a folder whose text contains `text`; links are not followed and files named as login files are not opened. */
+/**
+ * The paths of the regular files under a session home whose text contains `text`. Links are not followed, files named as login files are not opened,
+ * and at the root of the `.gemini` folder only an allowed entry is opened: any other file there is a residue that the assertion on the allowed entries reports.
+ */
 export function filesHoldingTheText({ root, text }: { root: string; text: string }): string[] {
-  const holders = readdirSync(root, { withFileTypes: true }).flatMap((entry) => {
-    const path = join(root, entry.name);
-    if (entry.isDirectory()) return filesHoldingTheText({ root: path, text });
-    const isOpenable = entry.isFile() && !LOGIN_FILE_NAMES.has(entry.name);
+  const geminiFolder = join(root, '.gemini');
+  const search = (folder: string): string[] => readdirSync(folder, { withFileTypes: true }).flatMap((entry) => {
+    const path = join(folder, entry.name);
+    if (entry.isDirectory()) return search(path);
+    const isAtTheRootOfTheGeminiFolder = folder === geminiFolder;
+    const isAllowedThere = !isAtTheRootOfTheGeminiFolder || ALLOWED_GEMINI_DIR_ENTRIES.has(entry.name);
+    const isOpenable = entry.isFile() && isAllowedThere && !LOGIN_FILE_NAMES.has(entry.name);
     return isOpenable && readFileSync(path, 'utf8').includes(text) ? [path] : [];
   });
-  return holders.sort();
+  return search(root).sort();
 }

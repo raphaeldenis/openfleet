@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { GEMINI_LIVE_VARIABLE } from '../../testSetup/liveTestExclusion.testkit.js';
+import { GEMINI_LIVE_VARIABLE, STDIN_IS_TERMINAL_VARIABLE } from '../../testSetup/liveTestExclusion.testkit.js';
 import { createTestWorkspace } from './geminiCli.testkit.js';
 import { REFUSAL_NOT_A_TERMINAL } from './geminiLiveHome.testkit.js';
 import { LIVE_BINARY_VARIABLE, LIVE_LOGIN_ROOT_VARIABLE, LIVE_REPOSITORY_VARIABLE } from './geminiLiveTurn.testkit.js';
@@ -57,6 +57,26 @@ describe('the live Gemini test file', () => {
 
     expect(collected).toContain(GEMINI_LIVE_FILE);
     expect(collected).not.toContain(CLAUDE_LIVE_FILE);
+    expect(run.status).not.toBe(0);
+    expect(run.output).toContain(REFUSAL_NOT_A_TERMINAL);
+    expect(existsSync(startedMarker)).toBe(false);
+  }, SPAWN_TIMEOUT_MS);
+});
+
+describe('the terminal flag the live test reads', () => {
+  it('is recorded from the launching process, so an inherited value of 1 with a standard input that is not a terminal is still refused', () => {
+    const workspace = createTestWorkspace();
+    const startedMarker = join(workspace.root, 'doublure-was-started');
+    const doublure = join(workspace.root, 'doublure-gemini');
+    writeFileSync(doublure, `#!/bin/sh\ntouch '${startedMarker}'\n`);
+    chmodSync(doublure, 0o755);
+    mkdirSync(workspace.loginRoot);
+    const forgedVariables = {
+      [GEMINI_LIVE_VARIABLE]: '1', [STDIN_IS_TERMINAL_VARIABLE]: '1', [LIVE_BINARY_VARIABLE]: doublure, [LIVE_LOGIN_ROOT_VARIABLE]: workspace.loginRoot, [LIVE_REPOSITORY_VARIABLE]: 'live-repository',
+    };
+
+    const run = runVitest({ args: ['run', `src/harness/geminiCli/${GEMINI_LIVE_FILE}`], extraEnvironment: forgedVariables });
+
     expect(run.status).not.toBe(0);
     expect(run.output).toContain(REFUSAL_NOT_A_TERMINAL);
     expect(existsSync(startedMarker)).toBe(false);

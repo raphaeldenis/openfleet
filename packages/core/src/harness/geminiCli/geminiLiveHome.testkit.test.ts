@@ -6,8 +6,8 @@ import { describe, expect, it } from 'vitest';
 import { createTestWorkspace } from './geminiCli.testkit.js';
 import {
   AGENT_SESSION_MARKERS, CODEX_SESSION_MARKERS_UNKNOWN, REFUSAL_CI, REFUSAL_EXPLICIT_VARIABLE_MISSING, REFUSAL_FOLDER_NOT_INSPECTABLE, REFUSAL_NOT_A_TERMINAL,
-  createPrivateTemporaryDirectory, describeChangeBetween, filesHoldingTheText, outcomeOfTheTurn, refuseUnlessItIsASafeInteractiveRun,
-  snapshotOfTheRootEntries, snapshotOfTheRoots, verdictOfTheLoginLink,
+  REFUSAL_LOGIN_ABSENT, REFUSAL_ROOT_NOT_PLAIN, createPrivateTemporaryDirectory, describeChangeBetween, filesHoldingTheText, outcomeOfTheTurn, refuseAnAbsentLoginRoot, refuseARootThatIsNotAPlainFolder,
+  refuseUnlessItIsASafeInteractiveRun, snapshotOfTheRootEntries, snapshotOfTheRoots, verdictOfTheLoginLink,
 } from './geminiLiveHome.testkit.js';
 import { GEMINI_LIVE_VARIABLE } from '../../testSetup/liveTestExclusion.testkit.js';
 
@@ -128,7 +128,7 @@ describe('a snapshot that cannot be taken', () => {
   it('skips an entry removed between the listing and its status, which is not a failure', () => {
     const snapshot = snapshotOfTheRootEntries('/canary-path', { readdir: () => ['vanished', 'kept'], lstat: (path) => {
       if (path.endsWith('vanished')) throw Object.assign(new Error('gone'), { code: 'ENOENT' });
-      return { isSymbolicLink: () => false, isDirectory: () => false, isFile: () => true, size: 1, mtimeMs: 1 } as never;
+      return { isSymbolicLink: () => false, isDirectory: () => path === '/canary-path', isFile: () => path !== '/canary-path', size: 1, mtimeMs: 1 } as never;
     } });
 
     expect([...snapshot.keys()]).toEqual(['kept']);
@@ -138,6 +138,44 @@ describe('a snapshot that cannot be taken', () => {
     try { action(); } catch (error) { return error as Error; }
     throw new Error('the action did not throw');
   }
+});
+
+describe('a root that is not a plain folder', () => {
+  function rootsOfEveryKind() {
+    const { root } = createTestWorkspace();
+    const realFolder = join(root, 'real-folder-canary');
+    mkdirSync(realFolder);
+    writeFileSync(join(realFolder, `${ENTRY_NAME_CANARY}.json`), 'x');
+    const linkToAFolder = join(root, 'link-to-folder-canary');
+    symlinkSync(realFolder, linkToAFolder);
+    const regularFile = join(root, 'regular-file-canary');
+    writeFileSync(regularFile, 'x');
+    const danglingLink = join(root, 'dangling-link-canary');
+    symlinkSync(join(root, 'nowhere'), danglingLink);
+    return { realFolder, linkToAFolder, regularFile, danglingLink, absent: join(root, 'absent-canary') };
+  }
+
+  it.each(['linkToAFolder', 'regularFile', 'danglingLink'] as const)('is refused by its snapshot, with a fixed message that names no path (%s)', (kind) => {
+    const root = rootsOfEveryKind()[kind];
+
+    const failure = () => snapshotOfTheRootEntries(root);
+
+    expect(failure).toThrow(REFUSAL_ROOT_NOT_PLAIN);
+    expect(failure).not.toThrow(/canary/);
+  });
+
+  it.each(['linkToAFolder', 'regularFile', 'danglingLink'] as const)('is refused by the check made before anything starts (%s)', (kind) => {
+    const root = rootsOfEveryKind()[kind];
+
+    expect(() => refuseARootThatIsNotAPlainFolder(root)).toThrow(REFUSAL_ROOT_NOT_PLAIN);
+  });
+
+  it('accepts a real folder and an absent root, which only means that no login was made', () => {
+    const { realFolder, absent } = rootsOfEveryKind();
+
+    expect(() => refuseARootThatIsNotAPlainFolder(realFolder)).not.toThrow();
+    expect(() => refuseARootThatIsNotAPlainFolder(absent)).not.toThrow();
+  });
 });
 
 describe('the snapshot of several roots', () => {
@@ -259,6 +297,43 @@ describe('the search for a text left in the files of a session home', () => {
     symlinkSync(join(root, 'outside.json'), join(home, 'link.json'));
 
     expect(filesHoldingTheText({ root: home, text: 'the-canary' })).toEqual([]);
+  });
+});
+
+describe('the files a search may open at the root of the .gemini folder of a session home', () => {
+  it('never opens a file that is not an allowed entry, such as a residue left by a rename, and never names it', () => {
+    const { root } = createTestWorkspace();
+    const geminiFolder = join(root, 'home', '.gemini');
+    mkdirSync(geminiFolder, { recursive: true });
+    writeFileSync(join(geminiFolder, 'settings.json'), 'the-canary');
+    writeFileSync(join(geminiFolder, 'written.tmp'), 'the-canary');
+    renameSync(join(geminiFolder, 'written.tmp'), join(geminiFolder, `${ENTRY_NAME_CANARY}.residue`));
+    chmodSync(join(geminiFolder, `${ENTRY_NAME_CANARY}.residue`), 0o000);
+
+    const found = filesHoldingTheText({ root: join(root, 'home'), text: 'the-canary' });
+
+    expect(found).toEqual([join(geminiFolder, 'settings.json')]);
+  });
+
+  it('still opens the files of the conversations folder below it', () => {
+    const { root } = createTestWorkspace();
+    const conversations = join(root, 'home', '.gemini', 'tmp');
+    mkdirSync(conversations, { recursive: true });
+    writeFileSync(join(conversations, 'conversation.json'), 'the-canary');
+
+    expect(filesHoldingTheText({ root: join(root, 'home'), text: 'the-canary' })).toEqual([join(conversations, 'conversation.json')]);
+  });
+});
+
+describe('a login root that is absent', () => {
+  it('is refused with a fixed message that names no path, and a present folder is accepted', () => {
+    const { root } = createTestWorkspace();
+    const present = join(root, 'present');
+    mkdirSync(present);
+
+    expect(() => refuseAnAbsentLoginRoot(present)).not.toThrow();
+    expect(() => refuseAnAbsentLoginRoot(join(root, 'absent-canary'))).toThrow(REFUSAL_LOGIN_ABSENT);
+    expect(() => refuseAnAbsentLoginRoot(join(root, 'absent-canary'))).not.toThrow(/canary/);
   });
 });
 

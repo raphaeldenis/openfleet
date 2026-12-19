@@ -4,7 +4,7 @@ import { isAbsolute, join, relative } from 'node:path';
 import type { Harness, HarnessHandle } from '../harness.js';
 import { startHookServer, waitFor, type HookServer } from './geminiCli.testkit.js';
 import {
-  ALLOWED_GEMINI_DIR_ENTRIES, createPrivateTemporaryDirectory, describeChangeBetween, filesHoldingTheText, outcomeOfTheTurn, snapshotOfTheRootEntries, snapshotOfTheRoots, verdictOfTheLoginLink,
+  ALLOWED_GEMINI_DIR_ENTRIES, createPrivateTemporaryDirectory, describeChangeBetween, filesHoldingTheText, LiveRefusal, outcomeOfTheTurn, refuseAnAbsentLoginRoot, refuseARootThatIsNotAPlainFolder, snapshotOfTheRootEntries, snapshotOfTheRoots, verdictOfTheLoginLink,
   type LoginLinkVerdict, type TurnOutcome,
 } from './geminiLiveHome.testkit.js';
 
@@ -60,7 +60,11 @@ export interface LiveTurnReport {
   loginRootChange: string;
   /** The names of the assertions on the session home that failed, never an entry name. */
   sessionHomeFailures: string[];
+  /** The lines the daemon code journaled through the console during the run: counted, never printed. */
+  maskedJournalLines: number;
 }
+
+export const REFUSAL_RUN_FAILED = 'refused: the live turn failed before its report; nothing more is said because the cause may name an entry of a login folder';
 
 /** Throws unless the binary is a pinned absolute path, the login root is a folder of its own, and the repository name is a plain folder name. */
 export function refuseAnUnsafeLiveSetup({ binaryPath, loginRoot, repositoryName, userHome }: { binaryPath: string; loginRoot: string; repositoryName: string; userHome: string }): void {
@@ -102,14 +106,17 @@ export async function runTheLiveTurn(input: LiveTurnInput): Promise<LiveTurnRepo
     interruptListeners.forEach(({ signal, listener }) => signalSource.off(signal, listener));
   }
   interruptListeners.forEach(({ signal, listener }) => signalSource.once(signal, listener));
+  const journal = maskTheJournal();
   try {
+    const userGeminiFolder = join(userHome, '.gemini');
+    const loginRoots = [loginRoot, join(loginRoot, repositoryName), join(loginRoot, repositoryName, '.gemini')];
+    [...loginRoots, userGeminiFolder].forEach((root) => refuseARootThatIsNotAPlainFolder(root));
+    loginRoots.forEach((root) => refuseAnAbsentLoginRoot(root));
     const sessionsRoot = join(temporaryFolder, 'sessions');
     const repositoryDirectory = join(temporaryFolder, repositoryName);
     [sessionsRoot, repositoryDirectory].forEach((folder) => mkdirSync(folder, { recursive: true, mode: 0o700 }));
     const harness = input.buildHarness({ sessionsRoot });
     hookServer = await (input.startHookServer ?? startHookServer)();
-    const userGeminiFolder = join(userHome, '.gemini');
-    const loginRoots = [loginRoot, join(loginRoot, repositoryName), join(loginRoot, repositoryName, '.gemini')];
     const userGeminiBefore = snapshotOfTheRootEntries(userGeminiFolder);
     const loginRootBefore = snapshotOfTheRoots(loginRoots);
 
@@ -135,22 +142,42 @@ export async function runTheLiveTurn(input: LiveTurnInput): Promise<LiveTurnRepo
       userGeminiFolderChange: describeChangeBetween({ before: userGeminiBefore, after: snapshotOfTheRootEntries(userGeminiFolder) }),
       loginRootChange: describeChangeBetween({ before: loginRootBefore, after: snapshotOfTheRoots(loginRoots) }),
       sessionHomeFailures: failedAssertionsOnTheSessionHome({ sessionHome, mcpToken }),
+      maskedJournalLines: journal.maskedLineCount(),
     };
+  } catch (error) {
+    throw error instanceof LiveRefusal ? error : new LiveRefusal(REFUSAL_RUN_FAILED);
   } finally {
-    stopListeningToSignals();
     try {
       handle?.kill({ force: true });
       if (hookServer !== undefined) await closeTheHookServer({ hookServer, closeTimeoutMs: input.closeTimeoutMs ?? CLOSING_WAIT_MS });
     } finally {
       removeTemporaryFolder();
+      stopListeningToSignals();
+      journal.restore();
     }
   }
+}
+
+const JOURNAL_CONSOLE_METHODS = ['log', 'warn', 'error'] as const;
+
+/**
+ * The journal of the daemon code (`log` in logger.ts) prints through `console.log`, `console.warn` and `console.error`, keeping entry names and paths:
+ * during the run those three only count their lines, and `console.info`, which carries the report, is left alone.
+ */
+function maskTheJournal(): { maskedLineCount(): number; restore(): void } {
+  const originals = JOURNAL_CONSOLE_METHODS.map((method) => console[method]);
+  let maskedLines = 0;
+  JOURNAL_CONSOLE_METHODS.forEach((method) => { console[method] = () => { maskedLines += 1; }; });
+  return {
+    maskedLineCount: () => maskedLines,
+    restore: () => JOURNAL_CONSOLE_METHODS.forEach((method, index) => { console[method] = originals[index]!; }),
+  };
 }
 
 /** Gives the SessionEnd hook a moment to arrive, then closes the server; a close that fails is dropped and one that hangs is abandoned after the delay. */
 async function closeTheHookServer({ hookServer, closeTimeoutMs }: { hookServer: HookServer; closeTimeoutMs: number }): Promise<void> {
   await waitUntil({ condition: () => hookServer.eventNames().includes('SessionEnd'), timeoutMs: closeTimeoutMs });
-  const closing = hookServer.close().catch(() => undefined);
+  const closing = Promise.resolve().then(() => hookServer.close()).catch(() => undefined);
   const abandonment = new Promise<void>((resolveAbandoned) => setTimeout(resolveAbandoned, closeTimeoutMs).unref());
   await Promise.race([closing, abandonment]);
 }
@@ -191,5 +218,6 @@ export function formatLiveReport(report: LiveTurnReport): string {
     `dossier Gemini de l'utilisateur: ${report.userGeminiFolderChange}`,
     `dossier de connexion: ${report.loginRootChange}`,
     assertionLine,
+    `lignes de journal masquées : ${report.maskedJournalLines}`,
   ].join('\n');
 }
