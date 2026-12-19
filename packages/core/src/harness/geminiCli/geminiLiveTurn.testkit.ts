@@ -110,7 +110,7 @@ export async function runTheLiveTurn(input: LiveTurnInput): Promise<LiveTurnRepo
       wasInterrupted = true;
       stopListeningToSignals();
       try {
-        handle?.kill({ force: true });
+        killQuietly(handle);
         removeTemporaryFolder();
       } finally {
         reRaise(signal);
@@ -164,7 +164,7 @@ export async function runTheLiveTurn(input: LiveTurnInput): Promise<LiveTurnRepo
   } finally {
     try {
       try {
-        handle?.kill({ force: true });
+        killQuietly(handle);
         if (hookServer !== undefined) await closeTheHookServer({ hookServer, closeTimeoutMs: input.closeTimeoutMs ?? CLOSING_WAIT_MS });
       } finally {
         removeTemporaryFolder();
@@ -173,6 +173,15 @@ export async function runTheLiveTurn(input: LiveTurnInput): Promise<LiveTurnRepo
       stopListeningToSignals();
       journal.restore();
     }
+  }
+}
+
+/** Kills the handle and drops the error of a kill that fails: its text comes from production code and may name a path, and the cleanup must go on. */
+function killQuietly(handle: HarnessHandle | undefined): void {
+  try {
+    handle?.kill({ force: true });
+  } catch {
+    /* dropped on purpose, see above */
   }
 }
 

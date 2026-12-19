@@ -325,6 +325,69 @@ describe('the live turn under failure, interruption and mutation', () => {
     });
   });
 
+  describe('the cleanup when the handle cannot be killed', () => {
+    const KILL_CANARY = 'kill-failure-canary';
+
+    function harnessWhoseKillThrows({ baseInput }: { baseInput: ReturnType<typeof setUp>['baseInput'] }) {
+      return ({ sessionsRoot }: { sessionsRoot: string }): Harness => {
+        const inner = baseInput.buildHarness({ sessionsRoot });
+        return {
+          id: inner.id, policyEnforcement: inner.policyEnforcement,
+          start: (launch) => {
+            const handle = inner.start(launch);
+            return new Proxy(handle, {
+              get: (target, property) => {
+                if (property === 'kill') return () => { target.kill({ force: true }); throw new Error(`${KILL_CANARY} /login/path`); };
+                const value = Reflect.get(target, property) as unknown;
+                return typeof value === 'function' ? value.bind(target) : value;
+              },
+            });
+          },
+        } as Harness;
+      };
+    }
+
+    it('removes the folder and lets no text of the failure out when the kill of the final cleanup throws', async () => {
+      const { baseInput, temporaryFolder } = setUp([{ mode: 'success' }]);
+      const consoleCalls: unknown[][] = [];
+      const spies = (['log', 'warn', 'error', 'info'] as const).map((method) => vi.spyOn(console, method).mockImplementation((...args: unknown[]) => { consoleCalls.push(args); }));
+
+      const outcome = await runTheLiveTurn({ ...baseInput, buildHarness: harnessWhoseKillThrows({ baseInput }) }).then((report) => ({ report }), (error: Error) => ({ error }));
+
+      spies.forEach((spy) => spy.mockRestore());
+      expect(existsSync(temporaryFolder)).toBe(false);
+      expect(JSON.stringify({ consoleCalls, outcome: 'error' in outcome ? { message: outcome.error.message, cause: String(outcome.error.cause) } : formatLiveReport(outcome.report) })).not.toContain(KILL_CANARY);
+    });
+
+    it('removes the folder and sends the signal again when the kill done by the signal handler throws', async () => {
+      const { baseInput, temporaryFolder } = setUp([{ mode: 'success' }]);
+      const signals = new EventEmitter();
+      const reRaised: string[] = [];
+      const removals: string[] = [];
+      let removalsWhenTheSignalReturned = -1;
+      let errorOutOfTheSignal: unknown;
+      const startHookServerThatReceivesTheSignalWhileClosing = async (): Promise<LiveHookServer> => {
+        const server = await startLiveHookServer();
+        return {
+          ...server,
+          close: async () => {
+            try { signals.emit('SIGTERM'); } catch (error) { errorOutOfTheSignal = error; }
+            removalsWhenTheSignalReturned = removals.length;
+            await server.close();
+          },
+        };
+      };
+      const removeFolder = (folder: string): void => { removals.push(folder); rmSync(folder, { recursive: true, force: true }); };
+
+      await runTheLiveTurn({ ...baseInput, buildHarness: harnessWhoseKillThrows({ baseInput }), removeFolder, startHookServer: startHookServerThatReceivesTheSignalWhileClosing, signalSource: signals, reRaise: (received) => reRaised.push(received) });
+
+      expect(errorOutOfTheSignal).toBeUndefined();
+      expect(removalsWhenTheSignalReturned).toBeGreaterThanOrEqual(1);
+      expect(reRaised).toEqual(['SIGTERM']);
+      expect(existsSync(temporaryFolder)).toBe(false);
+    });
+  });
+
   describe('the cleanup when the temporary folder cannot be removed', () => {
     const REMOVAL_CANARY = 'removal-path-canary';
     const removalThatFails = (): void => { throw new Error(`EBUSY: resource busy, rmdir '/tmp/${REMOVAL_CANARY}'`); };

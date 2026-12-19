@@ -17,11 +17,20 @@ Files: `packages/core/src/harness/geminiCli/geminiCliHarness.live.test.ts` (the 
 2. **Never run `gemini` without `GEMINI_CLI_HOME`.** Without it the binary uses `~/.gemini` of the user.
 3. **A login made with an older version of OpenFleet or of Gemini is no longer recognised.** The login must be made again (step 1). The report then says `lien absent`.
 4. Run it from a terminal you type in. The test refuses to start when the standard input is not a terminal, when `OPENFLEET_GEMINI_LIVE=1` is not set, or when the environment holds the marker of an agent session (the names in `SESSION_MARKERS` of `packages/core/src/process/childEnvironment.ts`, copied in `geminiLiveHome.testkit.ts`).
-5. The repository is reserved for Gemini in `config.json` (`geminiCli.reservedRepositories`) and the binary is pinned to an absolute path.
+5. What this test requires, and nothing else: `OPENFLEET_GEMINI_LIVE_BINARY` is an absolute path (the pinned `gemini`, never the one found through `PATH`), `OPENFLEET_GEMINI_LIVE_LOGIN_ROOT` is an absolute path to a folder of its own (neither `~/.gemini` nor inside or around it), and `OPENFLEET_GEMINI_LIVE_REPOSITORY` is a plain folder name (letters, digits, `.`, `_`, `-`). The test builds the harness itself and does not read `config.json`: the reservation of the repository in `geminiCli.reservedRepositories` is not checked by this test, and is not needed for it.
 
 ## Steps
 
-1. **Log in once (by hand).** With `GEMINI_CLI_HOME=<loginRoot>/<repository>` and `GEMINI_FORCE_FILE_STORAGE=true`, start `gemini` yourself and log in. The login file lands under `<loginRoot>/<repository>/.gemini/`. Nobody reads it.
+1. **Log in once (by hand).** Create the folder, then start the pinned `gemini` with the two variables, in a terminal you type in, and log in:
+
+   ```sh
+   mkdir -p -m 0700 <loginRoot>/<repository>
+   GEMINI_CLI_HOME=<loginRoot>/<repository> \
+   GEMINI_FORCE_FILE_STORAGE=true \
+   <absolute path of the pinned gemini>
+   ```
+
+   Follow the login the binary asks for, then leave it with `/quit` (or press Ctrl+C twice). Both ways of leaving are UNVERIFIED here: no agent ran `gemini`. The login file lands under `<loginRoot>/<repository>/.gemini/`; nobody reads it. `<loginRoot>` must not be `~/.gemini` nor inside or around it, and neither `<loginRoot>`, `<loginRoot>/<repository>` nor its `.gemini` folder may be a symbolic link.
 2. **Run the test.**
 
    ```sh
@@ -48,7 +57,7 @@ The lines of the report, after `issue:` (the table above):
 
 ## What the test never does
 
-- It reads no file under `~/.gemini` nor under the login folder, and writes no entry name of those folders in its output, its logs or a file. A failure message carries the name of the assertion and a path under the session home, never file content.
+- It reads no file under `~/.gemini` nor under the login folder, and writes no entry name of those folders in its output, its logs or a file. A refusal or a failure carries a fixed sentence, or the fixed name of a failed assertion: never a path, an entry name or file content.
 - It runs in a private temporary folder (mode 0700) that a `finally` removes. The login folder is never deleted.
 - It starts nothing before its guard has accepted the run.
 
