@@ -7,10 +7,11 @@ export const GEMINI_LIVE_TEST_FILES = '**/geminiCliHarness.live.test.ts';
 
 const EXPLICIT_OPT_IN = '1';
 
-/** The live files vitest must not collect: each one needs its own explicit variable, and OPENFLEET_LIVE never opens the Gemini file. */
+/** The live files vitest must not collect: each one needs its own explicit variable, OPENFLEET_LIVE never opens the Gemini file, and CI never does either. */
 export function excludedLiveTestFiles(environment: NodeJS.ProcessEnv): string[] {
   const isClaudeLiveRun = environment[CLAUDE_LIVE_VARIABLE] === EXPLICIT_OPT_IN;
-  const isGeminiLiveRun = environment[GEMINI_LIVE_VARIABLE] === EXPLICIT_OPT_IN;
+  const isRunInCi = (environment['CI'] ?? '') !== '';
+  const isGeminiLiveRun = environment[GEMINI_LIVE_VARIABLE] === EXPLICIT_OPT_IN && !isRunInCi;
   const claudeExclusion = isClaudeLiveRun ? [] : [EVERY_LIVE_TEST_FILE_BUT_GEMINI];
   const geminiExclusion = isGeminiLiveRun ? [] : [GEMINI_LIVE_TEST_FILES];
   return [...claudeExclusion, ...geminiExclusion];

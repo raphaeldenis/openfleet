@@ -39,10 +39,12 @@ export const AGENT_SESSION_MARKERS: readonly string[] = [
   'SCAPE_APP',
 ];
 
-/** No session marker of a Codex agent is known to the repository: the refusal of a missing terminal is what stops a Codex session. */
-export const CODEX_SESSION_MARKERS: readonly string[] = [];
+/** The markers of a Codex agent session are not identified in the repository: this list is a declared gap (docs/gemini-live-test.md, limits), not a protection. */
+export const CODEX_SESSION_MARKERS_UNKNOWN: readonly string[] = [];
 
 export const REFUSAL_EXPLICIT_VARIABLE_MISSING = `refused: ${GEMINI_LIVE_VARIABLE}=1 is not set`;
+export const REFUSAL_CI = 'refused: CI is set, this test never runs in CI';
+export const REFUSAL_FOLDER_NOT_INSPECTABLE = 'refused: a folder of the live test could not be inspected';
 export const REFUSAL_NOT_A_TERMINAL = 'refused: the standard input is not a terminal, only a person at a keyboard runs this test';
 export const REFUSAL_AGENT_SESSION = 'refused: the environment holds the marker of an agent session:';
 
@@ -50,8 +52,10 @@ export const REFUSAL_AGENT_SESSION = 'refused: the environment holds the marker 
 export function refuseUnlessItIsASafeInteractiveRun({ environment, stdinIsTerminal }: { environment: NodeJS.ProcessEnv; stdinIsTerminal: boolean }): void {
   const isExplicitlyAsked = environment[GEMINI_LIVE_VARIABLE] === EXPLICIT_OPT_IN;
   if (!isExplicitlyAsked) throw new Error(REFUSAL_EXPLICIT_VARIABLE_MISSING);
+  const isCiRun = (environment['CI'] ?? '') !== '';
+  if (isCiRun) throw new Error(REFUSAL_CI);
   if (!stdinIsTerminal) throw new Error(REFUSAL_NOT_A_TERMINAL);
-  const presentMarkers = [...AGENT_SESSION_MARKERS, ...CODEX_SESSION_MARKERS].filter((marker) => marker in environment);
+  const presentMarkers = [...AGENT_SESSION_MARKERS, ...CODEX_SESSION_MARKERS_UNKNOWN].filter((marker) => marker in environment);
   const isInsideAnAgentSession = presentMarkers.length > 0;
   if (isInsideAnAgentSession) throw new Error(`${REFUSAL_AGENT_SESSION} ${presentMarkers.join(', ')}`);
 }
@@ -78,24 +82,45 @@ function typeOf(entry: Stats): EntryType {
   return entry.isFile() ? 'file' : 'other';
 }
 
-/** One `lstat` per entry of the root, no file opened and no link followed; an absent root is a root with no entry. */
-export function snapshotOfTheRootEntries(root: string): RootSnapshot {
-  const names = namesOfTheRootEntries(root);
-  const facts = names.map((name): [string, EntryFacts] => {
-    const entry = lstatSync(join(root, name));
-    return [name, { type: typeOf(entry), size: entry.size, modifiedAtMs: entry.mtimeMs }];
-  });
-  return new Map(facts);
+interface SnapshotFileSystem {
+  readdir(root: string): string[];
+  lstat(path: string): Stats;
 }
 
-function namesOfTheRootEntries(root: string): string[] {
+const REAL_FILE_SYSTEM: SnapshotFileSystem = { readdir: (root) => readdirSync(root), lstat: (path) => lstatSync(path) };
+
+const isAbsentEntry = (error: unknown): boolean => (error as NodeJS.ErrnoException).code === 'ENOENT';
+
+/**
+ * One `lstat` per entry of the root, no file opened and no link followed; an absent root is a root with no entry, and so is an entry removed
+ * while the snapshot is taken. Any other failure raises one fixed error: the system error carries a path and an entry name, which never leave this module.
+ */
+export function snapshotOfTheRootEntries(root: string, fileSystem: SnapshotFileSystem = REAL_FILE_SYSTEM): RootSnapshot {
   try {
-    return readdirSync(root);
+    const facts = fileSystem.readdir(root).flatMap((name): [string, EntryFacts][] => {
+      const entry = lstatOrUndefinedWhenAbsent(fileSystem, join(root, name));
+      return entry === undefined ? [] : [[name, { type: typeOf(entry), size: entry.size, modifiedAtMs: entry.mtimeMs }]];
+    });
+    return new Map(facts);
   } catch (error) {
-    const isRootAbsent = (error as NodeJS.ErrnoException).code === 'ENOENT';
-    if (isRootAbsent) return [];
+    if (isAbsentEntry(error)) return new Map();
+    throw new Error(REFUSAL_FOLDER_NOT_INSPECTABLE);
+  }
+}
+
+function lstatOrUndefinedWhenAbsent(fileSystem: SnapshotFileSystem, path: string): Stats | undefined {
+  try {
+    return fileSystem.lstat(path);
+  } catch (error) {
+    if (isAbsentEntry(error)) return undefined;
     throw error;
   }
+}
+
+/** The snapshots of several roots as one, an entry being told apart by the root it sits in. */
+export function snapshotOfTheRoots(roots: readonly string[]): RootSnapshot {
+  const entries = roots.flatMap((root, rootIndex) => [...snapshotOfTheRootEntries(root)].map(([name, facts]): [string, EntryFacts] => [`${rootIndex}/${name}`, facts]));
+  return new Map(entries);
 }
 
 const hasTheSameFacts = (a: EntryFacts, b: EntryFacts): boolean => a.type === b.type && a.size === b.size && a.modifiedAtMs === b.modifiedAtMs;

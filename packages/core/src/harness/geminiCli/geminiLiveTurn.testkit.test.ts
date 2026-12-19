@@ -1,9 +1,11 @@
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { EventEmitter } from 'node:events';
+import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import type { Harness } from '../harness.js';
 import { GeminiCliHarness } from './geminiCliHarness.js';
-import { createFakeGemini, createTestWorkspace, type FakeGeminiTurn, type TestWorkspace } from './geminiCli.testkit.js';
-import { snapshotOfTheRootEntries } from './geminiLiveHome.testkit.js';
+import { createFakeGemini, createTestWorkspace, startHookServer, waitFor, type FakeGeminiTurn, type HookServer, type TestWorkspace } from './geminiCli.testkit.js';
+import { REFUSAL_FOLDER_NOT_INSPECTABLE, snapshotOfTheRootEntries } from './geminiLiveHome.testkit.js';
 import { LIVE_TURN_MODEL, formatLiveReport, refuseAnUnsafeLiveSetup, runTheLiveTurn, type LiveTurnReport } from './geminiLiveTurn.testkit.js';
 
 const REPOSITORY_NAME = 'live-repository';
@@ -121,6 +123,114 @@ describe('the live turn, driven through a fake gemini binary', () => {
 
     expect(text).toContain('lien présent et tour refusé');
     [USER_ENTRY_NAME_CANARY, LOGIN_ENTRY_NAME_CANARY, LOGIN_CONTENT_CANARY, 'stderr-canary', 'OK'].forEach((forbidden) => expect(text).not.toContain(forbidden));
+  });
+});
+
+describe('the live turn under failure, interruption and mutation', () => {
+  const PATH_CANARY = 'unreadable-folder-canary';
+
+  function setUp(turns: FakeGeminiTurn[]) {
+    const workspace = createTestWorkspace();
+    plantTheLogin(workspace);
+    plantTheUserGeminiFolder(workspace);
+    const fakeGemini = createFakeGemini({ root: workspace.root, turns });
+    const temporaryFolder = join(workspace.root, 'live-temporary-folder');
+    const buildHarness = ({ sessionsRoot }: { sessionsRoot: string }) =>
+      new GeminiCliHarness({ binaryPath: fakeGemini.binaryPath, sessionsRoot, loginRoot: workspace.loginRoot, userHome: workspace.userHome, systemPoliciesDirectory: workspace.absentSystemPoliciesDirectory });
+    const baseInput = {
+      buildHarness, loginRoot: workspace.loginRoot, repositoryName: REPOSITORY_NAME, userHome: workspace.userHome, turnTimeoutMs: 1_000,
+      createTemporaryFolder: () => { mkdirSync(temporaryFolder, { mode: 0o700 }); return temporaryFolder; },
+    };
+    return { workspace, fakeGemini, temporaryFolder, baseInput };
+  }
+
+  it('rejects with a fixed error naming no path and no entry when a root cannot be inspected, and still removes its temporary folder', async () => {
+    const { workspace, temporaryFolder, baseInput } = setUp([{ mode: 'success' }]);
+    const regularFileInPlaceOfTheLoginRoot = join(workspace.root, `${PATH_CANARY}.json`);
+    writeFileSync(regularFileInPlaceOfTheLoginRoot, 'x');
+
+    const failure = await runTheLiveTurn({ ...baseInput, loginRoot: regularFileInPlaceOfTheLoginRoot }).catch((error: Error) => error);
+
+    expect(failure).toBeInstanceOf(Error);
+    expect((failure as Error).message).toBe(REFUSAL_FOLDER_NOT_INSPECTABLE);
+    expect((failure as Error).cause).toBeUndefined();
+    expect(existsSync(temporaryFolder)).toBe(false);
+  });
+
+  it('removes its temporary folder when the hook server fails to close', async () => {
+    const { temporaryFolder, baseInput } = setUp([{ mode: 'success' }]);
+    const startHookServerThatFailsToClose = async (): Promise<HookServer> => {
+      const server = await startHookServer();
+      return { ...server, close: async () => { await server.close(); throw new Error('close failed'); } };
+    };
+
+    await runTheLiveTurn({ ...baseInput, startHookServer: startHookServerThatFailsToClose });
+
+    expect(existsSync(temporaryFolder)).toBe(false);
+  });
+
+  it('removes its temporary folder when the hook server never finishes closing, after the delay it gives the closing', async () => {
+    const { temporaryFolder, baseInput } = setUp([{ mode: 'success' }]);
+    const startHookServerThatNeverCloses = async (): Promise<HookServer> => {
+      const server = await startHookServer();
+      void server.close();
+      return { ...server, close: () => new Promise<void>(() => {}) };
+    };
+
+    await runTheLiveTurn({ ...baseInput, startHookServer: startHookServerThatNeverCloses, closeTimeoutMs: 50 });
+
+    expect(existsSync(temporaryFolder)).toBe(false);
+  });
+
+  it.each(['SIGINT', 'SIGTERM'] as const)('on %s kills the binary, removes the only temporary folder, re-raises the signal and then lets go of its handlers', async (signal) => {
+    const { workspace, fakeGemini, temporaryFolder, baseInput } = setUp([{ mode: 'hang' }]);
+    const signals = new EventEmitter();
+    const reRaised: string[] = [];
+    const running = runTheLiveTurn({ ...baseInput, signalSource: signals, reRaise: (received) => reRaised.push(received) });
+    await waitFor(() => fakeGemini.calls().length === 1, 'the fake binary to start');
+    expect(signals.listenerCount(signal)).toBe(1);
+
+    signals.emit(signal);
+
+    expect(existsSync(temporaryFolder)).toBe(false);
+    expect(reRaised).toEqual([signal]);
+    expect(existsSync(workspace.loginRoot)).toBe(true);
+    await running;
+    expect(signals.listenerCount('SIGINT') + signals.listenerCount('SIGTERM')).toBe(0);
+  });
+
+  it('lets go of its signal handlers after a normal turn', async () => {
+    const { baseInput } = setUp([{ mode: 'success' }]);
+    const signals = new EventEmitter();
+
+    await runTheLiveTurn({ ...baseInput, signalSource: signals });
+
+    expect(signals.listenerCount('SIGINT') + signals.listenerCount('SIGTERM')).toBe(0);
+  });
+
+  it('says the login folder changed when the login file is rewritten in place during the turn, without naming it', async () => {
+    const { workspace, baseInput } = setUp([{ mode: 'success' }]);
+    const harnessThatRewritesTheLoginFile = ({ sessionsRoot }: { sessionsRoot: string }): Harness => {
+      const inner = baseInput.buildHarness({ sessionsRoot });
+      return { ...inner, id: inner.id, policyEnforcement: inner.policyEnforcement, start: (launch) => { writeFileSync(loginFileOf(workspace), `${LOGIN_CONTENT_CANARY} rewritten in place`); return inner.start(launch); } } as Harness;
+    };
+
+    const report = await runTheLiveTurn({ ...baseInput, buildHarness: harnessThatRewritesTheLoginFile });
+
+    expect(report.loginRootChange).toBe('changé: 0 ajoutées, 0 retirées, 1 modifiées');
+    expect(formatLiveReport(report)).not.toContain('gemini-credentials');
+  });
+
+  it('says the login folder changed when the login file is renamed during the turn', async () => {
+    const { workspace, baseInput } = setUp([{ mode: 'success' }]);
+    const harnessThatRenamesTheLoginFile = ({ sessionsRoot }: { sessionsRoot: string }): Harness => {
+      const inner = baseInput.buildHarness({ sessionsRoot });
+      return { ...inner, id: inner.id, policyEnforcement: inner.policyEnforcement, start: (launch) => { renameSync(loginFileOf(workspace), `${loginFileOf(workspace)}.renamed`); return inner.start(launch); } } as Harness;
+    };
+
+    const report = await runTheLiveTurn({ ...baseInput, buildHarness: harnessThatRenamesTheLoginFile });
+
+    expect(report.loginRootChange).toBe('changé: 1 ajoutées, 1 retirées, 1 modifiées');
   });
 });
 

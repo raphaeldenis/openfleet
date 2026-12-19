@@ -22,8 +22,11 @@ function runVitest({ args, extraEnvironment }: { args: string[]; extraEnvironmen
   return { status: result.status, output: `${result.stdout}\n${result.stderr}` };
 }
 
-const filesCollectedWith = (extraEnvironment: Record<string, string>): string =>
-  runVitest({ args: ['list', '--filesOnly'], extraEnvironment }).output;
+function filesCollectedWith(extraEnvironment: Record<string, string>): string {
+  const listing = runVitest({ args: ['list', '--filesOnly'], extraEnvironment });
+  expect(listing.status, 'vitest list must succeed for its output to say anything').toBe(0);
+  return listing.output;
+}
 
 describe('the live Gemini test file', () => {
   it('is not collected when no variable is set', () => {
@@ -62,8 +65,11 @@ describe('the live Gemini test file', () => {
 
 describe('the scripts that run in CI and before a push', () => {
   it('have no way to collect the live Gemini file: the explicit variable is in no script of the repository', () => {
+    const NO_MATCH_STATUS = 1;
     const grep = spawnSync('grep', ['-rlE', `${GEMINI_LIVE_VARIABLE}`, '.github', 'scripts/pre-push.sh', '.husky', 'package.json', 'packages/core/package.json'], { cwd: join(PACKAGE_ROOT, '..', '..'), encoding: 'utf8' });
 
+    expect(grep.error).toBeUndefined();
+    expect(grep.status, `grep must find no match (status ${NO_MATCH_STATUS}); status 2 is an error`).toBe(NO_MATCH_STATUS);
     expect(grep.stdout.trim()).toBe('');
   });
 });

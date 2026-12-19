@@ -1,13 +1,13 @@
-import { chmodSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { createTestWorkspace } from './geminiCli.testkit.js';
 import {
-  AGENT_SESSION_MARKERS, CODEX_SESSION_MARKERS, REFUSAL_EXPLICIT_VARIABLE_MISSING, REFUSAL_NOT_A_TERMINAL,
+  AGENT_SESSION_MARKERS, CODEX_SESSION_MARKERS_UNKNOWN, REFUSAL_CI, REFUSAL_EXPLICIT_VARIABLE_MISSING, REFUSAL_FOLDER_NOT_INSPECTABLE, REFUSAL_NOT_A_TERMINAL,
   createPrivateTemporaryDirectory, describeChangeBetween, filesHoldingTheText, outcomeOfTheTurn, refuseUnlessItIsASafeInteractiveRun,
-  snapshotOfTheRootEntries, verdictOfTheLoginLink,
+  snapshotOfTheRootEntries, snapshotOfTheRoots, verdictOfTheLoginLink,
 } from './geminiLiveHome.testkit.js';
 import { GEMINI_LIVE_VARIABLE } from '../../testSetup/liveTestExclusion.testkit.js';
 
@@ -102,6 +102,86 @@ describe('the snapshot of the root entries of a folder', () => {
     const verdict = describeChangeBetween({ before, after: snapshotOfTheRootEntries(absentRoot) });
 
     expect(verdict).toBe('changé: 1 ajoutées, 0 retirées, 0 modifiées');
+  });
+});
+
+describe('a snapshot that cannot be taken', () => {
+  const PATH_CANARY = '/canary-path/entry-name-canary';
+  const failureNamingTheEntry = (code: string) => Object.assign(new Error(`${code}: permission denied, scandir '${PATH_CANARY}'`), { code });
+
+  it('raises a fixed error, with no path, no entry name and no cause, when the folder cannot be listed', () => {
+    const failure = () => snapshotOfTheRootEntries('/canary-path', { readdir: () => { throw failureNamingTheEntry('EACCES'); }, lstat: () => { throw new Error('unreachable'); } });
+
+    expect(failure).toThrow(REFUSAL_FOLDER_NOT_INSPECTABLE);
+    expect(failure).not.toThrow(/canary/);
+    expect(captured(failure).cause).toBeUndefined();
+  });
+
+  it('raises the same fixed error when the status of an entry cannot be read', () => {
+    const failure = () => snapshotOfTheRootEntries('/canary-path', { readdir: () => [`${ENTRY_NAME_CANARY}.json`], lstat: () => { throw failureNamingTheEntry('EACCES'); } });
+
+    expect(failure).toThrow(REFUSAL_FOLDER_NOT_INSPECTABLE);
+    expect(failure).not.toThrow(/canary/);
+    expect(captured(failure).cause).toBeUndefined();
+  });
+
+  it('skips an entry removed between the listing and its status, which is not a failure', () => {
+    const snapshot = snapshotOfTheRootEntries('/canary-path', { readdir: () => ['vanished', 'kept'], lstat: (path) => {
+      if (path.endsWith('vanished')) throw Object.assign(new Error('gone'), { code: 'ENOENT' });
+      return { isSymbolicLink: () => false, isDirectory: () => false, isFile: () => true, size: 1, mtimeMs: 1 } as never;
+    } });
+
+    expect([...snapshot.keys()]).toEqual(['kept']);
+  });
+
+  function captured(action: () => unknown): Error {
+    try { action(); } catch (error) { return error as Error; }
+    throw new Error('the action did not throw');
+  }
+});
+
+describe('the snapshot of several roots', () => {
+  function loginFolders() {
+    const { root } = createTestWorkspace();
+    const repositoryGeminiFolder = join(root, 'login', 'repository', '.gemini');
+    mkdirSync(repositoryGeminiFolder, { recursive: true });
+    writeFileSync(join(repositoryGeminiFolder, 'gemini-credentials.json'), 'before');
+    return { roots: [join(root, 'login'), join(root, 'login', 'repository'), repositoryGeminiFolder], repositoryGeminiFolder };
+  }
+
+  it('says unchanged when nothing moved in any of the roots', () => {
+    const { roots } = loginFolders();
+
+    expect(describeChangeBetween({ before: snapshotOfTheRoots(roots), after: snapshotOfTheRoots(roots) })).toBe('inchangé');
+  });
+
+  it('sees a login file rewritten in place, one level below the login root, without naming it', () => {
+    const { roots, repositoryGeminiFolder } = loginFolders();
+    const before = snapshotOfTheRoots(roots);
+    writeFileSync(join(repositoryGeminiFolder, 'gemini-credentials.json'), 'rewritten in place, longer');
+
+    const verdict = describeChangeBetween({ before, after: snapshotOfTheRoots(roots) });
+
+    expect(verdict).toBe('changé: 0 ajoutées, 0 retirées, 1 modifiées');
+  });
+
+  it('sees a login file renamed inside the nested folder', () => {
+    const { roots, repositoryGeminiFolder } = loginFolders();
+    const before = snapshotOfTheRoots(roots);
+    renameSync(join(repositoryGeminiFolder, 'gemini-credentials.json'), join(repositoryGeminiFolder, 'renamed.json'));
+
+    const verdict = describeChangeBetween({ before, after: snapshotOfTheRoots(roots) });
+
+    expect(verdict).toBe('changé: 1 ajoutées, 1 retirées, 1 modifiées');
+  });
+
+  it('keeps entries of the same name in two roots apart', () => {
+    const { roots, repositoryGeminiFolder } = loginFolders();
+    writeFileSync(join(roots[1]!, 'same-name'), 'x');
+    const before = snapshotOfTheRoots(roots);
+    writeFileSync(join(repositoryGeminiFolder, 'same-name'), 'x');
+
+    expect(describeChangeBetween({ before, after: snapshotOfTheRoots(roots) })).toBe('changé: 1 ajoutées, 0 retirées, 1 modifiées');
   });
 });
 
@@ -220,11 +300,23 @@ describe('the guard that runs before any process is started', () => {
     expect(refusal).not.toThrow('value-canary');
   });
 
-  it('keeps the Codex marker list empty, so the refusal of a missing terminal is the safety net against a Codex session', () => {
-    expect(CODEX_SESSION_MARKERS).toEqual([]);
-    const codexLikeEnvironment = { ...safeEnvironment, CODEX_UNKNOWN_MARKER: '1' };
+  it('declares the Codex markers as unknown and documents that gap as a limit, instead of claiming a protection the code does not have', () => {
+    const documentation = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..', '..', 'docs', 'gemini-live-test.md'), 'utf8');
 
-    expect(() => refuseUnlessItIsASafeInteractiveRun({ environment: codexLikeEnvironment, stdinIsTerminal: false })).toThrow(REFUSAL_NOT_A_TERMINAL);
+    expect(CODEX_SESSION_MARKERS_UNKNOWN).toEqual([]);
+    expect(documentation).toContain('marqueur Codex non identifié');
+  });
+
+  it('refuses a run without a terminal whatever the environment holds, the only barrier against a session whose marker is unknown', () => {
+    const environmentOfAnUnknownAgent = { ...safeEnvironment, SOME_UNKNOWN_AGENT_MARKER: '1' };
+
+    expect(() => refuseUnlessItIsASafeInteractiveRun({ environment: environmentOfAnUnknownAgent, stdinIsTerminal: false })).toThrow(REFUSAL_NOT_A_TERMINAL);
+  });
+
+  it.each(['1', 'true'])('refuses a run when CI is %j, even with the explicit variable and a terminal', (value) => {
+    const environment = { ...safeEnvironment, CI: value };
+
+    expect(() => refuseUnlessItIsASafeInteractiveRun({ environment, stdinIsTerminal: true })).toThrow(REFUSAL_CI);
   });
 
   it('treats a marker with an empty value as present, since the name alone says an agent session launched the process', () => {
@@ -248,5 +340,16 @@ describe('the list of agent session markers', () => {
 
     expect(quotedNames.length).toBeGreaterThan(10);
     expect(AGENT_SESSION_MARKERS).toEqual(expect.arrayContaining(quotedNames));
+  });
+
+  // The desktop sidecar switch (OPENFLEET_EXIT_ON_STDIN_EOF) is not copied: it says the daemon was launched by the desktop app, not that an agent session is running.
+  it('leaves out, by explicit name, the only constant of that set that is not a quoted name: the sidecar switch', () => {
+    const source = readFileSync(CHILD_ENVIRONMENT_SOURCE, 'utf8');
+    const setBody = /const SESSION_MARKERS = new Set\(\[([\s\S]*?)\]\);/.exec(source)?.[1] ?? '';
+    const codeLines = setBody.split('\n').map((line) => line.trim()).filter((line) => line !== '' && !line.startsWith('//'));
+    const constantNames = codeLines.filter((line) => !line.startsWith("'")).map((line) => line.replace(/,$/, ''));
+
+    expect(constantNames).toEqual(['EXIT_ON_STDIN_EOF_VARIABLE']);
+    expect(AGENT_SESSION_MARKERS).not.toContain('OPENFLEET_EXIT_ON_STDIN_EOF');
   });
 });

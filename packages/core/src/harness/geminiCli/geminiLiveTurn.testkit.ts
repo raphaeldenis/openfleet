@@ -4,7 +4,7 @@ import { isAbsolute, join, relative } from 'node:path';
 import type { Harness, HarnessHandle } from '../harness.js';
 import { startHookServer, waitFor, type HookServer } from './geminiCli.testkit.js';
 import {
-  ALLOWED_GEMINI_DIR_ENTRIES, createPrivateTemporaryDirectory, describeChangeBetween, filesHoldingTheText, outcomeOfTheTurn, snapshotOfTheRootEntries, verdictOfTheLoginLink,
+  ALLOWED_GEMINI_DIR_ENTRIES, createPrivateTemporaryDirectory, describeChangeBetween, filesHoldingTheText, outcomeOfTheTurn, snapshotOfTheRootEntries, snapshotOfTheRoots, verdictOfTheLoginLink,
   type LoginLinkVerdict, type TurnOutcome,
 } from './geminiLiveHome.testkit.js';
 
@@ -36,6 +36,21 @@ export interface LiveTurnInput {
   userHome: string;
   createTemporaryFolder?(prefix: string): string;
   turnTimeoutMs: number;
+  /** How long the closing of the hook server may take before it is abandoned; defaults to a short delay. */
+  closeTimeoutMs?: number;
+  startHookServer?(): Promise<HookServer>;
+  /** Where the interrupt signals come from; the process itself by default. */
+  signalSource?: SignalSource;
+  /** Sends the signal again once the cleanup is done, so the process ends as it would have; the default signals the process itself. */
+  reRaise?(signal: InterruptSignal): void;
+}
+
+export type InterruptSignal = 'SIGINT' | 'SIGTERM';
+const INTERRUPT_SIGNALS: readonly InterruptSignal[] = ['SIGINT', 'SIGTERM'];
+
+export interface SignalSource {
+  once(signal: InterruptSignal, listener: () => void): unknown;
+  off(signal: InterruptSignal, listener: () => void): unknown;
 }
 
 export interface LiveTurnReport {
@@ -66,18 +81,37 @@ function isSameOrInside({ path, folder }: { path: string; folder: string }): boo
 /** Runs one turn of the harness on a launch directory of its own, under a private temporary folder removed at the end whatever happens. */
 export async function runTheLiveTurn(input: LiveTurnInput): Promise<LiveTurnReport> {
   const { loginRoot, repositoryName, userHome, turnTimeoutMs } = input;
+  const signalSource = input.signalSource ?? process;
+  const reRaise = input.reRaise ?? ((signal: InterruptSignal) => process.kill(process.pid, signal));
   const temporaryFolder = (input.createTemporaryFolder ?? createPrivateTemporaryDirectory)(TEMPORARY_FOLDER_PREFIX);
+  const removeTemporaryFolder = (): void => rmSync(temporaryFolder, { recursive: true, force: true });
   let hookServer: HookServer | undefined;
   let handle: HarnessHandle | undefined;
+  let wasInterrupted = false;
+  const interruptListeners = INTERRUPT_SIGNALS.map((signal) => ({
+    signal,
+    listener: () => {
+      wasInterrupted = true;
+      stopListeningToSignals();
+      handle?.kill({ force: true });
+      removeTemporaryFolder();
+      reRaise(signal);
+    },
+  }));
+  function stopListeningToSignals(): void {
+    interruptListeners.forEach(({ signal, listener }) => signalSource.off(signal, listener));
+  }
+  interruptListeners.forEach(({ signal, listener }) => signalSource.once(signal, listener));
   try {
     const sessionsRoot = join(temporaryFolder, 'sessions');
     const repositoryDirectory = join(temporaryFolder, repositoryName);
     [sessionsRoot, repositoryDirectory].forEach((folder) => mkdirSync(folder, { recursive: true, mode: 0o700 }));
     const harness = input.buildHarness({ sessionsRoot });
-    hookServer = await startHookServer();
+    hookServer = await (input.startHookServer ?? startHookServer)();
     const userGeminiFolder = join(userHome, '.gemini');
+    const loginRoots = [loginRoot, join(loginRoot, repositoryName), join(loginRoot, repositoryName, '.gemini')];
     const userGeminiBefore = snapshotOfTheRootEntries(userGeminiFolder);
-    const loginRootBefore = snapshotOfTheRootEntries(loginRoot);
+    const loginRootBefore = snapshotOfTheRoots(loginRoots);
 
     const sessionId = randomUUID();
     const mcpToken = `live-token-${randomUUID()}`;
@@ -86,7 +120,7 @@ export async function runTheLiveTurn(input: LiveTurnInput): Promise<LiveTurnRepo
     handle.onExit(() => { hasExited = true; });
     handle.typeMessage(LIVE_TURN_MESSAGE);
     handle.write('\r');
-    await waitForTheStop({ hookServer, timeoutMs: turnTimeoutMs + HOOK_WAIT_MARGIN_MS });
+    await waitUntil({ condition: () => wasInterrupted || hookServer!.eventNames().includes('Stop'), timeoutMs: turnTimeoutMs + HOOK_WAIT_MARGIN_MS });
 
     const hasTheExpectedHooks = JSON.stringify(hookServer.eventNames()) === JSON.stringify(EXPECTED_HOOKS);
     const turnSucceeded = hasTheExpectedHooks && lastStopMessageIsNotEmpty(hookServer) && !hasExited;
@@ -99,15 +133,26 @@ export async function runTheLiveTurn(input: LiveTurnInput): Promise<LiveTurnRepo
       outcome: outcomeOfTheTurn({ loginLinkVerdict, turnSucceeded }),
       loginLinkVerdict,
       userGeminiFolderChange: describeChangeBetween({ before: userGeminiBefore, after: snapshotOfTheRootEntries(userGeminiFolder) }),
-      loginRootChange: describeChangeBetween({ before: loginRootBefore, after: snapshotOfTheRootEntries(loginRoot) }),
+      loginRootChange: describeChangeBetween({ before: loginRootBefore, after: snapshotOfTheRoots(loginRoots) }),
       sessionHomeFailures: failedAssertionsOnTheSessionHome({ sessionHome, mcpToken }),
     };
   } finally {
-    handle?.kill({ force: true });
-    if (hookServer !== undefined) await waitUntil({ condition: () => hookServer!.eventNames().includes('SessionEnd'), timeoutMs: CLOSING_WAIT_MS });
-    await hookServer?.close();
-    rmSync(temporaryFolder, { recursive: true, force: true });
+    stopListeningToSignals();
+    try {
+      handle?.kill({ force: true });
+      if (hookServer !== undefined) await closeTheHookServer({ hookServer, closeTimeoutMs: input.closeTimeoutMs ?? CLOSING_WAIT_MS });
+    } finally {
+      removeTemporaryFolder();
+    }
   }
+}
+
+/** Gives the SessionEnd hook a moment to arrive, then closes the server; a close that fails is dropped and one that hangs is abandoned after the delay. */
+async function closeTheHookServer({ hookServer, closeTimeoutMs }: { hookServer: HookServer; closeTimeoutMs: number }): Promise<void> {
+  await waitUntil({ condition: () => hookServer.eventNames().includes('SessionEnd'), timeoutMs: closeTimeoutMs });
+  const closing = hookServer.close().catch(() => undefined);
+  const abandonment = new Promise<void>((resolveAbandoned) => setTimeout(resolveAbandoned, closeTimeoutMs).unref());
+  await Promise.race([closing, abandonment]);
 }
 
 /** Waits for a condition and answers whether it came true; a delay that runs out is an answer, not an error. */
@@ -119,9 +164,6 @@ async function waitUntil({ condition, timeoutMs }: { condition: () => boolean; t
     return false;
   }
 }
-
-const waitForTheStop = ({ hookServer, timeoutMs }: { hookServer: HookServer; timeoutMs: number }): Promise<boolean> =>
-  waitUntil({ condition: () => hookServer.eventNames().includes('Stop'), timeoutMs });
 
 function lastStopMessageIsNotEmpty(hookServer: HookServer): boolean {
   const stops = hookServer.hooks.filter((hook) => hook.body['hook_event_name'] === 'Stop');

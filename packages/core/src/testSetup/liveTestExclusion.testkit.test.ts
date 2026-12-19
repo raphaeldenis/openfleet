@@ -36,6 +36,18 @@ describe('the live test files a vitest run collects', () => {
     expect(excluded).toContain(GEMINI_LIVE_TEST_FILES);
   });
 
+  it.each(['1', 'true'])('keeps the Gemini live file out when CI is %j, even if the explicit variable is inherited', (ci) => {
+    const excluded = excludedLiveTestFiles({ [GEMINI_LIVE_VARIABLE]: '1', CI: ci });
+
+    expect(excluded).toContain(GEMINI_LIVE_TEST_FILES);
+  });
+
+  it('still collects the Gemini live file when CI is empty, which is how a shell leaves it unset', () => {
+    const excluded = excludedLiveTestFiles({ [GEMINI_LIVE_VARIABLE]: '1', CI: '' });
+
+    expect(excluded).not.toContain(GEMINI_LIVE_TEST_FILES);
+  });
+
   it('is what the core vitest configuration uses to exclude files', () => {
     const configuration = textOf('packages/core/vitest.config.ts');
 
