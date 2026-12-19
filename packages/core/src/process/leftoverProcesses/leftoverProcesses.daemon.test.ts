@@ -102,7 +102,7 @@ describe('the leftover processes of a closed session, booted with the wiring of 
     expect(snapshotsTaken()).toBe(0);
   });
 
-  it('closes only after the listing running at the close has ended', async () => {
+  it('waits for a listing that ends before the wait at stop is over', async () => {
     const scheduled: Array<() => Promise<void>> = [];
     let endTheListing = () => {};
     const fixture = await startGovernanceFixture({

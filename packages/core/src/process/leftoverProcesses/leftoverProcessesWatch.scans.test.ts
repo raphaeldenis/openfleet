@@ -245,14 +245,14 @@ describe('stopping the leftover processes watch', () => {
     const stopped = Promise.resolve(watch.stop()).then(() => { hasSettled = true; });
     await flushMicrotasks();
     const waitAtStop = tasks.find(({ delayMs }) => delayMs === LEFTOVER_LISTING_WAIT_AT_STOP_MS);
+    expect(waitAtStop).toBeDefined();
     const hasSettledBeforeTheWaitEnds = hasSettled;
-    await waitAtStop?.run();
+    await waitAtStop!.run();
     await stopped;
     const stillRunningListings = machine.state.listingsRunning;
     machine.endTheOldestListing();
     await done;
 
-    expect(waitAtStop).toBeDefined();
     expect(hasSettledBeforeTheWaitEnds).toBe(false);
     expect(stillRunningListings).toBe(1);
     expect(reportedSessionIds).toEqual([]);
