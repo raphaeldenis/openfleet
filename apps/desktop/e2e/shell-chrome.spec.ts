@@ -13,7 +13,7 @@ interface Box { top: number; bottom: number; left: number; right: number; height
 const boxOf = (locator: Locator): Promise<Box> => locator.evaluate((element) => element.getBoundingClientRect().toJSON());
 
 async function openSessionWithPanel(page: Page, request: Parameters<typeof fakeSessions.create>[0], theme: 'light' | 'dark' = 'dark') {
-  await signInAsAdmin(page, { theme });
+  await signInAsAdmin(page, { theme, rightPanel: 'open' });
   const session = await fakeSessions.create(request, { name: 'Chrome check' });
   await session.hooks.announceIdle();
   await page.goto(`/session/${session.id}`);
@@ -92,7 +92,7 @@ test('the terminal follows the theme toggle without a reload', async ({ page, re
 });
 
 test('sidebar nav links are never underlined, at rest, hovered, focused or selected', async ({ page }) => {
-  await signInAsAdmin(page);
+  await signInAsAdmin(page, { rightPanel: 'open' });
   await page.goto('/inbox');
   const links = page.locator('a.nav-item');
   await expect(links.first()).toBeVisible();

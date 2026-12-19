@@ -8,7 +8,7 @@ const PERMISSION_MODES_WITH_BYPASS_LAST = ['manual', 'acceptEdits', 'plan', 'aut
 const BYPASS_CONFIRM_TITLE = 'Turn off permission checks for this session?';
 
 async function openSessionWithDetails(page: Page, sessionId: string): Promise<void> {
-  await signInAsAdmin(page);
+  await signInAsAdmin(page, { rightPanel: 'open' });
   await page.goto(`/session/${sessionId}`);
 }
 

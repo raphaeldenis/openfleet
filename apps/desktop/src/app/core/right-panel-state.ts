@@ -5,12 +5,12 @@ export const RIGHT_PANEL_HIDE_TITLE = 'Hide the right panel (⌥⌘B)';
 
 const OPEN_STORAGE_KEY = 'openfleet.rightPanel.open';
 
-/** Reads the remembered choice: the panel is open unless the user closed it. */
+/** Reads the remembered choice: the panel is closed unless the user opened it. */
 function readRememberedOpen(): boolean {
   try {
-    return localStorage.getItem(OPEN_STORAGE_KEY) !== 'false';
+    return localStorage.getItem(OPEN_STORAGE_KEY) === 'true';
   } catch {
-    return true;
+    return false;
   }
 }
 

@@ -25,7 +25,7 @@ for (const viewport of VIEWPORTS) {
       await page.setViewportSize(viewport);
       const session = await fakeSessions.create(request, { name: 'Popover bounds', directory: e2eHomePath() });
       await session.hooks.announceIdle();
-      await signInAsAdmin(page, { theme });
+      await signInAsAdmin(page, { theme, rightPanel: 'open' });
       await page.goto(`/session/${session.id}`);
       const trigger = page.getByTestId('permission-mode-trigger');
       const rightPanel = page.getByTestId('right-panel');
@@ -53,7 +53,7 @@ for (const viewport of VIEWPORTS) {
 }
 
 test('light starting and closed glyphs reach 3:1 on their tinted panel, sunk and side surfaces', async ({ page }) => {
-  await signInAsAdmin(page, { theme: 'light' });
+  await signInAsAdmin(page, { theme: 'light', rightPanel: 'open' });
   await page.goto('/settings');
   const ratios = await page.evaluate(() => {
     const canvas = document.createElement('canvas');

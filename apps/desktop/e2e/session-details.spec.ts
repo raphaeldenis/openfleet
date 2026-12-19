@@ -11,7 +11,7 @@ const colorOf = (locator: Locator) => locator.evaluate((element) => getComputedS
 const borderColorOf = (locator: Locator) => locator.evaluate((element) => getComputedStyle(element).borderTopColor);
 
 test.beforeEach(async ({ page }) => {
-  await signInAsAdmin(page);
+  await signInAsAdmin(page, { rightPanel: 'open' });
 });
 
 test('the Session tab of the right panel shows the identity, the state and every control of the open session', async ({ page, request }) => {

@@ -14,8 +14,8 @@ export const adminHeaders = { 'content-type': 'application/json', authorization:
 
 const CORS_HEADERS = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' };
 
-/** The right panel of a selected session or manager starts open, the way a user who works with its details keeps it, unless `rightPanel` says otherwise; 'unchosen' leaves the choice to the app's default. */
-export async function signInAsAdmin(page: Page, { theme, rightPanel = 'open' }: { theme?: 'light' | 'dark'; rightPanel?: 'open' | 'closed' | 'unchosen' } = {}): Promise<void> {
+/** The right panel starts as a first launch finds it (closed) unless `rightPanel` stores 'open' or 'closed' as the user's choice. */
+export async function signInAsAdmin(page: Page, { theme, rightPanel = 'unchosen' }: { theme?: 'light' | 'dark'; rightPanel?: 'open' | 'closed' | 'unchosen' } = {}): Promise<void> {
   await page.addInitScript(([adminToken, apiUrl, chosenTheme, rightPanelChoice]) => {
     localStorage.setItem('openfleet.adminToken', adminToken);
     localStorage.setItem('openfleet.apiUrl', apiUrl);
