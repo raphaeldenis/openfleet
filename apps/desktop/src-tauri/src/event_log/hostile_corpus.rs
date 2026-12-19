@@ -943,6 +943,9 @@ fn writer_cpu_time_of(workload: CpuWorkload<'_>) -> Duration {
   samples.last_append - samples.first_append.unwrap()
 }
 
+/// Stays well under serde_json's recursion limit of 128, so the parser walks every level instead of refusing at the first nesting.
+const LEVELS_PER_ARRAY_GROUP: usize = 100;
+
 #[derive(Clone, Copy, Debug)]
 enum HostileWorkload {
   DeepArrays,
@@ -956,8 +959,12 @@ impl HostileWorkload {
 
   fn chunk_of(self, byte_budget: usize) -> Vec<u8> {
     let text = match self {
-      Self::DeepArrays => format!("{{\"nested\":{}0{}}}", "[".repeat(byte_budget / 2), "]".repeat(byte_budget / 2)),
-      Self::QuoteFlood => "\"".repeat(byte_budget),
+      Self::DeepArrays => {
+        let nested_group = format!("{}0{}", "[".repeat(LEVELS_PER_ARRAY_GROUP), "]".repeat(LEVELS_PER_ARRAY_GROUP));
+        let group_count = byte_budget / (nested_group.len() + 1);
+        format!("{{\"msg\":[{}]}}", vec![nested_group; group_count].join(","))
+      }
+      Self::QuoteFlood => format!("{{\"msg\":\"{}\"}}", "\\\"".repeat(byte_budget / 2)),
       Self::UnicodeEscapes => format!("{{\"msg\":\"{}\"}}", "\\u0000".repeat(byte_budget / 6)),
       Self::ManyKeys => {
         let pairs: Vec<String> = (0..byte_budget / 20).map(|index| format!("\"key{index:010}\":0")).collect();
@@ -1539,13 +1546,66 @@ mod tests {
 
   mod writer_cpu_cost {
     use super::*;
-    use crate::linear_growth::LinearGrowthBudget;
+    use crate::linear_growth::{linear_growth_problems, thread_cpu_time_of, LinearGrowthBudget};
 
-    const SMALL_INPUT_BYTES: usize = 16 * 1024;
-    const LARGE_INPUT_BYTES: usize = 64 * 1024;
+    const SMALL_INPUT_BYTES: usize = 8 * 1024;
+    const LARGE_INPUT_BYTES: usize = 32 * 1024;
     const ONE_MIB: usize = 1024 * 1024;
-    const REPETITIONS_TO_CLEAR_THE_NOISE_FLOOR: usize = 32;
+    const REPETITIONS_TO_CLEAR_THE_NOISE_FLOOR: usize = 64;
     const CPU_CEILING: Duration = Duration::from_secs(20);
+    const ASSEMBLER_HEADROOM_BYTES: usize = 1024;
+    const QUADRATIC_BURN_DIVISOR: usize = 500;
+
+    fn burn(iterations: usize) -> usize {
+      (0..iterations).fold(0, |sink, step| std::hint::black_box((sink + step) % 1_000_003))
+    }
+
+    /// Stands in for a projector whose cost grows with the square of a record: it only burns on a `daemon_line`, the event that proves the JSON parse ran.
+    fn cpu_time_of_a_quadratic_daemon_line_projector(workload: HostileWorkload, size: usize) -> Duration {
+      let chunk = workload.chunk_of(size);
+      let salt = Salt::from_bytes([7; SALT_LEN]);
+      let mut assembler = DaemonLineAssembler::new(Stream::Out);
+      thread_cpu_time_of(|| {
+        for _ in 0..REPETITIONS_TO_CLEAR_THE_NOISE_FLOOR {
+          for event in assembler.push_chunk(&chunk, Some(&salt)) {
+            let is_daemon_line = matches!(event, DesktopEvent::DaemonLine(_));
+            if is_daemon_line {
+              burn(chunk.len() * chunk.len() / QUADRATIC_BURN_DIVISOR);
+            }
+          }
+        }
+      })
+    }
+
+    #[test]
+    fn every_hostile_workload_is_stored_as_a_daemon_line_below_the_assembler_cap() {
+      let mut unstructured_workloads = Vec::new();
+      for workload in HostileWorkload::ALL {
+        for size in [SMALL_INPUT_BYTES, LARGE_INPUT_BYTES] {
+          let chunk = workload.chunk_of(size);
+          let chunk_bytes = chunk.len();
+          let stored_lines = WriterSink::with_salt().emitted_lines(&Delivery::pipe(Stream::Out, chunk));
+          let is_below_the_cap = chunk_bytes <= ASSEMBLER_CAP_BYTES - ASSEMBLER_HEADROOM_BYTES;
+          let is_stored_as_a_daemon_line = stored_lines[0].contains(" daemon_line ");
+          if !(is_below_the_cap && is_stored_as_a_daemon_line) {
+            unstructured_workloads.push(format!("{workload:?} at {size} bytes ({chunk_bytes} byte line, daemon_line: {is_stored_as_a_daemon_line})"));
+          }
+        }
+      }
+
+      assert!(unstructured_workloads.is_empty(), "the JSON parse is skipped on: {}", unstructured_workloads.join("; "));
+    }
+
+    #[test]
+    fn a_quadratic_projector_of_daemon_lines_is_caught_on_every_hostile_workload() {
+      for workload in HostileWorkload::ALL {
+        let measure = |size| cpu_time_of_a_quadratic_daemon_line_projector(workload, size);
+
+        let problems = linear_growth_problems(measure, &LinearGrowthBudget::between(SMALL_INPUT_BYTES, LARGE_INPUT_BYTES));
+
+        assert!(!problems.is_empty(), "a quadratic projector goes unnoticed on {workload:?}");
+      }
+    }
 
     #[test]
     fn hostile_ingestion_grows_linearly_on_the_writer_thread() {
