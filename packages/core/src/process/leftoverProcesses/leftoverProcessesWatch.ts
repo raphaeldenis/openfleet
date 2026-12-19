@@ -5,6 +5,9 @@ import { leftoversInWorktree } from './leftoversInWorktree.js';
 /** After the end of a session its own processes get this long to exit before the worktree is looked at. */
 export const LEFTOVER_PROCESSES_GRACE_MS = 2000;
 
+/** Under the 10 s of the shutdown guard: a stop never waits longer than this for the listing running at that moment. */
+export const LEFTOVER_LISTING_WAIT_AT_STOP_MS = 3000;
+
 export interface ClosedSession {
   id: string;
   directory: string;
@@ -46,11 +49,24 @@ export class LeftoverProcessesWatch {
     this.cancelsOfWaitingSessions.add(cancel);
   }
 
-  /** Cancels the sessions still waiting for their grace; a listing already running ends without a report. */
-  stop(): void {
+  /**
+   * Cancels the sessions still waiting for their grace and waits at most LEFTOVER_LISTING_WAIT_AT_STOP_MS for the listing already running to end.
+   * That listing never reports; one still running after the wait is left to end on the deadline of its probe.
+   */
+  async stop(): Promise<void> {
     this.isStopped = true;
     this.cancelsOfWaitingSessions.forEach((cancel) => cancel());
     this.cancelsOfWaitingSessions.clear();
+    const listingToWaitFor = this.runningListing;
+    if (listingToWaitFor === undefined) return;
+    await this.untilEndedOrTheWaitIsOver(listingToWaitFor);
+  }
+
+  private untilEndedOrTheWaitIsOver(listing: Promise<void>): Promise<void> {
+    return new Promise((resolve) => {
+      const cancelTheWait = this.deps.schedule(async () => resolve(), LEFTOVER_LISTING_WAIT_AT_STOP_MS);
+      void listing.then(() => { cancelTheWait(); resolve(); });
+    });
   }
 
   private async reportLeftovers(session: ClosedSession): Promise<void> {
@@ -68,8 +84,14 @@ export class LeftoverProcessesWatch {
     }
   }
 
+  /** A session whose closure cannot be checked is stale: it is not reported and does not hold back the others. */
   private canReportOn(session: ClosedSession): boolean {
-    return !this.isStopped && this.deps.isClosureCurrent(session);
+    if (this.isStopped) return false;
+    try {
+      return this.deps.isClosureCurrent(session);
+    } catch {
+      return false;
+    }
   }
 
   /**

@@ -102,6 +102,33 @@ describe('the leftover processes of a closed session, booted with the wiring of 
     expect(snapshotsTaken()).toBe(0);
   });
 
+  it('waits for a listing that ends before the wait at stop is over', async () => {
+    const scheduled: Array<() => Promise<void>> = [];
+    let endTheListing = () => {};
+    const fixture = await startGovernanceFixture({
+      leftoverProcesses: {
+        takeSnapshot: () => new Promise((resolve) => { endTheListing = () => resolve([]); }),
+        schedule: (task) => { scheduled.push(task); return () => {}; },
+      },
+    });
+    const repoPath = makeRepo();
+    repositoriesToRemove.push(repoPath);
+    const created = await fixture.api('/api/sessions', { method: 'POST', body: JSON.stringify({ directory: repoPath, repoPath, branchName: 'feat/child', name: 'child', harness: 'fake', emoji: '🤖' }) });
+    const child = await created.json() as Session;
+    await fixture.api(`/api/sessions/${child.id}/close`, { method: 'POST', body: '{}' });
+    const listingDone = scheduled[0]!();
+    await new Promise((resolve) => setImmediate(resolve));
+    const events: string[] = [];
+
+    const closed = fixture.close().then(() => { events.push('closed'); });
+    for (let turn = 0; turn < 200; turn += 1) await new Promise((resolve) => setImmediate(resolve));
+    events.push('listing ended');
+    endTheListing();
+    await Promise.all([closed, listingDone]);
+
+    expect(events).toEqual(['listing ended', 'closed']);
+  });
+
   it('never looks at a session of the main checkout', async () => {
     const { fixture, scheduled, snapshotsTaken, elapseTheGrace, leftoverRows, closeSession, leaveTheProcessesIn } = await bootDaemonWhereTheseProcessesStayBehind(NODE_PROCESSES);
     const session = await fixture.createSession('main-checkout');

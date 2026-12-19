@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ProcessWorkingDirectory } from './leftoverProcess.js';
-import { LeftoverProcessesWatch, type ClosedSession } from './leftoverProcessesWatch.js';
+import { LEFTOVER_LISTING_WAIT_AT_STOP_MS, LeftoverProcessesWatch, type ClosedSession } from './leftoverProcessesWatch.js';
 
 const DAEMON_PID = 1;
 const CLOSED_AT = '2026-12-17T10:00:00.000Z';
@@ -22,13 +22,13 @@ function aMachineListedOnDemand(processes: ProcessWorkingDirectory[]) {
 }
 
 function aWatch({ takeSnapshot, isClosureCurrent = () => true }: { takeSnapshot: () => Promise<ProcessWorkingDirectory[]>; isClosureCurrent?: (session: ClosedSession) => boolean }) {
-  const tasks: Array<{ run: () => Promise<void>; cancelled: boolean }> = [];
+  const tasks: Array<{ run: () => Promise<void>; delayMs: number; cancelled: boolean }> = [];
   const reportedSessionIds: string[] = [];
   const watch = new LeftoverProcessesWatch({
     takeSnapshot, daemonPid: DAEMON_PID,
     isClosureCurrent,
     worktreeRootsOf: async (session) => [session.directory],
-    schedule: (run) => { const task = { run, cancelled: false }; tasks.push(task); return () => { task.cancelled = true; }; },
+    schedule: (run, delayMs) => { const task = { run, delayMs, cancelled: false }; tasks.push(task); return () => { task.cancelled = true; }; },
     report: (session) => { reportedSessionIds.push(session.id); },
   });
   const dueTasks = () => tasks.filter((task) => !task.cancelled);
@@ -151,7 +151,7 @@ describe('a closure check that throws while the queued listing is being decided'
     };
   };
 
-  it('is absorbed for every session sharing the listing: no listing starts, no report, no unhandled rejection', async () => {
+  it('treats that session as stale and still lists and reports the sessions sharing the listing', async () => {
     const sessions = ['a', 'b'].map(aClosedSession);
     const machine = aMachineListedOnDemand(sessions.map((session, index) => nodeIn(10 + index, session)));
     const { watch, dueTasks, reportedSessionIds } = aWatch({ ...machine, isClosureCurrent: aStoreThatFailsOnTheSecondCheckOf('a') });
@@ -159,10 +159,11 @@ describe('a closure check that throws while the queued listing is being decided'
 
     const allDone = Promise.all(dueTasks().map(({ run }) => run()));
     await flushMicrotasks();
+    machine.endTheOldestListing();
 
     await expect(allDone).resolves.toEqual([undefined, undefined]);
-    expect(machine.state.listingsStarted).toBe(0);
-    expect(reportedSessionIds).toEqual([]);
+    expect(machine.state.listingsStarted).toBe(1);
+    expect(reportedSessionIds).toEqual(['b']);
   });
 
   it('leaves the queue usable: a session due afterwards gets its own listing and its report', async () => {
@@ -209,6 +210,75 @@ describe('stopping the leftover processes watch', () => {
     await done;
 
     expect(reportedSessionIds).toEqual([]);
+  });
+
+  it('settles only once the listing running at that moment has ended, and reports nothing for it', async () => {
+    const session = aClosedSession('a');
+    const machine = aMachineListedOnDemand([nodeIn(10, session)]);
+    const { watch, dueTasks, reportedSessionIds } = aWatch(machine);
+    watch.onSessionClosed(session);
+    const done = dueTasks()[0]!.run();
+    await flushMicrotasks();
+    let hasSettled = false;
+
+    const stopped = Promise.resolve(watch.stop()).then(() => { hasSettled = true; });
+    await flushMicrotasks();
+    const hasSettledWhileTheListingRuns = hasSettled;
+    machine.endTheOldestListing();
+    await stopped;
+    await done;
+
+    expect(hasSettledWhileTheListingRuns).toBe(false);
+    expect(hasSettled).toBe(true);
+    expect(reportedSessionIds).toEqual([]);
+  });
+
+  it('gives up waiting for a listing that outlasts the wait at stop, which then reports nothing', async () => {
+    const session = aClosedSession('a');
+    const machine = aMachineListedOnDemand([nodeIn(10, session)]);
+    const { watch, tasks, dueTasks, reportedSessionIds } = aWatch(machine);
+    watch.onSessionClosed(session);
+    const done = dueTasks()[0]!.run();
+    await flushMicrotasks();
+    let hasSettled = false;
+
+    const stopped = Promise.resolve(watch.stop()).then(() => { hasSettled = true; });
+    await flushMicrotasks();
+    const waitAtStop = tasks.find(({ delayMs }) => delayMs === LEFTOVER_LISTING_WAIT_AT_STOP_MS);
+    expect(waitAtStop).toBeDefined();
+    const hasSettledBeforeTheWaitEnds = hasSettled;
+    await waitAtStop!.run();
+    await stopped;
+    const stillRunningListings = machine.state.listingsRunning;
+    machine.endTheOldestListing();
+    await done;
+
+    expect(hasSettledBeforeTheWaitEnds).toBe(false);
+    expect(stillRunningListings).toBe(1);
+    expect(reportedSessionIds).toEqual([]);
+  });
+
+  it('cancels its wait when the listing ends first', async () => {
+    const session = aClosedSession('a');
+    const machine = aMachineListedOnDemand([nodeIn(10, session)]);
+    const { watch, tasks, dueTasks } = aWatch(machine);
+    watch.onSessionClosed(session);
+    const done = dueTasks()[0]!.run();
+    await flushMicrotasks();
+
+    const stopped = watch.stop();
+    machine.endTheOldestListing();
+    await stopped;
+    await done;
+
+    const waitAtStop = tasks.find(({ delayMs }) => delayMs === LEFTOVER_LISTING_WAIT_AT_STOP_MS);
+    expect(waitAtStop?.cancelled).toBe(true);
+  });
+
+  it('settles at once when no listing is running', async () => {
+    const { watch } = aWatch(aMachineListedOnDemand([]));
+
+    await expect(Promise.resolve(watch.stop())).resolves.toBeUndefined();
   });
 
   it('starts nothing for a session closed after the stop', () => {
