@@ -6,7 +6,7 @@ The MCP tool contract of the OpenFleet server. One section per `contract_version
 
 - MOCKUP-M1 (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; visible text only): the Helm menu lists "Run setup again", a link to the existing onboarding setup (no new page).
 
-- MOCKUP-M1 (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; visible text only): the arming pill and the arming line of Triggers & Playbooks read `Armed` and `Disarmed` instead of `Armé` and `Désarmé`, and the armed line reads `Armed on <date> on revision <n>` instead of `Armed on <date> sur la révision <n>`.
+- MOCKUP-M1 (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; visible text only): the arming pill and the arming line of Triggers & Playbooks read `Armed` and `Disarmed` instead of `Armé` and `Désarmé`, and the armed line reads `Armed on <date> on revision <n> · approved digest <digest>` instead of `Armed on <date> sur la révision <n> · digest approuvé <digest>`.
 
 - MOCKUP-M1 (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; visible text only): the Helm menu no longer lists the unbuilt Profiles and Calendar entries.
 

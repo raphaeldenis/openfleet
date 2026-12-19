@@ -488,7 +488,7 @@ describe('TriggersViewComponent: triggers', () => {
 
     await userEvent.click(await screen.findByRole('button', { name: /Réveiller Capitaine/ }));
 
-    expect(screen.getByTestId('trigger-arming')).toHaveTextContent('digest approuvé abc123');
+    expect(screen.getByTestId('trigger-arming')).toHaveTextContent('· approved digest abc123');
   });
 
   it('says in English on which revision an armed trigger was armed', async () => {
