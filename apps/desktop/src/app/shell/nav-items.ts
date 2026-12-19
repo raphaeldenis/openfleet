@@ -33,6 +33,7 @@ const helmSectionsFor = ({ currentManagerId }: HelmNavContext): ReadonlyArray<{ 
   { key: 'triggers', glyph: '⚡', label: 'Triggers & Playbooks', route: '/triggers' },
   { key: 'integrations', glyph: '⇄', label: 'Integrations', route: null },
   { key: 'usage', glyph: '$', label: 'Usage', route: '/usage' },
+  { key: 'onboarding', glyph: '◇', label: 'Run setup again', route: '/onboarding' },
   { key: 'components', glyph: '◈', label: 'Component sheet', route: '/components' },
 ];
 
