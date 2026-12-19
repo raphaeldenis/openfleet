@@ -18,7 +18,7 @@ const MCP_URL = 'http://127.0.0.1:7331/mcp';
 const MCP_TOKEN = 'tok-mcp-very-secret';
 const SESSION_ID = '11111111-1111-4111-8111-111111111111';
 const REPOSITORY_NAME = 'c4-links-collab-catman-app';
-const LOGIN_FILES = ['oauth_creds.json', 'google_accounts.json', 'installation_id', 'projects.json', 'state.json', 'trustedFolders.json'];
+const LOGIN_FILES = ['gemini-credentials.json', 'google_accounts.json', 'installation_id', 'projects.json', 'state.json', 'trustedFolders.json'];
 
 let sandbox: string;
 let userHome: string;
@@ -254,33 +254,49 @@ describe('prepareGeminiHome — login files', () => {
   });
 
   it('does not link a login file the repository home does not have', () => {
-    writeLoginFilesInRepositoryHome(['oauth_creds.json']);
+    writeLoginFilesInRepositoryHome(['gemini-credentials.json']);
 
     const { geminiDir } = prepareGeminiHome(inputFor());
 
     expect(existsSync(join(geminiDir, 'google_accounts.json'))).toBe(false);
   });
 
-  it('never links gemini-credentials.json', () => {
+  it('links gemini-credentials.json, the login file of the file storage of gemini-cli', () => {
+    const repositoryGeminiDir = writeLoginFilesInRepositoryHome(['gemini-credentials.json']);
+
+    const { geminiDir } = prepareGeminiHome(inputFor());
+
+    expect(readlinkSync(join(geminiDir, 'gemini-credentials.json'))).toBe(join(repositoryGeminiDir, 'gemini-credentials.json'));
+  });
+
+  it('never links oauth_creds.json, the former login file that gemini-cli migrates and removes', () => {
     writeLoginFilesInRepositoryHome(['oauth_creds.json', 'gemini-credentials.json']);
 
     const { geminiDir } = prepareGeminiHome(inputFor());
 
-    expect(existsSync(join(geminiDir, 'gemini-credentials.json'))).toBe(false);
+    expect(existsSync(join(geminiDir, 'oauth_creds.json'))).toBe(false);
+  });
+
+  it('keeps linking google_accounts.json next to gemini-credentials.json', () => {
+    const repositoryGeminiDir = writeLoginFilesInRepositoryHome(['gemini-credentials.json', 'google_accounts.json']);
+
+    const { geminiDir } = prepareGeminiHome(inputFor());
+
+    expect(readlinkSync(join(geminiDir, 'google_accounts.json'))).toBe(join(repositoryGeminiDir, 'google_accounts.json'));
   });
 
   it('replaces a stale link left by an earlier spawn', () => {
-    const repositoryGeminiDir = writeLoginFilesInRepositoryHome(['oauth_creds.json']);
+    const repositoryGeminiDir = writeLoginFilesInRepositoryHome(['gemini-credentials.json']);
     prepareGeminiHome(inputFor());
 
     const { geminiDir } = prepareGeminiHome(inputFor());
 
-    expect(readlinkSync(join(geminiDir, 'oauth_creds.json'))).toBe(join(repositoryGeminiDir, 'oauth_creds.json'));
+    expect(readlinkSync(join(geminiDir, 'gemini-credentials.json'))).toBe(join(repositoryGeminiDir, 'gemini-credentials.json'));
   });
 });
 
 describe('the closed list of entries of the Gemini folder', () => {
-  const INTRUDERS = ['extensions', 'commands', 'skills', 'policies', 'GEMINI.md', 'gemini-credentials.json', 'something-else'];
+  const INTRUDERS = ['extensions', 'commands', 'skills', 'policies', 'GEMINI.md', 'oauth_creds.json', 'something-else'];
 
   it.each(INTRUDERS)('prepareGeminiHome refuses the intruding entry %s before writing anything', (intruder) => {
     const sessionHome = inputFor().sessionHome;
@@ -306,6 +322,14 @@ describe('the closed list of entries of the Gemini folder', () => {
     ['settings.json', ...LOGIN_FILES].forEach((name) => writeFileSync(join(geminiDir, name), ''));
     const { adminPolicyPath } = prepareGeminiHome(inputFor());
     writeFileSync(join(geminiDir, adminPolicyPath.split('/').pop() as string), '');
+
+    expect(() => assertGeminiDirHoldsOnlyAllowedEntries(geminiDir)).not.toThrow();
+  });
+
+  it('accepts gemini-credentials.json in the Gemini folder', () => {
+    const geminiDir = join(sandbox, 'dir-to-check');
+    mkdirSync(geminiDir);
+    writeFileSync(join(geminiDir, 'gemini-credentials.json'), '');
 
     expect(() => assertGeminiDirHoldsOnlyAllowedEntries(geminiDir)).not.toThrow();
   });
@@ -604,15 +628,15 @@ describe('prepareGeminiHome — a login file with another name or a folder is ne
 
 describe('prepareGeminiHome — only a regular login file inside the repository home is linked', () => {
   const repositoryGeminiDir = () => join(repositoryHomeFor({ loginRoot, repositoryName: REPOSITORY_NAME }), '.gemini');
-  const linkOfSession = () => join(inputFor().sessionHome, '.gemini', 'oauth_creds.json');
+  const linkOfSession = () => join(inputFor().sessionHome, '.gemini', 'gemini-credentials.json');
 
   beforeEach(() => {
     mkdirSync(repositoryGeminiDir(), { recursive: true });
   });
 
   it('does not link a source that is a link to the personal credentials of the user', () => {
-    writeFileSync(join(userHome, '.gemini', 'oauth_creds.json'), 'personal');
-    symlinkSync(join(userHome, '.gemini', 'oauth_creds.json'), join(repositoryGeminiDir(), 'oauth_creds.json'));
+    writeFileSync(join(userHome, '.gemini', 'gemini-credentials.json'), 'personal');
+    symlinkSync(join(userHome, '.gemini', 'gemini-credentials.json'), join(repositoryGeminiDir(), 'gemini-credentials.json'));
 
     prepareGeminiHome(inputFor());
 
@@ -620,9 +644,9 @@ describe('prepareGeminiHome — only a regular login file inside the repository 
   });
 
   it('does not link a source that is a hard link to the personal credentials of the user', () => {
-    const personalCreds = join(userHome, '.gemini', 'oauth_creds.json');
+    const personalCreds = join(userHome, '.gemini', 'gemini-credentials.json');
     writeFileSync(personalCreds, 'personal');
-    linkSync(personalCreds, join(repositoryGeminiDir(), 'oauth_creds.json'));
+    linkSync(personalCreds, join(repositoryGeminiDir(), 'gemini-credentials.json'));
 
     prepareGeminiHome(inputFor());
 
@@ -630,7 +654,7 @@ describe('prepareGeminiHome — only a regular login file inside the repository 
   });
 
   it('removes a link of an earlier spawn when its source became a hard link', () => {
-    const source = join(repositoryGeminiDir(), 'oauth_creds.json');
+    const source = join(repositoryGeminiDir(), 'gemini-credentials.json');
     writeFileSync(source, 'creds');
     prepareGeminiHome(inputFor());
     linkSync(source, join(sandbox, 'second-name-of-the-creds'));
@@ -641,7 +665,7 @@ describe('prepareGeminiHome — only a regular login file inside the repository 
   });
 
   it('does not link a dangling source', () => {
-    symlinkSync(join(sandbox, 'nowhere.json'), join(repositoryGeminiDir(), 'oauth_creds.json'));
+    symlinkSync(join(sandbox, 'nowhere.json'), join(repositoryGeminiDir(), 'gemini-credentials.json'));
 
     prepareGeminiHome(inputFor());
 
@@ -649,7 +673,7 @@ describe('prepareGeminiHome — only a regular login file inside the repository 
   });
 
   it('does not link a source that is a folder', () => {
-    mkdirSync(join(repositoryGeminiDir(), 'oauth_creds.json'));
+    mkdirSync(join(repositoryGeminiDir(), 'gemini-credentials.json'));
 
     prepareGeminiHome(inputFor());
 
@@ -657,9 +681,9 @@ describe('prepareGeminiHome — only a regular login file inside the repository 
   });
 
   it('removes a link left by an earlier spawn when its source is gone', () => {
-    writeFileSync(join(repositoryGeminiDir(), 'oauth_creds.json'), 'creds');
+    writeFileSync(join(repositoryGeminiDir(), 'gemini-credentials.json'), 'creds');
     prepareGeminiHome(inputFor());
-    rmSync(join(repositoryGeminiDir(), 'oauth_creds.json'));
+    rmSync(join(repositoryGeminiDir(), 'gemini-credentials.json'));
 
     prepareGeminiHome(inputFor());
 
@@ -667,7 +691,7 @@ describe('prepareGeminiHome — only a regular login file inside the repository 
   });
 
   it('removes a pre-existing link that points anywhere else when the source is absent', () => {
-    const personalCreds = join(userHome, '.gemini', 'oauth_creds.json');
+    const personalCreds = join(userHome, '.gemini', 'gemini-credentials.json');
     writeFileSync(personalCreds, 'personal');
     mkdirSync(join(inputFor().sessionHome, '.gemini'), { recursive: true });
     symlinkSync(personalCreds, linkOfSession());
@@ -691,7 +715,7 @@ describe('prepareGeminiHome — the token is written last and only the turn that
   });
 
   it('writes no settings file when a login link cannot be replaced', () => {
-    const blockingFolder = join(sessionHome(), '.gemini', 'oauth_creds.json');
+    const blockingFolder = join(sessionHome(), '.gemini', 'gemini-credentials.json');
     mkdirSync(join(blockingFolder, 'not-empty'), { recursive: true });
 
     expect(() => prepareGeminiHome(inputFor())).toThrow();

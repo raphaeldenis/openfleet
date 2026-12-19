@@ -461,7 +461,7 @@ describe('daemon boots over what the previous run left behind', () => {
 
   describe('the Gemini login of a repository', () => {
     const FAKE_SETTINGS_TOKEN = 'fake-token-left-by-the-previous-daemon';
-    const LOGIN_FILE_NAMES = ['oauth_creds.json', 'google_accounts.json', 'installation_id', 'projects.json', 'state.json', 'trustedFolders.json'];
+    const LOGIN_FILE_NAMES = ['gemini-credentials.json', 'google_accounts.json', 'installation_id', 'projects.json', 'state.json', 'trustedFolders.json'];
     const LOGIN_FILES_WITH_CONTENT = Object.fromEntries(LOGIN_FILE_NAMES.map((name) => [name, `fake content of ${name}`]));
     const REPOSITORY_NAME = 'some-repository';
 
@@ -488,7 +488,7 @@ describe('daemon boots over what the previous run left behind', () => {
         mkdirSync(goneSessionGeminiDirectory, { recursive: true });
         writeFileSync(plantedSettingsFile, leftSettings);
         writeFileSync(join(goneSessionGeminiDirectory, 'settings.json'), leftSettings);
-        symlinkSync(join(loginFolder, 'oauth_creds.json'), join(goneSessionGeminiDirectory, 'oauth_creds.json'));
+        symlinkSync(join(loginFolder, 'gemini-credentials.json'), join(goneSessionGeminiDirectory, 'gemini-credentials.json'));
       } });
       return { loginFolder, repositoryDirectory, sessionsRootWhenResumeStarts };
     }
