@@ -120,6 +120,68 @@ describe('a listing that waits its turn', () => {
     expect(machine.state.listingsStarted).toBe(1);
     expect(reportedSessionIds).toEqual(['a']);
   });
+
+  it('serves the sessions still current and skips the one reopened meanwhile, with a single listing', async () => {
+    const sessions = ['a', 'b', 'c'].map(aClosedSession);
+    const machine = aMachineListedOnDemand(sessions.map((session, index) => nodeIn(10 + index, session)));
+    const closedSessionIds = new Set(sessions.map(({ id }) => id));
+    const { watch, dueTasks, reportedSessionIds } = aWatch({ ...machine, isClosureCurrent: (session) => closedSessionIds.has(session.id) });
+    sessions.forEach((session) => watch.onSessionClosed(session));
+    const allDone = Promise.all(dueTasks().map(({ run }) => run()));
+    await flushMicrotasks();
+
+    closedSessionIds.delete('b');
+    machine.endTheOldestListing();
+    await allDone;
+
+    expect(machine.state.listingsStarted).toBe(1);
+    expect(reportedSessionIds.sort()).toEqual(['a', 'c']);
+  });
+});
+
+describe('a closure check that throws while the queued listing is being decided', () => {
+  const aStoreThatFailsOnTheSecondCheckOf = (failingId: string) => {
+    let checksOfTheFailingSession = 0;
+    return (session: ClosedSession) => {
+      if (session.id !== failingId) return true;
+      checksOfTheFailingSession += 1;
+      const isTheCheckOfTheQueuedListing = checksOfTheFailingSession > 1;
+      if (isTheCheckOfTheQueuedListing) throw new Error('the session store is unreachable');
+      return true;
+    };
+  };
+
+  it('is absorbed for every session sharing the listing: no listing starts, no report, no unhandled rejection', async () => {
+    const sessions = ['a', 'b'].map(aClosedSession);
+    const machine = aMachineListedOnDemand(sessions.map((session, index) => nodeIn(10 + index, session)));
+    const { watch, dueTasks, reportedSessionIds } = aWatch({ ...machine, isClosureCurrent: aStoreThatFailsOnTheSecondCheckOf('a') });
+    sessions.forEach((session) => watch.onSessionClosed(session));
+
+    const allDone = Promise.all(dueTasks().map(({ run }) => run()));
+    await flushMicrotasks();
+
+    await expect(allDone).resolves.toEqual([undefined, undefined]);
+    expect(machine.state.listingsStarted).toBe(0);
+    expect(reportedSessionIds).toEqual([]);
+  });
+
+  it('leaves the queue usable: a session due afterwards gets its own listing and its report', async () => {
+    const sessions = ['a', 'b'].map(aClosedSession);
+    const machine = aMachineListedOnDemand(sessions.map((session, index) => nodeIn(10 + index, session)));
+    const { watch, dueTasks, reportedSessionIds } = aWatch({ ...machine, isClosureCurrent: aStoreThatFailsOnTheSecondCheckOf('a') });
+    sessions.forEach((session) => watch.onSessionClosed(session));
+    const [failingTask, afterwardsTask] = dueTasks();
+    await failingTask!.run();
+    await flushMicrotasks();
+
+    const afterwardsDone = afterwardsTask!.run();
+    await flushMicrotasks();
+    machine.endTheOldestListing();
+    await afterwardsDone;
+
+    expect(machine.state.listingsStarted).toBe(1);
+    expect(reportedSessionIds).toEqual(['b']);
+  });
 });
 
 describe('stopping the leftover processes watch', () => {
