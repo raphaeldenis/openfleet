@@ -143,7 +143,7 @@ describe('Triggers: review before arming', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent('changed since you opened it');
     expect(api.listTriggers).toHaveBeenCalledTimes(2);
-    expect(screen.getByTestId('trigger-arming-pill')).toHaveTextContent('Désarmé');
+    expect(screen.getByTestId('trigger-arming-pill')).toHaveTextContent('Disarmed');
   });
 
   it('puts the keyboard focus on the announced error when arming fails', async () => {
@@ -168,7 +168,7 @@ describe('Triggers: review before arming', () => {
     await screen.findByRole('button', { name: 'Désarmer' });
     await fixture.whenStable();
 
-    expect(screen.getByTestId('trigger-arming-pill')).toHaveTextContent('Armé');
+    expect(screen.getByTestId('trigger-arming-pill')).toHaveTextContent('Armed');
     expect(screen.queryByRole('button', { name: /Armer la révision/ })).toBeNull();
     expect(document.activeElement).toBe(heading(FIRST));
   });
@@ -201,7 +201,7 @@ describe('Triggers: disarming', () => {
     await fixture.whenStable();
 
     expect(api.disarmTrigger).toHaveBeenCalledWith('t1');
-    expect(screen.getByTestId('trigger-arming-pill')).toHaveTextContent('Désarmé');
+    expect(screen.getByTestId('trigger-arming-pill')).toHaveTextContent('Disarmed');
     expect(document.activeElement).toBe(heading(FIRST));
   });
 
@@ -231,7 +231,7 @@ describe('Triggers: the arming pill follows the selection', () => {
 
     await choose(FIRST);
 
-    expect(screen.getByTestId('trigger-arming-pill')).toHaveTextContent('Armé');
+    expect(screen.getByTestId('trigger-arming-pill')).toHaveTextContent('Armed');
   });
 
   it('says the arming lapsed when the digest to review is no longer the approved one, and offers to arm again', async () => {
@@ -247,11 +247,11 @@ describe('Triggers: the arming pill follows the selection', () => {
   it('shows the state of the trigger chosen last', async () => {
     await renderTriggers({ triggers: [armed(), secondTrigger()] });
     await choose(FIRST);
-    expect(screen.getByTestId('trigger-arming-pill')).toHaveTextContent('Armé');
+    expect(screen.getByTestId('trigger-arming-pill')).toHaveTextContent('Armed');
 
     await choose(SECOND);
 
-    expect(screen.getByTestId('trigger-arming-pill')).toHaveTextContent('Désarmé');
+    expect(screen.getByTestId('trigger-arming-pill')).toHaveTextContent('Disarmed');
     expect(screen.getByRole('button', { name: 'Armer la révision 5' })).toBeInTheDocument();
   });
 
@@ -322,7 +322,7 @@ describe('Triggers: answers that arrive after the user moved on', () => {
     await letPendingAnswersLand(fixture);
     await choose(FIRST);
 
-    expect(screen.getByTestId('trigger-arming-pill')).toHaveTextContent('Armé');
+    expect(screen.getByTestId('trigger-arming-pill')).toHaveTextContent('Armed');
   });
 });
 
@@ -749,7 +749,7 @@ describe('Triggers: the state after a write whose confirmation could not be read
     await reloadButton();
 
     expect(pill()).toHaveTextContent('État inconnu — recharger');
-    expect(pill()).not.toHaveTextContent('Désarmé');
+    expect(pill()).not.toHaveTextContent('Disarmed');
     expect(armButtonOf(2)).toBeNull();
     expect(screen.queryByRole('button', { name: 'Modifier' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Désarmer' })).toBeInTheDocument();
@@ -764,7 +764,7 @@ describe('Triggers: the state after a write whose confirmation could not be read
     await userEvent.click(await reloadButton());
 
     await screen.findByRole('button', { name: 'Désarmer' });
-    expect(pill()).toHaveTextContent('Armé');
+    expect(pill()).toHaveTextContent('Armed');
     expect(screen.queryByRole('button', { name: 'Recharger' })).toBeNull();
   });
 
@@ -826,7 +826,7 @@ describe('Triggers: the state after a write whose confirmation could not be read
 
     await screen.findByRole('button', { name: 'Armer la révision 2' });
     expect(api.disarmTrigger).toHaveBeenCalledWith('t1');
-    expect(pill()).toHaveTextContent('Désarmé');
+    expect(pill()).toHaveTextContent('Disarmed');
   });
 
   describe('when the user has moved on to another trigger', () => {
@@ -846,7 +846,7 @@ describe('Triggers: the state after a write whose confirmation could not be read
     it('leaves the second trigger as it is and shows the first one unknown when it is chosen again', async () => {
       await armFirstLateThenChooseSecond([unreadable]);
 
-      expect(pill()).toHaveTextContent('Désarmé');
+      expect(pill()).toHaveTextContent('Disarmed');
       expect(armButtonOf(5)).toBeEnabled();
       expect(screen.queryByRole('button', { name: 'Recharger' })).toBeNull();
 
@@ -862,7 +862,7 @@ describe('Triggers: the state after a write whose confirmation could not be read
 
       await choose(FIRST);
 
-      expect(pill()).toHaveTextContent('Armé');
+      expect(pill()).toHaveTextContent('Armed');
     });
   });
 });

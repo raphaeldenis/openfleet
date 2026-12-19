@@ -479,7 +479,7 @@ describe('TriggersViewComponent: triggers', () => {
 
     await userEvent.click(await screen.findByRole('button', { name: /Réveiller Capitaine/ }));
 
-    expect(screen.getByTestId('trigger-arming')).toHaveTextContent('Désarmé');
+    expect(screen.getByTestId('trigger-arming')).toHaveTextContent('Disarmed');
     expect(screen.getByTestId('trigger-detail')).toHaveTextContent('Une session enfant est inactive depuis 10 min');
   });
 

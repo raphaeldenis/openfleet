@@ -36,7 +36,7 @@ interface WriteTarget {
 
 type ListRefresh = { confirmed: true } | { confirmed: false; error: unknown };
 
-const PILL_LABELS: Record<PillState, string> = { disarmed: 'Désarmé', armed: 'Armé', lapsed: 'Armement caduc', unknown: 'État inconnu — recharger' };
+const PILL_LABELS: Record<PillState, string> = { disarmed: 'Disarmed', armed: 'Armed', lapsed: 'Armement caduc', unknown: 'État inconnu — recharger' };
 
 /** An armed trigger whose digest to review is no longer the approved one is armed on paper only: the engine does not fire it. */
 function armingStateOf(trigger: TriggerView): ArmingState {
@@ -523,7 +523,7 @@ export class TriggersPanelComponent {
   protected pillLabelOf(trigger: TriggerView): string { return PILL_LABELS[this.pillStateOf(trigger)]; }
   protected rowStateLabelOf(trigger: TriggerView): string {
     if (this.isStateUnconfirmed(trigger)) return 'État inconnu';
-    return trigger.armedAt === null ? 'Désarmé' : 'Armé';
+    return trigger.armedAt === null ? 'Disarmed' : 'Armed';
   }
 
   private isStateUnconfirmed(trigger: TriggerView): boolean { return this.unconfirmedStates().some((state) => state.triggerId === trigger.id); }
@@ -534,8 +534,8 @@ export class TriggersPanelComponent {
   protected armingText(trigger: TriggerView): string {
     if (this.isStateUnconfirmed(trigger)) return '';
     const isArmed = trigger.armedAt !== null;
-    if (!isArmed) return `Désarmé · révision ${trigger.contentRev}`;
-    return `Armé le ${trigger.armedAt} sur la révision ${trigger.approvedRev} · digest approuvé ${trigger.approvedGraphDigest}`;
+    if (!isArmed) return `Disarmed · révision ${trigger.contentRev}`;
+    return `Armed on ${trigger.armedAt} sur la révision ${trigger.approvedRev} · digest approuvé ${trigger.approvedGraphDigest}`;
   }
 
   protected policyText(trigger: TriggerView): string {

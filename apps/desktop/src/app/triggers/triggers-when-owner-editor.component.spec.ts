@@ -375,7 +375,7 @@ describe('Trigger editor: saving', () => {
     await fixture.whenStable();
 
     expect(screen.getByTestId('edit-saved-notice')).toHaveTextContent('désarmé, à relire');
-    expect(screen.getByTestId('trigger-arming-pill')).toHaveTextContent('Désarmé');
+    expect(screen.getByTestId('trigger-arming-pill')).toHaveTextContent('Disarmed');
   });
 
   it('puts the focus on the title when the form opens', async () => {
