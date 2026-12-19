@@ -212,6 +212,33 @@ describe('stopping the leftover processes watch', () => {
     expect(reportedSessionIds).toEqual([]);
   });
 
+  it('settles only once the listing running at that moment has ended, and reports nothing for it', async () => {
+    const session = aClosedSession('a');
+    const machine = aMachineListedOnDemand([nodeIn(10, session)]);
+    const { watch, dueTasks, reportedSessionIds } = aWatch(machine);
+    watch.onSessionClosed(session);
+    const done = dueTasks()[0]!.run();
+    await flushMicrotasks();
+    let hasSettled = false;
+
+    const stopped = Promise.resolve(watch.stop()).then(() => { hasSettled = true; });
+    await flushMicrotasks();
+    const hasSettledWhileTheListingRuns = hasSettled;
+    machine.endTheOldestListing();
+    await stopped;
+    await done;
+
+    expect(hasSettledWhileTheListingRuns).toBe(false);
+    expect(hasSettled).toBe(true);
+    expect(reportedSessionIds).toEqual([]);
+  });
+
+  it('settles at once when no listing is running', async () => {
+    const { watch } = aWatch(aMachineListedOnDemand([]));
+
+    await expect(Promise.resolve(watch.stop())).resolves.toBeUndefined();
+  });
+
   it('starts nothing for a session closed after the stop', () => {
     const machine = aMachineListedOnDemand([]);
     const { watch, tasks } = aWatch(machine);

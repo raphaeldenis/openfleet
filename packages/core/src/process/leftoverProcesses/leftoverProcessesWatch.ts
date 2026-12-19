@@ -46,11 +46,12 @@ export class LeftoverProcessesWatch {
     this.cancelsOfWaitingSessions.add(cancel);
   }
 
-  /** Cancels the sessions still waiting for their grace; a listing already running ends without a report. */
-  stop(): void {
+  /** Cancels the sessions still waiting for their grace and settles once the listing already running has ended, without a report; the probe bounds that wait with its own timeout. */
+  async stop(): Promise<void> {
     this.isStopped = true;
     this.cancelsOfWaitingSessions.forEach((cancel) => cancel());
     this.cancelsOfWaitingSessions.clear();
+    await this.runningListing;
   }
 
   private async reportLeftovers(session: ClosedSession): Promise<void> {
