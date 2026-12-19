@@ -947,7 +947,7 @@ fn writer_cpu_time_of(workload: CpuWorkload<'_>) -> Duration {
 const LEVELS_PER_ARRAY_GROUP: usize = 100;
 
 #[derive(Clone, Copy, Debug)]
-enum HostileWorkload {
+pub(crate) enum HostileWorkload {
   DeepArrays,
   QuoteFlood,
   UnicodeEscapes,
@@ -955,9 +955,9 @@ enum HostileWorkload {
 }
 
 impl HostileWorkload {
-  const ALL: [Self; 4] = [Self::DeepArrays, Self::QuoteFlood, Self::UnicodeEscapes, Self::ManyKeys];
+  pub(crate) const ALL: [Self; 4] = [Self::DeepArrays, Self::QuoteFlood, Self::UnicodeEscapes, Self::ManyKeys];
 
-  fn chunk_of(self, byte_budget: usize) -> Vec<u8> {
+  pub(crate) fn chunk_of(self, byte_budget: usize) -> Vec<u8> {
     let text = match self {
       Self::DeepArrays => {
         let nested_group = format!("{}0{}", "[".repeat(LEVELS_PER_ARRAY_GROUP), "]".repeat(LEVELS_PER_ARRAY_GROUP));

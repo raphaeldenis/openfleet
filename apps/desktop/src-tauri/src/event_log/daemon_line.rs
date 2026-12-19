@@ -229,7 +229,9 @@ mod tests {
   use crate::event_log::grammar::validate;
   use crate::event_log::salt::SALT_LEN;
   use crate::event_log::synthetic_tokens::{anthropic_key, aws_key_id, github_token};
-  use crate::linear_growth::{assert_linear_growth, cpu_time_to_run_on_repeated, LinearGrowthBudget};
+  use crate::event_log::hostile_corpus::HostileWorkload;
+  use crate::linear_growth::{assert_linear_growth, linear_growth_problems, thread_cpu_time_of, LinearGrowthBudget};
+  use std::time::Duration;
 
   const NOW: &str = "2026-10-04T12:00:00Z";
 
@@ -601,29 +603,97 @@ mod tests {
       assert!(lines.iter().all(|line| !line.contains("ghp_")), "{lines:?}");
     }
 
-    #[test]
-    fn costs_a_linear_cpu_time_on_hostile_input() {
-      let salt = salt();
-      for unit in ["a", "[", "\"", "\\u0000", "{\"k\":1,"] {
-        let measure = cpu_time_to_run_on_repeated(unit, |text| {
-          let mut assembler = DaemonLineAssembler::new(Stream::Out);
-          std::hint::black_box(assembler.push_chunk(text.as_bytes(), Some(&salt)));
-          std::hint::black_box(assembler.flush(Some(&salt)));
-        });
+    const SMALL_INPUT_BYTES: usize = 8 * 1024;
+    const LARGE_INPUT_BYTES: usize = 32 * 1024;
+    const REPETITIONS_TO_CLEAR_THE_NOISE_FLOOR: usize = 64;
+    const QUADRATIC_BURN_DIVISOR: usize = 500;
+    const TINY_RECORD: &[u8] = b"{\"msg\":\"ws: write failed\"}\n";
+    const FEWEST_TINY_RECORDS: usize = 25_000;
+    const MOST_TINY_RECORDS: usize = 100_000;
 
-        assert_linear_growth(measure, &LinearGrowthBudget::between(16 * 1024, 1 << 20));
+    fn burn(iterations: usize) -> usize {
+      (0..iterations).fold(0, |sink, step| std::hint::black_box((sink + step) % 1_000_003))
+    }
+
+    fn is_daemon_line(event: &DesktopEvent) -> bool {
+      matches!(event, DesktopEvent::DaemonLine(_))
+    }
+
+    fn cpu_time_to_assemble(chunk: &[u8], repetitions: usize, extra_cost_of_a_daemon_line: impl Fn(usize)) -> Duration {
+      let salt = salt();
+      let mut assembler = DaemonLineAssembler::new(Stream::Out);
+      thread_cpu_time_of(|| {
+        for _ in 0..repetitions {
+          for event in std::hint::black_box(assembler.push_chunk(chunk, Some(&salt))) {
+            if is_daemon_line(&event) {
+              extra_cost_of_a_daemon_line(chunk.len());
+            }
+          }
+        }
+      })
+    }
+
+    /// Stands in for a projector whose cost grows with the square of a record: it only burns on a `daemon_line`, the event that proves the JSON parse ran.
+    fn cpu_time_of_a_quadratic_projector(workload: HostileWorkload, size: usize) -> Duration {
+      cpu_time_to_assemble(&workload.chunk_of(size), REPETITIONS_TO_CLEAR_THE_NOISE_FLOOR, |line_bytes| {
+        burn(line_bytes * line_bytes / QUADRATIC_BURN_DIVISOR);
+      })
+    }
+
+    #[test]
+    fn every_hostile_workload_is_projected_as_one_daemon_line_below_the_line_cap() {
+      let mut unstructured_workloads = Vec::new();
+      for workload in HostileWorkload::ALL {
+        for size in [SMALL_INPUT_BYTES, LARGE_INPUT_BYTES] {
+          let chunk = workload.chunk_of(size);
+          let events = DaemonLineAssembler::new(Stream::Out).push_chunk(&chunk, Some(&salt()));
+          let is_below_the_cap = chunk.len() <= MAX_LINE_BYTES;
+          let is_one_daemon_line = events.len() == 1 && is_daemon_line(&events[0]);
+          if !(is_below_the_cap && is_one_daemon_line) {
+            unstructured_workloads.push(format!("{workload:?} at {size} bytes ({} byte line, one daemon_line: {is_one_daemon_line})", chunk.len()));
+          }
+        }
+      }
+
+      assert!(unstructured_workloads.is_empty(), "the JSON parse is skipped on: {}", unstructured_workloads.join("; "));
+    }
+
+    #[test]
+    fn a_quadratic_projector_of_daemon_lines_is_caught_on_every_hostile_workload() {
+      for workload in HostileWorkload::ALL {
+        let measure = |size| cpu_time_of_a_quadratic_projector(workload, size);
+
+        let problems = linear_growth_problems(measure, &LinearGrowthBudget::between(SMALL_INPUT_BYTES, LARGE_INPUT_BYTES));
+
+        assert!(!problems.is_empty(), "a quadratic projector goes unnoticed on {workload:?}");
       }
     }
 
     #[test]
-    fn costs_a_linear_cpu_time_on_many_tiny_lines() {
-      let salt = salt();
-      let measure = cpu_time_to_run_on_repeated("x\n", |text| {
-        let mut assembler = DaemonLineAssembler::new(Stream::Out);
-        std::hint::black_box(assembler.push_chunk(text.as_bytes(), Some(&salt)));
-      });
+    fn costs_a_linear_cpu_time_on_hostile_input() {
+      for workload in HostileWorkload::ALL {
+        let measure = |size| cpu_time_to_assemble(&workload.chunk_of(size), REPETITIONS_TO_CLEAR_THE_NOISE_FLOOR, |_| {});
 
-      assert_linear_growth(measure, &LinearGrowthBudget::between(16 * 1024, 64 * 1024));
+        let problems = linear_growth_problems(measure, &LinearGrowthBudget::between(SMALL_INPUT_BYTES, LARGE_INPUT_BYTES));
+
+        assert!(problems.is_empty(), "growth is not linear on {workload:?}: {}", problems.join("; "));
+      }
+    }
+
+    #[test]
+    fn many_tiny_records_are_each_projected_as_a_daemon_line() {
+      let chunk = TINY_RECORD.repeat(3);
+
+      let events = DaemonLineAssembler::new(Stream::Out).push_chunk(&chunk, Some(&salt()));
+
+      assert_eq!(events.iter().filter(|event| is_daemon_line(event)).count(), 3);
+    }
+
+    #[test]
+    fn costs_a_linear_cpu_time_on_many_tiny_records() {
+      let measure = |records| cpu_time_to_assemble(&TINY_RECORD.repeat(records), 1, |_| {});
+
+      assert_linear_growth(measure, &LinearGrowthBudget::between(FEWEST_TINY_RECORDS, MOST_TINY_RECORDS));
     }
   }
 
