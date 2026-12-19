@@ -23,6 +23,9 @@ export const DAEMON_LINE_PREFIXES: readonly string[] = [
   ARBITER_PREFIX,
 ];
 
+/** The openings of the daemon lines that report_ship_verdict and the arbiter send inside an agent message envelope. */
+const PREFIXES_WRITTEN_INTO_AN_ENVELOPE: readonly string[] = [VERDICT_PREFIX, ARBITER_PREFIX];
+
 const ENVELOPE_HEADER_PREFIX = '[from agent ';
 const ENVELOPE_BEGIN_LINE = `char(10) || '${AGENT_MESSAGE_BEGIN}' || char(10)`;
 const ENVELOPE_BEGIN_POSITION = `instr(body, ${ENVELOPE_BEGIN_LINE})`;
@@ -31,11 +34,13 @@ const IS_ENVELOPED = `(substr(body, 1, ${ENVELOPE_HEADER_PREFIX.length}) = '${EN
 
 /**
  * The SQL condition that keeps a queue query away from the daemon lines; it compares substrings because `_` is a LIKE wildcard.
- * A daemon line is recognised at the start of the body and at the start of the payload of an agent message envelope.
+ * Every daemon line is recognised at the start of the body; only the lines a tool writes into an agent message envelope are also recognised at the start of its payload.
  */
 export const notADaemonLineCondition = (): string =>
   DAEMON_LINE_PREFIXES.map((prefix) => {
     const opensBody = `substr(body, 1, ${prefix.length}) = '${prefix}'`;
+    const isWrittenIntoAnEnvelope = PREFIXES_WRITTEN_INTO_AN_ENVELOPE.includes(prefix);
+    if (!isWrittenIntoAnEnvelope) return `NOT (${opensBody})`;
     const opensEnvelopePayload = `${IS_ENVELOPED} AND substr(body, ${ENVELOPE_PAYLOAD_POSITION}, ${prefix.length}) = '${prefix}'`;
     return `NOT (${opensBody} OR (${opensEnvelopePayload}))`;
   }).join(' AND ');

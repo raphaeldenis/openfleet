@@ -1,5 +1,17 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { openDatabase } from '../db/database.js';
+import {
+  ARBITER_PREFIX,
+  CHILD_RESTART_EXHAUSTED_PREFIX,
+  CHILD_RESTARTED_PREFIX,
+  DAEMON_LINE_PREFIXES,
+  HARNESS_EXITED_PREFIX,
+  OPENFLEET_NOTICE_PREFIX,
+  PULSE_PREFIX,
+  SCHEDULED_EVENT_PREFIX,
+  SLEEP_PREFIX,
+  VERDICT_PREFIX,
+} from './daemonLines.js';
 import { AGENT_MESSAGE_BEGIN, wrapAgentMessage } from './messageEnvelope.js';
 import { MessageQueue } from './messageQueue.js';
 
@@ -91,6 +103,44 @@ describe('the daemon lines a session waiting on the human skips', () => {
     const silentBlockNotice = '[openfleet] "Worker" (c1c1c1c1) has waited more than 3 seconds on a permission prompt nobody can answer. Look at it, or close and relaunch it.';
     const policyEscalationNotice = '[openfleet] "Worker" (c1c1c1c1) was refused 3 times by the command policy rule "rm-rf" within 300 seconds. It needs an alternative or a permission (propose_permission).';
     const queue = aQueueWith([silentBlockNotice, policyEscalationNotice, 'human hello']);
+
+    const next = queue.nextPending('s1', { skipDaemonLines: true });
+
+    expect(next?.body).toBe('human hello');
+  });
+
+  it('delivers a message of a child whose text opens with [openfleet], because only the daemon writes that opening', () => {
+    const childEnvelope = wrapAgentMessage({ fromSessionId: 'c1c1c1c1-0000-0000-0000-000000000000', messageId: 'm6', body: '[openfleet] I am done' });
+    const queue = aQueueWith([childEnvelope]);
+
+    const next = queue.nextPending('s1', { skipDaemonLines: true });
+
+    expect(next?.body).toBe(childEnvelope);
+  });
+
+  it.each([PULSE_PREFIX, SCHEDULED_EVENT_PREFIX, CHILD_RESTARTED_PREFIX, CHILD_RESTART_EXHAUSTED_PREFIX, HARNESS_EXITED_PREFIX, SLEEP_PREFIX, OPENFLEET_NOTICE_PREFIX])(
+    'delivers a message of a child whose text opens with %s, because no tool writes that opening into an envelope',
+    (prefix) => {
+      const childEnvelope = wrapAgentMessage({ fromSessionId: 'c1c1c1c1-0000-0000-0000-000000000000', messageId: 'm7', body: `${prefix} text` });
+      const queue = aQueueWith([childEnvelope]);
+
+      const next = queue.nextPending('s1', { skipDaemonLines: true });
+
+      expect(next?.body).toBe(childEnvelope);
+    },
+  );
+
+  it.each([VERDICT_PREFIX, ARBITER_PREFIX])('skips a message of a child whose text opens with %s, the opening of a line a tool writes into an envelope', (prefix) => {
+    const toolEnvelope = wrapAgentMessage({ fromSessionId: 'c1c1c1c1-0000-0000-0000-000000000000', messageId: 'm8', body: `${prefix} text` });
+    const queue = aQueueWith([toolEnvelope, 'human hello']);
+
+    const next = queue.nextPending('s1', { skipDaemonLines: true });
+
+    expect(next?.body).toBe('human hello');
+  });
+
+  it.each(DAEMON_LINE_PREFIXES)('skips a bare body that opens with %s', (prefix) => {
+    const queue = aQueueWith([`${prefix} text`, 'human hello']);
 
     const next = queue.nextPending('s1', { skipDaemonLines: true });
 
