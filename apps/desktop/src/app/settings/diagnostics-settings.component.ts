@@ -78,9 +78,9 @@ const COPY_FAILURE_TEXT = {
     .panel { max-width: 40rem; display: flex; flex-direction: column; gap: 1rem; }
     h1 { margin: 0; font-size: 1.125rem; font-weight: 600; }
     .rows { border: 1px solid var(--line); border-radius: .625rem; background: var(--panel); }
-    .row { display: flex; align-items: center; gap: 1rem; padding: .75rem 1rem; border-bottom: 1px solid var(--line); }
+    .row { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem; padding: .75rem 1rem; border-bottom: 1px solid var(--line); }
     .row:last-child { border-bottom: 0; }
-    .label { flex: 1; display: flex; flex-direction: column; }
+    .label { flex: 1 0 min(12rem, 100%); min-width: 0; display: flex; flex-direction: column; }
     .name { font-weight: 500; }
     .detail { font-size: .75rem; color: var(--mut); }
     .hint { margin: 0; font-size: .75rem; color: var(--mut); }
