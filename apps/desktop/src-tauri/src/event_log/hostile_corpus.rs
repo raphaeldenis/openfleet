@@ -952,10 +952,11 @@ pub(crate) enum HostileWorkload {
   QuoteFlood,
   UnicodeEscapes,
   ManyKeys,
+  ErrorStack,
 }
 
 impl HostileWorkload {
-  pub(crate) const ALL: [Self; 4] = [Self::DeepArrays, Self::QuoteFlood, Self::UnicodeEscapes, Self::ManyKeys];
+  pub(crate) const ALL: [Self; 5] = [Self::DeepArrays, Self::QuoteFlood, Self::UnicodeEscapes, Self::ManyKeys, Self::ErrorStack];
 
   pub(crate) fn chunk_of(self, byte_budget: usize) -> Vec<u8> {
     let text = match self {
@@ -969,6 +970,11 @@ impl HostileWorkload {
       Self::ManyKeys => {
         let pairs: Vec<String> = (0..byte_budget / 20).map(|index| format!("\"key{index:010}\":0")).collect();
         format!("{{{}}}", pairs.join(","))
+      }
+      Self::ErrorStack => {
+        let foreign_frame = "    at run (/opt/app/other.js:1:1)\\n";
+        let frame_count = byte_budget / foreign_frame.len();
+        format!("{{\"msg\":\"not in the catalogue\",\"err\":{{\"stack\":\"{}\"}}}}", foreign_frame.repeat(frame_count))
       }
     };
     format!("{text}\n").into_bytes()
