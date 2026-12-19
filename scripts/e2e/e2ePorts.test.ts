@@ -1,4 +1,4 @@
-import { createServer, type Server } from 'node:net';
+import { createServer, type AddressInfo, type Server } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
 import { E2E_API_ENV, E2E_WEB_URL_ENV, resolveE2ePorts } from './e2ePorts.js';
 
@@ -6,12 +6,31 @@ const openListeners: Server[] = [];
 
 async function occupy(port: number): Promise<void> {
   const listener = createServer();
-  openListeners.push(listener);
-  await new Promise<void>((resolve, reject) => { listener.once('error', reject); listener.listen({ port, host: '127.0.0.1' }, resolve); });
+  await new Promise<void>((resolve, reject) => {
+    listener.once('error', (error: NodeJS.ErrnoException) => (error.code === 'EADDRINUSE' ? resolve() : reject(error)));
+    listener.listen({ port, host: '127.0.0.1' }, () => { openListeners.push(listener); resolve(); });
+  });
 }
 
 afterEach(async () => {
   await Promise.all(openListeners.splice(0).map((listener) => new Promise((resolve) => listener.close(resolve))));
+});
+
+describe('occupy', () => {
+  it('resolves when another process already holds the port, which is the precondition it sets up', async () => {
+    const holder = createServer();
+    openListeners.push(holder);
+    await new Promise<void>((resolve) => holder.listen({ port: 0, host: '127.0.0.1' }, resolve));
+    const heldPort = (holder.address() as AddressInfo).port;
+
+    await expect(occupy(heldPort)).resolves.toBeUndefined();
+  });
+
+  it('still rejects on an error other than a held port', async () => {
+    const invalidPort = 70000;
+
+    await expect(occupy(invalidPort)).rejects.toThrow();
+  });
 });
 
 describe('resolveE2ePorts', () => {
