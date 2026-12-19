@@ -491,6 +491,14 @@ describe('TriggersViewComponent: triggers', () => {
     expect(screen.getByTestId('trigger-arming')).toHaveTextContent('digest approuvé abc123');
   });
 
+  it('says in English on which revision an armed trigger was armed', async () => {
+    await openTriggers({ listTriggers: vi.fn(() => Promise.resolve([trigger({ armedAt: '2026-11-05T12:00:00Z', approvedRev: 2 })])) });
+
+    await userEvent.click(await screen.findByRole('button', { name: /Réveiller Capitaine/ }));
+
+    expect(screen.getByTestId('trigger-arming')).toHaveTextContent('Armed on 2026-11-05T12:00:00Z on revision 2');
+  });
+
   it('lists the fires with their state and why one ended', async () => {
     await openTriggers({ listTriggerFires: vi.fn(() => Promise.resolve([fire(), fire({ id: 'f2', ledgerState: 'cancelled', reason: 'cooldown' })])) });
 

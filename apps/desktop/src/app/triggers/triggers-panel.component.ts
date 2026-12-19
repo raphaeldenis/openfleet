@@ -535,7 +535,7 @@ export class TriggersPanelComponent {
     if (this.isStateUnconfirmed(trigger)) return '';
     const isArmed = trigger.armedAt !== null;
     if (!isArmed) return `Disarmed · révision ${trigger.contentRev}`;
-    return `Armed on ${trigger.armedAt} sur la révision ${trigger.approvedRev} · digest approuvé ${trigger.approvedGraphDigest}`;
+    return `Armed on ${trigger.armedAt} on revision ${trigger.approvedRev} · digest approuvé ${trigger.approvedGraphDigest}`;
   }
 
   protected policyText(trigger: TriggerView): string {
