@@ -1,6 +1,6 @@
 import { EXIT_CODES } from './exitCodes.js';
 
-const DEFAULT_GUARD_TIMEOUT_MS = 10_000;
+export const DEFAULT_GUARD_TIMEOUT_MS = 10_000;
 
 export interface ShutdownHandlerOptions {
   guardTimeoutMs?: number;

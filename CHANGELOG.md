@@ -4,6 +4,8 @@ The MCP tool contract of the OpenFleet server. One section per `contract_version
 
 ## Unreleased — no contract_version change
 
+- SHUTDOWN-GLOBAL-BUDGET-CLOSEALL-KILL01 (core only; no tool, route, input schema, migration, error code or `contract_version` change; behaviour change): once the daemon shutdown begins, a session process gets at most 3 seconds after SIGTERM and 1.5 seconds after SIGKILL (counted from the beginning of the shutdown, for a kill already in flight too, a relaunch included) instead of 5 and 10 seconds. A CLI that took 4 seconds to exit on SIGTERM is now killed at 3 seconds. Closes outside a shutdown keep 5 and 10 seconds. The other stops of the shutdown are still unbounded: `exit(3)` remains possible if one of them runs past the reserve left under the 10 second guard.
+
 - MOCKUP-M1 (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; visible text only): the Helm menu lists "Run setup again", a link to the existing onboarding setup (no new page).
 
 - MOCKUP-M1 (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; visible text only): the arming pill and the arming line of Triggers & Playbooks read `Armed` and `Disarmed` instead of `Armé` and `Désarmé`, and the armed line reads `Armed on <date> on revision <n> · approved digest <digest>` instead of `Armed on <date> sur la révision <n> · digest approuvé <digest>`.
