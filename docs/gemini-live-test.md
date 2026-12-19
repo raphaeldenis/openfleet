@@ -4,7 +4,7 @@
 
 Files: `packages/core/src/harness/geminiCli/geminiCliHarness.live.test.ts` (the test), `geminiLiveTurn.testkit.ts` and `geminiLiveHome.testkit.ts` (what it runs, tested on a fake binary in `geminiLiveTurn.testkit.test.ts` and `geminiLiveHome.testkit.test.ts`), `geminiCliHarness.live.collection.test.ts` (proves the file is collected only with its own variable).
 
-**Paste only the lines of the report** (the six lines that start with `issue:`), never the rest of the terminal.
+**Paste only the report: its six lines, in this order, the first starting with `issue: `; never the rest of the terminal.** The lines are `issue:`, `lien de connexion:`, `dossier Gemini de l'utilisateur:`, `dossier de connexion:`, `assertions du home de session:` and `lignes de journal masquées :`.
 
 ## Decisions that stay with Raphaël
 
@@ -40,11 +40,11 @@ Files: `packages/core/src/harness/geminiCli/geminiCliHarness.live.test.ts` (the 
 | `lien présent et tour refusé` | The link exists and the turn did not end with `SessionStart`, `UserPromptSubmit`, `Stop` and a non-empty answer: the login may not be accepted (for instance the file cannot be decrypted after a change of host name or user) or the binary failed. |
 | `tour réussi` | The link exists, the session started, the answer is not empty. |
 
-The other lines of the report:
+The lines of the report, after `issue:` (the table above):
 
-- `lien de connexion`: `lien présent`, `lien absent`, `lien vers une autre cible`, or `lien remplacé par un fichier` when the binary replaced the link by a real file during the turn (the file is not opened).
-- `dossier Gemini de l'utilisateur` and `dossier de connexion`: `inchangé`, or `changé: N ajoutées, N retirées, N modifiées`. The comparison is one `lstat` per entry of the root (type, size, modification time), before and after. No file is opened and no entry name is printed.
-- `assertions du home de session`: all true, or the names of the failed assertions (settings file removed, only allowed entries, no token left).
+- `lien de connexion:` `lien présent`, `lien absent`, `lien vers une autre cible`, or `lien remplacé par un fichier` when the binary replaced the link by a real file during the turn (the file is not opened).
+- `dossier Gemini de l'utilisateur:` and `dossier de connexion:` `inchangé`, or `changé: N ajoutées, N retirées, N modifiées`. The comparison is one `lstat` per entry of the root (type, size, modification time), before and after. No file is opened and no entry name is printed.
+- `assertions du home de session:` all true, or the names of the failed assertions (settings file removed, only allowed entries, no token left).
 
 ## What the test never does
 
@@ -66,6 +66,8 @@ Do not paste the content of a login file, a token, an entry name of `~/.gemini` 
 - **Journal masked.** The daemon code journals through `console.log`, `console.warn` and `console.error` with entry names and paths. During the run those three only count their lines (the report says `lignes de journal masquées : N`), and are restored afterwards. The output of the `gemini` binary never reaches the terminal: it is read through pipes into memory (`geminiTurnRunner.ts:92-98`) and only the final answer goes to the handle listeners, which the test does not register. Any other error from the run is replaced by one fixed message.
 - **What the snapshot of `~/.gemini` sees.** Only the entries at the root of that folder (type, size, modification time). A write inside an existing sub-folder, or in place in a file that keeps its size and the folder keeps its modification time, is not seen.
 - **No request cap.** The design talked of at most 3 requests; nothing enforces it. The test sends one message with a delay of 120 s, and has no mechanical cap on requests.
+- **Hook server of the test.** The hooks the harness posts can carry the stderr of the binary or a login path (an error of `geminiHome.ts` is reported as a `Notification`). The server of the test (`geminiLiveHookServer.testkit.ts`) reads each body, keeps only the event names (an unknown name becomes `unknown`) and whether the last `Stop` had a message, and keeps the body nowhere. The shared `startHookServer` of `geminiCli.testkit.ts`, which keeps bodies, is not used by the live test.
+- **Cleanup that fails.** If the temporary folder cannot be removed, the error is one fixed message with no path (`gemini-live-*` is to be removed by hand), and the journal, the signal handlers and the re-sent signal are still handled. The in-memory buffer of `logger.ts` is not a channel: nothing reads it in this test.
 - **Abandoned closing.** The signal handlers stay until the temporary folder is removed, so a signal that arrives while the hook server closes is handled too. If the closing of the hook server never ends, it is abandoned after 2 s and the local listener (127.0.0.1, random port, only for this run) stays until the process ends: the testkit server only offers `close`.
 - **Login folder watched.** "dossier de connexion" covers the root entries of the login root, of the repository folder and of its `.gemini` folder (type, size, modification time): a login file rewritten in place or renamed is reported `changé`, never named.
 - **Terminal under vitest.** A vitest worker reads a piped standard input, so `vitest.config.ts` records `isatty(0)` of the launching process in `OPENFLEET_GEMINI_LIVE_STDIN_IS_TERMINAL`, overwriting any inherited value. That a real terminal run reports `1` has not been observed: no agent ran the test.

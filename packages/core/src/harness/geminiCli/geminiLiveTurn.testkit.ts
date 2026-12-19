@@ -2,7 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { isAbsolute, join, relative } from 'node:path';
 import type { Harness, HarnessHandle } from '../harness.js';
-import { startHookServer, waitFor, type HookServer } from './geminiCli.testkit.js';
+import { waitFor } from './geminiCli.testkit.js';
+import { startLiveHookServer, type LiveHookServer } from './geminiLiveHookServer.testkit.js';
 import {
   ALLOWED_GEMINI_DIR_ENTRIES, createPrivateTemporaryDirectory, describeChangeBetween, filesHoldingTheText, LiveRefusal, outcomeOfTheTurn, refuseAnAbsentLoginRoot, refuseARootThatIsNotAPlainFolder, snapshotOfTheRootEntries, snapshotOfTheRoots, verdictOfTheLoginLink,
   type LoginLinkVerdict, type TurnOutcome,
@@ -38,12 +39,16 @@ export interface LiveTurnInput {
   turnTimeoutMs: number;
   /** How long the closing of the hook server may take before it is abandoned; defaults to a short delay. */
   closeTimeoutMs?: number;
-  startHookServer?(): Promise<HookServer>;
+  startHookServer?(): Promise<LiveHookServer>;
   /** Where the interrupt signals come from; the process itself by default. */
   signalSource?: SignalSource;
   /** Sends the signal again once the cleanup is done, so the process ends as it would have; the default signals the process itself. */
   reRaise?(signal: InterruptSignal): void;
+  /** Removes the temporary folder; recursive and forced by default. A failure of it is replaced by a fixed error. */
+  removeFolder?(folder: string): void;
 }
+
+export const REFUSAL_CLEANUP_FAILED = 'refused: the temporary folder of the live turn could not be removed; remove the gemini-live-* folder by hand';
 
 export type InterruptSignal = 'SIGINT' | 'SIGTERM';
 const INTERRUPT_SIGNALS: readonly InterruptSignal[] = ['SIGINT', 'SIGTERM'];
@@ -88,8 +93,15 @@ export async function runTheLiveTurn(input: LiveTurnInput): Promise<LiveTurnRepo
   const signalSource = input.signalSource ?? process;
   const reRaise = input.reRaise ?? ((signal: InterruptSignal) => process.kill(process.pid, signal));
   const temporaryFolder = (input.createTemporaryFolder ?? createPrivateTemporaryDirectory)(TEMPORARY_FOLDER_PREFIX);
-  const removeTemporaryFolder = (): void => rmSync(temporaryFolder, { recursive: true, force: true });
-  let hookServer: HookServer | undefined;
+  const removeFolder = input.removeFolder ?? ((folder: string) => rmSync(folder, { recursive: true, force: true }));
+  const removeTemporaryFolder = (): void => {
+    try {
+      removeFolder(temporaryFolder);
+    } catch {
+      throw new LiveRefusal(REFUSAL_CLEANUP_FAILED);
+    }
+  };
+  let hookServer: LiveHookServer | undefined;
   let handle: HarnessHandle | undefined;
   let wasInterrupted = false;
   const interruptListeners = INTERRUPT_SIGNALS.map((signal) => ({
@@ -97,9 +109,12 @@ export async function runTheLiveTurn(input: LiveTurnInput): Promise<LiveTurnRepo
     listener: () => {
       wasInterrupted = true;
       stopListeningToSignals();
-      handle?.kill({ force: true });
-      removeTemporaryFolder();
-      reRaise(signal);
+      try {
+        handle?.kill({ force: true });
+        removeTemporaryFolder();
+      } finally {
+        reRaise(signal);
+      }
     },
   }));
   function stopListeningToSignals(): void {
@@ -116,7 +131,7 @@ export async function runTheLiveTurn(input: LiveTurnInput): Promise<LiveTurnRepo
     const repositoryDirectory = join(temporaryFolder, repositoryName);
     [sessionsRoot, repositoryDirectory].forEach((folder) => mkdirSync(folder, { recursive: true, mode: 0o700 }));
     const harness = input.buildHarness({ sessionsRoot });
-    hookServer = await (input.startHookServer ?? startHookServer)();
+    hookServer = await (input.startHookServer ?? startLiveHookServer)();
     const userGeminiBefore = snapshotOfTheRootEntries(userGeminiFolder);
     const loginRootBefore = snapshotOfTheRoots(loginRoots);
 
@@ -130,7 +145,7 @@ export async function runTheLiveTurn(input: LiveTurnInput): Promise<LiveTurnRepo
     await waitUntil({ condition: () => wasInterrupted || hookServer!.eventNames().includes('Stop'), timeoutMs: turnTimeoutMs + HOOK_WAIT_MARGIN_MS });
 
     const hasTheExpectedHooks = JSON.stringify(hookServer.eventNames()) === JSON.stringify(EXPECTED_HOOKS);
-    const turnSucceeded = hasTheExpectedHooks && lastStopMessageIsNotEmpty(hookServer) && !hasExited;
+    const turnSucceeded = hasTheExpectedHooks && hookServer.lastStopHadAMessage() && !hasExited;
     const sessionHome = join(sessionsRoot, 'gemini', repositoryName, 'sessions', sessionId);
     const loginLinkVerdict = verdictOfTheLoginLink({
       linkPath: join(sessionHome, '.gemini', LOGIN_FILE_TO_LINK),
@@ -148,10 +163,13 @@ export async function runTheLiveTurn(input: LiveTurnInput): Promise<LiveTurnRepo
     throw error instanceof LiveRefusal ? error : new LiveRefusal(REFUSAL_RUN_FAILED);
   } finally {
     try {
-      handle?.kill({ force: true });
-      if (hookServer !== undefined) await closeTheHookServer({ hookServer, closeTimeoutMs: input.closeTimeoutMs ?? CLOSING_WAIT_MS });
+      try {
+        handle?.kill({ force: true });
+        if (hookServer !== undefined) await closeTheHookServer({ hookServer, closeTimeoutMs: input.closeTimeoutMs ?? CLOSING_WAIT_MS });
+      } finally {
+        removeTemporaryFolder();
+      }
     } finally {
-      removeTemporaryFolder();
       stopListeningToSignals();
       journal.restore();
     }
@@ -175,7 +193,7 @@ function maskTheJournal(): { maskedLineCount(): number; restore(): void } {
 }
 
 /** Gives the SessionEnd hook a moment to arrive, then closes the server; a close that fails is dropped and one that hangs is abandoned after the delay. */
-async function closeTheHookServer({ hookServer, closeTimeoutMs }: { hookServer: HookServer; closeTimeoutMs: number }): Promise<void> {
+async function closeTheHookServer({ hookServer, closeTimeoutMs }: { hookServer: LiveHookServer; closeTimeoutMs: number }): Promise<void> {
   await waitUntil({ condition: () => hookServer.eventNames().includes('SessionEnd'), timeoutMs: closeTimeoutMs });
   const closing = Promise.resolve().then(() => hookServer.close()).catch(() => undefined);
   const abandonment = new Promise<void>((resolveAbandoned) => setTimeout(resolveAbandoned, closeTimeoutMs).unref());
@@ -190,12 +208,6 @@ async function waitUntil({ condition, timeoutMs }: { condition: () => boolean; t
   } catch {
     return false;
   }
-}
-
-function lastStopMessageIsNotEmpty(hookServer: HookServer): boolean {
-  const stops = hookServer.hooks.filter((hook) => hook.body['hook_event_name'] === 'Stop');
-  const lastMessage = stops.at(-1)?.body['last_assistant_message'];
-  return typeof lastMessage === 'string' && lastMessage.trim() !== '';
 }
 
 function failedAssertionsOnTheSessionHome({ sessionHome, mcpToken }: { sessionHome: string; mcpToken: string }): string[] {
