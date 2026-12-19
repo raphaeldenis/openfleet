@@ -277,6 +277,26 @@ describe('prepareGeminiHome — login files', () => {
     expect(existsSync(join(geminiDir, 'oauth_creds.json'))).toBe(false);
   });
 
+  it('links nothing, creates no gemini-credentials.json and leaves the file alone when the repository home holds only the former oauth_creds.json', () => {
+    const repositoryGeminiDir = writeLoginFilesInRepositoryHome(['oauth_creds.json']);
+
+    const { geminiDir } = prepareGeminiHome(inputFor());
+
+    expect(existsSync(join(geminiDir, 'oauth_creds.json'))).toBe(false);
+    expect(existsSync(join(geminiDir, 'gemini-credentials.json'))).toBe(false);
+    expect(existsSync(join(repositoryGeminiDir, 'gemini-credentials.json'))).toBe(false);
+    expect(readFileSync(join(repositoryGeminiDir, 'oauth_creds.json'), 'utf8')).toBe('content of oauth_creds.json');
+  });
+
+  it('refuses by name a former oauth_creds.json link already present in the session home', () => {
+    const repositoryGeminiDir = writeLoginFilesInRepositoryHome(['oauth_creds.json']);
+    const sessionGeminiDir = join(inputFor().sessionHome, '.gemini');
+    mkdirSync(sessionGeminiDir, { recursive: true });
+    symlinkSync(join(repositoryGeminiDir, 'oauth_creds.json'), join(sessionGeminiDir, 'oauth_creds.json'));
+
+    expect(() => prepareGeminiHome(inputFor())).toThrow(/not allowed.*oauth_creds\.json/);
+  });
+
   it('keeps linking google_accounts.json next to gemini-credentials.json', () => {
     const repositoryGeminiDir = writeLoginFilesInRepositoryHome(['gemini-credentials.json', 'google_accounts.json']);
 
