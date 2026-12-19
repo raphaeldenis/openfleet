@@ -74,9 +74,9 @@ describe('AppShellComponent', () => {
   it('renders every Helm section from the mockup, in order, each carrying a nav-<key> testid', async () => {
     const { root } = await setUp();
     const expectedOrder = [
-      'nav-inbox', 'nav-project', 'nav-toolkit', 'nav-audit', 'nav-mgrprofile', 'nav-profiles',
-      'nav-calendar', 'nav-notes', 'nav-tables', 'nav-triggers', 'nav-integrations', 'nav-usage',
-      'nav-components',
+      'nav-inbox', 'nav-project', 'nav-toolkit', 'nav-audit', 'nav-mgrprofile',
+      'nav-notes', 'nav-tables', 'nav-triggers', 'nav-integrations', 'nav-usage',
+      'nav-onboarding', 'nav-components',
     ];
     const found = Array.from(root.querySelectorAll('[data-testid^="nav-"]')).map((el) => el.getAttribute('data-testid'));
 
@@ -86,11 +86,30 @@ describe('AppShellComponent', () => {
   it('renders a section without a screen yet as disabled, with its phase text, never hidden', async () => {
     const { root } = await setUp();
 
-    const calendar = root.querySelector('[data-testid="nav-calendar"]') as HTMLElement;
-    expect(calendar.tagName).not.toBe('A');
-    expect(calendar).toHaveAttribute('aria-disabled', 'true');
-    expect(calendar).toHaveTextContent('Calendar');
-    expect(calendar).toHaveTextContent('Coming soon');
+    const integrations = root.querySelector('[data-testid="nav-integrations"]') as HTMLElement;
+    expect(integrations.tagName).not.toBe('A');
+    expect(integrations).toHaveAttribute('aria-disabled', 'true');
+    expect(integrations).toHaveTextContent('Integrations');
+    expect(integrations).toHaveTextContent('Coming soon');
+  });
+
+  it('offers no Profiles or Calendar entry, since neither screen exists', async () => {
+    const { root } = await setUp();
+
+    const navigation = root.querySelector('[data-testid="app-nav"]') as HTMLElement;
+
+    expect(navigation).not.toHaveTextContent('Profiles');
+    expect(navigation).not.toHaveTextContent('Calendar');
+  });
+
+  it('renders "Run setup again" as a real link to the onboarding setup', async () => {
+    const { root } = await setUp();
+
+    const runSetupAgain = root.querySelector('[data-testid="nav-onboarding"]') as HTMLAnchorElement;
+
+    expect(runSetupAgain.tagName).toBe('A');
+    expect(runSetupAgain).toHaveTextContent('Run setup again');
+    expect(runSetupAgain.getAttribute('href')).toBe('/onboarding');
   });
 
   it('renders Notes as a real link to the notes screen', async () => {
@@ -137,9 +156,7 @@ describe('AppShellComponent', () => {
   it('says "Coming soon" on every section that has no screen yet', async () => {
     const { root } = await setUp();
 
-    for (const key of ['profiles', 'integrations']) {
-      expect(root.querySelector(`[data-testid="nav-${key}"]`), key).toHaveTextContent('Coming soon');
-    }
+    expect(root.querySelector('[data-testid="nav-integrations"]')).toHaveTextContent('Coming soon');
   });
 
   it('opens Triggers & Playbooks as a section with a screen', async () => {
@@ -600,13 +617,13 @@ describe('AppShellComponent', () => {
   it('never lets a disabled nav item navigate, by click or by keyboard, since it renders as inert text rather than a link', async () => {
     const { harness, root } = await setUp();
     const router = TestBed.inject(Router);
-    const calendar = root.querySelector('[data-testid="nav-calendar"]') as HTMLElement;
+    const integrations = root.querySelector('[data-testid="nav-integrations"]') as HTMLElement;
 
-    expect(calendar.tagName).toBe('SPAN');
-    expect(calendar).not.toHaveAttribute('tabindex');
-    expect(calendar.getAttribute('href')).toBeNull();
+    expect(integrations.tagName).toBe('SPAN');
+    expect(integrations).not.toHaveAttribute('tabindex');
+    expect(integrations.getAttribute('href')).toBeNull();
 
-    calendar.click();
+    integrations.click();
     await harness.fixture.whenStable();
 
     expect(router.url).toBe('/');

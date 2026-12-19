@@ -28,13 +28,12 @@ const helmSectionsFor = ({ currentManagerId }: HelmNavContext): ReadonlyArray<{ 
     route: currentManagerId ? `/manager/${encodeURIComponent(currentManagerId)}` : null,
     unroutedAvailability: SELECT_A_MANAGER,
   },
-  { key: 'profiles', glyph: '◉', label: 'Profiles', route: null },
-  { key: 'calendar', glyph: '▤', label: 'Calendar', route: null },
   { key: 'notes', glyph: '¶', label: 'Notes', route: '/notes' },
   { key: 'tables', glyph: '▦', label: 'Tables', route: '/tables' },
   { key: 'triggers', glyph: '⚡', label: 'Triggers & Playbooks', route: '/triggers' },
   { key: 'integrations', glyph: '⇄', label: 'Integrations', route: null },
   { key: 'usage', glyph: '$', label: 'Usage', route: '/usage' },
+  { key: 'onboarding', glyph: '◇', label: 'Run setup again', route: '/onboarding' },
   { key: 'components', glyph: '◈', label: 'Component sheet', route: '/components' },
 ];
 
