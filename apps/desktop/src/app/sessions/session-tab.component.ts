@@ -22,8 +22,8 @@ import { SessionDetailsComponent } from './session-details.component';
   `,
   styles: `
     :host { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-    .tab { flex: 1; min-height: 0; overflow-y: auto; }
-    .message { margin: 0; padding: .75rem; font-size: .8125rem; color: var(--mut); }
+    .tab { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; }
+    .message { margin: auto; padding: .75rem; font-size: .8125rem; color: var(--mut); text-align: center; }
   `,
 })
 export class SessionTabComponent {
