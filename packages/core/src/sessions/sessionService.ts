@@ -7,6 +7,7 @@ import { EventBus } from '../events/eventBus.js';
 import { createWorktreeWithHook, overlayOf, postCreateHookOf } from '../git/worktreeCreation.js';
 import type { Harness, HarnessHandle } from '../harness/harness.js';
 import { DiskGuard } from '../diskGuard/diskGuard.js';
+import type { PtyUsageWarning } from '../process/ptyUsageWarning.js';
 import type { LeftoverProcessesWatch } from '../process/leftoverProcesses/leftoverProcessesWatch.js';
 import type { WorktreeGrowthGuard, WorktreeGrowthWarning } from '../worktrees/worktreeGrowthGuard.js';
 import { BinaryHealthCheck, brokenBinaryError, type BinaryHealth } from '../harness/binaryHealth.js';
@@ -53,6 +54,8 @@ export interface SessionServiceDeps { db: DatabaseSync; bus: EventBus; harnesses
   isCommandPolicyActive?: () => boolean;
   /** Refuses a spawn, a worktree creation and a resume while the disk is under the free-space threshold; absent, nothing is refused. */
   diskGuard?: DiskGuard;
+  /** Warns, before a session is created, when the machine's ptys run low; absent, nothing is warned. */
+  ptyUsageWarning?: PtyUsageWarning;
   /** Judges a new worktree against the number of removable ones in its repository; absent, nothing is judged. */
   worktreeGrowth?: Pick<WorktreeGrowthGuard, 'check'>;
   /** Told of each session that has just closed, to look for the processes it left in its worktree; absent, nothing is looked for. */
@@ -549,6 +552,7 @@ export class SessionService {
   async create(spec: SessionSpec, options?: { branch?: string }): Promise<Session> {
     this.assertNotShuttingDown();
     this.assertEnoughDiskSpace();
+    this.deps.ptyUsageWarning?.checkBeforeSpawn();
     const harness = this.harnessFor(spec.harness);
     const startDirectory = this.realDirectoryOf(spec.directory);
     const judgedDirectory = this.judgedDirectoryOf({ directory: startDirectory, role: spec.role, readDirectories: spec.readDirectories });
