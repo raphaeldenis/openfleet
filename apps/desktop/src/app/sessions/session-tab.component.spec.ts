@@ -30,7 +30,7 @@ describe('SessionTabComponent', () => {
   it('asks to select a session when none is watched', async () => {
     await renderTab(undefined);
 
-    expect(screen.getByTestId('session-tab-no-session')).toHaveTextContent('Select a session');
+    expect(screen.getByTestId('session-tab-no-session')).toHaveTextContent('Select a session or a manager to see its details.');
     expect(screen.queryByTestId('state-panel')).toBeNull();
   });
 

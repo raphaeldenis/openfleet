@@ -7,6 +7,7 @@ import { screen } from '@testing-library/angular/zoneless';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { routes } from '../app.routes';
 import { FleetEventsService } from '../core/fleet-events.service';
+import { InMemorySessionTodosSource, SESSION_TODOS_SOURCE } from '../shell/todos/session-todos-source';
 import { silentWorkingStateSignals } from '../working-state/working-state-fixtures';
 import { HELM_NAV_ITEMS } from '../shell/nav-items';
 
@@ -43,7 +44,7 @@ function daemonUnreachable() {
 
 async function openApp(startUrl: string) {
   TestBed.configureTestingModule({
-    providers: [provideRouter(routes, withComponentInputBinding()), { provide: FleetEventsService, useValue: stubFleetEvents() }],
+    providers: [provideRouter(routes, withComponentInputBinding()), { provide: SESSION_TODOS_SOURCE, useValue: new InMemorySessionTodosSource() }, { provide: FleetEventsService, useValue: stubFleetEvents() }],
   });
   const harness = await RouterTestingHarness.create(startUrl);
   const root = harness.routeNativeElement as HTMLElement;

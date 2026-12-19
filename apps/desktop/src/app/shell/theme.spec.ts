@@ -5,6 +5,7 @@ import { RouterTestingHarness } from '@angular/router/testing';
 import { screen, within } from '@testing-library/angular/zoneless';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FleetEventsService } from '../core/fleet-events.service';
+import { InMemorySessionTodosSource, SESSION_TODOS_SOURCE } from './todos/session-todos-source';
 import { silentWorkingStateSignals } from '../working-state/working-state-fixtures';
 import { AppShellComponent } from './app-shell.component';
 
@@ -24,6 +25,7 @@ async function mountShell(): Promise<RouterTestingHarness> {
   TestBed.configureTestingModule({
     providers: [
       provideRouter(routes),
+      { provide: SESSION_TODOS_SOURCE, useValue: new InMemorySessionTodosSource() },
       { provide: FleetEventsService, useValue: { sessions: signal([]), approvals: signal([]), managers: signal([]), connected: signal(true), ...silentWorkingStateSignals() } },
     ],
   });

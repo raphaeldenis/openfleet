@@ -8,6 +8,7 @@ import { AppRoot } from './app-root';
 import { routes } from './app.routes';
 import { APP_VERSION_READER } from './core/app-version';
 import { FleetEventsService } from './core/fleet-events.service';
+import { InMemorySessionTodosSource, SESSION_TODOS_SOURCE } from './shell/todos/session-todos-source';
 import { silentWorkingStateSignals } from './working-state/working-state-fixtures';
 
 // Black-box: the daemon version the user sees comes from the one /health request made at boot.
@@ -26,6 +27,7 @@ async function bootAppOn({ appVersion }: { appVersion: string }) {
   TestBed.configureTestingModule({
     providers: [
       provideRouter(routes, withComponentInputBinding()),
+      { provide: SESSION_TODOS_SOURCE, useValue: new InMemorySessionTodosSource() },
       { provide: APP_VERSION_READER, useValue: () => Promise.resolve(appVersion) },
       {
         provide: FleetEventsService,

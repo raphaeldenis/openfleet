@@ -16,7 +16,7 @@ import { SessionDetailsComponent } from './session-details.component';
       } @else if (sessionId()) {
         <p class="message" data-testid="session-tab-no-session">This session no longer exists.</p>
       } @else {
-        <p class="message" data-testid="session-tab-no-session">Select a session to see its details.</p>
+        <p class="message" data-testid="session-tab-no-session">Select a session or a manager to see its details.</p>
       }
     </div>
   `,
