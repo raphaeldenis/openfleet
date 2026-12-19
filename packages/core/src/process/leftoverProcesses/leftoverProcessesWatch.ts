@@ -68,8 +68,14 @@ export class LeftoverProcessesWatch {
     }
   }
 
+  /** A session whose closure cannot be checked is stale: it is not reported and does not hold back the others. */
   private canReportOn(session: ClosedSession): boolean {
-    return !this.isStopped && this.deps.isClosureCurrent(session);
+    if (this.isStopped) return false;
+    try {
+      return this.deps.isClosureCurrent(session);
+    } catch {
+      return false;
+    }
   }
 
   /**

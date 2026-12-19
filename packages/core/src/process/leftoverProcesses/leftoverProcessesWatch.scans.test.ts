@@ -151,7 +151,7 @@ describe('a closure check that throws while the queued listing is being decided'
     };
   };
 
-  it('is absorbed for every session sharing the listing: no listing starts, no report, no unhandled rejection', async () => {
+  it('treats that session as stale and still lists and reports the sessions sharing the listing', async () => {
     const sessions = ['a', 'b'].map(aClosedSession);
     const machine = aMachineListedOnDemand(sessions.map((session, index) => nodeIn(10 + index, session)));
     const { watch, dueTasks, reportedSessionIds } = aWatch({ ...machine, isClosureCurrent: aStoreThatFailsOnTheSecondCheckOf('a') });
@@ -159,10 +159,11 @@ describe('a closure check that throws while the queued listing is being decided'
 
     const allDone = Promise.all(dueTasks().map(({ run }) => run()));
     await flushMicrotasks();
+    machine.endTheOldestListing();
 
     await expect(allDone).resolves.toEqual([undefined, undefined]);
-    expect(machine.state.listingsStarted).toBe(0);
-    expect(reportedSessionIds).toEqual([]);
+    expect(machine.state.listingsStarted).toBe(1);
+    expect(reportedSessionIds).toEqual(['b']);
   });
 
   it('leaves the queue usable: a session due afterwards gets its own listing and its report', async () => {
