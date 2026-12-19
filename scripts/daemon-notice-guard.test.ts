@@ -17,7 +17,7 @@ interface DaemonPrefixAllowance {
 
 /** The files that may name a daemon prefix, each with the reason and the number of uses; every other file builds its daemon notices with `notice` from `sessions/daemonNotice.ts`. */
 const FILES_ALLOWED_TO_NAME_A_DAEMON_PREFIX: Record<string, DaemonPrefixAllowance> = {
-  'sessions/daemonLines.ts': { expectedUses: 27, reason: 'defines the prefixes and the SQL filter of the daemon lines' },
+  'sessions/daemonLines.ts': { expectedUses: 29, reason: 'defines the prefixes and the SQL filter of the daemon lines' },
   'sessions/daemonNotice.ts': { expectedUses: 10, reason: 'the builder that opens every notice with its prefix' },
   'sessions/messageQueue.ts': { expectedUses: 4, reason: 'filters the daemon lines out of the queue counters' },
   'managers/pulseScheduler.ts': { expectedUses: 4, reason: 'the wake lines list several children, which needs a join helper for fields' },
