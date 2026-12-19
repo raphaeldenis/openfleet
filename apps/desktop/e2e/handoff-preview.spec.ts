@@ -18,7 +18,7 @@ async function openHandoffPanel(page: Page, sessionId: string) {
 }
 
 test.beforeEach(async ({ page }) => {
-  await signInAsAdmin(page);
+  await signInAsAdmin(page, { rightPanel: 'open' });
 });
 
 test('the handoff preview shows a spinner while the daemon collects, then six editable sections', async ({ page, request }) => {

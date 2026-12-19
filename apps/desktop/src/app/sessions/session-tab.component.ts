@@ -16,14 +16,14 @@ import { SessionDetailsComponent } from './session-details.component';
       } @else if (sessionId()) {
         <p class="message" data-testid="session-tab-no-session">This session no longer exists.</p>
       } @else {
-        <p class="message" data-testid="session-tab-no-session">Select a session to see its details.</p>
+        <p class="message" data-testid="session-tab-no-session">Select a session or a manager to see its details.</p>
       }
     </div>
   `,
   styles: `
     :host { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-    .tab { flex: 1; min-height: 0; overflow-y: auto; }
-    .message { margin: 0; padding: .75rem; font-size: .8125rem; color: var(--mut); }
+    .tab { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; }
+    .message { margin: auto; padding: .75rem; font-size: .8125rem; color: var(--mut); text-align: center; }
   `,
 })
 export class SessionTabComponent {

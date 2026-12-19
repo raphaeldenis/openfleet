@@ -31,7 +31,7 @@ function clockTimeOf(isoDate: string): string {
   template: `
     <div #tab class="tab" role="region" aria-label="Todos" tabindex="-1" data-testid="todos-tab">
       @if (!sessionId()) {
-        <p class="message" data-testid="todos-no-session">Select a session to see its todos.</p>
+        <p class="message message--empty" data-testid="todos-no-session">Select a session to see its todos.</p>
       } @else {
         @switch (load().kind) {
           @case ('loading') {
@@ -103,6 +103,7 @@ function clockTimeOf(isoDate: string): string {
     .tab { display: flex; flex-direction: column; flex: 1; min-height: 0; gap: .5rem; padding: .625rem; color: var(--fg); font-size: .8125rem; }
     .message, .note, .detail, .progress-text { margin: 0; }
     .message { display: flex; flex-direction: column; align-items: flex-start; gap: .5rem; color: var(--mut); }
+    .message--empty { flex: 1; align-items: center; justify-content: center; text-align: center; }
     .note { padding: .375rem .5rem; border: 1px solid var(--line); border-radius: .375rem; background: var(--sunk); color: var(--fg); }
     .progress { display: flex; flex-direction: column; gap: .25rem; flex: none; }
     .progress-text { font-weight: 600; }

@@ -24,7 +24,7 @@ async function createProjectWithDocsFolder(request: APIRequestContext): Promise<
 
 test.beforeEach(async ({ page }) => {
   docsFolder = realpathSync(mkdtempSync(join(tmpdir(), 'of-e2e-handoff-')));
-  await signInAsAdmin(page);
+  await signInAsAdmin(page, { rightPanel: 'open' });
 });
 
 test.afterEach(() => {

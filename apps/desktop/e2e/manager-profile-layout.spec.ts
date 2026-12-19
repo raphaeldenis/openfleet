@@ -36,7 +36,7 @@ for (const theme of ['light', 'dark'] as const) {
       await page.goto('/manager/does-not-exist');
 
       await expect(page.getByText('Manager not found')).toBeVisible();
-      await expect(page.getByText('Select a session to see its details.')).toHaveCount(0);
+      await expect(page.getByText('Select a session or a manager to see its details.')).toHaveCount(0);
     });
   });
 }

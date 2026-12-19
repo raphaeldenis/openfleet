@@ -33,14 +33,14 @@ let nextReasonSequence = 0;
   `,
   styles: `
     ${SETTINGS_VALUE_STYLES}
-    :host { display: flex; align-items: center; gap: 1rem; padding: .75rem 1rem; border-bottom: 1px solid var(--line); }
+    :host { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem; padding: .75rem 1rem; border-bottom: 1px solid var(--line); }
     :host(:last-child) { border-bottom: 0; }
     :host([data-layout='stacked']) { flex-wrap: wrap; }
     :host([data-layout='stacked']) .label { flex-basis: 100%; }
-    .label { flex: 1 0 12rem; display: flex; flex-direction: column; }
-    .name { font-weight: 500; }
+    .label { flex: 1 0 min(12rem, 100%); min-width: 0; display: flex; flex-direction: column; }
+    .name { font-weight: 500; overflow-wrap: anywhere; }
     .detail { font-size: .75rem; color: var(--mut); overflow-wrap: anywhere; }
-    .reason { display: flex; align-items: center; gap: .375rem; font-size: .75rem; color: var(--mut); }
+    .reason { display: flex; align-items: center; gap: .375rem; font-size: .75rem; color: var(--mut); overflow-wrap: anywhere; }
     .dot { width: .375rem; height: .375rem; border-radius: 50%; background: var(--state-closed); }
     button.unavailable { border-width: 1px; border-style: dashed; border-color: var(--line-2); opacity: .6; cursor: not-allowed; }
   `,

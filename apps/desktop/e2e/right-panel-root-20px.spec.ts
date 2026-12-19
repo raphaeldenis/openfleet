@@ -25,7 +25,7 @@ for (const viewport of VIEWPORTS) {
   for (const theme of THEMES) {
     test(`the open right panel and its tabs stay inside the viewport with a ${ROOT_FONT_SIZE} root font, ${theme} theme, ${viewport.width}×${viewport.height}`, async ({ page, request }) => {
       await page.setViewportSize(viewport);
-      await signInAsAdmin(page, { theme });
+      await signInAsAdmin(page, { theme, rightPanel: 'open' });
       const session = await fakeSessions.create(request, { name: 'Large root font' });
       await session.hooks.announceIdle();
       await page.goto(`/session/${session.id}`);

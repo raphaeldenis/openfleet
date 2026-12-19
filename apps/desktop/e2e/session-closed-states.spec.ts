@@ -10,7 +10,7 @@ const lifecycleStrip = (page: Page) => page.getByTestId('lifecycle-banner');
 const closedCard = (page: Page) => page.getByTestId('session-closed-footer');
 
 async function openSessionThatIsIdle(page: Page, session: { id: string; hooks: { announceIdle(): Promise<void> } }): Promise<void> {
-  await signInAsAdmin(page);
+  await signInAsAdmin(page, { rightPanel: 'open' });
   await session.hooks.announceIdle();
   await page.goto(`/session/${session.id}`);
   await expect(sessionStateLabel(page)).toHaveText('idle');
