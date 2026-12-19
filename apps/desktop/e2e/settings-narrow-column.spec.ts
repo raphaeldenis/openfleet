@@ -2,12 +2,16 @@ import { expect, test, type Page } from '@playwright/test';
 import { signInAsAdmin } from './support/daemon';
 
 const SETTINGS_SECTIONS = ['general', 'models', 'command-policy', 'daemon', 'diagnostics', 'about'];
+/** The shell is never narrower than 1200 px, so the narrow column of 450 px is forced by an injected style. */
 const CONFIGURATIONS = [
   { width: 1200, height: 800, rootFontSize: '16px' },
   { width: 1200, height: 800, rootFontSize: '20px' },
   { width: 1440, height: 900, rootFontSize: '16px' },
   { width: 1440, height: 900, rootFontSize: '20px' },
 ];
+const NARROW_COLUMN_PX = 450;
+const NARROW_COLUMN_MAX_PX = 460;
+const HOLD_NARROW_COLUMN_CSS = `[data-testid="settings"] .content { flex: none !important; width: ${NARROW_COLUMN_PX}px !important; }`;
 const THEMES = ['light', 'dark'] as const;
 const SUBPIXEL_TOLERANCE = 1;
 
@@ -44,20 +48,36 @@ const measureOverflow = (page: Page): Promise<Overflow> =>
     };
   }, SUBPIXEL_TOLERANCE);
 
+interface Scenario { theme: 'light' | 'dark'; width: number; height: number; rootFontSize: string; forceNarrowColumn: boolean }
+
+async function expectNoOverflowInEverySection(page: Page, { theme, width, height, rootFontSize, forceNarrowColumn }: Scenario) {
+  await page.setViewportSize({ width, height });
+  await signInAsAdmin(page, { theme });
+
+  for (const section of SETTINGS_SECTIONS) {
+    await page.goto(`/settings?tab=${section}`);
+    if (forceNarrowColumn) await page.addStyleTag({ content: HOLD_NARROW_COLUMN_CSS });
+    await page.evaluate((fontSize) => { document.documentElement.style.fontSize = fontSize; }, rootFontSize);
+    const content = page.getByTestId('settings').locator('.content');
+    await expect(content).toBeVisible();
+    await expect(page.getByTestId('right-panel')).toHaveCount(0);
+    if (forceNarrowColumn) expect((await content.boundingBox())!.width, section).toBeLessThanOrEqual(NARROW_COLUMN_MAX_PX);
+
+    await expect.poll(() => measureOverflow(page), section).toEqual({ scrollsHorizontally: false, overflowingChildren: [], hiddenControls: [] });
+  }
+}
+
 for (const theme of THEMES) {
   for (const { width, height, rootFontSize } of CONFIGURATIONS) {
-    test(`settings rows fold under their label and stay inside the content with the panel open, ${theme} theme, ${width}×${height}, ${rootFontSize} root font`, async ({ page }) => {
-      await page.setViewportSize({ width, height });
-      await signInAsAdmin(page, { theme, rightPanel: 'open' });
+    const scenario = { theme, width, height, rootFontSize };
+    const description = `${theme} theme, ${width}×${height}, ${rootFontSize} root font`;
 
-      for (const section of SETTINGS_SECTIONS) {
-        await page.goto(`/settings?tab=${section}`);
-        await expect(page.getByTestId('right-panel')).toBeVisible();
-        await page.evaluate((fontSize) => { document.documentElement.style.fontSize = fontSize; }, rootFontSize);
-        await expect(page.getByTestId('settings').locator('.content')).toBeVisible();
+    test(`settings rows stay inside the content with no right panel, ${description}`, async ({ page }) => {
+      await expectNoOverflowInEverySection(page, { ...scenario, forceNarrowColumn: false });
+    });
 
-        await expect.poll(() => measureOverflow(page), section).toEqual({ scrollsHorizontally: false, overflowingChildren: [], hiddenControls: [] });
-      }
+    test(`settings rows fold when the content column is forced to ${NARROW_COLUMN_PX}px by an injected style, ${description}`, async ({ page }) => {
+      await expectNoOverflowInEverySection(page, { ...scenario, forceNarrowColumn: true });
     });
   }
 }

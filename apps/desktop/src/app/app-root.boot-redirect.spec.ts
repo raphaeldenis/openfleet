@@ -8,7 +8,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppRoot } from './app-root';
 import { routes } from './app.routes';
 import { FleetEventsService } from './core/fleet-events.service';
-import { InMemorySessionTodosSource, SESSION_TODOS_SOURCE } from './shell/todos/session-todos-source';
 import { silentWorkingStateSignals } from './working-state/working-state-fixtures';
 
 // Black-box suite for the P2-U7 boot redirect: what URL the user is on and what they see, never how AppRoot decides.
@@ -47,7 +46,6 @@ function configureAppRoot(appRoutes: Routes = routes) {
   TestBed.configureTestingModule({
     providers: [
       provideRouter(appRoutes, withComponentInputBinding()),
-      { provide: SESSION_TODOS_SOURCE, useValue: new InMemorySessionTodosSource() },
       {
         provide: FleetEventsService,
         useValue: { connect: vi.fn(), sessions: signal([]), approvals: signal([]), managers: signal([]), notificationTriggers: new Subject(), connected: signal(true), snapshotReceived: signal(true), ...silentWorkingStateSignals() },

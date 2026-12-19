@@ -6,7 +6,6 @@ import { signal } from '@angular/core';
 import { Subject } from 'rxjs';
 import { routes } from './app.routes';
 import { FleetEventsService } from './core/fleet-events.service';
-import { InMemorySessionTodosSource, SESSION_TODOS_SOURCE } from './shell/todos/session-todos-source';
 import { silentWorkingStateSignals } from './working-state/working-state-fixtures';
 import { FleetApiService } from './core/fleet-api.service';
 
@@ -17,7 +16,6 @@ function configureTestBed() {
   return TestBed.configureTestingModule({
     providers: [
       provideRouter(routes, withComponentInputBinding()),
-      { provide: SESSION_TODOS_SOURCE, useValue: new InMemorySessionTodosSource() },
       {
         provide: FleetEventsService,
         useValue: {

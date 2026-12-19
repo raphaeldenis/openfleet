@@ -251,7 +251,6 @@ describe('AppShellComponent', () => {
         provideRouter([{ path: '', component: AppShellComponent, children: [{ path: 'inbox', component: InboxComponent }] }]),
         { provide: FleetEventsService, useValue: events },
         { provide: FleetApiService, useValue: api },
-        { provide: SESSION_TODOS_SOURCE, useValue: new InMemorySessionTodosSource() },
       ],
     });
     const harness = await RouterTestingHarness.create('/inbox');
@@ -680,7 +679,7 @@ describe('AppShellComponent', () => {
     vi.unstubAllGlobals();
   });
 
-  it.each(['true', 'false'])('keeps the panel or its rail on every page, whatever the remembered open state (%s)', async (rememberedOpen) => {
+  it.each(['true', 'false'])('gives the panel to the selected session only and the whole width to every other page, whatever the remembered open state (%s)', async (rememberedOpen) => {
     vi.stubGlobal('localStorage', { getItem: () => rememberedOpen, setItem: () => undefined });
     const { harness, root } = await setUp({}, '/session/s1');
     const hasPanelChrome = () => root.querySelector('[data-testid="right-panel"], [data-testid="right-panel-rail"]') !== null;
@@ -688,7 +687,7 @@ describe('AppShellComponent', () => {
 
     for (const otherPage of ['/inbox', '/settings', '/']) {
       await harness.navigateByUrl(otherPage);
-      expect(hasPanelChrome(), otherPage).toBe(true);
+      expect(hasPanelChrome(), otherPage).toBe(false);
     }
     vi.unstubAllGlobals();
   });

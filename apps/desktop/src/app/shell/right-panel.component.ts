@@ -32,12 +32,12 @@ const PANEL_TABS: readonly PanelTab[] = [
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [SessionTabComponent, TodosTabComponent],
   template: `
-    @if (!state.open()) {
+    @if (hasSelection() && !state.open()) {
       <button type="button" class="edge-button rail" data-testid="right-panel-rail" #rail
               aria-controls="right-panel" aria-keyshortcuts="Alt+Meta+B" aria-label="Show the right panel"
               aria-expanded="false" [attr.title]="railTitle" (click)="state.toggle()">‹</button>
     }
-    @if (state.open()) {
+    @if (hasSelection() && state.open()) {
       <aside class="panel" id="right-panel" data-testid="right-panel" aria-label="Right panel" (keydown.escape)="collapse()">
         <header class="head">
           <div class="tabs" role="tablist" aria-label="Right panel" #tabList (keydown)="onTabKeydown($event)">
@@ -95,8 +95,9 @@ export class RightPanelComponent {
   protected readonly tabs = PANEL_TABS;
   protected readonly comingSoon = COMING_SOON;
   protected readonly watchedSessionId = inject(WatchedSession).id;
-  private readonly defaultTabKey = computed(() => (this.watchedSessionId() === undefined ? 'todos' : 'session'));
-  protected readonly activeKey = computed(() => this.state.chosenTabKey() ?? this.defaultTabKey());
+  /** The panel exists only while a session or manager is selected. */
+  protected readonly hasSelection = computed(() => this.watchedSessionId() !== undefined);
+  protected readonly activeKey = computed(() => this.state.chosenTabKey() ?? 'session');
   protected readonly watchedSessionClosed = computed(() => {
     const watchedId = this.watchedSessionId();
     return this.events.sessions().some((session) => session.id === watchedId && session.state === 'closed');
@@ -131,7 +132,7 @@ export class RightPanelComponent {
   onShortcut(event: KeyboardEvent): void {
     // `key` is a symbol under Option on macOS, so the physical key is matched.
     const isOptionCommandB = event.altKey && event.metaKey && !event.ctrlKey && event.code === 'KeyB';
-    if (!isOptionCommandB || event.repeat) return;
+    if (!isOptionCommandB || event.repeat || !this.hasSelection()) return;
     const isBehindAModal = this.host.nativeElement.closest('[inert]') !== null;
     if (isBehindAModal) return;
     event.preventDefault();

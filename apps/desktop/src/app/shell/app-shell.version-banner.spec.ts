@@ -7,7 +7,6 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { APP_VERSION_READER } from '../core/app-version';
 import { FleetEventsService } from '../core/fleet-events.service';
-import { InMemorySessionTodosSource, SESSION_TODOS_SOURCE } from './todos/session-todos-source';
 import { type DaemonHealth, VersionsService } from '../core/versions.service';
 import { silentWorkingStateSignals } from '../working-state/working-state-fixtures';
 import { AppShellComponent } from './app-shell.component';
@@ -43,7 +42,6 @@ async function openShell({ appVersion, isConnected = true, daemonIssues = [] }: 
   TestBed.configureTestingModule({
     providers: [
       provideRouter(routes),
-      { provide: SESSION_TODOS_SOURCE, useValue: new InMemorySessionTodosSource() },
       { provide: FleetEventsService, useValue: events },
       { provide: APP_VERSION_READER, useValue: () => Promise.resolve(appVersion) },
     ],

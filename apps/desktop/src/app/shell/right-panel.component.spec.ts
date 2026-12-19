@@ -63,7 +63,7 @@ function todosOf(sessionId: string): SessionTodos {
 interface SetUpOptions { url?: string; storage?: Storage; sessions?: { id: string; state: string }[]; connected?: boolean }
 
 const SELECTED_SESSION_URL = '/session/s1';
-const PAGES_WITHOUT_SELECTION = ['/', '/inbox', '/notes', '/tables', '/project', '/settings'];
+const PAGES_WITHOUT_SELECTION =['/', '/inbox', '/notes', '/tables', '/project', '/settings'];
 const closedPreference = () => memoryStorage({ [OPEN_KEY]: 'false' });
 
 async function setUp(options: SetUpOptions = {}) {
@@ -94,56 +94,27 @@ describe('RightPanelComponent', () => {
   afterEach(() => vi.unstubAllGlobals());
 
   describe('presence', () => {
-    it.each(PAGES_WITHOUT_SELECTION)('shows the open panel on %s when it was left open', async (url) => {
-      await setUp({ url, storage: memoryStorage({ [OPEN_KEY]: 'true' }) });
+    it.each(PAGES_WITHOUT_SELECTION)('has no panel, rail button or shortcut on %s', async (url) => {
+      const { harness } = await setUp({ url, storage: memoryStorage({ [OPEN_KEY]: 'true' }) });
 
-      expect(panel()).not.toBeNull();
-      expect(hideButton()).not.toBeNull();
+      pressShortcut();
+      await harness.fixture.whenStable();
+
+      expect(panel()).toBeNull();
+      expect(showButton()).toBeNull();
+      expect(hideButton()).toBeNull();
     });
 
-    it.each(PAGES_WITHOUT_SELECTION)('shows the rail button on %s when the panel was closed, and opens from it', async (url) => {
+    it.each(PAGES_WITHOUT_SELECTION)('has no rail button on %s when the panel was closed', async (url) => {
       await setUp({ url });
 
-      expect(panel()).toBeNull();
-      await userEvent.click(showButton()!);
-
-      expect(panel()).not.toBeNull();
-    });
-
-    it.each(PAGES_WITHOUT_SELECTION)('toggles with Option+Cmd+B on %s', async (url) => {
-      const { harness } = await setUp({ url });
-
-      pressShortcut();
-      await harness.fixture.whenStable();
-      expect(panel()).not.toBeNull();
-
-      pressShortcut();
-      await harness.fixture.whenStable();
-      expect(panel()).toBeNull();
-      expect(showButton()).not.toBeNull();
-    });
-
-    it('says in each tab that no session or manager is selected', async () => {
-      await setUp({ url: '/inbox', storage: memoryStorage({ [OPEN_KEY]: 'true' }) });
-
-      expect(screen.getByTestId('todos-no-session').textContent).toContain('Select a session to see its todos.');
-      await userEvent.click(screen.getByTestId('right-panel-tab-session'));
-      expect(screen.getByTestId('session-tab-no-session').textContent).toContain('Select a session or a manager to see its details.');
-    });
-
-    it('opens on the Todos tab without a selection and on the Session tab with one', async () => {
-      const { harness } = await setUp({ url: '/inbox', storage: memoryStorage({ [OPEN_KEY]: 'true' }) });
-      expect(screen.getByTestId('right-panel-tab-todos').getAttribute('aria-selected')).toBe('true');
-
-      await harness.navigateByUrl('/session/s1');
-
-      expect(screen.getByTestId('right-panel-tab-session').getAttribute('aria-selected')).toBe('true');
+      expect(showButton()).toBeNull();
     });
 
     it.each([
       ['closed', 'false'],
       ['open', 'true'],
-    ])('stays %s whichever page or session is selected, until the user acts', async (_state, remembered) => {
+    ])('keeps its %s state and the stored choice whichever page or session is selected', async (_state, remembered) => {
       const storage = memoryStorage({ [OPEN_KEY]: remembered });
       const { harness } = await setUp({ url: '/session/s1', storage });
       const isOpen = () => panel() !== null;
@@ -151,7 +122,8 @@ describe('RightPanelComponent', () => {
 
       for (const url of ['/session/s2', '/manager/m1', '/inbox', '/notes', '/settings', '/session/s1']) {
         await harness.navigateByUrl(url);
-        expect(isOpen(), url).toBe(initiallyOpen);
+        const hasSelection = url.startsWith('/session/') || url.startsWith('/manager/');
+        expect(isOpen(), url).toBe(hasSelection && initiallyOpen);
         expect(storage.getItem(OPEN_KEY), url).toBe(remembered);
       }
     });
@@ -170,13 +142,13 @@ describe('RightPanelComponent', () => {
       expect(panel()).not.toBeNull();
     });
 
-    it('stays closed with its rail across the selection being left, and keeps the tab the user picked', async () => {
+    it('disappears when the selection is left and comes back in the state it was left', async () => {
       const { harness } = await setUp({ storage: memoryStorage({ [OPEN_KEY]: 'true' }) });
       await userEvent.click(screen.getByTestId('right-panel-tab-todos'));
       await userEvent.click(hideButton()!);
 
       await harness.navigateByUrl('/inbox');
-      expect(showButton()).not.toBeNull();
+      expect(showButton()).toBeNull();
       await harness.navigateByUrl('/session/s2');
 
       expect(panel()).toBeNull();

@@ -7,7 +7,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppRoot } from './app-root';
 import { routes } from './app.routes';
 import { FleetEventsService } from './core/fleet-events.service';
-import { InMemorySessionTodosSource, SESSION_TODOS_SOURCE } from './shell/todos/session-todos-source';
 import { NativeNotifications } from './core/native-notifications.service';
 import { silentWorkingStateSignals } from './working-state/working-state-fixtures';
 
@@ -33,7 +32,6 @@ async function openAppWithBannerClicks() {
   TestBed.configureTestingModule({
     providers: [
       provideRouter(routes, withComponentInputBinding()),
-      { provide: SESSION_TODOS_SOURCE, useValue: new InMemorySessionTodosSource() },
       { provide: NativeNotifications, useValue: notifications },
       {
         provide: FleetEventsService,
