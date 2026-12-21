@@ -36,7 +36,7 @@ Every claim below cites `file:line` on `main` (a43c0797). `UNVERIFIED` marks wha
 
 - The port is `Harness` (`harness/harness.ts:52`): `start(launch)` returns a handle with `write`, `resize`, `kill`, `onData`, `onExit` (`:34-45`).
 - The adapter `ClaudeCliHarness` spawns the `claude` CLI in a PTY with node-pty (`harness/claudeCli/claudeCliHarness.ts:3,56`); only `harness/`, `daemon.ts` and `main.ts` may import it (`README.md:120`).
-- `FakeHarness` is added only when `OPENFLEET_E2E=1` (`daemon.ts:200`).
+- `FakeHarness` is added only when `OPENFLEET_E2E=1` (`daemon.ts:200`). In that e2e daemon a fake session that never reports its SessionStart lives 24 h before the first-start timeout closes it; outside e2e nothing changes (the fake harness is not registered, and its own default stays 60 s).
 - Launch config: per session, the daemon writes CLI settings with a hook for each of `SessionStart SessionEnd UserPromptSubmit PreToolUse PostToolUse PermissionRequest Notification Stop` (`shared/src/hooks.ts:36-38`, `launchConfig.ts:73-76`) and an MCP server entry `openfleet` with a bearer token (`launchConfig.ts:36-39`). `SessionStart` goes through `curl` because the CLI drops http hooks for that event (`launchConfig.ts:79-87`).
 
 ## Flows
