@@ -17,7 +17,7 @@ import { startServer } from './server.js';
 
 const DESIGN_LINK = 'https://claude.ai/design/abc123XYZ';
 const SPEC_PATH = '~/Documents/superpowers/openfleet/specs/2026-09-29-state-01-working-state-design.md';
-const PLAN_PATH = '/Users/chicko/Documents/superpowers/openfleet/plans/2026-09-30-plan.md';
+const PLAN_PATH = '/Users/someone/Documents/superpowers/openfleet/plans/2026-09-30-plan.md';
 
 interface Fixture { server: Awaited<ReturnType<typeof startServer>>; db: DatabaseSync; sessions: SessionService; setNow: (epochMs: number) => void }
 

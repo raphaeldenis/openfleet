@@ -360,7 +360,7 @@ describe('AppShellComponent', () => {
 
     it('copies the ref, the code, the message and the time, and nothing else, with Copy details', async () => {
       const writeText = stubClipboard();
-      const issueWithForeignFields = { ...stuckDatabase, hint: 'see /Users/ana/.openfleet/db', token: 'Bearer abc123' } as DaemonIssue;
+      const issueWithForeignFields = { ...stuckDatabase, hint: 'see /Users/someone/.openfleet/db', token: 'Bearer abc123' } as DaemonIssue;
       const { root } = await setUp({ issues: [issueWithForeignFields] });
 
       (root.querySelector('[data-testid="degraded-copy-details"]') as HTMLButtonElement).click();
