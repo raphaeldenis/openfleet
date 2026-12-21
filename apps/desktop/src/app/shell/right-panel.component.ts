@@ -71,7 +71,7 @@ const PANEL_TABS: readonly PanelTab[] = [
   `,
   styles: `
     :host { display: flex; flex: none; min-height: 0; position: relative; }
-    @container (max-width: 80rem) {
+    @container (width < 80rem) {
       :host(.floats-when-narrow) .panel { position: absolute; top: 0; right: 0; bottom: 0; z-index: 20; box-shadow: var(--shadow); }
     }
     .panel { width: 20rem; display: flex; flex-direction: column; min-height: 0; background: var(--side); border-left: 1px solid var(--line); }

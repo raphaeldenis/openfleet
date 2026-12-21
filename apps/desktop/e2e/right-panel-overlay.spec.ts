@@ -56,6 +56,10 @@ const ROOT_REM_BOUNDARY_CASES = [
   { width: 1300, rootFontSize: '20px', floats: true, description: '65 rem wide, which a media query in rem would call 81.25 rem' },
   { width: 1500, rootFontSize: '20px', floats: true, description: '75 rem wide' },
   { width: 1700, rootFontSize: '20px', floats: false, description: '85 rem wide' },
+  { width: 1280, rootFontSize: '16px', floats: false, description: 'exactly 80 rem wide' },
+  { width: 1279, rootFontSize: '16px', floats: true, description: 'just under 80 rem wide' },
+  { width: 1600, rootFontSize: '20px', floats: false, description: 'exactly 80 rem wide' },
+  { width: 1599, rootFontSize: '20px', floats: true, description: 'just under 80 rem wide' },
 ];
 
 for (const { width, rootFontSize, floats, description } of ROOT_REM_BOUNDARY_CASES) {
