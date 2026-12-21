@@ -20,23 +20,14 @@ const MILLISECONDS = String.raw`(\d[\d_]*)`;
 
 const SHORT_POLL_OF_A_BOOTED_DAEMON = 'polls a booted daemon for a state with a short literal, not LONG_WALL_CLOCK_WAIT_MS';
 const SHORT_POLL_OF_THE_UI = 'waits for a rendered state with a short literal, not LONG_WALL_CLOCK_WAIT_MS';
-const SHORT_DEADLINE_ON_A_SOCKET = 'gives up on a socket event after a short literal, not LONG_WALL_CLOCK_WAIT_MS';
 const SHORT_DEFAULT_OF_A_PLAYBOOK_WAIT_HELPER = 'the local waitUntil helper defaults to a short literal, not LONG_WALL_CLOCK_WAIT_MS';
 const SHORT_TEST_TIMEOUT_AROUND_A_CHILD_PROCESS = 'the specs run a real child process under a test timeout below the 20 s global ceiling';
-const SHORT_DEADLINE_OF_A_RAW_SOCKET_HELPER =
-  'a raw-socket helper settles its wait after a short literal, not LONG_WALL_CLOCK_WAIT_MS; under load it resolved with an empty reply and refused a pre-push on 2026-12-11 (TEST-LOAD-WALLCLOCK-SWEEP03)';
 const PENDING_PROBE = 'asserts that a promise is still pending after a few milliseconds; a loaded machine cannot make it fail';
 
 /** The only sites that may wait on a short wall-clock literal, each counted per file and form. The list only shrinks: an entry whose count no longer matches fails the guard. */
 const WALL_CLOCK_EXCEPTIONS: readonly WallClockException[] = [
   { file: 'packages/core/src/daemon.commandPolicyConfig.test.ts', form: 'poll option', expectedUses: 1, reason: SHORT_POLL_OF_A_BOOTED_DAEMON },
   { file: 'packages/core/src/api/sessionClearInFlight.test.ts', form: 'poll option', expectedUses: 4, reason: SHORT_POLL_OF_A_BOOTED_DAEMON },
-  { file: 'packages/core/src/api/degradedHealth.test.ts', form: 'giving-up timer', expectedUses: 1, reason: SHORT_DEADLINE_ON_A_SOCKET },
-  { file: 'packages/core/src/api/wsOrigin.test.ts', form: 'sentinel timer', expectedUses: 1, reason: SHORT_DEADLINE_OF_A_RAW_SOCKET_HELPER },
-  { file: 'packages/core/src/api/routeErrors.qe.test.ts', form: 'giving-up timer', expectedUses: 1, reason: SHORT_DEADLINE_ON_A_SOCKET },
-  { file: 'packages/core/src/api/wsOrigin.test.ts', form: 'giving-up timer', expectedUses: 2, reason: SHORT_DEADLINE_ON_A_SOCKET },
-  { file: 'packages/core/src/api/wsShutdown.test.ts', form: 'giving-up timer', expectedUses: 2, reason: SHORT_DEADLINE_ON_A_SOCKET },
-  { file: 'packages/core/src/api/wsTicket.test.ts', form: 'giving-up timer', expectedUses: 1, reason: SHORT_DEADLINE_ON_A_SOCKET },
   { file: 'packages/core/src/escalation/arbiter.qe.test.ts', form: 'poll option', expectedUses: 13, reason: SHORT_POLL_OF_A_BOOTED_DAEMON },
   { file: 'packages/core/src/escalation/criteriaApproval.qe.test.ts', form: 'poll option', expectedUses: 1, reason: SHORT_POLL_OF_A_BOOTED_DAEMON },
   { file: 'packages/core/src/escalation/escalationRaised.qe.test.ts', form: 'poll option', expectedUses: 4, reason: SHORT_POLL_OF_A_BOOTED_DAEMON },

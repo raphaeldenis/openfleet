@@ -12,6 +12,7 @@ import { DEFAULT_MODEL_TABLE } from '../models.js';
 import { createDegradedRegistry, type DegradedRegistry } from '../process/degradedRegistry.js';
 import { SessionService } from '../sessions/sessionService.js';
 import { DAEMON_VERSION } from '../version.js';
+import { settleWithinLongWait } from '../__testing__/wallClockWait.js';
 import { startServer } from './server.js';
 
 let server: Awaited<ReturnType<typeof startServer>>;
@@ -107,10 +108,7 @@ describe('GET /health and the degraded state', () => {
     server.beginShutdown();
     const closing = server.close();
 
-    const outcome = await Promise.race([
-      health().then((res) => res.status, () => 'refused'),
-      new Promise((resolve) => setTimeout(() => resolve('hung'), 3000)),
-    ]);
+    const outcome = await settleWithinLongWait({ what: '/health while the server is closing', work: health().then((res) => res.status, () => 'refused') });
     await closing;
 
     expect([503, 'refused']).toContain(outcome);
