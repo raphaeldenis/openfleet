@@ -4,12 +4,14 @@ import { EventBus } from '../events/eventBus.js';
 import { FakeHarness } from '../harness/fakeHarness.js';
 import { recentLogLines } from '../logger.js';
 import { RELEASE_GRACE_MS } from '../power/caffeinatePowerApi.js';
+import { STREAMS_CLOSE_GRACE_MS, TERMINATION_GRACE_MS } from '../playbooks/scriptStepProcess.js';
+import { AWAITED_STOPS_CEILING_MS } from '../process/boundedStops.js';
 import { DEFAULT_GUARD_TIMEOUT_MS } from '../process/shutdownHandler.js';
 import { DEFAULT_CLEAR_FLUSH_GRACE_MS, SHUTDOWN_CLOSE_ESCALATE_MS, SHUTDOWN_FORCE_KILL_GRACE_MS, SessionService } from './sessionService.js';
 
-// Time the stops of the playbook runner, CI watch, worktree GC, integration poller and server.close may take
-// before the guard fires. Nothing bounds or measures them: this is a stated hypothesis, not a measurement.
-const UNMEASURED_RESERVE_MS = 3000;
+// What server.close, todos.stop and the wait for the leftover listing (at most 3000 ms from the start of the shutdown, in parallel with the rest) may take after closeAll.
+// server.close measured 0.1 ms with sessions open; this is a stated rest, not a measurement.
+const REST_AFTER_CLOSE_ALL_MS = 800;
 
 const SPEC = { directory: '/tmp', name: 'worker', emoji: '🤖', harness: 'fake' } as const;
 const WORST_CASE_CLOSE_ALL_MS = SHUTDOWN_CLOSE_ESCALATE_MS + SHUTDOWN_FORCE_KILL_GRACE_MS;
@@ -40,13 +42,22 @@ beforeEach(() => { vi.useFakeTimers(); });
 afterEach(() => { vi.useRealTimers(); });
 
 describe('the daemon shutdown budget', () => {
-  it('closeAll worst case plus the other bounded waits stays under the shutdown guard', () => {
+  it('the awaited stops, closeAll, the power release and the rest stay under the shutdown guard', () => {
     const closeAllWorstCaseMs = DEFAULT_CLEAR_FLUSH_GRACE_MS + SHUTDOWN_CLOSE_ESCALATE_MS + SHUTDOWN_FORCE_KILL_GRACE_MS;
     const powerReleaseWorstCaseMs = 2 * RELEASE_GRACE_MS;
 
-    const boundedAndReservedMs = closeAllWorstCaseMs + powerReleaseWorstCaseMs + UNMEASURED_RESERVE_MS;
+    const closeAllAndPowerMs = closeAllWorstCaseMs + powerReleaseWorstCaseMs;
+    const boundedMs = AWAITED_STOPS_CEILING_MS + closeAllAndPowerMs;
 
-    expect(boundedAndReservedMs).toBeLessThanOrEqual(DEFAULT_GUARD_TIMEOUT_MS);
+    expect(closeAllAndPowerMs).toBe(7000);
+    expect(boundedMs).toBe(9200);
+    expect(boundedMs + REST_AFTER_CLOSE_ALL_MS).toBeLessThanOrEqual(DEFAULT_GUARD_TIMEOUT_MS);
+  });
+
+  it('the ceiling of the awaited stops covers the grace of a playbook script, so the script is killed before the wait is given up', () => {
+    const scriptGraceMs = TERMINATION_GRACE_MS + STREAMS_CLOSE_GRACE_MS;
+
+    expect(AWAITED_STOPS_CEILING_MS).toBeGreaterThanOrEqual(scriptGraceMs);
   });
 
   describe('closeAll on a process that survives SIGKILL', () => {
