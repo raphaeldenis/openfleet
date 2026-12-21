@@ -17,6 +17,7 @@ const SUBMIT = '\r';
 const SHORT_GATE_BOUND_MS = 300;
 const OTHER_SESSION_ID = '99999999-2222-4333-8444-555555555555';
 const EXIT_WAIT_BOUND_MS = 5_000;
+const BOUND_OF_AN_EXIT_THAT_NEVER_COMES_MS = 50;
 
 /** Resolves once every exit promise settled, or once the bound elapsed: an exit that never comes must not hang the teardown. */
 async function waitForEveryHandleToExit(exits: Promise<void>[], boundMs = EXIT_WAIT_BOUND_MS): Promise<void> {
@@ -166,7 +167,7 @@ describe('GeminiCliHarness turns of one session home, observed through a fake ge
     it('returns at the bound when an exit never comes', async () => {
       const neverExits = new Promise<void>(() => {});
 
-      const waited = waitForEveryHandleToExit([neverExits], 50);
+      const waited = waitForEveryHandleToExit([neverExits], BOUND_OF_AN_EXIT_THAT_NEVER_COMES_MS);
 
       await expect(waited).resolves.toBeUndefined();
     });
@@ -174,7 +175,7 @@ describe('GeminiCliHarness turns of one session home, observed through a fake ge
     it('returns at once when every handle already exited', async () => {
       const alreadyExited = Promise.resolve();
 
-      await expect(waitForEveryHandleToExit([alreadyExited, alreadyExited], 10_000)).resolves.toBeUndefined();
+      await expect(waitForEveryHandleToExit([alreadyExited, alreadyExited])).resolves.toBeUndefined();
     });
   });
 
