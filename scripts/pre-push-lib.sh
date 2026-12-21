@@ -145,44 +145,96 @@ decide_e2e() {
 
 FORBIDDEN_NAMES_DEFAULT_PATH="$HOME/.config/openfleet/forbidden-names.txt"
 FORBIDDEN_NAME_REFUSAL='personal or client-specific name found:'
+MASKED_PATH='<masked path>'
+GIT_GREP_FIELD_SEPARATOR=$(printf '\037')
+UTF8_BOM=$(printf '\357\273\277')
 
-# Reads git's pre-push stdin and prints the sha of every commit the push would publish.
-pushed_commit_shas() {
-  while read -r _local_ref local_sha _remote_ref remote_sha; do
-    [ "$local_sha" != "$ZERO_SHA" ] || continue
-    if [ "$remote_sha" != "$ZERO_SHA" ] && git cat-file -e "$remote_sha^{commit}" 2>/dev/null; then
-      git rev-list "$remote_sha..$local_sha"
-    else
-      git rev-list "$local_sha" --not --remotes
-    fi
+abort_forbidden_names_check() {
+  echo "forbidden-names check failed: $1" >&2
+  exit 2
+}
+
+# Runs "$@" (a git command) into $scan_output; a status above 1 (git grep: 1 = no match) aborts the check with the step name only.
+run_scan_step() {
+  scan_step=$1
+  shift
+  "$@" >"$scan_output" 2>/dev/null
+  [ $? -le 1 ] || abort_forbidden_names_check "$scan_step"
+}
+
+mentions_forbidden_name() {
+  printf '%s\n' "$1" | grep -q -i -F -f "$names_list"
+}
+
+# Prints a ref name without its refs/heads/ or refs/tags/ prefix; prints nothing for any other ref.
+short_ref_name() {
+  case $1 in
+    refs/heads/*) echo "${1#refs/heads/}" ;;
+    refs/tags/*) echo "${1#refs/tags/}" ;;
+  esac
+}
+
+# Records one refusal per file:line of the tree of commit $1 that contains a listed name; the matching text is never read into the output, a path that holds a name is masked.
+refuse_names_in_tree() {
+  run_scan_step "tracked files" git grep -z -n -a -i -F --no-heading --no-color -f "$names_list" "$1"
+  tr '\0' "$GIT_GREP_FIELD_SEPARATOR" <"$scan_output" | while IFS=$GIT_GREP_FIELD_SEPARATOR read -r revision_and_path line_number _matching_content; do
+    matching_path=${revision_and_path#"$1":}
+    mentions_forbidden_name "$matching_path" && matching_path=$MASKED_PATH
+    echo "$FORBIDDEN_NAME_REFUSAL $matching_path:$line_number"
+  done >>"$refusals"
+}
+
+# Prints the sha of the commits the push of $2 over remote sha $1 publishes: all those the target remote lacks when its sha is unknown.
+unpublished_commits() {
+  if [ "$1" != "$ZERO_SHA" ] && git cat-file -e "$1^{commit}" 2>/dev/null; then
+    run_scan_step "pushed commits" git rev-list "$1..$2"
+  else
+    run_scan_step "pushed commits" git rev-list "$2" --not --remotes="$remote_name"
+  fi
+  cat "$scan_output"
+}
+
+# Succeeds when the message of commit $1 or a line it adds contains a listed name.
+commit_mentions_forbidden_name() {
+  run_scan_step "commit messages" git log -1 --format=%B "$1"
+  cp "$scan_output" "$scan_dir/commit-text"
+  run_scan_step "commit diffs" git show --format= --no-color "$1"
+  grep '^+' "$scan_output" >>"$scan_dir/commit-text"
+  grep -q -i -F -f "$names_list" "$scan_dir/commit-text"
+}
+
+refuse_names_in_pushed_ref() {
+  local_ref=$1 local_sha=$2 remote_ref=$3 remote_sha=$4
+  refuse_names_in_tree "$local_sha"
+  for pushed_sha in $(unpublished_commits "$remote_sha" "$local_sha"); do
+    commit_mentions_forbidden_name "$pushed_sha" && echo "$FORBIDDEN_NAME_REFUSAL commit $(git rev-parse --short "$pushed_sha")" >>"$refusals"
+  done
+  for ref_name in "$(short_ref_name "$local_ref")" "$(short_ref_name "$remote_ref")"; do
+    [ -n "$ref_name" ] && mentions_forbidden_name "$ref_name" && echo "$FORBIDDEN_NAME_REFUSAL branch name" >>"$refusals"
   done
 }
 
-# Prints one refusal per file:line of a tracked file that contains a name of the list file $1; the matching text is never printed.
-refusals_for_tracked_files() {
-  git grep -n -I -i -F -f "$1" 2>/dev/null | cut -d: -f1,2 | sort -u | sed "s/^/$FORBIDDEN_NAME_REFUSAL /"
-}
-
-# Reads git's pre-push stdin and prints one refusal per pushed commit whose message contains a name of the list file $1.
-refusals_for_commit_messages() {
-  for pushed_sha in $(pushed_commit_shas); do
-    git log -1 --format=%B "$pushed_sha" | grep -q -i -F -f "$1" || continue
-    echo "$FORBIDDEN_NAME_REFUSAL commit $(git rev-parse --short "$pushed_sha")"
+# Runs in a subshell: reads the pushed refs on stdin, exits 1 with the refusals on stderr, 2 when a git step fails.
+scan_pushed_refs_for_forbidden_names() {
+  remote_name=${1:-origin}
+  scan_dir=$(mktemp -d) || exit 2
+  trap 'rm -rf "$scan_dir"' EXIT
+  scan_output=$scan_dir/output refusals=$scan_dir/refusals names_list=$scan_dir/names
+  tr -d '\r' <"$2" | sed "1s/^$UTF8_BOM//" | grep -v '^[[:space:]]*$' >"$names_list"
+  [ -s "$names_list" ] || exit 0
+  : >"$refusals"
+  while read -r pushed_local_ref pushed_local_sha pushed_remote_ref pushed_remote_sha; do
+    [ -n "$pushed_local_sha" ] && [ "$pushed_local_sha" != "$ZERO_SHA" ] || continue
+    refuse_names_in_pushed_ref "$pushed_local_ref" "$pushed_local_sha" "$pushed_remote_ref" "$pushed_remote_sha"
   done
+  [ -s "$refusals" ] || exit 0
+  sort -u "$refusals" >&2
+  exit 1
 }
 
-# Reads git's pre-push stdin and prints a refusal when a pushed branch name contains a name of the list file $1.
-refusals_for_branch_names() {
-  while read -r local_ref _local_sha remote_ref _remote_sha; do
-    printf '%s\n%s\n' "$local_ref" "$remote_ref" | grep -q -i -F -f "$1" || continue
-    echo "$FORBIDDEN_NAME_REFUSAL branch name"
-    return 0
-  done
-}
-
-# Refuses (returns 1) a push whose tracked files, commit messages or branch names contain a name of the local list kept outside the repository.
-# The list is OPENFLEET_FORBIDDEN_NAMES_FILE, else $FORBIDDEN_NAMES_DEFAULT_PATH: one name per line, matched case-insensitively. Reads git's pre-push stdin.
-# Skips with a warning when the list is absent, passes when it holds no name, and never runs when CI is set. Never prints a name or a matching line.
+# Refuses (returns 1) a push whose tree, new commits (messages and added lines) or branch name contain a name of the local list kept outside the repository.
+# $1 is the remote name git passes to the hook. The list is OPENFLEET_FORBIDDEN_NAMES_FILE, else $FORBIDDEN_NAMES_DEFAULT_PATH: one name per line, matched case-insensitively.
+# Reads git's pre-push stdin. Skips with a warning when the list is absent, passes when it holds no name, never runs when CI is set, never prints a name or a matching line.
 refuse_forbidden_names() {
   [ -z "$CI" ] || return 0
   forbidden_names_file=${OPENFLEET_FORBIDDEN_NAMES_FILE:-$FORBIDDEN_NAMES_DEFAULT_PATH}
@@ -190,17 +242,5 @@ refuse_forbidden_names() {
     echo "forbidden-names list not found at $forbidden_names_file: step skipped" >&2
     return 0
   }
-  names_without_blank_lines=$(mktemp) || return 1
-  grep -v '^[[:space:]]*$' "$forbidden_names_file" >"$names_without_blank_lines"
-  [ -s "$names_without_blank_lines" ] || { rm -f "$names_without_blank_lines"; return 0; }
-  refused_pushed_refs=$(cat)
-  refusals=$(
-    refusals_for_tracked_files "$names_without_blank_lines"
-    printf '%s\n' "$refused_pushed_refs" | refusals_for_commit_messages "$names_without_blank_lines"
-    printf '%s\n' "$refused_pushed_refs" | refusals_for_branch_names "$names_without_blank_lines"
-  )
-  rm -f "$names_without_blank_lines"
-  [ -z "$refusals" ] && return 0
-  printf '%s\n' "$refusals" >&2
-  return 1
+  (scan_pushed_refs_for_forbidden_names "$1" "$forbidden_names_file")
 }

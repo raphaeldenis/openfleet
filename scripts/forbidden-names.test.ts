@@ -44,10 +44,16 @@ const writeNamesList = (content: string): string => {
 
 const pushLine = ({ localSha, branch = 'feature' }: { localSha: string; branch?: string }) => `refs/heads/${branch} ${localSha} refs/heads/${branch} ${ZEROS}\n`;
 
-const refuseForbiddenNames = ({ stdin, env }: { stdin: string; env: Record<string, string> }) => {
-  const result = spawnSync('/bin/sh', ['-c', `. "${LIB}"; refuse_forbidden_names`], { cwd: repo, input: stdin, encoding: 'utf8', env: cleanEnv(env) });
+const ISOLATED_GIT_CONFIG = { GIT_CONFIG_GLOBAL: '/nonexistent/gitconfig', GIT_CONFIG_NOSYSTEM: '1' };
+const GREP_HEADING_ENABLED = { GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'grep.heading', GIT_CONFIG_VALUE_0: 'true' };
+
+const refuseForbiddenNames = ({ stdin, env, remote = 'origin' }: { stdin: string; env: Record<string, string>; remote?: string }) => {
+  const result = spawnSync('/bin/sh', ['-c', `. "${LIB}"; refuse_forbidden_names ${remote}`], { cwd: repo, input: stdin, encoding: 'utf8', env: cleanEnv({ ...ISOLATED_GIT_CONFIG, ...env }) });
   return { status: result.status, stdout: result.stdout, stderr: result.stderr };
 };
+
+const refusalOutputOf = (namesFileContent: string, stdin: string, extra: { env?: Record<string, string>; remote?: string } = {}) =>
+  refuseForbiddenNames({ stdin, remote: extra.remote, env: { OPENFLEET_FORBIDDEN_NAMES_FILE: writeNamesList(namesFileContent), CI: NOT_IN_CI, ...extra.env } });
 
 beforeEach(() => {
   repo = mkdtempSync(join(tmpdir(), 'forbidden-names-repo-'));
@@ -161,6 +167,146 @@ describe('refuse_forbidden_names', () => {
       const { status } = refuseForbiddenNames({ stdin: pushLine({ localSha }), env: { OPENFLEET_FORBIDDEN_NAMES_FILE: namesList, CI: NOT_IN_CI } });
 
       expect(status).toBe(0);
+    });
+  });
+
+  describe('the pushed tree, not the working copy', () => {
+    it('refuses a pushed blob even when the working copy deleted the file without committing', () => {
+      const localSha = commitFile({ path: 'notes/k.md', content: `${INVENTED_NAME}\n` });
+      rmSync(join(repo, 'notes/k.md'));
+
+      const { status, stderr } = refusalOutputOf(`${INVENTED_NAME}\n`, pushLine({ localSha }));
+
+      expect(status).toBe(1);
+      expect(stderr).toContain('personal or client-specific name found: notes/k.md:1');
+    });
+
+    it('passes a clean pushed tree even when an uncommitted draft holds a name', () => {
+      const localSha = commitFile({ path: 'notes/l.md', content: 'clean\n' });
+      writeFileSync(join(repo, 'notes/l.md'), `${INVENTED_NAME} draft\n`);
+
+      const { status } = refusalOutputOf(`${INVENTED_NAME}\n`, pushLine({ localSha }));
+
+      expect(status).toBe(0);
+    });
+
+    it('reads a file that holds a NUL byte', () => {
+      const localSha = commitFile({ path: 'data/m.bin', content: `\0${INVENTED_NAME}\n` });
+
+      const { stderr } = refusalOutputOf(`${INVENTED_NAME}\n`, pushLine({ localSha }));
+
+      expect(stderr).toContain('personal or client-specific name found: data/m.bin:1');
+    });
+
+    it('refuses an intermediate commit that adds a name a later commit removes', () => {
+      const leakingSha = commitFile({ path: 'notes/n.md', content: `${INVENTED_NAME}\n` });
+      git('rm', '-q', 'notes/n.md');
+      git('commit', '-q', '-m', 'remove the file');
+      const localSha = git('rev-parse', 'HEAD');
+
+      const { status, stdout, stderr } = refusalOutputOf(`${INVENTED_NAME}\n`, pushLine({ localSha }));
+
+      expect(status).toBe(1);
+      expect(stderr).toContain(`personal or client-specific name found: commit ${git('rev-parse', '--short', leakingSha)}`);
+      expect(`${stdout}${stderr}`.toLowerCase()).not.toContain(INVENTED_NAME.toLowerCase());
+    });
+  });
+
+  describe('output safety', () => {
+    it('never prints a matching line when git is configured to group results under a heading', () => {
+      const lineContent = `private ${INVENTED_NAME} sentence`;
+      const localSha = commitFile({ path: 'notes/o.md', content: `${lineContent}\n` });
+
+      const { stdout, stderr } = refusalOutputOf(`${INVENTED_NAME}\n`, pushLine({ localSha }), { env: GREP_HEADING_ENABLED });
+
+      expect(stderr).toContain('personal or client-specific name found: notes/o.md:1');
+      expect(`${stdout}${stderr}`).not.toContain('private');
+    });
+
+    it('keeps a path that contains a colon whole', () => {
+      const localSha = commitFile({ path: 'notes/a:b.md', content: `${INVENTED_NAME}\n` });
+
+      const { stderr } = refusalOutputOf(`${INVENTED_NAME}\n`, pushLine({ localSha }), { env: GREP_HEADING_ENABLED });
+
+      expect(stderr).toContain('personal or client-specific name found: notes/a:b.md:1');
+    });
+
+    it('masks a path that contains a name', () => {
+      const localSha = commitFile({ path: `notes/${INVENTED_NAME}-plan.md`, content: `${INVENTED_NAME}\n` });
+
+      const { status, stdout, stderr } = refusalOutputOf(`${INVENTED_NAME}\n`, pushLine({ localSha }), { env: GREP_HEADING_ENABLED });
+
+      expect(status).toBe(1);
+      expect(stderr).toContain('personal or client-specific name found: <masked path>:1');
+      expect(`${stdout}${stderr}`.toLowerCase()).not.toContain(INVENTED_NAME.toLowerCase());
+    });
+
+    it('fails the check with the step name only when git cannot read the pushed commit', () => {
+      const unknownSha = 'f'.repeat(40);
+
+      const { status, stderr } = refusalOutputOf(`${INVENTED_NAME}\n`, pushLine({ localSha: unknownSha }));
+
+      expect(status).not.toBe(0);
+      expect(stderr).toContain('forbidden-names check failed: tracked files');
+    });
+  });
+
+  describe('the remote the push targets', () => {
+    it('checks a commit another remote already holds when the target remote lacks it', () => {
+      const localSha = commitFile({ path: 'notes/p.md', content: 'clean\n', message: `for ${INVENTED_NAME}` });
+      git('update-ref', 'refs/remotes/fork/feature', localSha);
+
+      const toOrigin = refusalOutputOf(`${INVENTED_NAME}\n`, pushLine({ localSha }), { remote: 'origin' });
+      const toFork = refusalOutputOf(`${INVENTED_NAME}\n`, pushLine({ localSha }), { remote: 'fork' });
+
+      expect(toOrigin.status).toBe(1);
+      expect(toFork.status).toBe(0);
+    });
+
+    it('checks every commit when the target remote is unknown', () => {
+      const localSha = commitFile({ path: 'notes/q.md', content: 'clean\n', message: `for ${INVENTED_NAME}` });
+
+      const { status } = refusalOutputOf(`${INVENTED_NAME}\n`, pushLine({ localSha }), { remote: 'nowhere' });
+
+      expect(status).toBe(1);
+    });
+  });
+
+  describe('the names list format and the pushed refs', () => {
+    it('reads a list written with a BOM and CRLF line endings', () => {
+      const localSha = commitFile({ path: 'notes/r.md', content: `${INVENTED_NAME}\n` });
+
+      const { status } = refusalOutputOf(`﻿${INVENTED_NAME}\r\n\r\n`, pushLine({ localSha }));
+
+      expect(status).toBe(1);
+    });
+
+    it('does not compare a deleted branch name', () => {
+      const deletion = `(delete) ${ZEROS} refs/heads/feature-${OTHER_INVENTED_NAME} ${'a'.repeat(40)}\n`;
+
+      const { status, stderr } = refusalOutputOf(`${OTHER_INVENTED_NAME}\n`, deletion);
+
+      expect(status).toBe(0);
+      expect(stderr).toBe('');
+    });
+
+    it('compares the short branch name, never the refs/heads/ prefix', () => {
+      const localSha = commitFile({ path: 'notes/s.md', content: 'clean\n' });
+
+      const { status } = refusalOutputOf('heads\n', pushLine({ localSha }));
+
+      expect(status).toBe(0);
+    });
+
+    it('scans every pushed ref', () => {
+      const cleanSha = commitFile({ path: 'notes/t.md', content: 'clean\n' });
+      const leakingSha = commitFile({ path: 'notes/u.md', content: `${INVENTED_NAME}\n` });
+      const twoRefs = pushLine({ localSha: cleanSha, branch: 'one' }) + pushLine({ localSha: leakingSha, branch: 'two' });
+
+      const { status, stderr } = refusalOutputOf(`${INVENTED_NAME}\n`, twoRefs);
+
+      expect(status).toBe(1);
+      expect(stderr).toContain('notes/u.md:1');
     });
   });
 
