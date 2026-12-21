@@ -135,6 +135,9 @@ export class DaemonShuttingDownError extends Error {
 
 const OUTPUT_BUFFER_LIMIT = 200 * 1024;
 export const DEFAULT_CLOSE_ESCALATE_MS = 5000;
+// Once the daemon shutdown has begun, a process gets this long after SIGTERM, then this long after SIGKILL.
+export const SHUTDOWN_CLOSE_ESCALATE_MS = 3000;
+export const SHUTDOWN_FORCE_KILL_GRACE_MS = 1500;
 
 interface ClearHold { timer: ReturnType<typeof setTimeout>; isFlushGrace: boolean; ended: Promise<void>; end: () => void }
 const RECORDING_RETRY_DELAY_MS = 500;
@@ -145,7 +148,7 @@ const DEFAULT_RESUME_TIMEOUT_MS = 15_000;
 const DEFAULT_CLEAR_IN_FLIGHT_TIMEOUT_MS = 3000;
 // The new conversation's transcript is a 96 B stub until the CLI flushes it (0.32 s measured): a relaunch
 // killing the process inside that window would leave a conversation `--resume` refuses.
-const DEFAULT_CLEAR_FLUSH_GRACE_MS = 500;
+export const DEFAULT_CLEAR_FLUSH_GRACE_MS = 500;
 export const NEW_CONVERSATION_NOTICE = '\r\n[OpenFleet] The previous conversation could not be found: started a new one.\r\n';
 const FRESH_START_NOTICE = '\r\n[OpenFleet] Started a new conversation. The previous one was not resumed.\r\n';
 const FRESH_START_WITHOUT_PROMPT_NOTICE = '\r\n[OpenFleet] Started a new conversation with no starting prompt: none is stored for this session.\r\n';
@@ -509,6 +512,8 @@ export class SessionService {
   // Set once closeAll() starts; refuses any new launch (create, reopen, resumeOne, a relaunch) so it can
   // never spawn a process outside closeAll's own snapshot and survive daemon shutdown.
   private shuttingDown = false;
+  // Called when closeAll() starts, so every kill wait armed before it is then bounded by the shutdown budget; a wait unsubscribes when it ends.
+  private readonly shutdownBeginListeners = new Set<() => void>();
   private readonly idsClosingForDaemonShutdown = new Set<string>();
   // The one place a close records why it is not a plain user close; markClosed forgets it. The reason is read from here when the exit is known.
   private readonly closeCauses = new Map<string, CloseCause>();
@@ -1612,30 +1617,41 @@ export class SessionService {
   private async killWithEscalation({ handle, escalateAfterMs, sessionId }: { handle: HarnessHandle; escalateAfterMs: number; sessionId: string }): Promise<boolean> {
     const exited = waitForExit(handle);
     handle.kill();
-    const exitedGracefully = await this.exitedWithin(exited, escalateAfterMs);
+    const exitedGracefully = await this.exitedWithin(exited, { graceMs: escalateAfterMs, graceOnceShutdownBeginsMs: SHUTDOWN_CLOSE_ESCALATE_MS });
     if (exitedGracefully) return true;
     const exitedAfterForce = waitForExit(handle);
     handle.kill({ force: true });
+    const forceKillSentAt = Date.now();
     const forceKillGraceMs = this.deps.forceKillGraceMs ?? DEFAULT_FORCE_KILL_GRACE_MS;
-    const hasExited = await this.exitedWithin(exitedAfterForce, forceKillGraceMs);
-    if (!hasExited) log('warn', `session ${sessionId}: a process survived the force kill for ${forceKillGraceMs} ms, the session is closed without its exit`, undefined, { code: 'kill_failed', sessionId });
+    const hasExited = await this.exitedWithin(exitedAfterForce, { graceMs: forceKillGraceMs, graceOnceShutdownBeginsMs: SHUTDOWN_FORCE_KILL_GRACE_MS });
+    const waitedAfterForceKillMs = Date.now() - forceKillSentAt;
+    if (!hasExited) log('warn', `session ${sessionId}: a process survived the force kill for ${waitedAfterForceKillMs} ms, the session is closed without its exit`, undefined, { code: 'kill_failed', sessionId });
     return hasExited;
   }
 
-  private async exitedWithin(exit: Promise<void>, graceMs: number): Promise<boolean> {
-    let graceTimer: ReturnType<typeof setTimeout>;
-    const graceExpired = new Promise<false>((resolve) => {
-      graceTimer = setTimeout(() => resolve(false), graceMs);
-    });
-    const hasExited = await Promise.race([exit.then(() => true as const), graceExpired]);
-    clearTimeout(graceTimer!);
-    return hasExited;
+  // Resolves true when the process exits first, false when the grace ends first. Once the daemon shutdown has begun
+  // (before or during the wait), the wait also ends graceOnceShutdownBeginsMs after that beginning.
+  private async exitedWithin(exit: Promise<void>, { graceMs, graceOnceShutdownBeginsMs }: { graceMs: number; graceOnceShutdownBeginsMs: number }): Promise<boolean> {
+    const graceTimers = new Set<ReturnType<typeof setTimeout>>();
+    let expireGrace!: () => void;
+    const graceExpired = new Promise<false>((resolve) => { expireGrace = () => resolve(false); });
+    const armGraceExpiry = (ms: number) => { graceTimers.add(setTimeout(expireGrace, ms)); };
+    const armShutdownGraceExpiry = () => armGraceExpiry(graceOnceShutdownBeginsMs);
+    if (this.shuttingDown) armGraceExpiry(Math.min(graceMs, graceOnceShutdownBeginsMs));
+    else { armGraceExpiry(graceMs); this.shutdownBeginListeners.add(armShutdownGraceExpiry); }
+    try {
+      return await Promise.race([exit.then(() => true as const), graceExpired]);
+    } finally {
+      this.shutdownBeginListeners.delete(armShutdownGraceExpiry);
+      graceTimers.forEach(clearTimeout);
+    }
   }
 
   async closeAll(): Promise<void> {
     // Set before the snapshot below is even taken: refusing every new launch from this point on is what
     // guarantees the snapshot stays complete for the rest of this method.
     this.shuttingDown = true;
+    this.shutdownBeginListeners.forEach((listener) => listener());
     const openSessionIds = new Set([...this.handles.keys(), ...this.relaunches.keys()]);
     // A session the user already asked to close stays the user's close: only the rest are marked for the next boot.
     const idsInterruptedByShutdown = [...openSessionIds].filter((id) => this.deliveryOf(id).phase.name !== 'closing');

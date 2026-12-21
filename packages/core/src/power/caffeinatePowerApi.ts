@@ -1,7 +1,7 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import type { PowerApi, PowerAssertion } from './powerApi.js';
 
-const RELEASE_GRACE_MS = 1000;
+export const RELEASE_GRACE_MS = 1000;
 
 interface CaffeinateOptions {
   daemonPid?: number;
