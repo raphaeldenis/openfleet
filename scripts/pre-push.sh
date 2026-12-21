@@ -96,10 +96,7 @@ is_planned e2e && e2e_touched=yes
 
 assert_no_untracked_test_inputs
 warn_about_uncommitted_test_inputs
-printf '%s\n' "$pushed_refs" | refuse_forbidden_names "$1"
-forbidden_names_status=$?
-[ "$forbidden_names_status" -ne 1 ] || fail "✖ a personal or client-specific name is in the push — push aborted (bypass: git push --no-verify)"
-[ "$forbidden_names_status" -eq 0 ] || fail "✖ the names check could not run — push aborted (bypass: git push --no-verify)"
+printf '%s\n' "$pushed_refs" | report_forbidden_names_check "$1" || exit $?
 
 started_at=$(date +%s)
 

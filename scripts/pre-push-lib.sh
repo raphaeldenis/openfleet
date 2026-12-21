@@ -278,10 +278,21 @@ refuse_forbidden_names() {
   forbidden_names_file=${OPENFLEET_FORBIDDEN_NAMES_FILE:-$FORBIDDEN_NAMES_DEFAULT_PATH}
   [ -e "$forbidden_names_file" ] || {
     case $(LC_ALL=C ls -d "$forbidden_names_file" 2>&1) in
-      *"Permission denied"*) echo "forbidden-names check failed: names list" >&2; return 2 ;;
+      *"No such file or directory"*)
+        echo "forbidden-names list not found: step skipped" >&2
+        return 0
+        ;;
     esac
-    echo "forbidden-names list not found: step skipped" >&2
-    return 0
+    echo "forbidden-names check failed: names list" >&2
+    return 2
   }
   (scan_pushed_refs_for_forbidden_names "$1" "$forbidden_names_file")
+}
+
+# Reads the pushed refs on stdin, runs the names check for remote $1 and turns its status into the hook's: 0 passes, 1 means a name is in the push, 2 means the check could not run.
+report_forbidden_names_check() {
+  refuse_forbidden_names "$1"
+  names_check_status=$?
+  [ "$names_check_status" -ne 1 ] || { echo "pre-push: ✖ a personal or client-specific name is in the push — push aborted (bypass: git push --no-verify)" >&2; return 1; }
+  [ "$names_check_status" -eq 0 ] || { echo "pre-push: ✖ the names check could not run — push aborted (bypass: git push --no-verify)" >&2; return 2; }
 }

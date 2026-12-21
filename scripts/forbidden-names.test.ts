@@ -1,11 +1,12 @@
 import { spawnSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 const LIB = join(dirname(fileURLToPath(import.meta.url)), 'pre-push-lib.sh');
+const PRE_PUSH_SCRIPT = join(dirname(fileURLToPath(import.meta.url)), 'pre-push.sh');
 const ZEROS = '0'.repeat(40);
 const INVENTED_NAME = 'Zorbulax';
 const OTHER_INVENTED_NAME = 'quenthira';
@@ -47,8 +48,8 @@ const pushLine = ({ localSha, branch = 'feature' }: { localSha: string; branch?:
 const ISOLATED_GIT_CONFIG = { GIT_CONFIG_GLOBAL: '/nonexistent/gitconfig', GIT_CONFIG_NOSYSTEM: '1' };
 const GREP_COLOR_ALWAYS = { GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'color.grep', GIT_CONFIG_VALUE_0: 'always' };
 
-const refuseForbiddenNames = ({ stdin, env, remote = 'origin' }: { stdin: string; env: Record<string, string>; remote?: string }) => {
-  const result = spawnSync('/bin/sh', ['-c', `. "${LIB}"; refuse_forbidden_names ${remote}`], { cwd: repo, input: stdin, encoding: 'utf8', env: cleanEnv({ ...ISOLATED_GIT_CONFIG, ...env }) });
+const refuseForbiddenNames = ({ stdin, env, remote = 'origin', command = 'refuse_forbidden_names' }: { stdin: string; env: Record<string, string>; remote?: string; command?: string }) => {
+  const result = spawnSync('/bin/sh', ['-c', `. "${LIB}"; ${command} ${remote}`], { cwd: repo, input: stdin, encoding: 'utf8', env: cleanEnv({ ...ISOLATED_GIT_CONFIG, ...env }) });
   return { status: result.status, stdout: result.stdout, stderr: result.stderr };
 };
 
@@ -281,6 +282,26 @@ describe('refuse_forbidden_names', () => {
       expect(stderr).not.toContain('locked');
     });
 
+    it('fails when a parent of the names list path is a regular file', () => {
+      const localSha = commitFile({ path: 'notes/nd.md', content: `${INVENTED_NAME}\n` });
+      const regularFile = join(scratch, 'regular-file');
+      writeFileSync(regularFile, 'x\n');
+
+      const { status, stderr } = refuseForbiddenNames({ stdin: pushLine({ localSha }), env: { OPENFLEET_FORBIDDEN_NAMES_FILE: join(regularFile, 'names.txt'), CI: NOT_IN_CI } });
+
+      expect(status).toBe(2);
+      expect(stderr).toContain('forbidden-names check failed: names list');
+    });
+
+    it('skips with the warning when the parent folder of the names list does not exist', () => {
+      const localSha = commitFile({ path: 'notes/np.md', content: `${INVENTED_NAME}\n` });
+
+      const { status, stderr } = refuseForbiddenNames({ stdin: pushLine({ localSha }), env: { OPENFLEET_FORBIDDEN_NAMES_FILE: join(scratch, 'missing-folder', 'names.txt'), CI: NOT_IN_CI } });
+
+      expect(status).toBe(0);
+      expect(stderr).toBe('forbidden-names list not found: step skipped\n');
+    });
+
     it('fails when a tool of the masking step errors, instead of losing the refusal', () => {
       const localSha = commitFile({ path: 'notes/ma.md', content: `${INVENTED_NAME}\n` });
       const shimFolder = join(scratch, 'shim');
@@ -339,11 +360,13 @@ describe('refuse_forbidden_names', () => {
       commitFile({ path: 'notes/mg.txt', content: 'side\n' });
       git('checkout', '-q', 'feature');
       commitFile({ path: 'notes/mg.txt', content: 'feature\n' });
-      spawnSync('git', ['merge', '-q', '--no-edit', 'side'], { cwd: repo, env: cleanEnv(ISOLATED_GIT_CONFIG) });
+      spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', 'merge', '-q', '--no-edit', 'side'], { cwd: repo, env: cleanEnv(ISOLATED_GIT_CONFIG) });
+      git('rev-parse', '-q', '--verify', 'MERGE_HEAD');
       writeFileSync(join(repo, 'notes/mg.txt'), `${INVENTED_NAME}\n`);
       git('add', '-A');
       git('commit', '-q', '-m', 'merge side');
       const mergeSha = git('rev-parse', 'HEAD');
+      expect(git('rev-list', '--parents', '-n1', 'HEAD').split(' ')).toHaveLength(3);
       git('rm', '-q', 'notes/mg.txt');
       git('commit', '-q', '-m', 'remove the file');
       const localSha = git('rev-parse', 'HEAD');
@@ -456,6 +479,42 @@ describe('refuse_forbidden_names', () => {
 
       expect(status).toBe(1);
       expect(stderr).toContain('notes/u.md:1');
+    });
+  });
+
+  describe('report_forbidden_names_check, the hook envelope', () => {
+    const reportCheck = (namesFile: string, stdin: string) => refuseForbiddenNames({ stdin, command: 'report_forbidden_names_check', env: { OPENFLEET_FORBIDDEN_NAMES_FILE: namesFile, CI: NOT_IN_CI } });
+
+    it('returns 0 and prints nothing when the push is clean', () => {
+      const localSha = commitFile({ path: 'notes/ok.md', content: 'clean\n' });
+
+      expect(reportCheck(writeNamesList(`${INVENTED_NAME}\n`), pushLine({ localSha }))).toEqual({ status: 0, stdout: '', stderr: '' });
+    });
+
+    it('returns 1 with the "name found" message when a name is in the push', () => {
+      const localSha = commitFile({ path: 'notes/found.md', content: `${INVENTED_NAME}\n` });
+
+      const { status, stderr } = reportCheck(writeNamesList(`${INVENTED_NAME}\n`), pushLine({ localSha }));
+
+      expect(status).toBe(1);
+      expect(stderr).toContain('a personal or client-specific name is in the push');
+    });
+
+    it('returns 2 with the "could not run" message when the check cannot run', () => {
+      const localSha = commitFile({ path: 'notes/broken.md', content: 'clean\n' });
+      const listIsADirectory = join(scratch, 'a-directory');
+      mkdirSync(listIsADirectory);
+
+      const { status, stderr } = reportCheck(listIsADirectory, pushLine({ localSha }));
+
+      expect(status).toBe(2);
+      expect(stderr).toContain('the names check could not run');
+    });
+
+    it('is the call the hook makes, keeping its exit code', () => {
+      const hookScript = readFileSync(PRE_PUSH_SCRIPT, 'utf8');
+
+      expect(hookScript).toContain('report_forbidden_names_check "$1" || exit $?');
     });
   });
 
