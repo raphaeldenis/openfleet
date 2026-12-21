@@ -51,6 +51,49 @@ for (const rootFontSize of ['16px', '20px']) {
   }
 }
 
+const ROOT_REM_BOUNDARY_CASES = [
+  { width: 1300, rootFontSize: '16px', floats: false, description: '81.25 rem wide' },
+  { width: 1300, rootFontSize: '20px', floats: true, description: '65 rem wide, which a media query in rem would call 81.25 rem' },
+  { width: 1500, rootFontSize: '20px', floats: true, description: '75 rem wide' },
+  { width: 1700, rootFontSize: '20px', floats: false, description: '85 rem wide' },
+];
+
+for (const { width, rootFontSize, floats, description } of ROOT_REM_BOUNDARY_CASES) {
+  test(`on /audit at ${width}px with a ${rootFontSize} root font (${description}), the open panel ${floats ? 'floats over the page' : 'sits beside the page'}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await signInAsAdmin(page, { rightPanel: 'open' });
+    await openAppAt(page, '/audit', { rootFontSize });
+    await expect(page.getByTestId('right-panel')).toBeVisible();
+
+    const widthLeftBySidebar = width - (await widthOf(page, 'app-nav'));
+    const expectedPageWidth = floats ? widthLeftBySidebar : widthLeftBySidebar - (await widthOf(page, 'right-panel'));
+
+    expect(Math.abs((await widthOf(page, 'app-outlet')) - expectedPageWidth)).toBeLessThanOrEqual(WIDTH_TOLERANCE_PX);
+  });
+}
+
+test('on Notes with the panel floating, Escape pressed outside the panel leaves it open, while Escape inside it and the shortcut close it', async ({ page }) => {
+  await page.setViewportSize(NARROW_SHELL.viewport);
+  await signInAsAdmin(page, { rightPanel: 'open' });
+  await openAppAt(page, '/notes', { rootFontSize: '20px' });
+  const rightPanel = page.getByTestId('right-panel');
+  await expect(rightPanel).toBeVisible();
+
+  await page.getByTestId('notes-project-select').focus();
+  await page.keyboard.press('Escape');
+  await expect(rightPanel).toBeVisible();
+
+  await page.keyboard.press('Alt+Meta+B');
+  await expect(rightPanel).toHaveCount(0);
+  await page.keyboard.press('Alt+Meta+B');
+  await expect(rightPanel).toBeVisible();
+
+  await page.getByTestId('right-panel-tab-todos').focus();
+  await page.keyboard.press('Escape');
+  await expect(rightPanel).toHaveCount(0);
+  expect(await storedOpenChoice(page)).toBe('false');
+});
+
 test('on a session at 1200×800 with a 20px root font, the open panel stays beside the terminal and never floats over it', async ({ page, request }) => {
   await page.setViewportSize(NARROW_SHELL.viewport);
   await signInAsAdmin(page, { rightPanel: 'open' });
