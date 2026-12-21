@@ -219,3 +219,77 @@ describe('a launch that produces no output', () => {
     expect(service.get(child.id)?.readiness).toBeUndefined();
   });
 });
+
+describe('a session closed while its launch is still silent', () => {
+  const JUST_BEFORE_THE_DEADLINE_MS = LAUNCH_OUTPUT_TIMEOUT_MS - 100;
+  const SHORT_LAUNCH_OUTPUT_TIMEOUT_MS = 1_000;
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  const bootSilentSessionDeafToTerm = async (launchOutputTimeoutMs: number) => {
+    const daemon = bootDaemon({ launchOutputTimeoutMs });
+    const session = await daemon.service.create(spec);
+    const stalledHandle = daemon.harness.handles[0]!;
+    stalledHandle.neverDies = true;
+    return { ...daemon, session, stalledHandle };
+  };
+
+  // Simulates the watchdog being armed again after the close was requested (a relaunch in flight).
+  const armWatchdogAgain = (service: SessionService, sessionId: string, handle: unknown) => {
+    (service as unknown as { armLaunchWatchdog(id: string, handle: unknown): void }).armLaunchWatchdog(sessionId, handle);
+  };
+
+  it('is not relaunched when the user closes it just before the watchdog deadline', async () => {
+    const { service, harness, session } = await bootSilentSessionDeafToTerm(LAUNCH_OUTPUT_TIMEOUT_MS);
+    await vi.advanceTimersByTimeAsync(JUST_BEFORE_THE_DEADLINE_MS);
+
+    void service.close(session.id);
+    await vi.advanceTimersByTimeAsync(LAUNCH_OUTPUT_TIMEOUT_MS * 2);
+
+    expect(harness.launches).toHaveLength(1);
+  });
+
+  it('is not relaunched when the daemon shutdown closes it just before the watchdog deadline', async () => {
+    const { service, harness } = await bootSilentSessionDeafToTerm(LAUNCH_OUTPUT_TIMEOUT_MS);
+    await vi.advanceTimersByTimeAsync(JUST_BEFORE_THE_DEADLINE_MS);
+
+    void service.closeAll();
+    await vi.advanceTimersByTimeAsync(LAUNCH_OUTPUT_TIMEOUT_MS * 2);
+
+    expect(harness.launches).toHaveLength(1);
+  });
+
+  it('leaves no launch watchdog timer pending once the close is requested', async () => {
+    const pendingTimersAfterClose = async (launchOutputTimeoutMs: number | undefined) => {
+      vi.clearAllTimers();
+      const { service, session } = await bootSilentSessionDeafToTerm(launchOutputTimeoutMs as number);
+      void service.close(session.id);
+      return vi.getTimerCount();
+    };
+    const timersWithoutWatchdog = await pendingTimersAfterClose(undefined);
+
+    const timersWithWatchdog = await pendingTimersAfterClose(LAUNCH_OUTPUT_TIMEOUT_MS);
+
+    expect(timersWithWatchdog).toBe(timersWithoutWatchdog);
+  });
+
+  it('is not relaunched by a watchdog that fires while the close is requested', async () => {
+    const { service, harness, session, stalledHandle } = await bootSilentSessionDeafToTerm(SHORT_LAUNCH_OUTPUT_TIMEOUT_MS);
+
+    void service.close(session.id);
+    armWatchdogAgain(service, session.id, stalledHandle);
+    await vi.advanceTimersByTimeAsync(SHORT_LAUNCH_OUTPUT_TIMEOUT_MS);
+
+    expect(harness.launches).toHaveLength(1);
+  });
+
+  it('is not relaunched by a watchdog that fires while the daemon shutdown is under way', async () => {
+    const { service, harness, session, stalledHandle } = await bootSilentSessionDeafToTerm(SHORT_LAUNCH_OUTPUT_TIMEOUT_MS);
+
+    void service.closeAll();
+    armWatchdogAgain(service, session.id, stalledHandle);
+    await vi.advanceTimersByTimeAsync(SHORT_LAUNCH_OUTPUT_TIMEOUT_MS);
+
+    expect(harness.launches).toHaveLength(1);
+  });
+});
