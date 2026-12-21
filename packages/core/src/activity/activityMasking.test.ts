@@ -126,16 +126,66 @@ describe('the bound on the text masked', () => {
 describe('the cost of masking an adversarial text', () => {
   const ADVERSARIAL_LENGTH = 100_000;
   const MAX_MILLISECONDS = 20;
-  const MEASURES = 3;
-  const fastestMilliseconds = (mask: () => unknown) => {
+  const MEASURES = 7;
+  const MICROSECONDS_PER_MILLISECOND = 1_000;
+  // vitest runs each test file in its own forked process (default pool), so the CPU time of the process is the CPU time of this file alone.
+  const processCpuMilliseconds = () => {
+    const { user, system } = process.cpuUsage();
+    return (user + system) / MICROSECONDS_PER_MILLISECOND;
+  };
+  const fastestMillisecondsOf = ({ run, cpuMilliseconds }: { run: () => unknown; cpuMilliseconds: () => number }) => {
+    run();
     let fastest = Number.POSITIVE_INFINITY;
     for (let measure = 0; measure < MEASURES; measure += 1) {
-      const startedAt = performance.now();
-      mask();
-      fastest = Math.min(fastest, performance.now() - startedAt);
+      const startedAt = cpuMilliseconds();
+      run();
+      fastest = Math.min(fastest, cpuMilliseconds() - startedAt);
     }
     return fastest;
   };
+  const fastestMilliseconds = (mask: () => unknown) => fastestMillisecondsOf({ run: mask, cpuMilliseconds: processCpuMilliseconds });
+
+  describe('the measure', () => {
+    it('runs once unmeasured to warm up, then measures seven times', () => {
+      let runs = 0;
+      let cpuReads = 0;
+
+      fastestMillisecondsOf({ run: () => (runs += 1), cpuMilliseconds: () => (cpuReads += 1) });
+
+      expect(runs).toBe(1 + MEASURES);
+      expect(cpuReads).toBe(2 * MEASURES);
+    });
+
+    it('does not count the time spent waiting for the processor', () => {
+      const WAITING_MILLISECONDS = 60;
+      const waitWithoutComputing = () => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, WAITING_MILLISECONDS);
+
+      const fastest = fastestMillisecondsOf({ run: waitWithoutComputing, cpuMilliseconds: processCpuMilliseconds });
+
+      expect(fastest).toBeLessThan(WAITING_MILLISECONDS / 2);
+    });
+
+    it('ignores a warm-up as slow as a whole measure budget', () => {
+      let clock = 0;
+      let runs = 0;
+      const run = () => {
+        clock += runs === 0 ? 1_000 : 5;
+        runs += 1;
+      };
+
+      const fastest = fastestMillisecondsOf({ run, cpuMilliseconds: () => clock });
+
+      expect(fastest).toBe(5);
+    });
+
+    it('still reports a cost that is high on every run', () => {
+      let clock = 0;
+
+      const fastest = fastestMillisecondsOf({ run: () => (clock += 25), cpuMilliseconds: () => clock });
+
+      expect(fastest).toBeGreaterThanOrEqual(25);
+    });
+  });
 
   it.each([
     ['curl', 'curl '],
