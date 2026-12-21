@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 
@@ -37,7 +37,8 @@ describe('checkNodeVersion', () => {
     expect(result.status).toBe(0);
     expect(result.stderr).toContain('26.13.0');
     expect(result.stderr).toContain('26.13.1');
-    expect(result.stderr).toContain('env PATH=/Users/chicko/.nvm/versions/node/v26.13.0/bin:$PATH');
+    const pinnedNodeBinDirectory = join(homedir(), '.nvm', 'versions', 'node', 'v26.13.0', 'bin');
+    expect(result.stderr).toContain(`env PATH=${pinnedNodeBinDirectory}:$PATH`);
     expect(result.stderr.trim().split('\n')).toHaveLength(1);
     expect(result.stdout).toBe('');
   });
