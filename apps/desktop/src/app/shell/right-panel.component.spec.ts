@@ -5,7 +5,9 @@ import { RouterTestingHarness } from '@angular/router/testing';
 import { screen, within } from '@testing-library/angular/zoneless';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { FleetApiService } from '../core/fleet-api.service';
 import { FleetEventsService } from '../core/fleet-events.service';
+import { InboxNeedingYou } from '../inbox/inbox-needing-you';
 import { RightPanelSessionToggleComponent } from '../sessions/right-panel-session-toggle.component';
 import { silentWorkingStateSignals } from '../working-state/working-state-fixtures';
 import { RightPanelComponent } from './right-panel.component';
@@ -75,6 +77,8 @@ async function setUp(options: SetUpOptions = {}) {
       provideRouter(routes),
       { provide: FleetEventsService, useValue: events },
       { provide: SESSION_TODOS_SOURCE, useValue: source },
+      { provide: FleetApiService, useValue: { getDailyUsage: () => Promise.resolve([]) } },
+      { provide: InboxNeedingYou, useValue: { count: signal(0) } },
     ],
   });
   const harness = await RouterTestingHarness.create(options.url ?? SELECTED_SESSION_URL);
@@ -406,27 +410,36 @@ describe('RightPanelComponent', () => {
       expect(screen.getByTestId('right-panel-tab-todos').getAttribute('aria-selected')).toBe('true');
     });
 
-    it('announces Sessions and Usage as disabled with the visible label "Coming soon"', async () => {
+    it('announces Sessions as disabled with the visible label "Coming soon"', async () => {
       await openPanel();
 
-      for (const name of ['sessions', 'usage']) {
-        const tab = screen.getByTestId(`right-panel-tab-${name}`);
-        expect(tab.getAttribute('aria-disabled')).toBe('true');
-        expect(tab.textContent).toContain('Coming soon');
-        expect(tab.getAttribute('title')).toBe('Coming soon');
+      const tab = screen.getByTestId('right-panel-tab-sessions');
+      expect(tab.getAttribute('aria-disabled')).toBe('true');
+      expect(tab.textContent).toContain('Coming soon');
+      expect(tab.getAttribute('title')).toBe('Coming soon');
+      for (const name of ['session', 'usage', 'todos']) {
+        expect(screen.getByTestId(`right-panel-tab-${name}`).getAttribute('aria-disabled'), name).toBeNull();
       }
-      expect(screen.getByTestId('right-panel-tab-session').getAttribute('aria-disabled')).toBeNull();
-      expect(screen.getByTestId('right-panel-tab-todos').getAttribute('aria-disabled')).toBeNull();
     });
 
     it('does not activate a disabled tab', async () => {
       await openPanel();
 
-      await userEvent.click(screen.getByTestId('right-panel-tab-usage'));
+      await userEvent.click(screen.getByTestId('right-panel-tab-sessions'));
 
-      expect(screen.getByTestId('right-panel-tab-usage').getAttribute('aria-selected')).toBe('false');
+      expect(screen.getByTestId('right-panel-tab-sessions').getAttribute('aria-selected')).toBe('false');
       expect(screen.getByTestId('right-panel-tab-session').getAttribute('aria-selected')).toBe('true');
       expect(screen.getByRole('tabpanel')).not.toBeNull();
+    });
+
+    it('shows the usage of the ledger and the Bridge in the Usage tab, on any page', async () => {
+      await setUp({ url: '/notes', storage: memoryStorage({ [OPEN_KEY]: 'true' }) });
+
+      await userEvent.click(screen.getByTestId('right-panel-tab-usage'));
+
+      expect(screen.getByTestId('right-panel-tab-usage').getAttribute('aria-selected')).toBe('true');
+      expect(screen.getByRole('link', { name: /The Bridge/ })).not.toBeNull();
+      expect(await screen.findByTestId('usage-tab-empty')).not.toBeNull();
     });
 
     it('moves focus across the four tabs with arrows, Home and End', async () => {

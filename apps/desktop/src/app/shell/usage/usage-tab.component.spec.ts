@@ -104,4 +104,76 @@ describe('UsageTabComponent', () => {
       expect((Date.parse(toDayUtc) - Date.parse(fromDayUtc)) / 86_400_000).toBe(6);
     });
   });
+
+  describe('the last seven days', () => {
+    const utcDayDaysAgo = (daysAgo: number) => new Date(Date.now() - daysAgo * 86_400_000).toISOString().slice(0, 10);
+    const rowsOnThreeDays = () => [
+      bucket({ dayUtc: utcDayDaysAgo(0), model: 'claude-sonnet', sessionId: 's1', inputTokens: 100, outputTokens: 50, costUsd: 1.5 }),
+      bucket({ dayUtc: utcDayDaysAgo(1), model: 'claude-sonnet', sessionId: 's1', inputTokens: 200, outputTokens: 100, costUsd: 3 }),
+      bucket({ dayUtc: utcDayDaysAgo(1), model: 'claude-opus', sessionId: 's2', inputTokens: 10, outputTokens: 5, costStatus: 'unpriced', costUsd: null }),
+      bucket({ dayUtc: utcDayDaysAgo(3), model: 'claude-haiku', sessionId: 's3', inputTokens: 40, outputTokens: 10, costUsd: 0.1 }),
+    ];
+
+    it('shows the total of input plus output tokens and says the cache is left out', async () => {
+      await renderUsageTab({ getDailyUsage: () => Promise.resolve(rowsOnThreeDays()) });
+
+      const total = await screen.findByTestId('usage-tab-week-total');
+      expect(total).toHaveTextContent('515');
+      expect(total).toHaveAttribute('title', 'input + output, cache excluded');
+    });
+
+    it('averages over the days that have data, not over seven', async () => {
+      await renderUsageTab({ getDailyUsage: () => Promise.resolve(rowsOnThreeDays()) });
+
+      const average = await screen.findByTestId('usage-tab-week-average');
+      expect(average).toHaveTextContent('172');
+      expect(average).toHaveAttribute('title', 'average over 3 days with data');
+    });
+
+    it('counts the sessions that have usage', async () => {
+      await renderUsageTab({ getDailyUsage: () => Promise.resolve(rowsOnThreeDays()) });
+
+      expect(await screen.findByTestId('usage-tab-week-sessions')).toHaveTextContent('3');
+    });
+
+    it('draws seven days, each saying its tokens or that it has no usage', async () => {
+      await renderUsageTab({ getDailyUsage: () => Promise.resolve(rowsOnThreeDays()) });
+
+      const days = await screen.findAllByTestId('usage-tab-day');
+
+      expect(days).toHaveLength(7);
+      expect(days.at(-1)).toHaveAttribute('title', expect.stringContaining('150 tokens'));
+      expect(days.at(-2)).toHaveAttribute('title', expect.stringContaining('315 tokens'));
+      expect(days.at(-3)).toHaveAttribute('title', expect.stringContaining('no usage'));
+    });
+
+    it('lists the models from the biggest with their share, tokens and reported cost', async () => {
+      await renderUsageTab({ getDailyUsage: () => Promise.resolve(rowsOnThreeDays()) });
+
+      const models = await screen.findAllByTestId('usage-tab-model');
+
+      expect(models.map((model) => model.getAttribute('data-model'))).toEqual(['claude-sonnet', 'claude-haiku', 'claude-opus']);
+      expect(models[0]).toHaveTextContent('87%');
+      expect(models[0]).toHaveTextContent('450 tokens');
+      expect(models[0]).toHaveTextContent('$4.50');
+      expect(models[2]).toHaveTextContent('n/a');
+    });
+
+    it('shows nothing it has no data for: no 48-hour curve, no peak, no working time', async () => {
+      await renderUsageTab({ getDailyUsage: () => Promise.resolve(rowsOnThreeDays()) });
+      await screen.findByTestId('usage-tab-week-total');
+
+      expect(screen.queryByText(/48 hours/i)).toBeNull();
+      expect(screen.queryByText(/peak/i)).toBeNull();
+      expect(screen.queryByText(/working/i)).toBeNull();
+    });
+
+    it('opens the full usage page from its button', async () => {
+      await renderUsageTab({ getDailyUsage: () => Promise.resolve(rowsOnThreeDays()) });
+
+      await userEvent.click(await screen.findByRole('link', { name: 'Open full usage' }));
+
+      expect(TestBed.inject(Router).url).toBe('/usage');
+    });
+  });
 });

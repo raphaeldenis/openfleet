@@ -15,6 +15,7 @@ import { WatchedSession } from '../core/watched-session';
 import { focusTabAt, nextTabIndex } from '../design/tablist-keyboard';
 import { SessionTabComponent } from '../sessions/session-tab.component';
 import { TodosTabComponent } from './todos/todos-tab.component';
+import { UsageTabComponent } from './usage/usage-tab.component';
 
 interface PanelTab { readonly key: string; readonly label: string; readonly enabled: boolean }
 
@@ -23,7 +24,7 @@ const RAIL_TITLE = 'Show the right panel — session, todos, usage (⌥⌘B)';
 const PANEL_TABS: readonly PanelTab[] = [
   { key: 'session', label: 'Session', enabled: true },
   { key: 'sessions', label: 'Sessions', enabled: false },
-  { key: 'usage', label: 'Usage', enabled: false },
+  { key: 'usage', label: 'Usage', enabled: true },
   { key: 'todos', label: 'Todos', enabled: true },
 ];
 
@@ -31,7 +32,7 @@ const PANEL_TABS: readonly PanelTab[] = [
   selector: 'of-right-panel',
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { '[class.floats-when-narrow]': '!isOnSelection()' },
-  imports: [SessionTabComponent, TodosTabComponent],
+  imports: [SessionTabComponent, TodosTabComponent, UsageTabComponent],
   template: `
     @if (!state.open()) {
       <button type="button" class="edge-button rail" data-testid="right-panel-rail" #rail
@@ -59,6 +60,8 @@ const PANEL_TABS: readonly PanelTab[] = [
         <div class="tabpanel" role="tabpanel" id="right-panel-tabpanel" [attr.aria-labelledby]="'right-panel-tab-' + activeKey()">
           @if (activeKey() === 'session') {
             <of-session-tab [sessionId]="watchedSessionId()" />
+          } @else if (activeKey() === 'usage') {
+            <of-usage-tab />
           } @else {
             <of-todos-tab [sessionId]="watchedSessionId()" [sessionClosed]="watchedSessionClosed()" [connected]="events.connected()" />
           }
