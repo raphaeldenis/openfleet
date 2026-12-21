@@ -6,10 +6,12 @@ import { openDatabase } from './db/database.js';
 import { describeError } from './errors/describeError.js';
 import { EventBus } from './events/eventBus.js';
 import { FakeHarness } from './harness/fakeHarness.js';
-import { SessionService } from './sessions/sessionService.js';
+import { DEFAULT_LAUNCH_OUTPUT_TIMEOUT_MS, SessionService } from './sessions/sessionService.js';
 import { createTempDirTracker } from './tempDirTracker.js';
 
+const ONE_SECOND_MS = 1_000;
 const FIVE_MINUTES_MS = 5 * 60_000;
+const ONE_DAY_MS = 24 * 60 * 60_000;
 const PAST_THE_DEFAULT_FIRST_START_TIMEOUT_AND_ESCALATION_MS = 60_000 + 30_000 + 10_000;
 const fakeSessionSpec = { name: 'Alpha', emoji: '🧪', directory: '/tmp', harness: 'fake' } as const;
 
@@ -29,7 +31,7 @@ async function bootE2eDaemon() {
   daemon = await startDaemon(config);
   const api = (path: string, init: RequestInit = {}) => fetch(`${daemon!.server.url}${path}`, { ...init, headers: { 'content-type': 'application/json', authorization: `Bearer ${config.adminToken}` } });
   const createSession = async () => (await (await api('/api/sessions', { method: 'POST', body: JSON.stringify(fakeSessionSpec) })).json()) as { id: string };
-  const readSession = async (id: string) => (await (await api(`/api/sessions/${id}`)).json()) as { state: string };
+  const readSession = async (id: string) => (await (await api(`/api/sessions/${id}`)).json()) as { state: string; closeReason?: string };
   return { createSession, readSession };
 }
 
@@ -42,6 +44,22 @@ describe('a fake session that never reports its SessionStart', () => {
     await vi.advanceTimersByTimeAsync(FIVE_MINUTES_MS);
 
     expect(await readSession(session.id)).toMatchObject({ state: 'starting' });
+  });
+
+  it('is closed as resume_timeout 24 hours after its latest launch attempt in a daemon started with the e2e flag, not before', async () => {
+    const { createSession, readSession } = await bootE2eDaemon();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const session = await createSession();
+    const relaunchedByTheLaunchWatchdogAt = DEFAULT_LAUNCH_OUTPUT_TIMEOUT_MS;
+    const justBeforeTheFirstStartTimeout = ONE_DAY_MS + relaunchedByTheLaunchWatchdogAt - ONE_SECOND_MS;
+
+    await vi.advanceTimersByTimeAsync(justBeforeTheFirstStartTimeout);
+    const sessionJustBefore = await readSession(session.id);
+    await vi.advanceTimersByTimeAsync(2 * ONE_SECOND_MS);
+    const sessionJustAfter = await readSession(session.id);
+
+    expect(sessionJustBefore).toMatchObject({ state: 'starting' });
+    expect(sessionJustAfter).toMatchObject({ state: 'closed', closeReason: 'resume_timeout' });
   });
 
   it('is closed as resume_timeout under the default FakeHarness, outside the e2e wiring', async () => {
