@@ -132,6 +132,38 @@ describe('the daemon shutdown budget', () => {
     });
   });
 
+  describe('the exit subscriptions of a close on a process that survives SIGKILL', () => {
+    const ORDINARY_TERM_WAIT_MS = 5000;
+    const ORDINARY_FORCE_KILL_GRACE_MS = 10_000;
+
+    function countExitSubscriptionsStillLiveOn(handle: { onExit: (listener: never) => () => void }) {
+      const originalOnExit = handle.onExit.bind(handle);
+      const state = { live: 0 };
+      handle.onExit = (listener) => {
+        state.live += 1;
+        const unsubscribe = originalOnExit(listener);
+        let isReleased = false;
+        return () => {
+          if (!isReleased) state.live -= 1;
+          isReleased = true;
+          unsubscribe();
+        };
+      };
+      return state;
+    }
+
+    it('leave no exit subscriber on the handle once the close gave up waiting', async () => {
+      const { service, harness, session } = await sessionWithProcessDeafToKill();
+      const subscriptions = countExitSubscriptionsStillLiveOn(harness.handles[0]!);
+      const close = trackSettlement(service.close(session.id));
+
+      await vi.advanceTimersByTimeAsync(ORDINARY_TERM_WAIT_MS + ORDINARY_FORCE_KILL_GRACE_MS);
+
+      expect(close.settled).toBe(true);
+      expect(subscriptions.live).toBe(0);
+    });
+  });
+
   describe('a session being relaunched when the shutdown begins', () => {
     const MS_INTO_THE_TERM_WAIT_WHEN_SHUTDOWN_BEGINS = 1000;
     const MS_INTO_THE_KILL_WAIT_WHEN_SHUTDOWN_BEGINS = 1000;

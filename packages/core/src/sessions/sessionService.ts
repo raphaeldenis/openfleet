@@ -417,10 +417,13 @@ interface Delivery { phase: DeliveryPhase; timer?: ReturnType<typeof setTimeout>
 
 const READY: DeliveryPhase = { name: 'ready' };
 
-function waitForExit(handle: HarnessHandle): Promise<void> {
-  return new Promise((resolve) => {
+function waitForExit(handle: HarnessHandle): { exited: Promise<void>; stopWaiting: () => void } {
+  let stopWaiting!: () => void;
+  const exited = new Promise<void>((resolve) => {
     const unsubscribe = handle.onExit(() => { unsubscribe(); resolve(); });
+    stopWaiting = unsubscribe;
   });
+  return { exited, stopWaiting };
 }
 
 function heldForReviewError(): OpenFleetError {
@@ -1616,18 +1619,28 @@ export class SessionService {
 
   // Resolves true when the process exited, false when it outlived the force kill by the grace: the caller closes the session itself.
   private async killWithEscalation({ handle, escalateAfterMs, sessionId }: { handle: HarnessHandle; escalateAfterMs: number; sessionId: string }): Promise<boolean> {
-    const exited = waitForExit(handle);
-    handle.kill();
-    const exitedGracefully = await this.exitedWithin(exited, { graceMs: escalateAfterMs, graceOnceShutdownBeginsMs: SHUTDOWN_CLOSE_ESCALATE_MS });
-    if (exitedGracefully) return true;
-    const exitedAfterForce = waitForExit(handle);
-    handle.kill({ force: true });
-    const forceKillSentAt = Date.now();
-    const forceKillGraceMs = this.deps.forceKillGraceMs ?? DEFAULT_FORCE_KILL_GRACE_MS;
-    const hasExited = await this.exitedWithin(exitedAfterForce, { graceMs: forceKillGraceMs, graceOnceShutdownBeginsMs: SHUTDOWN_FORCE_KILL_GRACE_MS });
-    const waitedAfterForceKillMs = Date.now() - forceKillSentAt;
-    if (!hasExited) log('warn', `session ${sessionId}: a process survived the force kill for ${waitedAfterForceKillMs} ms, the session is closed without its exit`, undefined, { code: 'kill_failed', sessionId });
-    return hasExited;
+    const exitSubscriptions: Array<() => void> = [];
+    const waitForExitOnce = () => {
+      const { exited, stopWaiting } = waitForExit(handle);
+      exitSubscriptions.push(stopWaiting);
+      return exited;
+    };
+    try {
+      const exited = waitForExitOnce();
+      handle.kill();
+      const exitedGracefully = await this.exitedWithin(exited, { graceMs: escalateAfterMs, graceOnceShutdownBeginsMs: SHUTDOWN_CLOSE_ESCALATE_MS });
+      if (exitedGracefully) return true;
+      const exitedAfterForce = waitForExitOnce();
+      handle.kill({ force: true });
+      const forceKillSentAt = Date.now();
+      const forceKillGraceMs = this.deps.forceKillGraceMs ?? DEFAULT_FORCE_KILL_GRACE_MS;
+      const hasExited = await this.exitedWithin(exitedAfterForce, { graceMs: forceKillGraceMs, graceOnceShutdownBeginsMs: SHUTDOWN_FORCE_KILL_GRACE_MS });
+      const waitedAfterForceKillMs = Date.now() - forceKillSentAt;
+      if (!hasExited) log('warn', `session ${sessionId}: a process survived the force kill for ${waitedAfterForceKillMs} ms, the session is closed without its exit`, undefined, { code: 'kill_failed', sessionId });
+      return hasExited;
+    } finally {
+      exitSubscriptions.forEach((stopWaiting) => stopWaiting());
+    }
   }
 
   // Resolves true when the process exits first, false when the grace ends first. Once the daemon shutdown has begun
