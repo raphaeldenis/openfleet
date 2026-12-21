@@ -143,6 +143,7 @@ import { nodeDocsFolderFs } from './notes/nodeDocsFolderFs.js';
 import { NoteRepository } from './notes/noteRepository.js';
 import { NoteService } from './notes/noteService.js';
 import { closeWithin } from './process/boundedClose.js';
+import { AWAITED_STOPS_CEILING_MS, stopsWithin } from './process/boundedStops.js';
 import { createDegradedRegistry, type DegradedRegistry } from './process/degradedRegistry.js';
 import { watchDatabaseHealth } from './process/watchDatabaseHealth.js';
 import { DocsFolderSupervisor } from './projects/docsFolderSupervisor.js';
@@ -666,13 +667,14 @@ export async function startDaemon(config: Config, options: DaemonOptions = {}): 
     silentRunSource.stop();
     integrationRecordsSource.stop();
     triggerEngine.stop();
-    await playbookRunner.stop();
+    await stopsWithin({
+      ceilingMs: AWAITED_STOPS_CEILING_MS,
+      stops: { playbookRunner: () => playbookRunner.stop(), ciWatch: () => ciWatch.stop(), worktreeGc: () => worktreeGc.stop(), integrationPoller: () => integrationPoller.stop() },
+      onUnfinished: (names) => log('warn', `shutdown: ${names.join(', ')} still running after ${AWAITED_STOPS_CEILING_MS} ms, the sessions are closed without waiting for them`),
+    });
     fireRetention.stop();
     childSilence.stop();
     arbiters.stop();
-    await ciWatch.stop();
-    await worktreeGc.stop();
-    await integrationPoller.stop();
     childAutoRestarter.stop();
     idleChildWatcher.stop();
     contextNotice.stop();

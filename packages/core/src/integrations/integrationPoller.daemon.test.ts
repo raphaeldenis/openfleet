@@ -9,7 +9,7 @@ import { startFakeHttpServer, type FakeHttpServer } from './fakeHttpServer.testk
 import { shippedIntegrationProviders, type IntegrationProvider } from './integrationProviders.js';
 import type { IntegrationHealthStatus } from '@openfleet/shared';
 import { createManualTimers, deferred, settle, until, type ManualTimers } from './manualTimers.testkit.js';
-import { createPinnedProviderReader, type ProviderReader, type ResolvedAddress } from './providerReader.js';
+import { createPinnedProviderReader, type ProviderAnswer, type ProviderReader, type ResolvedAddress } from './providerReader.js';
 
 type Client = Awaited<ReturnType<GovernanceFixture['connect']>>;
 
@@ -834,6 +834,26 @@ describe('a stop() while the secret store has not answered', () => {
     await stopping;
 
     expect(pollStateRowsOf(integration.id)).toEqual([]);
+  });
+});
+
+describe('a stop() while the provider has not answered', () => {
+  it('keeps no issue and writes no poll state when the answer arrives after the stop', async () => {
+    const heldAnswer = deferred<ProviderAnswer>();
+    let readsStarted = 0;
+    await fixture.close();
+    await startDaemonWith([jiraProviderOn(jira.port)], { reader: () => { readsStarted++; return heldAnswer.promise; } });
+    const { integration } = await connectedIntegration();
+    const pass = poll();
+    await until(() => readsStarted === 1);
+
+    const stopping = fixture.daemon.integrationPoller.stop();
+    heldAnswer.resolve({ kind: 'ok', body: JSON.parse(searchBody(issueOf('CCM-1'))) });
+    await pass;
+    await stopping;
+
+    expect((await itemsOf(integration.id)).json).toMatchObject({ items: [] });
+    expect(fixture.db.prepare('SELECT profile_id FROM integration_poll_state WHERE profile_id = ?').all(integration.id)).toEqual([]);
   });
 });
 

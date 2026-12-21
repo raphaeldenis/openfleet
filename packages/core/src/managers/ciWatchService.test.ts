@@ -347,7 +347,7 @@ describe('the CI watch service', () => {
       expect([unhandled, port.calls >= 2]).toEqual([[], true]);
     });
 
-    it('waits for the poll in flight when stopped, so nothing is written after the stop', async () => {
+    it('waits for the poll in flight when stopped, and that poll writes nothing', async () => {
       vi.useFakeTimers();
       let answerGh: (snapshot: PullRequestSnapshot) => void = () => undefined;
       const slowPort: GhPullRequestPort = { snapshotOf: () => new Promise((resolve) => { answerGh = resolve; }) };
@@ -364,7 +364,7 @@ describe('the CI watch service', () => {
       answerGh(open(['success']));
       await stopping;
 
-      expect([wasStoppedWhileGhPending, isStopped, recordNotified.mock.calls.length]).toEqual([false, true, 1]);
+      expect([wasStoppedWhileGhPending, isStopped, recordNotified.mock.calls.length]).toEqual([false, true, 0]);
     });
 
     it('does not arm another pass once stopped while a poll was in flight', async () => {
@@ -399,6 +399,37 @@ describe('the CI watch service', () => {
       await stopping;
 
       expect(port.calls).toBe(1);
+    });
+
+    describe('a pass that gh answers after the stop', () => {
+      const stoppedDuringTheFirstCall = () => {
+        let answerGh: (snapshot: PullRequestSnapshot) => void = () => undefined;
+        let failGh: (error: Error) => void = () => undefined;
+        const port: GhPullRequestPort = { snapshotOf: () => new Promise<PullRequestSnapshot>((resolve, reject) => { answerGh = resolve; failGh = reject; }) };
+        const world = buildWorld(port);
+        world.service.watch({ managerId: 'lead', ...pullRequest });
+        const pass = world.service.pollOnce();
+        const stopping = world.service.stop();
+        return { world, pass, stopping, answerGh: (snapshot: PullRequestSnapshot) => answerGh(snapshot), failGh: (error: Error) => failGh(error) };
+      };
+
+      it('tells the manager nothing about a CI run that finished meanwhile', async () => {
+        const { world, answerGh, stopping } = stoppedDuringTheFirstCall();
+
+        answerGh(open(['success']));
+        await stopping;
+
+        expect(world.scheduled).toEqual([]);
+      });
+
+      it('records no error on the watched pull request when gh failed meanwhile', async () => {
+        const { world, failGh, stopping } = stoppedDuringTheFirstCall();
+
+        failGh(ghFailure('gh_timeout'));
+        await stopping;
+
+        expect(errorCodeOf(world)).toBeUndefined();
+      });
     });
   });
 });

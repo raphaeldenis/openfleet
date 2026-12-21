@@ -33,8 +33,8 @@ const realClock: ScriptStepClock = {
   },
 };
 
-const TERMINATION_GRACE_MS = 2_000;
-const STREAMS_CLOSE_GRACE_MS = 200;
+export const TERMINATION_GRACE_MS = 2_000;
+export const STREAMS_CLOSE_GRACE_MS = 200;
 const UNRENDERABLE = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu;
 
 /** Drops the characters a screen cannot render and keeps the newline and the tab. Applied after masking: a secret may hold such a character. */
