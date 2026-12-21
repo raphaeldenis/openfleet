@@ -54,7 +54,7 @@ for (const width of PANEL_WIDTHS) {
       expect(labelsFitOneLine, `${key} labels on one line`).toBe(true);
     }
     await expect(page.getByTestId('right-panel-tab-sessions')).toContainText('Coming soon');
-    await expect(page.getByTestId('right-panel-tab-usage')).toContainText('Coming soon');
+    await expect(page.getByTestId('right-panel-tab-usage')).not.toContainText('Coming soon');
   });
 }
 

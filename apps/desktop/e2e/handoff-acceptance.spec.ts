@@ -98,6 +98,7 @@ test('New session offers the saved handoffs of the project, shows the picked one
     await fulfillWithJson(route, 400, { error: 'invalid_body', message: 'stopped by the test', kind: 'invalid', retry: 'never' });
   });
   await page.goto('/new');
+  await page.getByTestId('right-panel-collapse').click();
   const picker = page.getByRole('combobox', { name: 'Start from a handoff' });
   await expect(picker).toBeDisabled();
 
@@ -126,6 +127,7 @@ test('removing the picked handoff takes the chip away and sends no handoff file'
     await fulfillWithJson(route, 400, { error: 'invalid_body', message: 'stopped by the test', kind: 'invalid', retry: 'never' });
   });
   await page.goto('/new');
+  await page.getByTestId('right-panel-collapse').click();
   await page.getByTestId('new-session-project').selectOption({ label: project.name });
   await page.getByRole('combobox', { name: 'Start from a handoff' }).click();
   await page.getByRole('option', { name: handoffFile }).click();
