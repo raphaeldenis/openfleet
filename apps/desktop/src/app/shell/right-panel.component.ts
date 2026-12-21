@@ -15,6 +15,7 @@ import { WatchedSession } from '../core/watched-session';
 import { focusTabAt, nextTabIndex } from '../design/tablist-keyboard';
 import { SessionTabComponent } from '../sessions/session-tab.component';
 import { TodosTabComponent } from './todos/todos-tab.component';
+import { UsageTabComponent } from './usage/usage-tab.component';
 
 interface PanelTab { readonly key: string; readonly label: string; readonly enabled: boolean }
 
@@ -23,21 +24,22 @@ const RAIL_TITLE = 'Show the right panel — session, todos, usage (⌥⌘B)';
 const PANEL_TABS: readonly PanelTab[] = [
   { key: 'session', label: 'Session', enabled: true },
   { key: 'sessions', label: 'Sessions', enabled: false },
-  { key: 'usage', label: 'Usage', enabled: false },
+  { key: 'usage', label: 'Usage', enabled: true },
   { key: 'todos', label: 'Todos', enabled: true },
 ];
 
 @Component({
   selector: 'of-right-panel',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [SessionTabComponent, TodosTabComponent],
+  host: { '[class.floats-when-narrow]': '!isOnSelection()' },
+  imports: [SessionTabComponent, TodosTabComponent, UsageTabComponent],
   template: `
-    @if (hasSelection() && !state.open()) {
+    @if (!state.open()) {
       <button type="button" class="edge-button rail" data-testid="right-panel-rail" #rail
               aria-controls="right-panel" aria-keyshortcuts="Alt+Meta+B" aria-label="Show the right panel"
               aria-expanded="false" [attr.title]="railTitle" (click)="state.toggle()">‹</button>
     }
-    @if (hasSelection() && state.open()) {
+    @if (state.open()) {
       <aside class="panel" id="right-panel" data-testid="right-panel" aria-label="Right panel" (keydown.escape)="collapse()">
         <header class="head">
           <div class="tabs" role="tablist" aria-label="Right panel" #tabList (keydown)="onTabKeydown($event)">
@@ -58,6 +60,8 @@ const PANEL_TABS: readonly PanelTab[] = [
         <div class="tabpanel" role="tabpanel" id="right-panel-tabpanel" [attr.aria-labelledby]="'right-panel-tab-' + activeKey()">
           @if (activeKey() === 'session') {
             <of-session-tab [sessionId]="watchedSessionId()" />
+          } @else if (activeKey() === 'usage') {
+            <of-usage-tab />
           } @else {
             <of-todos-tab [sessionId]="watchedSessionId()" [sessionClosed]="watchedSessionClosed()" [connected]="events.connected()" />
           }
@@ -66,7 +70,10 @@ const PANEL_TABS: readonly PanelTab[] = [
     }
   `,
   styles: `
-    :host { display: flex; flex: none; min-height: 0; }
+    :host { display: flex; flex: none; min-height: 0; position: relative; }
+    @container (width < 80rem) {
+      :host(.floats-when-narrow) .panel { position: absolute; top: 0; right: 0; bottom: 0; z-index: 20; box-shadow: var(--shadow); }
+    }
     .panel { width: 20rem; display: flex; flex-direction: column; min-height: 0; background: var(--side); border-left: 1px solid var(--line); }
     .head { height: 2.75rem; flex: none; display: flex; align-items: center; gap: .25rem; padding: 0 .5rem; border-bottom: 1px solid var(--line); }
     .tabs { flex: 1; min-width: 0; align-self: stretch; display: flex; align-items: stretch; gap: .125rem; overflow-x: auto; }
@@ -95,9 +102,9 @@ export class RightPanelComponent {
   protected readonly tabs = PANEL_TABS;
   protected readonly comingSoon = COMING_SOON;
   protected readonly watchedSessionId = inject(WatchedSession).id;
-  /** The panel exists only while a session or manager is selected. */
-  protected readonly hasSelection = computed(() => this.watchedSessionId() !== undefined);
-  protected readonly activeKey = computed(() => this.state.chosenTabKey() ?? 'session');
+  /** A session or manager screen keeps the panel beside its content; every other page lets a narrow shell float it. */
+  protected readonly isOnSelection = computed(() => this.watchedSessionId() !== undefined);
+  protected readonly activeKey = computed(() => this.state.chosenTabKey() ?? (this.isOnSelection() ? 'session' : 'todos'));
   protected readonly watchedSessionClosed = computed(() => {
     const watchedId = this.watchedSessionId();
     return this.events.sessions().some((session) => session.id === watchedId && session.state === 'closed');
@@ -132,7 +139,7 @@ export class RightPanelComponent {
   onShortcut(event: KeyboardEvent): void {
     // `key` is a symbol under Option on macOS, so the physical key is matched.
     const isOptionCommandB = event.altKey && event.metaKey && !event.ctrlKey && event.code === 'KeyB';
-    if (!isOptionCommandB || event.repeat || !this.hasSelection()) return;
+    if (!isOptionCommandB || event.repeat) return;
     const isBehindAModal = this.host.nativeElement.closest('[inert]') !== null;
     if (isBehindAModal) return;
     event.preventDefault();

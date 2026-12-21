@@ -679,15 +679,15 @@ describe('AppShellComponent', () => {
     vi.unstubAllGlobals();
   });
 
-  it.each(['true', 'false'])('gives the panel to the selected session only and the whole width to every other page, whatever the remembered open state (%s)', async (rememberedOpen) => {
+  it.each(['true', 'false'])('keeps the panel or its rail on every page, as the remembered open state (%s) left it', async (rememberedOpen) => {
     vi.stubGlobal('localStorage', { getItem: () => rememberedOpen, setItem: () => undefined });
     const { harness, root } = await setUp({}, '/session/s1');
-    const hasPanelChrome = () => root.querySelector('[data-testid="right-panel"], [data-testid="right-panel-rail"]') !== null;
-    expect(hasPanelChrome()).toBe(true);
+    const panelTestId = rememberedOpen === 'true' ? 'right-panel' : 'right-panel-rail';
+    expect(root.querySelector(`[data-testid="${panelTestId}"]`)).not.toBeNull();
 
     for (const otherPage of ['/inbox', '/settings', '/']) {
       await harness.navigateByUrl(otherPage);
-      expect(hasPanelChrome(), otherPage).toBe(false);
+      expect(root.querySelector(`[data-testid="${panelTestId}"]`), otherPage).not.toBeNull();
     }
     vi.unstubAllGlobals();
   });

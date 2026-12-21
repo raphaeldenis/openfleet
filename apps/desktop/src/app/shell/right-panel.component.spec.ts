@@ -5,7 +5,10 @@ import { RouterTestingHarness } from '@angular/router/testing';
 import { screen, within } from '@testing-library/angular/zoneless';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { FleetApiService } from '../core/fleet-api.service';
 import { FleetEventsService } from '../core/fleet-events.service';
+import type { UsageDailyRow } from '../core/usage-daily-parser';
+import { InboxNeedingYou } from '../inbox/inbox-needing-you';
 import { RightPanelSessionToggleComponent } from '../sessions/right-panel-session-toggle.component';
 import { silentWorkingStateSignals } from '../working-state/working-state-fixtures';
 import { RightPanelComponent } from './right-panel.component';
@@ -60,7 +63,7 @@ function todosOf(sessionId: string): SessionTodos {
   };
 }
 
-interface SetUpOptions { url?: string; storage?: Storage; sessions?: { id: string; state: string }[]; connected?: boolean }
+interface SetUpOptions { url?: string; storage?: Storage; sessions?: { id: string; state: string }[]; connected?: boolean; dailyUsage?: () => Promise<UsageDailyRow[]> }
 
 const SELECTED_SESSION_URL = '/session/s1';
 const PAGES_WITHOUT_SELECTION =['/', '/inbox', '/notes', '/tables', '/project', '/settings'];
@@ -69,17 +72,20 @@ const closedPreference = () => memoryStorage({ [OPEN_KEY]: 'false' });
 async function setUp(options: SetUpOptions = {}) {
   vi.stubGlobal('localStorage', options.storage ?? closedPreference());
   const source = new InMemorySessionTodosSource();
-  const events = { sessions: signal(options.sessions ?? []), connected: signal(options.connected ?? true), ...silentWorkingStateSignals() };
+  const events = { sessions: signal(options.sessions ?? []), connected: signal(options.connected ?? true), snapshotReceived: signal(true), ...silentWorkingStateSignals() };
+  const api = { getDailyUsage: vi.fn(options.dailyUsage ?? (() => Promise.resolve([] as UsageDailyRow[]))) };
   TestBed.configureTestingModule({
     providers: [
       provideRouter(routes),
       { provide: FleetEventsService, useValue: events },
       { provide: SESSION_TODOS_SOURCE, useValue: source },
+      { provide: FleetApiService, useValue: api },
+      { provide: InboxNeedingYou, useValue: { count: signal(0) } },
     ],
   });
   const harness = await RouterTestingHarness.create(options.url ?? SELECTED_SESSION_URL);
   harness.fixture.autoDetectChanges();
-  return { source, events, harness };
+  return { source, events, harness, api };
 }
 
 const showButton = () => screen.queryByRole('button', { name: 'Show the right panel' });
@@ -94,21 +100,29 @@ describe('RightPanelComponent', () => {
   afterEach(() => vi.unstubAllGlobals());
 
   describe('presence', () => {
-    it.each(PAGES_WITHOUT_SELECTION)('has no panel, rail button or shortcut on %s', async (url) => {
-      const { harness } = await setUp({ url, storage: memoryStorage({ [OPEN_KEY]: 'true' }) });
+    it.each(PAGES_WITHOUT_SELECTION)('shows the panel on %s when the user left it open', async (url) => {
+      await setUp({ url, storage: memoryStorage({ [OPEN_KEY]: 'true' }) });
+
+      expect(panel()).not.toBeNull();
+      expect(hideButton()).not.toBeNull();
+    });
+
+    it.each(PAGES_WITHOUT_SELECTION)('offers the rail button on %s when the panel was closed, and opens from it', async (url) => {
+      await setUp({ url });
+
+      expect(panel()).toBeNull();
+      await userEvent.click(showButton()!);
+
+      expect(panel()).not.toBeNull();
+    });
+
+    it.each(PAGES_WITHOUT_SELECTION)('toggles with the shortcut on %s', async (url) => {
+      const { harness } = await setUp({ url });
 
       pressShortcut();
       await harness.fixture.whenStable();
 
-      expect(panel()).toBeNull();
-      expect(showButton()).toBeNull();
-      expect(hideButton()).toBeNull();
-    });
-
-    it.each(PAGES_WITHOUT_SELECTION)('has no rail button on %s when the panel was closed', async (url) => {
-      await setUp({ url });
-
-      expect(showButton()).toBeNull();
+      expect(panel()).not.toBeNull();
     });
 
     it.each([
@@ -122,8 +136,7 @@ describe('RightPanelComponent', () => {
 
       for (const url of ['/session/s2', '/manager/m1', '/inbox', '/notes', '/settings', '/session/s1']) {
         await harness.navigateByUrl(url);
-        const hasSelection = url.startsWith('/session/') || url.startsWith('/manager/');
-        expect(isOpen(), url).toBe(hasSelection && initiallyOpen);
+        expect(isOpen(), url).toBe(initiallyOpen);
         expect(storage.getItem(OPEN_KEY), url).toBe(remembered);
       }
     });
@@ -142,13 +155,13 @@ describe('RightPanelComponent', () => {
       expect(panel()).not.toBeNull();
     });
 
-    it('disappears when the selection is left and comes back in the state it was left', async () => {
+    it('keeps the closed state and the picked tab when the selection is left and picked again', async () => {
       const { harness } = await setUp({ storage: memoryStorage({ [OPEN_KEY]: 'true' }) });
       await userEvent.click(screen.getByTestId('right-panel-tab-todos'));
       await userEvent.click(hideButton()!);
 
       await harness.navigateByUrl('/inbox');
-      expect(showButton()).toBeNull();
+      expect(showButton()).not.toBeNull();
       await harness.navigateByUrl('/session/s2');
 
       expect(panel()).toBeNull();
@@ -390,6 +403,32 @@ describe('RightPanelComponent', () => {
       expect(screen.getByTestId('session-tab')).not.toBeNull();
     });
 
+    it.each(['/notes', '/inbox', '/settings'])('selects the Todos tab by default on %s, where no session is watched', async (url) => {
+      await setUp({ url, storage: memoryStorage({ [OPEN_KEY]: 'true' }) });
+
+      expect(screen.getByTestId('right-panel-tab-todos').getAttribute('aria-selected')).toBe('true');
+      expect(screen.getByTestId('todos-no-session')).not.toBeNull();
+    });
+
+    it('moves from Todos to Session by default when a session is picked, while the user has chosen no tab', async () => {
+      const { harness } = await setUp({ url: '/notes', storage: memoryStorage({ [OPEN_KEY]: 'true' }) });
+
+      await harness.navigateByUrl('/session/s1');
+
+      expect(screen.getByTestId('right-panel-tab-session').getAttribute('aria-selected')).toBe('true');
+    });
+
+    it('keeps the tab the user picked on every page', async () => {
+      const { harness } = await setUp({ url: '/notes', storage: memoryStorage({ [OPEN_KEY]: 'true' }) });
+      await userEvent.click(screen.getByTestId('right-panel-tab-usage'));
+
+      await harness.navigateByUrl('/inbox');
+
+      expect(screen.getByTestId('right-panel-tab-usage').getAttribute('aria-selected')).toBe('true');
+      await harness.navigateByUrl('/session/s1');
+      expect(screen.getByTestId('right-panel-tab-usage').getAttribute('aria-selected')).toBe('true');
+    });
+
     it('keeps the tab the user picked when the route moves to another session', async () => {
       const { harness } = await setUp({ url: '/session/s1', storage: memoryStorage({ [OPEN_KEY]: 'true' }) });
       await userEvent.click(screen.getByTestId('right-panel-tab-todos'));
@@ -399,27 +438,62 @@ describe('RightPanelComponent', () => {
       expect(screen.getByTestId('right-panel-tab-todos').getAttribute('aria-selected')).toBe('true');
     });
 
-    it('announces Sessions and Usage as disabled with the visible label "Coming soon"', async () => {
+    it('announces Sessions as disabled with the visible label "Coming soon"', async () => {
       await openPanel();
 
-      for (const name of ['sessions', 'usage']) {
-        const tab = screen.getByTestId(`right-panel-tab-${name}`);
-        expect(tab.getAttribute('aria-disabled')).toBe('true');
-        expect(tab.textContent).toContain('Coming soon');
-        expect(tab.getAttribute('title')).toBe('Coming soon');
+      const tab = screen.getByTestId('right-panel-tab-sessions');
+      expect(tab.getAttribute('aria-disabled')).toBe('true');
+      expect(tab.textContent).toContain('Coming soon');
+      expect(tab.getAttribute('title')).toBe('Coming soon');
+      for (const name of ['session', 'usage', 'todos']) {
+        expect(screen.getByTestId(`right-panel-tab-${name}`).getAttribute('aria-disabled'), name).toBeNull();
       }
-      expect(screen.getByTestId('right-panel-tab-session').getAttribute('aria-disabled')).toBeNull();
-      expect(screen.getByTestId('right-panel-tab-todos').getAttribute('aria-disabled')).toBeNull();
     });
 
     it('does not activate a disabled tab', async () => {
       await openPanel();
 
-      await userEvent.click(screen.getByTestId('right-panel-tab-usage'));
+      await userEvent.click(screen.getByTestId('right-panel-tab-sessions'));
 
-      expect(screen.getByTestId('right-panel-tab-usage').getAttribute('aria-selected')).toBe('false');
+      expect(screen.getByTestId('right-panel-tab-sessions').getAttribute('aria-selected')).toBe('false');
       expect(screen.getByTestId('right-panel-tab-session').getAttribute('aria-selected')).toBe('true');
       expect(screen.getByRole('tabpanel')).not.toBeNull();
+    });
+
+    it('shows the usage of the ledger and the Bridge in the Usage tab, on any page', async () => {
+      await setUp({ url: '/notes', storage: memoryStorage({ [OPEN_KEY]: 'true' }) });
+
+      await userEvent.click(screen.getByTestId('right-panel-tab-usage'));
+
+      expect(screen.getByTestId('right-panel-tab-usage').getAttribute('aria-selected')).toBe('true');
+      expect(screen.getByRole('link', { name: /The Bridge/ })).not.toBeNull();
+      expect(await screen.findByTestId('usage-tab-empty')).not.toBeNull();
+    });
+
+    it('reads the ledger again each time the Usage tab is activated, and shows the new data', async () => {
+      const usageRow = (inputTokens: number) => ({ dayUtc: new Date().toISOString().slice(0, 10), model: 'claude-sonnet', sessionId: 's1', billingCode: 'general', biller: 'api', costStatus: 'reported', messageCount: 1, inputTokens, outputTokens: 0, cacheReadInputTokens: 0, cacheCreationInputTokens: 0, costUsd: 0.1 }) as UsageDailyRow;
+      const answers = [[], [usageRow(1_234)]];
+      const { api } = await setUp({ url: '/notes', storage: memoryStorage({ [OPEN_KEY]: 'true' }), dailyUsage: () => Promise.resolve(answers.shift() ?? []) });
+      await userEvent.click(screen.getByTestId('right-panel-tab-usage'));
+      expect(await screen.findByTestId('usage-tab-empty')).not.toBeNull();
+
+      await userEvent.click(screen.getByTestId('right-panel-tab-todos'));
+      await userEvent.click(screen.getByTestId('right-panel-tab-usage'));
+
+      expect(await screen.findByTestId('usage-tab-week-total')).toHaveTextContent('1,234');
+      expect(api.getDailyUsage).toHaveBeenCalledTimes(2);
+    });
+
+    it('reads the ledger again when the panel is closed and opened again on the Usage tab', async () => {
+      const { api } = await setUp({ url: '/notes', storage: memoryStorage({ [OPEN_KEY]: 'true' }) });
+      await userEvent.click(screen.getByTestId('right-panel-tab-usage'));
+      await screen.findByTestId('usage-tab-empty');
+
+      await userEvent.click(screen.getByRole('button', { name: 'Hide the right panel' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Show the right panel' }));
+
+      expect(await screen.findByTestId('usage-tab-empty')).not.toBeNull();
+      expect(api.getDailyUsage).toHaveBeenCalledTimes(2);
     });
 
     it('moves focus across the four tabs with arrows, Home and End', async () => {
