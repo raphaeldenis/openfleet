@@ -1,6 +1,4 @@
-import { connect } from 'node:net';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { WebSocket } from 'ws';
 import { openDatabase } from '../db/database.js';
 import { EventBus } from '../events/eventBus.js';
 import { ApprovalService } from '../governance/approvalService.js';
@@ -11,6 +9,8 @@ import { PulseScheduler } from '../managers/pulseScheduler.js';
 import { DEFAULT_MODEL_TABLE } from '../models.js';
 import { SessionService } from '../sessions/sessionService.js';
 import { startServer } from './server.js';
+import { sendRawRequest } from './rawHttp.testkit.js';
+import { tryConnectWebSocket, type HandshakeOutcome } from './webSocketConnect.testkit.js';
 
 let server: Awaited<ReturnType<typeof startServer>>;
 
@@ -26,6 +26,8 @@ beforeEach(async () => {
 });
 afterEach(() => server.close());
 
+const wsServerUrl = (): string => server.url.replace('http', 'ws');
+
 const api = (path: string, init: RequestInit = {}) => fetch(`${server.url}${path}`, { ...init, headers: { 'content-type': 'application/json', authorization: 'Bearer admin', ...(init.headers ?? {}) } });
 
 async function issueTicket(): Promise<string> {
@@ -36,42 +38,20 @@ async function issueTicket(): Promise<string> {
 
 // The 'ws' package's client, not the native global WebSocket: only it lets a test set a custom Origin
 // header, which a real browser's WebSocket constructor never allows a page to override.
-async function tryConnect(headers: Record<string, string> = {}): Promise<'accepted' | 'refused'> {
+async function tryConnect(headers: Record<string, string> = {}): Promise<HandshakeOutcome> {
   const ticket = await issueTicket();
-  return new Promise((resolve) => {
-    const socket = new WebSocket(`${server.url.replace('http', 'ws')}/ws?ticket=${ticket}`, { headers });
-    const timer = setTimeout(() => { socket.terminate(); resolve('refused'); }, 2000);
-    socket.on('open', () => { clearTimeout(timer); socket.close(); resolve('accepted'); });
-    socket.on('error', () => { clearTimeout(timer); resolve('refused'); });
-    socket.on('unexpected-response', () => { clearTimeout(timer); resolve('refused'); });
-  });
+  return tryConnectWebSocket({ url: `${wsServerUrl()}/ws?ticket=${ticket}`, headers });
 }
 
-function tryConnectWithQuery(query: string): Promise<'accepted' | 'refused'> {
-  return new Promise((resolve) => {
-    const socket = new WebSocket(`${server.url.replace('http', 'ws')}/ws${query}`);
-    const timer = setTimeout(() => { socket.terminate(); resolve('refused'); }, 2000);
-    socket.on('open', () => { clearTimeout(timer); socket.close(); resolve('accepted'); });
-    socket.on('error', () => { clearTimeout(timer); resolve('refused'); });
-    socket.on('unexpected-response', () => { clearTimeout(timer); resolve('refused'); });
-  });
-}
+const tryConnectWithQuery = (query: string): Promise<HandshakeOutcome> => tryConnectWebSocket({ url: `${wsServerUrl()}/ws${query}` });
 
 // Bypasses the 'ws' client (which validates the URL client-side and never sends one malformed enough
 // to make node:url's own constructor throw) with a raw socket that writes exactly the request line asked
 // for, the way an adversarial client could.
-function rawUpgrade(requestTarget: string): Promise<void> {
-  return new Promise((resolve) => {
-    const { hostname, port } = new URL(server.url);
-    const socket = connect(Number(port), hostname, () => {
-      socket.write(`GET ${requestTarget} HTTP/1.1\r\nHost: ${hostname}:${port}\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n`);
-    });
-    const done = () => { socket.destroy(); resolve(); };
-    socket.on('data', done);
-    socket.on('error', done);
-    socket.on('close', done);
-    setTimeout(done, 500);
-  });
+async function rawUpgrade(requestTarget: string): Promise<void> {
+  const { hostname, port } = new URL(server.url);
+  const request = `GET ${requestTarget} HTTP/1.1\r\nHost: ${hostname}:${port}\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n`;
+  await sendRawRequest({ port: Number(port), request });
 }
 
 describe('WS Origin allowlist', () => {

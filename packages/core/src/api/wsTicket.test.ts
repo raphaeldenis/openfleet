@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { WebSocket } from 'ws';
 import { openDatabase } from '../db/database.js';
 import { EventBus } from '../events/eventBus.js';
 import { ApprovalService } from '../governance/approvalService.js';
@@ -10,6 +9,7 @@ import { PulseScheduler } from '../managers/pulseScheduler.js';
 import { DEFAULT_MODEL_TABLE } from '../models.js';
 import { SessionService } from '../sessions/sessionService.js';
 import { startServer } from './server.js';
+import { tryConnectWebSocket } from './webSocketConnect.testkit.js';
 import { createWsTicketStore } from './wsTicketStore.js';
 
 let server: Awaited<ReturnType<typeof startServer>>;
@@ -37,15 +37,7 @@ async function issueTicket(): Promise<string> {
   return body.ticket;
 }
 
-function tryConnectWithQuery(query: string): Promise<'accepted' | 'refused'> {
-  return new Promise((resolve) => {
-    const socket = new WebSocket(`${server.url.replace('http', 'ws')}/ws${query}`);
-    const timer = setTimeout(() => { socket.terminate(); resolve('refused'); }, 2000);
-    socket.on('open', () => { clearTimeout(timer); socket.close(); resolve('accepted'); });
-    socket.on('error', () => { clearTimeout(timer); resolve('refused'); });
-    socket.on('unexpected-response', () => { clearTimeout(timer); resolve('refused'); });
-  });
-}
+const tryConnectWithQuery = (query: string) => tryConnectWebSocket({ url: `${server.url.replace('http', 'ws')}/ws${query}` });
 
 describe('POST /api/ws-ticket', () => {
   it('401s without a bearer token, same as every other /api/ route', async () => {

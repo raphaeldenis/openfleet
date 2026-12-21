@@ -12,6 +12,7 @@ import { ManagerRepository } from '../managers/managerRepository.js';
 import { ManagerService } from '../managers/managerService.js';
 import { PulseScheduler } from '../managers/pulseScheduler.js';
 import { SessionService } from '../sessions/sessionService.js';
+import { LONG_WALL_CLOCK_WAIT_MS } from '../__testing__/wallClockWait.js';
 import { startServer } from './server.js';
 
 async function startProbeServer(overrides: Partial<Parameters<typeof startServer>[0]> = {}) {
@@ -63,7 +64,7 @@ describe('server shutdown with a connected WS client', () => {
 
     const outcome = await Promise.race([
       server.close().then(() => 'settled' as const),
-      new Promise<'timed out'>((resolve) => setTimeout(() => resolve('timed out'), 2000)),
+      new Promise<'timed out'>((resolve) => setTimeout(() => resolve('timed out'), LONG_WALL_CLOCK_WAIT_MS)),
     ]);
 
     expect(outcome).toBe('settled');
@@ -94,7 +95,7 @@ describe('server shutdown with a connected WS client', () => {
 
     const outcome = await Promise.race([
       server.close().then(() => 'settled' as const),
-      new Promise<'timed out'>((resolve) => setTimeout(() => resolve('timed out'), 2000)),
+      new Promise<'timed out'>((resolve) => setTimeout(() => resolve('timed out'), LONG_WALL_CLOCK_WAIT_MS)),
     ]);
 
     expect(outcome).toBe('settled');

@@ -17,6 +17,7 @@ import { ProjectRepository } from '../projects/projectRepository.js';
 import { SessionService } from '../sessions/sessionService.js';
 import { DataStoreRepository } from '../stores/dataStoreRepository.js';
 import { DataStoreService } from '../stores/dataStoreService.js';
+import { LONG_WALL_CLOCK_WAIT_MS } from '../__testing__/wallClockWait.js';
 import { startServer } from './server.js';
 
 const ADMIN_TOKEN = 'admin-token-of-the-day';
@@ -188,7 +189,7 @@ describe('user whose request fails after the daemon started answering', () => {
 
     const streamed = await Promise.race([
       send('POST', '/mcp', mcpBearer, '{}'),
-      new Promise<'hung'>((resolve) => setTimeout(() => resolve('hung'), 3000)),
+      new Promise<'hung'>((resolve) => setTimeout(() => resolve('hung'), LONG_WALL_CLOCK_WAIT_MS)),
     ]);
     const nextAnswer = await send('GET', '/health', JSON_ONLY);
 
