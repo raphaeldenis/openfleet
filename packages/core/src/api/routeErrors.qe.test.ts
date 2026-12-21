@@ -17,7 +17,7 @@ import { ProjectRepository } from '../projects/projectRepository.js';
 import { SessionService } from '../sessions/sessionService.js';
 import { DataStoreRepository } from '../stores/dataStoreRepository.js';
 import { DataStoreService } from '../stores/dataStoreService.js';
-import { LONG_WALL_CLOCK_WAIT_MS } from '../__testing__/wallClockWait.js';
+import { settleWithinLongWait } from '../__testing__/wallClockWait.js';
 import { startServer } from './server.js';
 
 const ADMIN_TOKEN = 'admin-token-of-the-day';
@@ -187,13 +187,9 @@ describe('user whose request fails after the daemon started answering', () => {
       throw new Error('the stream broke /Users/someone/secret');
     };
 
-    const streamed = await Promise.race([
-      send('POST', '/mcp', mcpBearer, '{}'),
-      new Promise<'hung'>((resolve) => setTimeout(() => resolve('hung'), LONG_WALL_CLOCK_WAIT_MS)),
-    ]);
+    await settleWithinLongWait({ what: 'the answer of the broken stream', work: send('POST', '/mcp', mcpBearer, '{}') });
     const nextAnswer = await send('GET', '/health', JSON_ONLY);
 
-    expect(streamed).not.toBe('hung');
     expect(nextAnswer.status).toBe(200);
   });
 });

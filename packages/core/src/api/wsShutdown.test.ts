@@ -12,7 +12,7 @@ import { ManagerRepository } from '../managers/managerRepository.js';
 import { ManagerService } from '../managers/managerService.js';
 import { PulseScheduler } from '../managers/pulseScheduler.js';
 import { SessionService } from '../sessions/sessionService.js';
-import { LONG_WALL_CLOCK_WAIT_MS } from '../__testing__/wallClockWait.js';
+import { settleWithinLongWait } from '../__testing__/wallClockWait.js';
 import { startServer } from './server.js';
 
 async function startProbeServer(overrides: Partial<Parameters<typeof startServer>[0]> = {}) {
@@ -62,12 +62,7 @@ describe('server shutdown with a connected WS client', () => {
     let clientClosed = false;
     client.addEventListener('close', () => { clientClosed = true; });
 
-    const outcome = await Promise.race([
-      server.close().then(() => 'settled' as const),
-      new Promise<'timed out'>((resolve) => setTimeout(() => resolve('timed out'), LONG_WALL_CLOCK_WAIT_MS)),
-    ]);
-
-    expect(outcome).toBe('settled');
+    await settleWithinLongWait({ what: 'server.close()', work: server.close() });
     // The client's own 'close' event is delivered over the real loopback socket, a tick or two behind
     // server.close()'s own callback — wait for it rather than asserting the instant server.close() settles.
     await vi.waitFor(() => expect(clientClosed).toBe(true));
@@ -93,12 +88,7 @@ describe('server shutdown with a connected WS client', () => {
     let deadSocketClosed = false;
     deadSocket.on('close', () => { deadSocketClosed = true; });
 
-    const outcome = await Promise.race([
-      server.close().then(() => 'settled' as const),
-      new Promise<'timed out'>((resolve) => setTimeout(() => resolve('timed out'), LONG_WALL_CLOCK_WAIT_MS)),
-    ]);
-
-    expect(outcome).toBe('settled');
+    await settleWithinLongWait({ what: 'server.close()', work: server.close() });
     // Same reasoning as the cooperative-client test above: the raw socket's own 'close' event lands a tick
     // or two behind server.close()'s callback.
     await vi.waitFor(() => expect(deadSocketClosed).toBe(true));
