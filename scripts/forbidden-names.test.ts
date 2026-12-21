@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -114,7 +114,7 @@ describe('refuse_forbidden_names', () => {
       const { status, stderr } = refuseForbiddenNames({ stdin: pushLine({ localSha }), env: { OPENFLEET_FORBIDDEN_NAMES_FILE: absentList, CI: NOT_IN_CI } });
 
       expect(status).toBe(0);
-      expect(stderr).toBe(`forbidden-names list not found at ${absentList}: step skipped\n`);
+      expect(stderr).toBe('forbidden-names list not found: step skipped\n');
     });
 
     it.each([['an empty file', ''], ['blank lines only', '\n  \n\t\n']])('passes with %s, a blank line never matching everything', (_label, content) => {
@@ -263,6 +263,38 @@ describe('refuse_forbidden_names', () => {
       expect(status).toBe(2);
       expect(stderr).toContain('forbidden-names check failed: names list');
       expect(`${stdout}${stderr}`.toLowerCase()).not.toContain(INVENTED_NAME.toLowerCase());
+      expect(stderr).not.toContain(listIsADirectory);
+    });
+
+    it.skipIf(process.getuid?.() === 0)('fails, rather than skipping, when a parent folder of the names list cannot be entered', () => {
+      const localSha = commitFile({ path: 'notes/lk.md', content: `${INVENTED_NAME}\n` });
+      const lockedFolder = join(scratch, 'locked');
+      mkdirSync(lockedFolder);
+      writeFileSync(join(lockedFolder, 'names.txt'), `${INVENTED_NAME}\n`);
+      chmodSync(lockedFolder, 0o000);
+
+      const { status, stderr } = refuseForbiddenNames({ stdin: pushLine({ localSha }), env: { OPENFLEET_FORBIDDEN_NAMES_FILE: join(lockedFolder, 'names.txt'), CI: NOT_IN_CI } });
+      chmodSync(lockedFolder, 0o755);
+
+      expect(status).toBe(2);
+      expect(stderr).toContain('forbidden-names check failed: names list');
+      expect(stderr).not.toContain('locked');
+    });
+
+    it('fails when a tool of the masking step errors, instead of losing the refusal', () => {
+      const localSha = commitFile({ path: 'notes/ma.md', content: `${INVENTED_NAME}\n` });
+      const shimFolder = join(scratch, 'shim');
+      mkdirSync(shimFolder);
+      const shimmedGrep = join(shimFolder, 'grep');
+      writeFileSync(shimmedGrep, '#!/bin/sh\nfor argument in "$@"; do case $argument in */candidate) exit 2 ;; esac; done\nexec /usr/bin/grep "$@"\n');
+      chmodSync(shimmedGrep, 0o755);
+
+      const refWithoutBranchName = `refs/pull/1/head ${localSha} refs/pull/1/head ${ZEROS}\n`;
+
+      const { status, stderr } = refuseForbiddenNames({ stdin: refWithoutBranchName, env: { OPENFLEET_FORBIDDEN_NAMES_FILE: writeNamesList(`${INVENTED_NAME}\n`), CI: NOT_IN_CI, PATH: `${shimFolder}:${process.env.PATH}` } });
+
+      expect(status).toBe(2);
+      expect(stderr).toContain('forbidden-names check failed: ref and path names');
     });
 
     it.skipIf(process.getuid?.() === 0)('fails when the names list has no read permission', () => {
@@ -301,6 +333,46 @@ describe('refuse_forbidden_names', () => {
   });
 
   describe('the files an unpublished commit adds', () => {
+    it('refuses a merge commit whose conflict resolution introduces a name that a later commit removes', () => {
+      commitFile({ path: 'notes/mg.txt', content: 'base\n' });
+      git('checkout', '-q', '-b', 'side');
+      commitFile({ path: 'notes/mg.txt', content: 'side\n' });
+      git('checkout', '-q', 'feature');
+      commitFile({ path: 'notes/mg.txt', content: 'feature\n' });
+      spawnSync('git', ['merge', '-q', '--no-edit', 'side'], { cwd: repo, env: cleanEnv(ISOLATED_GIT_CONFIG) });
+      writeFileSync(join(repo, 'notes/mg.txt'), `${INVENTED_NAME}\n`);
+      git('add', '-A');
+      git('commit', '-q', '-m', 'merge side');
+      const mergeSha = git('rev-parse', 'HEAD');
+      git('rm', '-q', 'notes/mg.txt');
+      git('commit', '-q', '-m', 'remove the file');
+      const localSha = git('rev-parse', 'HEAD');
+
+      const { status, stderr } = refusalOutputOf(`${INVENTED_NAME}\n`, pushLine({ localSha }));
+
+      expect(status).toBe(1);
+      expect(stderr).toContain(`personal or client-specific name found: commit ${git('rev-parse', '--short', mergeSha)}`);
+    });
+
+    it('refuses a commit that replaces a symbolic link with a file holding a name which a later commit removes', () => {
+      symlinkSync('README.md', join(repo, 'link'));
+      git('add', '-A');
+      git('commit', '-q', '-m', 'add a link');
+      unlinkSync(join(repo, 'link'));
+      writeFileSync(join(repo, 'link'), `${INVENTED_NAME}\n`);
+      git('add', '-A');
+      git('commit', '-q', '-m', 'turn the link into a file');
+      const leakingSha = git('rev-parse', 'HEAD');
+      git('rm', '-q', 'link');
+      git('commit', '-q', '-m', 'remove the file');
+      const localSha = git('rev-parse', 'HEAD');
+
+      const { status, stderr } = refusalOutputOf(`${INVENTED_NAME}\n`, pushLine({ localSha }));
+
+      expect(status).toBe(1);
+      expect(stderr).toContain(`personal or client-specific name found: commit ${git('rev-parse', '--short', leakingSha)}`);
+    });
+
     it('refuses a commit that adds a binary file holding a name which a later commit removes', () => {
       const leakingSha = commitFile({ path: 'data/z.bin', content: `\0${INVENTED_NAME}\n` });
       git('rm', '-q', 'data/z.bin');

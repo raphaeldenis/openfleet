@@ -154,12 +154,24 @@ abort_forbidden_names_check() {
   exit 2
 }
 
-# Runs "$@" (a git command) into $scan_output; a status above 1 (git grep: 1 = no match) aborts the check with the step name only.
+# Runs "$@" into $scan_output; any non-zero status aborts the check with the step name only.
 run_scan_step() {
+  scan_step=$1
+  shift
+  "$@" >"$scan_output" 2>/dev/null || abort_forbidden_names_check "$scan_step"
+}
+
+# Same for git grep, whose status 1 means "no match".
+run_grep_scan_step() {
   scan_step=$1
   shift
   "$@" >"$scan_output" 2>/dev/null
   [ $? -le 1 ] || abort_forbidden_names_check "$scan_step"
+}
+
+# Appends one refusal line ($1: what was found) to the refusals file.
+record_refusal() {
+  echo "$FORBIDDEN_NAME_REFUSAL $1" >>"$refusals" || abort_forbidden_names_check "refusals"
 }
 
 # Succeeds when file $1 contains a listed name, fails when it does not; a grep error aborts the check with the step name $2.
@@ -188,13 +200,16 @@ short_ref_name() {
 # Records one refusal per file:line of the tree of commit $1 that contains a listed name; the matching text is never read into the output, a path that holds a name is masked.
 refuse_names_in_tree() {
   run_scan_step "tree file names" git ls-tree -r -z --name-only "$1"
-  [ "$(tr -d '[:cntrl:]' <"$scan_output" | wc -c)" -eq "$(tr -d '\0' <"$scan_output" | wc -c)" ] || abort_forbidden_names_check "unsupported file name (control character)"
-  run_scan_step "tracked files" git grep -z -n -a -i -F --no-heading --no-color -f "$names_list" "$1"
-  tr '\0' "$GIT_GREP_FIELD_SEPARATOR" <"$scan_output" | while IFS=$GIT_GREP_FIELD_SEPARATOR read -r revision_and_path line_number _matching_content; do
+  LC_ALL=C tr -d '[:cntrl:]' <"$scan_output" >"$scan_dir/printable-names" || abort_forbidden_names_check "tree file names"
+  LC_ALL=C tr -d '\0' <"$scan_output" >"$scan_dir/names-without-nul" || abort_forbidden_names_check "tree file names"
+  [ "$(wc -c <"$scan_dir/printable-names")" -eq "$(wc -c <"$scan_dir/names-without-nul")" ] || abort_forbidden_names_check "unsupported file name (control character)"
+  run_grep_scan_step "tracked files" git grep -z -n -a -i -F --no-heading --no-color -f "$names_list" "$1"
+  LC_ALL=C tr '\0' "$GIT_GREP_FIELD_SEPARATOR" <"$scan_output" >"$scan_dir/tree-hits" || abort_forbidden_names_check "tracked files"
+  while IFS=$GIT_GREP_FIELD_SEPARATOR read -r revision_and_path line_number _matching_content; do
     matching_path=${revision_and_path#"$1":}
     mentions_forbidden_name "$matching_path" && matching_path=$MASKED_PATH
-    echo "$FORBIDDEN_NAME_REFUSAL $matching_path:$line_number"
-  done >>"$refusals"
+    record_refusal "$matching_path:$line_number"
+  done <"$scan_dir/tree-hits"
 }
 
 # Prints the sha of the commits the push of $2 over remote sha $1 publishes: all those the target remote lacks when its sha is unknown.
@@ -211,7 +226,7 @@ unpublished_commits() {
 commit_mentions_forbidden_name() {
   run_scan_step "commit messages" git log -1 --format=%B "$1"
   file_mentions_forbidden_name "$scan_output" "commit messages" && return 0
-  run_scan_step "commit files" git diff-tree -r --root --no-commit-id --no-renames --no-abbrev --diff-filter=AM "$1"
+  run_scan_step "commit files" git diff-tree -r -m --root --no-commit-id --no-renames --no-abbrev --diff-filter=AMT "$1"
   cp "$scan_output" "$scan_dir/changes" || abort_forbidden_names_check "commit files"
   while read -r _old_mode new_mode _old_id new_id _change; do
     [ "$new_mode" != 160000 ] || continue
@@ -226,10 +241,10 @@ refuse_names_in_pushed_ref() {
   refuse_names_in_tree "$local_sha"
   unpublished_commits "$remote_sha" "$local_sha"
   while read -r pushed_sha; do
-    commit_mentions_forbidden_name "$pushed_sha" && echo "$FORBIDDEN_NAME_REFUSAL commit $(git rev-parse --short "$pushed_sha")" >>"$refusals"
+    commit_mentions_forbidden_name "$pushed_sha" && record_refusal "commit $(git rev-parse --short "$pushed_sha")"
   done <"$scan_dir/commits"
   for ref_name in "$(short_ref_name "$local_ref")" "$(short_ref_name "$remote_ref")"; do
-    [ -n "$ref_name" ] && mentions_forbidden_name "$ref_name" && echo "$FORBIDDEN_NAME_REFUSAL branch name" >>"$refusals"
+    [ -n "$ref_name" ] && mentions_forbidden_name "$ref_name" && record_refusal "branch name"
   done
 }
 
@@ -239,8 +254,8 @@ scan_pushed_refs_for_forbidden_names() {
   scan_dir=$(mktemp -d) || abort_forbidden_names_check "temporary directory"
   trap 'rm -rf "$scan_dir"' EXIT
   scan_output=$scan_dir/output refusals=$scan_dir/refusals names_list=$scan_dir/names
-  cp "$2" "$scan_dir/names-raw" || abort_forbidden_names_check "names list"
-  tr -d '\r' <"$scan_dir/names-raw" >"$scan_dir/names-lf" || abort_forbidden_names_check "names list"
+  cp "$2" "$scan_dir/names-raw" 2>/dev/null || abort_forbidden_names_check "names list"
+  LC_ALL=C tr -d '\r' <"$scan_dir/names-raw" >"$scan_dir/names-lf" || abort_forbidden_names_check "names list"
   sed "1s/^$UTF8_BOM//" "$scan_dir/names-lf" >"$scan_dir/names-bomless" || abort_forbidden_names_check "names list"
   grep -v '^[[:space:]]*$' "$scan_dir/names-bomless" >"$names_list"
   [ $? -le 1 ] || abort_forbidden_names_check "names list"
@@ -262,7 +277,10 @@ refuse_forbidden_names() {
   [ -z "$CI" ] || return 0
   forbidden_names_file=${OPENFLEET_FORBIDDEN_NAMES_FILE:-$FORBIDDEN_NAMES_DEFAULT_PATH}
   [ -e "$forbidden_names_file" ] || {
-    echo "forbidden-names list not found at $forbidden_names_file: step skipped" >&2
+    case $(LC_ALL=C ls -d "$forbidden_names_file" 2>&1) in
+      *"Permission denied"*) echo "forbidden-names check failed: names list" >&2; return 2 ;;
+    esac
+    echo "forbidden-names list not found: step skipped" >&2
     return 0
   }
   (scan_pushed_refs_for_forbidden_names "$1" "$forbidden_names_file")
