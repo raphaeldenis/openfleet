@@ -7,6 +7,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FleetApiService } from '../core/fleet-api.service';
 import { FleetEventsService } from '../core/fleet-events.service';
+import type { UsageDailyRow } from '../core/usage-daily-parser';
 import { InboxNeedingYou } from '../inbox/inbox-needing-you';
 import { RightPanelSessionToggleComponent } from '../sessions/right-panel-session-toggle.component';
 import { silentWorkingStateSignals } from '../working-state/working-state-fixtures';
@@ -62,7 +63,7 @@ function todosOf(sessionId: string): SessionTodos {
   };
 }
 
-interface SetUpOptions { url?: string; storage?: Storage; sessions?: { id: string; state: string }[]; connected?: boolean }
+interface SetUpOptions { url?: string; storage?: Storage; sessions?: { id: string; state: string }[]; connected?: boolean; dailyUsage?: () => Promise<UsageDailyRow[]> }
 
 const SELECTED_SESSION_URL = '/session/s1';
 const PAGES_WITHOUT_SELECTION =['/', '/inbox', '/notes', '/tables', '/project', '/settings'];
@@ -72,18 +73,19 @@ async function setUp(options: SetUpOptions = {}) {
   vi.stubGlobal('localStorage', options.storage ?? closedPreference());
   const source = new InMemorySessionTodosSource();
   const events = { sessions: signal(options.sessions ?? []), connected: signal(options.connected ?? true), snapshotReceived: signal(true), ...silentWorkingStateSignals() };
+  const api = { getDailyUsage: vi.fn(options.dailyUsage ?? (() => Promise.resolve([] as UsageDailyRow[]))) };
   TestBed.configureTestingModule({
     providers: [
       provideRouter(routes),
       { provide: FleetEventsService, useValue: events },
       { provide: SESSION_TODOS_SOURCE, useValue: source },
-      { provide: FleetApiService, useValue: { getDailyUsage: () => Promise.resolve([]) } },
+      { provide: FleetApiService, useValue: api },
       { provide: InboxNeedingYou, useValue: { count: signal(0) } },
     ],
   });
   const harness = await RouterTestingHarness.create(options.url ?? SELECTED_SESSION_URL);
   harness.fixture.autoDetectChanges();
-  return { source, events, harness };
+  return { source, events, harness, api };
 }
 
 const showButton = () => screen.queryByRole('button', { name: 'Show the right panel' });
@@ -418,12 +420,13 @@ describe('RightPanelComponent', () => {
 
     it('keeps the tab the user picked on every page', async () => {
       const { harness } = await setUp({ url: '/notes', storage: memoryStorage({ [OPEN_KEY]: 'true' }) });
-      await userEvent.click(screen.getByTestId('right-panel-tab-session'));
+      await userEvent.click(screen.getByTestId('right-panel-tab-usage'));
 
       await harness.navigateByUrl('/inbox');
-      await harness.navigateByUrl('/session/s1');
 
-      expect(screen.getByTestId('right-panel-tab-session').getAttribute('aria-selected')).toBe('true');
+      expect(screen.getByTestId('right-panel-tab-usage').getAttribute('aria-selected')).toBe('true');
+      await harness.navigateByUrl('/session/s1');
+      expect(screen.getByTestId('right-panel-tab-usage').getAttribute('aria-selected')).toBe('true');
     });
 
     it('keeps the tab the user picked when the route moves to another session', async () => {
@@ -465,6 +468,32 @@ describe('RightPanelComponent', () => {
       expect(screen.getByTestId('right-panel-tab-usage').getAttribute('aria-selected')).toBe('true');
       expect(screen.getByRole('link', { name: /The Bridge/ })).not.toBeNull();
       expect(await screen.findByTestId('usage-tab-empty')).not.toBeNull();
+    });
+
+    it('reads the ledger again each time the Usage tab is activated, and shows the new data', async () => {
+      const usageRow = (inputTokens: number) => ({ dayUtc: new Date().toISOString().slice(0, 10), model: 'claude-sonnet', sessionId: 's1', billingCode: 'general', biller: 'api', costStatus: 'reported', messageCount: 1, inputTokens, outputTokens: 0, cacheReadInputTokens: 0, cacheCreationInputTokens: 0, costUsd: 0.1 }) as UsageDailyRow;
+      const answers = [[], [usageRow(1_234)]];
+      const { api } = await setUp({ url: '/notes', storage: memoryStorage({ [OPEN_KEY]: 'true' }), dailyUsage: () => Promise.resolve(answers.shift() ?? []) });
+      await userEvent.click(screen.getByTestId('right-panel-tab-usage'));
+      expect(await screen.findByTestId('usage-tab-empty')).not.toBeNull();
+
+      await userEvent.click(screen.getByTestId('right-panel-tab-todos'));
+      await userEvent.click(screen.getByTestId('right-panel-tab-usage'));
+
+      expect(await screen.findByTestId('usage-tab-week-total')).toHaveTextContent('1,234');
+      expect(api.getDailyUsage).toHaveBeenCalledTimes(2);
+    });
+
+    it('reads the ledger again when the panel is closed and opened again on the Usage tab', async () => {
+      const { api } = await setUp({ url: '/notes', storage: memoryStorage({ [OPEN_KEY]: 'true' }) });
+      await userEvent.click(screen.getByTestId('right-panel-tab-usage'));
+      await screen.findByTestId('usage-tab-empty');
+
+      await userEvent.click(screen.getByRole('button', { name: 'Hide the right panel' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Show the right panel' }));
+
+      expect(await screen.findByTestId('usage-tab-empty')).not.toBeNull();
+      expect(api.getDailyUsage).toHaveBeenCalledTimes(2);
     });
 
     it('moves focus across the four tabs with arrows, Home and End', async () => {

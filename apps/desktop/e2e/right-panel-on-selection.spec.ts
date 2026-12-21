@@ -80,10 +80,13 @@ for (const chosenState of ['open', 'closed'] as const) {
     await expectChosenStateOnASession('after the click');
 
     await page.getByTestId('nav-notes').click();
+    await expect(page).toHaveURL(/\/notes$/);
     await expectChosenStateOnASession('on Notes');
     await page.getByTestId(`session-${second.id}`).click();
+    await expect(page).toHaveURL(new RegExp(`/session/${second.id}$`));
     await expectChosenStateOnASession('on another session');
     await page.getByTestId(`session-${first.id}`).click();
+    await expect(page).toHaveURL(new RegExp(`/session/${first.id}$`));
     await expectChosenStateOnASession('back on a session');
     await page.reload();
 
@@ -101,16 +104,20 @@ test('the panel stays with the open state and the tab it had when the selection 
   await page.getByTestId('right-panel-tab-todos').click();
 
   await page.getByTestId('nav-notes').click();
+  await expect(page).toHaveURL(/\/notes$/);
   await expect(rightPanel(page)).toBeVisible();
   await page.getByTestId(`session-${session.id}`).click();
+  await expect(page).toHaveURL(new RegExp(`/session/${session.id}$`));
 
   await expect(rightPanel(page)).toBeVisible();
   await expect(page.getByTestId('right-panel-tab-todos')).toHaveAttribute('aria-selected', 'true');
 
   await page.getByTestId('right-panel-collapse').click();
   await page.getByTestId('nav-notes').click();
+  await expect(page).toHaveURL(/\/notes$/);
   await expect(railButton(page)).toBeVisible();
   await page.getByTestId(`session-${session.id}`).click();
+  await expect(page).toHaveURL(new RegExp(`/session/${session.id}$`));
 
   await expect(rightPanel(page)).toHaveCount(0);
   await expect(railButton(page)).toBeVisible();
