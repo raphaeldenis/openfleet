@@ -5,6 +5,7 @@ import { render, screen, waitFor } from '@testing-library/angular/zoneless';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { FleetApiService } from '../../core/fleet-api.service';
+import { FleetEventsService } from '../../core/fleet-events.service';
 import type { UsageDailyRow } from '../../core/usage-daily-parser';
 import { InboxNeedingYou } from '../../inbox/inbox-needing-you';
 import { UsageTabComponent } from './usage-tab.component';
@@ -30,13 +31,21 @@ const bucket = (overrides: Partial<UsageDailyRow> = {}): UsageDailyRow => ({
 
 interface DayRange { fromDayUtc: string; toDayUtc: string }
 
-async function renderUsageTab({ itemsNeedingYou = 0, getDailyUsage = (_range: DayRange) => Promise.resolve([] as UsageDailyRow[]) } = {}) {
+interface RenderOptions {
+  itemsNeedingYou?: number;
+  connected?: boolean;
+  snapshotReceived?: boolean;
+  getDailyUsage?: (range: DayRange) => Promise<UsageDailyRow[]>;
+}
+
+async function renderUsageTab({ itemsNeedingYou = 0, connected = true, snapshotReceived = true, getDailyUsage = (_range: DayRange) => Promise.resolve([] as UsageDailyRow[]) }: RenderOptions = {}) {
   const api = { getDailyUsage: vi.fn(getDailyUsage) };
   await render(UsageTabComponent, {
     providers: [
       provideRouter([{ path: 'inbox', component: StubPageComponent }, { path: 'usage', component: StubPageComponent }]),
       { provide: FleetApiService, useValue: api },
       { provide: InboxNeedingYou, useValue: { count: signal(itemsNeedingYou) } },
+      { provide: FleetEventsService, useValue: { connected: signal(connected), snapshotReceived: signal(snapshotReceived) } },
     ],
   });
   return api;
@@ -57,6 +66,23 @@ describe('UsageTabComponent', () => {
       await renderUsageTab({ itemsNeedingYou: 1 });
 
       expect(screen.getByRole('link', { name: /The Bridge/ })).toHaveTextContent('All managers · 1 item needs you');
+    });
+
+    it('does not claim that nothing needs the human before the first snapshot of the daemon arrived', async () => {
+      await renderUsageTab({ itemsNeedingYou: 0, connected: true, snapshotReceived: false });
+
+      const bridge = screen.getByRole('link', { name: /The Bridge/ });
+      expect(bridge).toHaveTextContent('All managers · Checking…');
+      expect(bridge).not.toHaveTextContent('Nothing needs you');
+    });
+
+    it('does not claim that nothing needs the human, nor give a count, while the daemon is unreachable', async () => {
+      await renderUsageTab({ itemsNeedingYou: 3, connected: false, snapshotReceived: true });
+
+      const bridge = screen.getByRole('link', { name: /The Bridge/ });
+      expect(bridge).toHaveTextContent('All managers · Offline');
+      expect(bridge).not.toHaveTextContent('Nothing needs you');
+      expect(bridge).not.toHaveTextContent('3');
     });
 
     it('says nothing needs the human when the count is zero, and still leads to the Inbox', async () => {

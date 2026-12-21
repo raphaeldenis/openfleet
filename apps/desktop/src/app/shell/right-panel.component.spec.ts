@@ -71,7 +71,7 @@ const closedPreference = () => memoryStorage({ [OPEN_KEY]: 'false' });
 async function setUp(options: SetUpOptions = {}) {
   vi.stubGlobal('localStorage', options.storage ?? closedPreference());
   const source = new InMemorySessionTodosSource();
-  const events = { sessions: signal(options.sessions ?? []), connected: signal(options.connected ?? true), ...silentWorkingStateSignals() };
+  const events = { sessions: signal(options.sessions ?? []), connected: signal(options.connected ?? true), snapshotReceived: signal(true), ...silentWorkingStateSignals() };
   TestBed.configureTestingModule({
     providers: [
       provideRouter(routes),

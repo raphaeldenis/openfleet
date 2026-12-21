@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { FleetApiService } from '../../core/fleet-api.service';
+import { FleetEventsService } from '../../core/fleet-events.service';
 import type { UsageDailyRow } from '../../core/usage-daily-parser';
 import { InboxNeedingYou } from '../../inbox/inbox-needing-you';
 import { usageRangeOf } from '../../usage/usage-days';
@@ -139,8 +140,13 @@ function needsYouLabelOf(itemCount: number): string {
 export class UsageTabComponent {
   private readonly api = inject(FleetApiService);
   private readonly needingYou = inject(InboxNeedingYou);
+  private readonly events = inject(FleetEventsService);
 
-  protected readonly bridgeLabel = computed(() => needsYouLabelOf(this.needingYou.count()));
+  protected readonly bridgeLabel = computed(() => {
+    if (!this.events.connected()) return `${ALL_MANAGERS} · Offline`;
+    if (!this.events.snapshotReceived()) return `${ALL_MANAGERS} · Checking…`;
+    return needsYouLabelOf(this.needingYou.count());
+  });
   protected readonly tokensTitle = TOKENS_TITLE;
   protected readonly load = signal<LedgerLoad>({ status: 'loading' });
   protected readonly week = computed(() => {
