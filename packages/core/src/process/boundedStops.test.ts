@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { recentLogLines } from '../logger.js';
 import { AWAITED_STOPS_CEILING_MS, stopsWithin } from './boundedStops.js';
 import { installShutdownHandler } from './shutdownHandler.js';
 
@@ -52,6 +53,20 @@ describe('stopsWithin', () => {
     await vi.advanceTimersByTimeAsync(AWAITED_STOPS_CEILING_MS);
 
     expect(onUnfinished).toHaveBeenCalledExactlyOnceWith(['ciWatch', 'worktreeGc']);
+  });
+
+  it('journals by name a stop that throws synchronously and does not block the others', async () => {
+    const onUnfinished = vi.fn();
+    const throwsAtOnce = (): Promise<void> => { throw new Error('boom'); };
+    const logLinesBefore = recentLogLines().length;
+    const waiting = trackSettlement(stopsWithin({ ceilingMs: AWAITED_STOPS_CEILING_MS, stops: { ciWatch: throwsAtOnce, worktreeGc: endsAfter(10) }, onUnfinished }));
+
+    await vi.advanceTimersByTimeAsync(10);
+
+    const journal = recentLogLines().slice(logLinesBefore).join('\n');
+    expect(journal).toContain('shutdown: the stop of ciWatch failed');
+    expect(waiting.settled).toBe(true);
+    expect(onUnfinished).not.toHaveBeenCalled();
   });
 
   it('does not wait on, and does not name, a stop that failed', async () => {
