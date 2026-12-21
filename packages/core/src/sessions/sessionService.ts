@@ -1543,6 +1543,7 @@ export class SessionService {
     this.recordCloseCause(sessionId, options?.cause);
     // A requested close owns the exit from here on: a start timeout still armed would kill again and close as resume_timeout.
     this.clearResumeTimer(sessionId);
+    this.clearLaunchWatchdog(sessionId); // a silent launch must not be relaunched while this close waits for the process to die
     // Disarmed eagerly, like retireForRelaunch, before the SIGTERM->SIGKILL grace window even starts: a
     // watch left armed through that window could still see a marker and flip session state while the
     // process is on its way out (or wedged and never exiting at all).
@@ -2563,6 +2564,8 @@ export class SessionService {
   private judgeLaunchOutput(sessionId: string, handle: HarnessHandle): void {
     const isStillThisLaunch = activeHandleBySessionId.get(sessionId) === handle;
     if (!isStillThisLaunch) return;
+    const isSessionBeingClosed = this.shuttingDown || this.isCloseRequested(sessionId);
+    if (isSessionBeingClosed) return;
     const hasReportedItsStart = this.repo.get(sessionId)?.state !== 'starting';
     const hasSignOfLife = hasReportedItsStart || this.sessionsWithOutput.has(sessionId) || handle.probeTranscriptProgress?.() !== undefined;
     if (hasSignOfLife) {
