@@ -512,9 +512,8 @@ export class SessionService {
   // Set once closeAll() starts; refuses any new launch (create, reopen, resumeOne, a relaunch) so it can
   // never spawn a process outside closeAll's own snapshot and survive daemon shutdown.
   private shuttingDown = false;
-  // Resolves when closeAll() starts: every kill wait, armed before or after, is then bounded by the shutdown budget.
-  private beginShutdown!: () => void;
-  private readonly shutdownBegan = new Promise<void>((resolve) => { this.beginShutdown = resolve; });
+  // Called when closeAll() starts, so every kill wait armed before it is then bounded by the shutdown budget; a wait unsubscribes when it ends.
+  private readonly shutdownBeginListeners = new Set<() => void>();
   private readonly idsClosingForDaemonShutdown = new Set<string>();
   // The one place a close records why it is not a plain user close; markClosed forgets it. The reason is read from here when the exit is known.
   private readonly closeCauses = new Map<string, CloseCause>();
@@ -1622,9 +1621,11 @@ export class SessionService {
     if (exitedGracefully) return true;
     const exitedAfterForce = waitForExit(handle);
     handle.kill({ force: true });
+    const forceKillSentAt = Date.now();
     const forceKillGraceMs = this.deps.forceKillGraceMs ?? DEFAULT_FORCE_KILL_GRACE_MS;
     const hasExited = await this.exitedWithin(exitedAfterForce, { graceMs: forceKillGraceMs, graceOnceShutdownBeginsMs: SHUTDOWN_FORCE_KILL_GRACE_MS });
-    if (!hasExited) log('warn', `session ${sessionId}: a process survived the force kill for ${forceKillGraceMs} ms, the session is closed without its exit`, undefined, { code: 'kill_failed', sessionId });
+    const waitedAfterForceKillMs = Date.now() - forceKillSentAt;
+    if (!hasExited) log('warn', `session ${sessionId}: a process survived the force kill for ${waitedAfterForceKillMs} ms, the session is closed without its exit`, undefined, { code: 'kill_failed', sessionId });
     return hasExited;
   }
 
@@ -1632,25 +1633,25 @@ export class SessionService {
   // (before or during the wait), the wait also ends graceOnceShutdownBeginsMs after that beginning.
   private async exitedWithin(exit: Promise<void>, { graceMs, graceOnceShutdownBeginsMs }: { graceMs: number; graceOnceShutdownBeginsMs: number }): Promise<boolean> {
     const graceTimers = new Set<ReturnType<typeof setTimeout>>();
-    let isWaitOver = false;
-    const graceExpiresAfter = (ms: number) => new Promise<false>((resolve) => {
-      if (!isWaitOver) graceTimers.add(setTimeout(() => resolve(false), ms));
-    });
-    const isShutdownUnderway = this.shuttingDown;
-    const graceExpiryCandidates = isShutdownUnderway
-      ? [graceExpiresAfter(Math.min(graceMs, graceOnceShutdownBeginsMs))]
-      : [graceExpiresAfter(graceMs), this.shutdownBegan.then(() => graceExpiresAfter(graceOnceShutdownBeginsMs))];
-    const hasExited = await Promise.race([exit.then(() => true as const), ...graceExpiryCandidates]);
-    isWaitOver = true;
-    graceTimers.forEach(clearTimeout);
-    return hasExited;
+    let expireGrace!: () => void;
+    const graceExpired = new Promise<false>((resolve) => { expireGrace = () => resolve(false); });
+    const armGraceExpiry = (ms: number) => { graceTimers.add(setTimeout(expireGrace, ms)); };
+    const armShutdownGraceExpiry = () => armGraceExpiry(graceOnceShutdownBeginsMs);
+    if (this.shuttingDown) armGraceExpiry(Math.min(graceMs, graceOnceShutdownBeginsMs));
+    else { armGraceExpiry(graceMs); this.shutdownBeginListeners.add(armShutdownGraceExpiry); }
+    try {
+      return await Promise.race([exit.then(() => true as const), graceExpired]);
+    } finally {
+      this.shutdownBeginListeners.delete(armShutdownGraceExpiry);
+      graceTimers.forEach(clearTimeout);
+    }
   }
 
   async closeAll(): Promise<void> {
     // Set before the snapshot below is even taken: refusing every new launch from this point on is what
     // guarantees the snapshot stays complete for the rest of this method.
     this.shuttingDown = true;
-    this.beginShutdown();
+    this.shutdownBeginListeners.forEach((listener) => listener());
     const openSessionIds = new Set([...this.handles.keys(), ...this.relaunches.keys()]);
     // A session the user already asked to close stays the user's close: only the rest are marked for the next boot.
     const idsInterruptedByShutdown = [...openSessionIds].filter((id) => this.deliveryOf(id).phase.name !== 'closing');

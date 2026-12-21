@@ -73,6 +73,17 @@ describe('the daemon shutdown budget', () => {
       expect(harness.handles[0]!.forceKilled).toBe(true);
     });
 
+    it('warns kill_failed with the time it actually waited after the force kill', async () => {
+      const { service } = await sessionWithProcessDeafToKill();
+      const logLinesBefore = recentLogLines().length;
+      void service.closeAll();
+
+      await vi.advanceTimersByTimeAsync(WORST_CASE_CLOSE_ALL_MS);
+
+      const warning = recentLogLines().slice(logLinesBefore).find((line) => line.includes('kill_failed'));
+      expect(warning).toContain(`${SHUTDOWN_FORCE_KILL_GRACE_MS} ms`);
+    });
+
     it('warns kill_failed with the session id', async () => {
       const { service, session } = await sessionWithProcessDeafToKill();
       const logLinesBefore = recentLogLines().length;
@@ -82,6 +93,21 @@ describe('the daemon shutdown budget', () => {
 
       const warning = recentLogLines().slice(logLinesBefore).find((line) => line.includes('kill_failed'));
       expect(warning).toContain(session.id);
+    });
+  });
+
+  describe('the kill waits of ordinary closes', () => {
+    it('leave no timer armed when the shutdown begins', async () => {
+      const { service } = bootDaemon();
+      for (const name of ['first', 'second', 'third']) {
+        const session = await service.create({ ...SPEC, name });
+        await service.close(session.id);
+      }
+      const armedTimersBeforeShutdown = vi.getTimerCount();
+
+      void service.closeAll();
+
+      expect(vi.getTimerCount()).toBe(armedTimersBeforeShutdown);
     });
   });
 
@@ -121,6 +147,22 @@ describe('the daemon shutdown budget', () => {
 
       expect(shutdown.settled).toBe(true);
       expect(service.get(session.id)?.state).toBe('closed');
+      expect(harness.launches).toHaveLength(1);
+    });
+
+    it('is closed without a new process when the old process really exits after the shutdown begins', async () => {
+      const { service, harness, session } = await sessionWithProcessDeafToKill();
+      harness.handles[0]!.neverDies = false;
+      harness.handles[0]!.ignoresGracefulKill = true;
+      service.updateModel(session.id, 'claude-opus-5-5');
+      await vi.advanceTimersByTimeAsync(MS_INTO_THE_TERM_WAIT_WHEN_SHUTDOWN_BEGINS);
+      const shutdown = trackSettlement(service.closeAll());
+
+      await vi.advanceTimersByTimeAsync(SHUTDOWN_CLOSE_ESCALATE_MS);
+
+      expect(shutdown.settled).toBe(true);
+      expect(service.get(session.id)?.state).toBe('closed');
+      expect(service.get(session.id)?.closeReason).toBe('daemon_shutdown');
       expect(harness.launches).toHaveLength(1);
     });
 
