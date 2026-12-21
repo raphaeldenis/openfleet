@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -23,7 +23,7 @@ const cleanEnv = (extra: Record<string, string> = {}) => {
 };
 
 const git = (...args: string[]): string => {
-  const result = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', ...args], { cwd: repo, encoding: 'utf8', env: cleanEnv() });
+  const result = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null', ...args], { cwd: repo, encoding: 'utf8', env: cleanEnv(ISOLATED_GIT_CONFIG) });
   if (result.status !== 0) throw new Error(`git ${args.join(' ')} failed: ${result.stderr}`);
   return result.stdout.trim();
 };
@@ -45,7 +45,7 @@ const writeNamesList = (content: string): string => {
 const pushLine = ({ localSha, branch = 'feature' }: { localSha: string; branch?: string }) => `refs/heads/${branch} ${localSha} refs/heads/${branch} ${ZEROS}\n`;
 
 const ISOLATED_GIT_CONFIG = { GIT_CONFIG_GLOBAL: '/nonexistent/gitconfig', GIT_CONFIG_NOSYSTEM: '1' };
-const GREP_HEADING_ENABLED = { GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'grep.heading', GIT_CONFIG_VALUE_0: 'true' };
+const GREP_COLOR_ALWAYS = { GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'color.grep', GIT_CONFIG_VALUE_0: 'always' };
 
 const refuseForbiddenNames = ({ stdin, env, remote = 'origin' }: { stdin: string; env: Record<string, string>; remote?: string }) => {
   const result = spawnSync('/bin/sh', ['-c', `. "${LIB}"; refuse_forbidden_names ${remote}`], { cwd: repo, input: stdin, encoding: 'utf8', env: cleanEnv({ ...ISOLATED_GIT_CONFIG, ...env }) });
@@ -213,20 +213,21 @@ describe('refuse_forbidden_names', () => {
   });
 
   describe('output safety', () => {
-    it('never prints a matching line when git is configured to group results under a heading', () => {
+    it('never prints a matching line when git is configured to colour its results', () => {
       const lineContent = `private ${INVENTED_NAME} sentence`;
       const localSha = commitFile({ path: 'notes/o.md', content: `${lineContent}\n` });
 
-      const { stdout, stderr } = refusalOutputOf(`${INVENTED_NAME}\n`, pushLine({ localSha }), { env: GREP_HEADING_ENABLED });
+      const { stdout, stderr } = refusalOutputOf(`${INVENTED_NAME}\n`, pushLine({ localSha }), { env: GREP_COLOR_ALWAYS });
 
       expect(stderr).toContain('personal or client-specific name found: notes/o.md:1');
       expect(`${stdout}${stderr}`).not.toContain('private');
+      expect(`${stdout}${stderr}`).not.toContain('\u001b');
     });
 
     it('keeps a path that contains a colon whole', () => {
       const localSha = commitFile({ path: 'notes/a:b.md', content: `${INVENTED_NAME}\n` });
 
-      const { stderr } = refusalOutputOf(`${INVENTED_NAME}\n`, pushLine({ localSha }), { env: GREP_HEADING_ENABLED });
+      const { stderr } = refusalOutputOf(`${INVENTED_NAME}\n`, pushLine({ localSha }), { env: GREP_COLOR_ALWAYS });
 
       expect(stderr).toContain('personal or client-specific name found: notes/a:b.md:1');
     });
@@ -234,7 +235,7 @@ describe('refuse_forbidden_names', () => {
     it('masks a path that contains a name', () => {
       const localSha = commitFile({ path: `notes/${INVENTED_NAME}-plan.md`, content: `${INVENTED_NAME}\n` });
 
-      const { status, stdout, stderr } = refusalOutputOf(`${INVENTED_NAME}\n`, pushLine({ localSha }), { env: GREP_HEADING_ENABLED });
+      const { status, stdout, stderr } = refusalOutputOf(`${INVENTED_NAME}\n`, pushLine({ localSha }), { env: GREP_COLOR_ALWAYS });
 
       expect(status).toBe(1);
       expect(stderr).toContain('personal or client-specific name found: <masked path>:1');
@@ -247,7 +248,83 @@ describe('refuse_forbidden_names', () => {
       const { status, stderr } = refusalOutputOf(`${INVENTED_NAME}\n`, pushLine({ localSha: unknownSha }));
 
       expect(status).not.toBe(0);
-      expect(stderr).toContain('forbidden-names check failed: tracked files');
+      expect(stderr).toContain('forbidden-names check failed: tree file names');
+    });
+  });
+
+  describe('a check that cannot run never passes', () => {
+    it('fails when the names list is a directory, even with a name in the pushed tree', () => {
+      const localSha = commitFile({ path: 'notes/w.md', content: `${INVENTED_NAME}\n` });
+      const listIsADirectory = join(scratch, 'a-directory');
+      mkdirSync(listIsADirectory);
+
+      const { status, stdout, stderr } = refuseForbiddenNames({ stdin: pushLine({ localSha }), env: { OPENFLEET_FORBIDDEN_NAMES_FILE: listIsADirectory, CI: NOT_IN_CI } });
+
+      expect(status).toBe(2);
+      expect(stderr).toContain('forbidden-names check failed: names list');
+      expect(`${stdout}${stderr}`.toLowerCase()).not.toContain(INVENTED_NAME.toLowerCase());
+    });
+
+    it.skipIf(process.getuid?.() === 0)('fails when the names list has no read permission', () => {
+      const localSha = commitFile({ path: 'notes/x.md', content: `${INVENTED_NAME}\n` });
+      const namesList = writeNamesList(`${INVENTED_NAME}\n`);
+      chmodSync(namesList, 0o000);
+
+      const { status, stderr } = refuseForbiddenNames({ stdin: pushLine({ localSha }), env: { OPENFLEET_FORBIDDEN_NAMES_FILE: namesList, CI: NOT_IN_CI } });
+
+      expect(status).toBe(2);
+      expect(stderr).toContain('forbidden-names check failed: names list');
+    });
+
+    it('fails when git cannot list the commits of the push', () => {
+      const lostParentSha = commitFile({ path: 'notes/y.md', content: 'clean\n' });
+      const localSha = commitFile({ path: 'notes/y2.md', content: 'clean\n' });
+      rmSync(join(repo, '.git', 'objects', lostParentSha.slice(0, 2), lostParentSha.slice(2)), { force: true });
+
+      const { status, stderr } = refusalOutputOf(`${INVENTED_NAME}\n`, pushLine({ localSha }));
+
+      expect(status).toBe(2);
+      expect(stderr).toContain('forbidden-names check failed: pushed commits');
+    });
+  });
+
+  describe('a file name the check cannot read safely', () => {
+    it.each([['a line feed', 'notes/line\nfeed.md'], ['the 0x1f byte', 'notes/unit\u001fseparator.md']])('refuses the push without printing the name when a pushed file name holds %s', (_label, path) => {
+      const localSha = commitFile({ path, content: `${INVENTED_NAME}\n` });
+
+      const { status, stdout, stderr } = refusalOutputOf(`${INVENTED_NAME}\n`, pushLine({ localSha }));
+
+      expect(status).toBe(2);
+      expect(stderr).toContain('unsupported file name (control character)');
+      expect(`${stdout}${stderr}`).not.toContain('notes/');
+    });
+  });
+
+  describe('the files an unpublished commit adds', () => {
+    it('refuses a commit that adds a binary file holding a name which a later commit removes', () => {
+      const leakingSha = commitFile({ path: 'data/z.bin', content: `\0${INVENTED_NAME}\n` });
+      git('rm', '-q', 'data/z.bin');
+      git('commit', '-q', '-m', 'remove the file');
+      const localSha = git('rev-parse', 'HEAD');
+
+      const { status, stdout, stderr } = refusalOutputOf(`${INVENTED_NAME}\n`, pushLine({ localSha }));
+
+      expect(status).toBe(1);
+      expect(stderr).toContain(`personal or client-specific name found: commit ${git('rev-parse', '--short', leakingSha)}`);
+      expect(`${stdout}${stderr}`.toLowerCase()).not.toContain(INVENTED_NAME.toLowerCase());
+    });
+
+    it('refuses a commit that adds a file marked -diff holding a name which a later commit removes', () => {
+      commitFile({ path: '.gitattributes', content: '*.dat -diff\n' });
+      const leakingSha = commitFile({ path: 'data/v.dat', content: `${INVENTED_NAME}\n` });
+      git('rm', '-q', 'data/v.dat');
+      git('commit', '-q', '-m', 'remove the file');
+      const localSha = git('rev-parse', 'HEAD');
+
+      const { status, stderr } = refusalOutputOf(`${INVENTED_NAME}\n`, pushLine({ localSha }));
+
+      expect(status).toBe(1);
+      expect(stderr).toContain(`personal or client-specific name found: commit ${git('rev-parse', '--short', leakingSha)}`);
     });
   });
 

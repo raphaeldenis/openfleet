@@ -83,6 +83,12 @@ Switches and guards:
 | A name from the local list in a tracked file, a pushed commit message or the branch name | the hook fails with `personal or client-specific name found: <file>:<line>` (or `commit <short sha>`, `branch name`), never printing the name nor the line. The list is one name per line, matched case-insensitively, at `~/.config/openfleet/forbidden-names.txt` or at `OPENFLEET_FORBIDDEN_NAMES_FILE`. An absent list skips the step with a one-line warning on stderr; an empty list passes; the step never runs when `CI` is set | `pre-push.sh` (`refuse_forbidden_names`), `pre-push-lib.sh` |
 | `git push --no-verify` | skips the hook | `pre-push.sh:26` (message) |
 
+The name check scans the tree of each pushed tip and, for each commit the target remote lacks, its message and the files it adds or modifies (read as text). It fails (exit 2, `forbidden-names check failed: <step>`, no name printed) when the list exists but cannot be read, when git fails, and when a pushed file name holds a control character (line feed, 0x1f byte, tab). Limits:
+
+- After changing the address of a remote, run `git fetch --prune <remote>` before the first push: the commits the old `refs/remotes/<remote>/*` refs hold count as published, and the step only rereads what the remote refs do not know.
+- A very long new branch is slow: each unpublished commit is read once.
+- Names written as a variant the list does not spell (another case is covered, another script or a typo is not) are not found.
+
 A worktree can have no hook: `.husky/_` is generated and untracked, so a worktree without it pushes unchecked. Check with `test -f .husky/_/pre-push`; one `pnpm install` generates it (`README.md:224`).
 
 What the hook does not replay: `pnpm install --frozen-lockfile`, the Playwright browser install, and the CI runners, macOS and Ubuntu (`ci.yml:12,65,81,93,109`; `README.md:216,218`).
