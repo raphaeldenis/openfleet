@@ -32,7 +32,6 @@ const WALL_CLOCK_EXCEPTIONS: readonly WallClockException[] = [
   { file: 'packages/core/src/daemon.commandPolicyConfig.test.ts', form: 'poll option', expectedUses: 1, reason: SHORT_POLL_OF_A_BOOTED_DAEMON },
   { file: 'packages/core/src/api/sessionClearInFlight.test.ts', form: 'poll option', expectedUses: 4, reason: SHORT_POLL_OF_A_BOOTED_DAEMON },
   { file: 'packages/core/src/api/degradedHealth.test.ts', form: 'giving-up timer', expectedUses: 1, reason: SHORT_DEADLINE_ON_A_SOCKET },
-  { file: 'packages/core/src/api/malformedRequest.test.ts', form: 'sentinel timer', expectedUses: 1, reason: SHORT_DEADLINE_OF_A_RAW_SOCKET_HELPER },
   { file: 'packages/core/src/api/wsOrigin.test.ts', form: 'sentinel timer', expectedUses: 1, reason: SHORT_DEADLINE_OF_A_RAW_SOCKET_HELPER },
   { file: 'packages/core/src/api/routeErrors.qe.test.ts', form: 'giving-up timer', expectedUses: 1, reason: SHORT_DEADLINE_ON_A_SOCKET },
   { file: 'packages/core/src/api/wsOrigin.test.ts', form: 'giving-up timer', expectedUses: 2, reason: SHORT_DEADLINE_ON_A_SOCKET },
