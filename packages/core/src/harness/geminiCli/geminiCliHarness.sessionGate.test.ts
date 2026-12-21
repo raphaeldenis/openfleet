@@ -16,21 +16,34 @@ vi.mock('./geminiSessionGate.js', async (importOriginal) => {
 const SUBMIT = '\r';
 const SHORT_GATE_BOUND_MS = 300;
 const OTHER_SESSION_ID = '99999999-2222-4333-8444-555555555555';
+const EXIT_WAIT_BOUND_MS = 5_000;
+
+/** Resolves once every exit promise settled, or once the bound elapsed: an exit that never comes must not hang the teardown. */
+async function waitForEveryHandleToExit(exits: Promise<void>[], boundMs = EXIT_WAIT_BOUND_MS): Promise<void> {
+  if (exits.length === 0) return;
+  let boundTimer: NodeJS.Timeout | undefined;
+  const bound = new Promise<void>((resolveBound) => { boundTimer = setTimeout(resolveBound, boundMs); });
+  await Promise.race([Promise.all(exits), bound]);
+  clearTimeout(boundTimer);
+}
 
 describe('GeminiCliHarness turns of one session home, observed through a fake gemini binary', () => {
   let workspace: TestWorkspace;
   let hookServer: HookServer;
   let handles: HarnessHandle[];
+  let exits: Promise<void>[];
 
   beforeEach(async () => {
     workspace = createTestWorkspace();
     hookServer = await startHookServer();
     handles = [];
+    exits = [];
     gateEntries.count = 0;
   });
 
   afterEach(async () => {
     handles.forEach((handle) => handle.kill({ force: true }));
+    await waitForEveryHandleToExit(exits);
     await hookServer.close();
   });
 
@@ -42,6 +55,7 @@ describe('GeminiCliHarness turns of one session home, observed through a fake ge
       handles.push(handle);
       const exitTimesMs: number[] = [];
       handle.onExit(() => exitTimesMs.push(Date.now()));
+      exits.push(new Promise<void>((resolveExit) => handle.onExit(() => resolveExit())));
       return { handle, exitTimesMs };
     };
     return { startHandle, fakeGemini };
@@ -133,6 +147,34 @@ describe('GeminiCliHarness turns of one session home, observed through a fake ge
 
       expect(stopMessages()).toEqual(['third answer']);
       expect(fakeGemini.calls()).toHaveLength(2);
+    });
+  });
+
+  describe('the teardown of a test', () => {
+    it('has delivered the SessionEnd of a force-killed handle once it waited for every exit, so the hook server closes on a quiet harness', async () => {
+      const { startHandle, fakeGemini } = startHarness({ turns: [{ mode: 'hang' }] });
+      const { handle } = startHandle();
+      submit(handle, 'first');
+      await waitFor(() => fakeGemini.calls().length === 1, 'the turn to spawn');
+
+      handle.kill({ force: true });
+      await waitForEveryHandleToExit(exits);
+
+      expect(hookServer.eventNames()).toContain('SessionEnd');
+    });
+
+    it('returns at the bound when an exit never comes', async () => {
+      const neverExits = new Promise<void>(() => {});
+
+      const waited = waitForEveryHandleToExit([neverExits], 50);
+
+      await expect(waited).resolves.toBeUndefined();
+    });
+
+    it('returns at once when every handle already exited', async () => {
+      const alreadyExited = Promise.resolve();
+
+      await expect(waitForEveryHandleToExit([alreadyExited, alreadyExited], 10_000)).resolves.toBeUndefined();
     });
   });
 
