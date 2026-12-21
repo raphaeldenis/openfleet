@@ -368,7 +368,7 @@ mod tests {
 
   #[test]
   fn shortens_a_home_folder_with_characters_that_json_escapes() {
-    let shortened = with_home_shortened(r#"{"path":"/Users/j\"doe/x"}"#, "/Users/j\"doe");
+    let shortened = with_home_shortened(r#"{"path":"/Users/x\"doe/x"}"#, "/Users/x\"doe");
 
     assert!(!shortened.contains("doe"), "{shortened}");
   }

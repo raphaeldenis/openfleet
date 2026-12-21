@@ -17,7 +17,7 @@ import {
 const MCP_URL = 'http://127.0.0.1:7331/mcp';
 const MCP_TOKEN = 'tok-mcp-very-secret';
 const SESSION_ID = '11111111-1111-4111-8111-111111111111';
-const REPOSITORY_NAME = 'c4-links-collab-catman-app';
+const REPOSITORY_NAME = 'sample-repository';
 const LOGIN_FILES = ['gemini-credentials.json', 'google_accounts.json', 'installation_id', 'projects.json', 'state.json', 'trustedFolders.json'];
 
 let sandbox: string;

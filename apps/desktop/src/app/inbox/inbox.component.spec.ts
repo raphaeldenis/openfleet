@@ -343,7 +343,7 @@ describe('InboxComponent', () => {
     it('copies nothing but those fields, whatever else the envelope carries', async () => {
       const writeText = vi.fn().mockResolvedValue(undefined);
       vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
-      const envelopeWithForeignFields = { ...internalFailure.envelope, hint: 'see /Users/ana/.openfleet', detail: { token: 'Bearer abc123' } };
+      const envelopeWithForeignFields = { ...internalFailure.envelope, hint: 'see /Users/someone/.openfleet', detail: { token: 'Bearer abc123' } };
       await renderWith([{ ...internalFailure, envelope: envelopeWithForeignFields }]);
 
       await userEvent.click(screen.getByTestId('inbox-issue-copy-details'));

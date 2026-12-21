@@ -71,12 +71,12 @@ describe('InboxComponent silent blocks', () => {
   it('names no tool, path or prompt content', async () => {
     atMinutesAfterPrompt(5);
     const { events } = eventsWith();
-    events.approvals = signal([{ id: 'a1', sessionId: 's1', toolName: 'Write', toolInput: { file_path: '/Users/ana/secret.txt', content: 'TOKEN=abc123' }, status: 'pending', createdAt: WAITING_SINCE }]) as never;
+    events.approvals = signal([{ id: 'a1', sessionId: 's1', toolName: 'Write', toolInput: { file_path: '/Users/someone/secret.txt', content: 'TOKEN=abc123' }, status: 'pending', createdAt: WAITING_SINCE }]) as never;
 
     await renderInbox(events);
 
     const itemText = screen.getByTestId('inbox-issue').textContent ?? '';
-    expect(itemText).not.toMatch(/Write|\/Users\/ana|secret|abc123/);
+    expect(itemText).not.toMatch(/Write|\/Users\/someone|secret|abc123/);
   });
 
   it('shows the item with a hostile session name escaped, as text', async () => {

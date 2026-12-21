@@ -27,7 +27,7 @@ All observations are read-only, taken 2026-10-05. Secrets are never copied here.
 
 | Server | Transport | Command + args | Env (names only) | Program lives in | Needs Scape running? |
 |---|---|---|---|---|---|
-| `repowise` | stdio | `repowise mcp <repo> --transport stdio` with `<repo>` = `/Users/chicko/Documents/Coding/BabelWeb/carrefour/collab-catman/c4-links-collab-catman-app` | none | pipx venv: `~/.local/bin/repowise` → `~/.local/pipx/venvs/repowise` (v0.50.0) | No |
+| `repowise` | stdio | `repowise mcp <repo> --transport stdio` with `<repo>` = the absolute path of the project repository | none | pipx venv: `~/.local/bin/repowise` → `~/.local/pipx/venvs/repowise` (v0.50.0) | No |
 | `playwright-qa` | stdio | `npx @playwright/mcp@latest --cdp-endpoint http://127.0.0.1:9333` | none | npm package fetched by `npx` | No for the MCP. It needs a Chromium listening on CDP `127.0.0.1:9333` (see below). |
 | `scape-postgres` (deferred) | stdio | `uvx --python 3.12 --with "mcp<2" postgres-mcp --access-mode=restricted` | `DATABASE_URI` | `uvx` cache; DB in docker `scape-postgres` (OrbStack, port 15432, `~/Documents/scape-team/postgres`) | No for the MCP; the Postgres container must be up |
 | `scape` (out of scope) | stdio | `~/Library/Application Support/Scape/bin/ScapeMCPServer` | `SCAPE_CALLING_HARNESS`, `SCAPE_HARNESS_CAPS` | Scape app | **Yes** (talks to the running app via its binding) |
@@ -54,7 +54,7 @@ If both already show `Scope: User config` and the expected command, only the rep
 
 ```sh
 claude mcp remove --scope user repowise
-claude mcp add --scope user repowise -- /Users/chicko/.local/bin/repowise mcp /Users/chicko/Documents/Coding/BabelWeb/carrefour/collab-catman/c4-links-collab-catman-app --transport stdio
+claude mcp add --scope user repowise -- ~/.local/bin/repowise mcp <repo> --transport stdio
 ```
 
 No secret, no env. Install source if the binary is missing: `pipx install repowise` (index created with `repowise init --yes` in the repo root; do not run it for this task).
@@ -112,7 +112,7 @@ claude mcp remove --scope user playwright-qa
 Then re-add the previous registrations (bare commands):
 
 ```sh
-claude mcp add --scope user repowise -- repowise mcp /Users/chicko/Documents/Coding/BabelWeb/carrefour/collab-catman/c4-links-collab-catman-app --transport stdio
+claude mcp add --scope user repowise -- repowise mcp <repo> --transport stdio
 claude mcp add --scope user playwright-qa -- npx @playwright/mcp@latest --cdp-endpoint http://127.0.0.1:9333
 ```
 
