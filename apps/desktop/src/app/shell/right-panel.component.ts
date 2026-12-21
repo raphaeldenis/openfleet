@@ -30,6 +30,7 @@ const PANEL_TABS: readonly PanelTab[] = [
 @Component({
   selector: 'of-right-panel',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  host: { '[class.floats-when-narrow]': '!isOnSelection()' },
   imports: [SessionTabComponent, TodosTabComponent],
   template: `
     @if (!state.open()) {
@@ -66,7 +67,10 @@ const PANEL_TABS: readonly PanelTab[] = [
     }
   `,
   styles: `
-    :host { display: flex; flex: none; min-height: 0; }
+    :host { display: flex; flex: none; min-height: 0; position: relative; }
+    @container (max-width: 80rem) {
+      :host(.floats-when-narrow) .panel { position: absolute; top: 0; right: 0; bottom: 0; z-index: 20; box-shadow: var(--shadow); }
+    }
     .panel { width: 20rem; display: flex; flex-direction: column; min-height: 0; background: var(--side); border-left: 1px solid var(--line); }
     .head { height: 2.75rem; flex: none; display: flex; align-items: center; gap: .25rem; padding: 0 .5rem; border-bottom: 1px solid var(--line); }
     .tabs { flex: 1; min-width: 0; align-self: stretch; display: flex; align-items: stretch; gap: .125rem; overflow-x: auto; }
@@ -95,6 +99,8 @@ export class RightPanelComponent {
   protected readonly tabs = PANEL_TABS;
   protected readonly comingSoon = COMING_SOON;
   protected readonly watchedSessionId = inject(WatchedSession).id;
+  /** A session or manager screen keeps the panel beside its content; every other page lets a narrow shell float it. */
+  protected readonly isOnSelection = computed(() => this.watchedSessionId() !== undefined);
   protected readonly activeKey = computed(() => this.state.chosenTabKey() ?? 'session');
   protected readonly watchedSessionClosed = computed(() => {
     const watchedId = this.watchedSessionId();
