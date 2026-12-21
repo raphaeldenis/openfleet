@@ -401,6 +401,31 @@ describe('RightPanelComponent', () => {
       expect(screen.getByTestId('session-tab')).not.toBeNull();
     });
 
+    it.each(['/notes', '/inbox', '/settings'])('selects the Todos tab by default on %s, where no session is watched', async (url) => {
+      await setUp({ url, storage: memoryStorage({ [OPEN_KEY]: 'true' }) });
+
+      expect(screen.getByTestId('right-panel-tab-todos').getAttribute('aria-selected')).toBe('true');
+      expect(screen.getByTestId('todos-no-session')).not.toBeNull();
+    });
+
+    it('moves from Todos to Session by default when a session is picked, while the user has chosen no tab', async () => {
+      const { harness } = await setUp({ url: '/notes', storage: memoryStorage({ [OPEN_KEY]: 'true' }) });
+
+      await harness.navigateByUrl('/session/s1');
+
+      expect(screen.getByTestId('right-panel-tab-session').getAttribute('aria-selected')).toBe('true');
+    });
+
+    it('keeps the tab the user picked on every page', async () => {
+      const { harness } = await setUp({ url: '/notes', storage: memoryStorage({ [OPEN_KEY]: 'true' }) });
+      await userEvent.click(screen.getByTestId('right-panel-tab-session'));
+
+      await harness.navigateByUrl('/inbox');
+      await harness.navigateByUrl('/session/s1');
+
+      expect(screen.getByTestId('right-panel-tab-session').getAttribute('aria-selected')).toBe('true');
+    });
+
     it('keeps the tab the user picked when the route moves to another session', async () => {
       const { harness } = await setUp({ url: '/session/s1', storage: memoryStorage({ [OPEN_KEY]: 'true' }) });
       await userEvent.click(screen.getByTestId('right-panel-tab-todos'));

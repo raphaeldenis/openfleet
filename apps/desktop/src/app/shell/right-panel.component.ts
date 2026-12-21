@@ -104,7 +104,7 @@ export class RightPanelComponent {
   protected readonly watchedSessionId = inject(WatchedSession).id;
   /** A session or manager screen keeps the panel beside its content; every other page lets a narrow shell float it. */
   protected readonly isOnSelection = computed(() => this.watchedSessionId() !== undefined);
-  protected readonly activeKey = computed(() => this.state.chosenTabKey() ?? 'session');
+  protected readonly activeKey = computed(() => this.state.chosenTabKey() ?? (this.isOnSelection() ? 'session' : 'todos'));
   protected readonly watchedSessionClosed = computed(() => {
     const watchedId = this.watchedSessionId();
     return this.events.sessions().some((session) => session.id === watchedId && session.state === 'closed');
