@@ -210,8 +210,12 @@ export class FakeHarness implements Harness {
   private readonly reportSessionStart: ((launch: HarnessLaunch) => void) | undefined;
 
   // `reportSessionStart`: how the fake's CLI delivers its SessionStart hook after a relaunch (the daemon posts it to the launch's hook URL).
-  constructor({ reportSessionStart }: { reportSessionStart?: (launch: HarnessLaunch) => void } = {}) {
+  // `startSignalTimeoutMs`: how long a first launch may stay silent before the session is closed; absent, the session service's own default applies.
+  readonly startSignalTimeoutMs: number | undefined;
+
+  constructor({ reportSessionStart, startSignalTimeoutMs }: { reportSessionStart?: (launch: HarnessLaunch) => void; startSignalTimeoutMs?: number } = {}) {
     this.reportSessionStart = reportSessionStart;
+    this.startSignalTimeoutMs = startSignalTimeoutMs;
   }
 
   // Test-only: a prompt reached this conversation from somewhere the fake cannot see (the raw terminal).
