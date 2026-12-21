@@ -277,6 +277,41 @@ describe('the worktree pass with the project setting on', () => {
 
     expect(existsSync(worktree.path)).toBe(true);
   });
+
+  describe('once the daemon shutdown has stopped the service', () => {
+    it('removes nothing when the stop arrives after the decision, before the removal', async () => {
+      turnAutoRemovalOn();
+      const worktree = await aWorktree('feat-merged');
+      ghListsPullRequests(mergedFor(worktree));
+      beforeRemoval = () => { void service.stop(); };
+
+      await service.runPassForProject(PROJECT_ID);
+
+      expect(existsSync(worktree.path)).toBe(true);
+    });
+
+    it('removes nothing when the stop arrives after the last checks, at the last moment before git is asked', async () => {
+      turnAutoRemovalOn();
+      const worktree = await aWorktree('feat-merged');
+      ghListsPullRequests(mergedFor(worktree));
+      afterRemovalChecks = () => { void service.stop(); };
+
+      await service.runPassForProject(PROJECT_ID);
+
+      expect(existsSync(worktree.path)).toBe(true);
+    });
+
+    it('does not record a stopped removal as a triage decision', async () => {
+      turnAutoRemovalOn();
+      const worktree = await aWorktree('feat-merged');
+      ghListsPullRequests(mergedFor(worktree));
+      afterRemovalChecks = () => { void service.stop(); };
+
+      await service.runPassForProject(PROJECT_ID);
+
+      expect(state.get(worktree.path)).toMatchObject({ decision: 'removable' });
+    });
+  });
 });
 
 describe('what the pass decides from the pull request', () => {

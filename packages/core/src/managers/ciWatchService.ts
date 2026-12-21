@@ -121,8 +121,10 @@ export class CiWatchService {
     let snapshot: PullRequestSnapshot;
     try {
       snapshot = await this.deps.gh.snapshotOf(watched);
+      if (this.isStopped) return false;
       if (!this.isStillWatched(watched)) return true;
     } catch (error) {
+      if (this.isStopped) return false;
       if (this.hasBeenUnwatched(watched)) return true;
       return this.noteFailure(watched, error);
     }

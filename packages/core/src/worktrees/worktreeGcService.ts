@@ -239,8 +239,10 @@ export class WorktreeGcService {
     return pass;
   }
 
+  /** False once the service is stopped: the sessions are closing, so a pass that outlives the stop judges "in use" on processes already killed and must remove nothing. */
   private isRemovalOn(projectId: string): boolean {
-    return this.deps.projects.get(projectId)?.worktreeAutoRemoval === true;
+    const isSettingOn = this.deps.projects.get(projectId)?.worktreeAutoRemoval === true;
+    return isSettingOn && !this.isStopping;
   }
 
   private async candidatesOf(repoPath: string): Promise<RepoWorktree[]> {
