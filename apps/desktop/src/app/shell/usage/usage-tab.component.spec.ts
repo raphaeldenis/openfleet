@@ -159,6 +159,19 @@ describe('UsageTabComponent', () => {
       expect(models[2]).toHaveTextContent('n/a');
     });
 
+    it.each([
+      { tokensPerModel: [1, 1, 1], description: 'three equal models' },
+      { tokensPerModel: [1, 1, 4], description: 'two small models and a big one' },
+    ])('shows shares that add up to 100% for $description', async ({ tokensPerModel }) => {
+      const rows = tokensPerModel.map((tokens, index) => bucket({ model: `model-${index}`, sessionId: `s${index}`, inputTokens: tokens, outputTokens: 0 }));
+      await renderUsageTab({ getDailyUsage: () => Promise.resolve(rows) });
+
+      const shares = (await screen.findAllByTestId('usage-tab-model-share')).map((share) => Number.parseInt(share.textContent ?? '', 10));
+
+      expect(shares).toHaveLength(3);
+      expect(shares.reduce((sum, share) => sum + share, 0)).toBe(100);
+    });
+
     it('shows nothing it has no data for: no 48-hour curve, no peak, no working time', async () => {
       await renderUsageTab({ getDailyUsage: () => Promise.resolve(rowsOnThreeDays()) });
       await screen.findByTestId('usage-tab-week-total');

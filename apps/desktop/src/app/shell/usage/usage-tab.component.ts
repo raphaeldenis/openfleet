@@ -13,7 +13,6 @@ const TOKENS_TITLE = 'input + output, cache excluded';
 const NO_COST = 'n/a';
 
 const formatCount = (count: number): string => Math.round(count).toLocaleString('en-US');
-const formatPercent = (share: number): string => `${Math.round(share * 100)}%`;
 const formatCost = (costUsd: number | null): string => (costUsd === null ? NO_COST : `$${costUsd.toFixed(2)}`);
 const weekdayOf = (dayUtc: string): string => new Date(`${dayUtc}T00:00:00Z`).toLocaleDateString('en-US', { weekday: 'short', timeZone: 'UTC' });
 
@@ -31,7 +30,7 @@ function weekViewOf(summary: WeekSummary) {
     averageTitle: `average over ${summary.daysWithData} ${summary.daysWithData === 1 ? 'day' : 'days'} with data`,
     sessions: summary.sessionCount,
     days,
-    models: summary.models.map((model) => ({ model: model.model, share: formatPercent(model.share), tokens: formatCount(model.tokens), cost: formatCost(model.costUsd) })),
+    models: summary.models.map((model) => ({ model: model.model, share: `${model.sharePercent}%`,tokens: formatCount(model.tokens), cost: formatCost(model.costUsd) })),
   };
 }
 
@@ -87,7 +86,7 @@ function needsYouLabelOf(itemCount: number): string {
             <h2 class="section-title">By model · 7 days</h2>
             @for (model of week.models; track model.model) {
               <div class="card model" data-testid="usage-tab-model" [attr.data-model]="model.model">
-                <div class="card-head"><span class="mono model-name">{{ model.model }}</span><span class="mono muted">{{ model.share }}</span></div>
+                <div class="card-head"><span class="mono model-name">{{ model.model }}</span><span class="mono muted" data-testid="usage-tab-model-share">{{ model.share }}</span></div>
                 <div class="share-track"><div class="share-fill" [style.width]="model.share"></div></div>
                 <div class="model-figures mono muted"><span class="grow">{{ model.tokens }} tokens</span><span class="cost">{{ model.cost }}</span></div>
               </div>
