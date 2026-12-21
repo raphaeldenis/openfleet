@@ -142,3 +142,65 @@ decide_e2e() {
   [ "$e2e_touched" = "yes" ] && { echo auto; return 0; }
   echo skip
 }
+
+FORBIDDEN_NAMES_DEFAULT_PATH="$HOME/.config/openfleet/forbidden-names.txt"
+FORBIDDEN_NAME_REFUSAL='personal or client-specific name found:'
+
+# Reads git's pre-push stdin and prints the sha of every commit the push would publish.
+pushed_commit_shas() {
+  while read -r _local_ref local_sha _remote_ref remote_sha; do
+    [ "$local_sha" != "$ZERO_SHA" ] || continue
+    if [ "$remote_sha" != "$ZERO_SHA" ] && git cat-file -e "$remote_sha^{commit}" 2>/dev/null; then
+      git rev-list "$remote_sha..$local_sha"
+    else
+      git rev-list "$local_sha" --not --remotes
+    fi
+  done
+}
+
+# Prints one refusal per file:line of a tracked file that contains a name of the list file $1; the matching text is never printed.
+refusals_for_tracked_files() {
+  git grep -n -I -i -F -f "$1" 2>/dev/null | cut -d: -f1,2 | sort -u | sed "s/^/$FORBIDDEN_NAME_REFUSAL /"
+}
+
+# Reads git's pre-push stdin and prints one refusal per pushed commit whose message contains a name of the list file $1.
+refusals_for_commit_messages() {
+  for pushed_sha in $(pushed_commit_shas); do
+    git log -1 --format=%B "$pushed_sha" | grep -q -i -F -f "$1" || continue
+    echo "$FORBIDDEN_NAME_REFUSAL commit $(git rev-parse --short "$pushed_sha")"
+  done
+}
+
+# Reads git's pre-push stdin and prints a refusal when a pushed branch name contains a name of the list file $1.
+refusals_for_branch_names() {
+  while read -r local_ref _local_sha remote_ref _remote_sha; do
+    printf '%s\n%s\n' "$local_ref" "$remote_ref" | grep -q -i -F -f "$1" || continue
+    echo "$FORBIDDEN_NAME_REFUSAL branch name"
+    return 0
+  done
+}
+
+# Refuses (returns 1) a push whose tracked files, commit messages or branch names contain a name of the local list kept outside the repository.
+# The list is OPENFLEET_FORBIDDEN_NAMES_FILE, else $FORBIDDEN_NAMES_DEFAULT_PATH: one name per line, matched case-insensitively. Reads git's pre-push stdin.
+# Skips with a warning when the list is absent, passes when it holds no name, and never runs when CI is set. Never prints a name or a matching line.
+refuse_forbidden_names() {
+  [ -z "$CI" ] || return 0
+  forbidden_names_file=${OPENFLEET_FORBIDDEN_NAMES_FILE:-$FORBIDDEN_NAMES_DEFAULT_PATH}
+  [ -f "$forbidden_names_file" ] || {
+    echo "forbidden-names list not found at $forbidden_names_file: step skipped" >&2
+    return 0
+  }
+  names_without_blank_lines=$(mktemp) || return 1
+  grep -v '^[[:space:]]*$' "$forbidden_names_file" >"$names_without_blank_lines"
+  [ -s "$names_without_blank_lines" ] || { rm -f "$names_without_blank_lines"; return 0; }
+  refused_pushed_refs=$(cat)
+  refusals=$(
+    refusals_for_tracked_files "$names_without_blank_lines"
+    printf '%s\n' "$refused_pushed_refs" | refusals_for_commit_messages "$names_without_blank_lines"
+    printf '%s\n' "$refused_pushed_refs" | refusals_for_branch_names "$names_without_blank_lines"
+  )
+  rm -f "$names_without_blank_lines"
+  [ -z "$refusals" ] && return 0
+  printf '%s\n' "$refusals" >&2
+  return 1
+}

@@ -80,6 +80,7 @@ Switches and guards:
 | Node other than the version in `scripts/release/node-version.txt` | the hook refuses to run, naming the expected version | `pre-push.sh:83`, `pre-push-lib.sh:107-135` (`assert_pinned_node`) |
 | Untracked, non-ignored files under `packages`, `apps`, `scripts` | the hook fails: CI's clean clone would not have them | `pre-push.sh:38-42,97`, `pre-push-lib.sh:7,59-62` |
 | Uncommitted tracked changes in those folders | warning only | `pre-push.sh:44-48,98`, `pre-push-lib.sh:64-67` |
+| A name from the local list in a tracked file, a pushed commit message or the branch name | the hook fails with `personal or client-specific name found: <file>:<line>` (or `commit <short sha>`, `branch name`), never printing the name nor the line. The list is one name per line, matched case-insensitively, at `~/.config/openfleet/forbidden-names.txt` or at `OPENFLEET_FORBIDDEN_NAMES_FILE`. An absent list skips the step with a one-line warning on stderr; an empty list passes; the step never runs when `CI` is set | `pre-push.sh` (`refuse_forbidden_names`), `pre-push-lib.sh` |
 | `git push --no-verify` | skips the hook | `pre-push.sh:26` (message) |
 
 A worktree can have no hook: `.husky/_` is generated and untracked, so a worktree without it pushes unchecked. Check with `test -f .husky/_/pre-push`; one `pnpm install` generates it (`README.md:224`).
