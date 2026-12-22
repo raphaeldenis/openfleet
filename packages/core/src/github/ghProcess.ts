@@ -82,7 +82,7 @@ export function createGhRunner(options: GhProcessOptions = {}): (argv: string[],
       const abort = (): void => finish(() => reject(signal?.reason ?? new DOMException('aborted', 'AbortError')));
       const timer = setTimeout(() => finish(() => reject(ghTimeout())), timeoutMs);
       if (signal?.aborted) abort();
-      signal?.addEventListener('abort', abort, { once: true });
+      else signal?.addEventListener('abort', abort, { once: true });
 
       child.on('error', (error: GhProcessFailure) => finish(() => reject(ghFailureOf(error))));
       child.stdout.on('data', (chunk: Buffer) => {
