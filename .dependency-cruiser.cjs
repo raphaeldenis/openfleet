@@ -103,6 +103,22 @@ module.exports = {
       to: { path: '^packages/core/src/harness/claudeCli/' },
     },
 
+    // Two entries under one name: depcruise ANDs the conditions of one `to`, and these two are alternatives.
+    {
+      name: 'session-domain-is-pure',
+      severity: 'error',
+      comment: 'sessions/domain/ holds the rules of a session as pure functions: no Node built-in.',
+      from: { path: '^packages/core/src/sessions/domain/', pathNot: TEST_CODE },
+      to: { dependencyTypes: ['core'] },
+    },
+    {
+      name: 'session-domain-is-pure',
+      severity: 'error',
+      comment: 'sessions/domain/ holds the rules of a session as pure functions: no database, bus, harness, MCP or API.',
+      from: { path: '^packages/core/src/sessions/domain/', pathNot: TEST_CODE },
+      to: { path: '^packages/core/src/(db|events|harness|mcp|api)/' },
+    },
+
     {
       name: 'design-system-is-a-leaf',
       severity: 'error',

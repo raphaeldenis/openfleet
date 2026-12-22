@@ -40,6 +40,13 @@ const FIXTURE_FILES: Record<string, string> = {
   'packages/core/src/harness/harness.ts': "import './claudeCli/adapter';\nexport const harness = 1;",
   'packages/core/src/harness/claudeCli/adapter.ts': 'export const adapter = 1;',
   'packages/core/src/daemon.ts': "import './api/router';\nimport './harness/claudeCli/adapter';\nexport const daemon = 1;",
+  'node_modules/@openfleet/shared/package.json': '{"name":"@openfleet/shared","main":"index.js"}',
+  'node_modules/@openfleet/shared/index.js': 'module.exports = {};',
+  'packages/core/src/db/database.ts': 'export const database = 1;',
+  'packages/core/src/events/eventBus.ts': 'export const eventBus = 1;',
+  'packages/core/src/mcp/tools.ts': 'export const tools = 1;',
+  'packages/core/src/sessions/domain/impureRule.ts': "import 'node:fs';\nimport '../../db/database';\nimport '../../events/eventBus';\nimport '../../harness/harness';\nimport '../../mcp/tools';\nimport '../../api/router';\nexport const impureRule = 1;",
+  'packages/core/src/sessions/domain/pureRule.ts': "import '@openfleet/shared';\nexport const pureRule = 1;",
 
   'apps/desktop/src/app/design/badge.ts': "import '../sessions/sessionList';\nexport const badge = 1;",
   'apps/desktop/src/app/sessions/sessionList.ts': "import '../shell/rightPanel';\nexport const sessionList = 1;",
@@ -71,6 +78,12 @@ const EXPECTED_VIOLATIONS: Array<{ rule: string; from: string; to: string }> = [
   { rule: 'app-services-import-no-feature', from: 'apps/desktop/src/app/core/usesProjects.ts', to: 'apps/desktop/src/app/projects/projectForm.ts' },
   { rule: 'production-code-never-imports-test-helpers', from: 'packages/core/src/notes/usesTestHelper.ts', to: 'packages/core/src/__testing__/helper.ts' },
   { rule: 'production-code-never-imports-test-helpers', from: 'apps/desktop/src/app/notes/noteList.ts', to: 'apps/desktop/src/app/testing/fake.ts' },
+  { rule: 'session-domain-is-pure', from: 'packages/core/src/sessions/domain/impureRule.ts', to: 'fs' },
+  { rule: 'session-domain-is-pure', from: 'packages/core/src/sessions/domain/impureRule.ts', to: 'packages/core/src/db/database.ts' },
+  { rule: 'session-domain-is-pure', from: 'packages/core/src/sessions/domain/impureRule.ts', to: 'packages/core/src/events/eventBus.ts' },
+  { rule: 'session-domain-is-pure', from: 'packages/core/src/sessions/domain/impureRule.ts', to: 'packages/core/src/harness/harness.ts' },
+  { rule: 'session-domain-is-pure', from: 'packages/core/src/sessions/domain/impureRule.ts', to: 'packages/core/src/mcp/tools.ts' },
+  { rule: 'session-domain-is-pure', from: 'packages/core/src/sessions/domain/impureRule.ts', to: 'packages/core/src/api/router.ts' },
 ];
 
 const LEGITIMATE_SOURCES = [
@@ -81,6 +94,7 @@ const LEGITIMATE_SOURCES = [
   'packages/core/src/daemon.ts',
   'apps/desktop/src/app/shell/rightPanel.ts',
   'apps/desktop/src/app/sessions/legitimateEntry.ts',
+  'packages/core/src/sessions/domain/pureRule.ts',
 ];
 
 interface ReportedViolation {
