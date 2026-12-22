@@ -45,6 +45,7 @@ export class CiWatchService {
   private passInProgress: Promise<void> | undefined;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private isStopped = false;
+  private passAbort = new AbortController();
 
   constructor(private readonly deps: CiWatchServiceDeps) {
     this.now = deps.now ?? Date.now;
@@ -52,12 +53,14 @@ export class CiWatchService {
 
   start(): void {
     this.isStopped = false;
+    this.passAbort = new AbortController();
     this.armNextPass();
   }
 
-  /** Resolves once the poll in flight has finished, so nothing is written after the returned promise settles. */
+  /** Aborts the gh call in flight, then resolves once the poll has finished, so nothing is written after the returned promise settles. */
   async stop(): Promise<void> {
     this.isStopped = true;
+    this.passAbort.abort();
     if (this.timer) clearTimeout(this.timer);
     this.timer = undefined;
     await this.passInProgress?.catch(() => undefined);
@@ -120,7 +123,7 @@ export class CiWatchService {
   private async pollOne(watched: WatchedPr): Promise<boolean> {
     let snapshot: PullRequestSnapshot;
     try {
-      snapshot = await this.deps.gh.snapshotOf(watched);
+      snapshot = await this.deps.gh.snapshotOf(watched, { signal: this.passAbort.signal });
       if (this.isStopped) return false;
       if (!this.isStillWatched(watched)) return true;
     } catch (error) {

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { createGhRunner, parseGhJson, type GhProcessOptions } from './ghProcess.js';
+import { createGhRunner, parseGhJson, type GhCallOptions, type GhProcessOptions } from './ghProcess.js';
 import { requirePullRequestRef, requireRepository, type PullRequestRef } from './pullRequestRef.js';
 
 const JSON_FIELDS = 'state,headRefOid,statusCheckRollup';
@@ -15,7 +15,7 @@ export interface PullRequestSnapshot {
 }
 
 export interface GhPullRequestPort {
-  snapshotOf(pullRequest: PullRequestRef): Promise<PullRequestSnapshot>;
+  snapshotOf(pullRequest: PullRequestRef, call?: GhCallOptions): Promise<PullRequestSnapshot>;
 }
 
 export type GhPullRequestPortOptions = GhProcessOptions;
@@ -114,9 +114,9 @@ export function createGhPullRequestPort(options: GhPullRequestPortOptions = {}):
   const runGh = createGhRunner(options);
 
   return {
-    async snapshotOf(pullRequest) {
+    async snapshotOf(pullRequest, call) {
       const { repo, number } = requirePullRequestRef(pullRequest);
-      const stdout = await runGh(['pr', 'view', String(number), '--repo', repo, '--json', JSON_FIELDS]);
+      const stdout = await runGh(['pr', 'view', String(number), '--repo', repo, '--json', JSON_FIELDS], call);
       return parseGhJson(stdout, pullRequestSchema);
     },
   };
