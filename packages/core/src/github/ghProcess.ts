@@ -12,6 +12,11 @@ export interface GhProcessOptions {
   maxBufferBytes?: number;
 }
 
+/** What one gh call may carry: a signal whose abort ends that call's gh process group. */
+export interface GhCallOptions {
+  signal?: AbortSignal;
+}
+
 export const badOutput = (hint: string) => new OpenFleetError('gh_bad_output', 'the GitHub CLI answered something the daemon cannot read.', { hint });
 
 const ghTimeout = () => new OpenFleetError('gh_timeout', 'the GitHub CLI took too long to answer.', { hint: 'the daemon polls again later.' });
@@ -56,9 +61,9 @@ function minimalGhEnvironment(): NodeJS.ProcessEnv {
  * Returns a function that runs gh with the given argument list (`spawn`, never a shell) and resolves with its stdout; failures are typed OpenFleetErrors.
  * Every run ends by killing gh's whole process group, whether gh answered, failed, timed out or printed too much.
  */
-export function createGhRunner(options: GhProcessOptions = {}): (argv: string[]) => Promise<string> {
+export function createGhRunner(options: GhProcessOptions = {}): (argv: string[], call?: GhCallOptions) => Promise<string> {
   const { ghExecutable = 'gh', timeoutMs = GH_TIMEOUT_MS, maxBufferBytes = MAX_OUTPUT_BYTES } = options;
-  return (argv) =>
+  return (argv, { signal } = {}) =>
     new Promise((resolve, reject) => {
       const child = spawn(ghExecutable, argv, { env: minimalGhEnvironment(), detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
       const stdoutChunks: Buffer[] = [];
@@ -70,10 +75,14 @@ export function createGhRunner(options: GhProcessOptions = {}): (argv: string[])
         if (isSettled) return;
         isSettled = true;
         clearTimeout(timer);
+        signal?.removeEventListener('abort', abort);
         killProcessGroupOf(child);
         settle();
       };
+      const abort = (): void => finish(() => reject(signal?.reason ?? new DOMException('aborted', 'AbortError')));
       const timer = setTimeout(() => finish(() => reject(ghTimeout())), timeoutMs);
+      if (signal?.aborted) abort();
+      else signal?.addEventListener('abort', abort, { once: true });
 
       child.on('error', (error: GhProcessFailure) => finish(() => reject(ghFailureOf(error))));
       child.stdout.on('data', (chunk: Buffer) => {

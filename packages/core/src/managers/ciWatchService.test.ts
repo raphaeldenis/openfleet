@@ -4,8 +4,11 @@ import { OpenFleetError } from '@openfleet/shared';
 import { applyMigrations } from '../db/migrate.js';
 import { checkRun, createFakeGh, ghPullRequestJson, statusContext } from '../github/fakeGh.testkit.js';
 import { createGhPullRequestPort, type GhPullRequestPort, type PullRequestSnapshot } from '../github/ghPullRequestPort.js';
+import { log } from '../logger.js';
 import { CI_MAX_BACKOFF_MS, CI_POLL_INTERVAL_MS, CiWatchService, MAX_WATCHED_PRS_PER_MANAGER } from './ciWatchService.js';
 import { WatchedPrRepository } from './watchedPrRepository.js';
+
+vi.mock('../logger.js', async (importOriginal) => ({ ...(await importOriginal<typeof import('../logger.js')>()), log: vi.fn() }));
 
 const sha = '1234567890'.repeat(4);
 const otherSha = 'abcdef0123'.repeat(4);
@@ -399,6 +402,40 @@ describe('the CI watch service', () => {
       await stopping;
 
       expect(port.calls).toBe(1);
+    });
+
+    describe('a pass whose gh call honours the abort signal', () => {
+      const portThatRejectsOnAbort = (): GhPullRequestPort => ({
+        snapshotOf: (_pullRequest, options) => new Promise<PullRequestSnapshot>((_resolve, reject) => {
+          options?.signal?.addEventListener('abort', () => reject(options.signal?.reason));
+        }),
+      });
+
+      it('lets stop() settle without waiting for gh, and reports nothing about the abort', async () => {
+        vi.useFakeTimers();
+        vi.mocked(log).mockClear();
+        const world = buildWorld(portThatRejectsOnAbort());
+        world.service.watch({ managerId: 'lead', ...pullRequest });
+        const recordError = vi.spyOn(world.repository, 'recordError');
+        world.service.start();
+        await vi.advanceTimersByTimeAsync(CI_POLL_INTERVAL_MS);
+
+        await world.service.stop();
+        await vi.advanceTimersByTimeAsync(0);
+
+        expect([recordError.mock.calls, vi.mocked(log).mock.calls, errorCodeOf(world)]).toEqual([[], [], undefined]);
+      });
+
+      it('never aborts a pass while the service is running', async () => {
+        const signals: (AbortSignal | undefined)[] = [];
+        const port: GhPullRequestPort = { snapshotOf: async (_pullRequest, options) => { signals.push(options?.signal); return open(['pending']); } };
+        const world = buildWorld(port);
+        world.service.watch({ managerId: 'lead', ...pullRequest });
+
+        await world.service.pollOnce();
+
+        expect(signals.map((signal) => signal?.aborted)).toEqual([false]);
+      });
     });
 
     describe('a pass that gh answers after the stop', () => {
