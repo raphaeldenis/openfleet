@@ -17,10 +17,10 @@ export interface GhCallOptions {
   signal?: AbortSignal;
 }
 
-export const badOutput =(hint: string) => new OpenFleetError('gh_bad_output', 'the GitHub CLI answered something the daemon cannot read.', { hint });
+export const badOutput = (hint: string) => new OpenFleetError('gh_bad_output', 'the GitHub CLI answered something the daemon cannot read.', { hint });
 
 const ghTimeout = () => new OpenFleetError('gh_timeout', 'the GitHub CLI took too long to answer.', { hint: 'the daemon polls again later.' });
-const ghOutputOverTheBound =() => badOutput('gh printed more than the daemon reads; narrow the request.');
+const ghOutputOverTheBound = () => badOutput('gh printed more than the daemon reads; narrow the request.');
 
 /** What a failed gh run reports: a string `code` for a system error (spawn), a number for an exit status. */
 interface GhProcessFailure {
