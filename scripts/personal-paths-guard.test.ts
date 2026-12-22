@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
@@ -17,8 +18,8 @@ const NOT_INSIDE_A_LONGER_WORD = String.raw`(?<![A-Za-z0-9._-])`;
 /** `/Users/<name>` and `/home/<name>`, plain or with JSON-escaped slashes; the name is the first capture group. */
 const SLASH_HOME_PATH = new RegExp(String.raw`${NOT_INSIDE_A_LONGER_WORD}\\?/(?:Users|home)\\?/(${NAME_CHARACTERS}+)`, 'g');
 
-/** The directory name Claude derives from a path: `-Users-<name>-…`; the dashes of the name and of the rest cannot be told apart, so the capture is the whole dashed tail. */
-const DASHED_HOME_PATH = new RegExp(String.raw`${NOT_INSIDE_A_LONGER_WORD}-Users-([A-Za-z0-9]+(?:-[A-Za-z0-9]+)*)-`, 'g');
+/** The directory name Claude derives from a path: `-Users-<name>` with an optional `-…` tail; the dashes of the name and of the rest cannot be told apart, so the capture is the whole dashed tail. */
+const DASHED_HOME_PATH = new RegExp(String.raw`${NOT_INSIDE_A_LONGER_WORD}-Users-([A-Za-z0-9]+(?:-[A-Za-z0-9]+)*)`, 'g');
 
 const NEUTRAL_NAME_FOLLOWED_BY_DASH = [...NEUTRAL_HOME_NAMES].map((name) => `${name}-`);
 
@@ -29,8 +30,12 @@ const nameOpeningDashedTail = (dashedTail: string): string => {
   return neutralOpening === undefined ? firstWord : neutralOpening.slice(0, -1);
 };
 
+/** `C:\Users\<name>`, plain or with JSON-escaped backslashes; the name is the first capture group. */
+const WINDOWS_HOME_PATH = new RegExp(String.raw`${NOT_INSIDE_A_LONGER_WORD}[A-Za-z]:\\{1,2}Users\\{1,2}(${NAME_CHARACTERS}+)`, 'g');
+
 const HOME_PATH_FORMS: readonly { readonly pattern: RegExp; readonly nameOf: (capture: string) => string }[] = [
   { pattern: SLASH_HOME_PATH, nameOf: (capture) => capture },
+  { pattern: WINDOWS_HOME_PATH, nameOf: (capture) => capture },
   { pattern: DASHED_HOME_PATH, nameOf: nameOpeningDashedTail },
 ];
 
@@ -56,16 +61,27 @@ const formatSighting = (file: string, { line, name }: PersonalPathSighting): str
 
 const isBinary = (content: Buffer): boolean => content.includes(0);
 
-const trackedFiles = (): readonly string[] =>
-  execFileSync('git', ['ls-files', '-z'], { cwd: REPOSITORY_ROOT, maxBuffer: 64 * 1024 * 1024 }).toString('utf8').split('\0').filter(Boolean);
+const trackedFiles = (root: string): readonly string[] =>
+  execFileSync('git', ['ls-files', '-z'], { cwd: root, maxBuffer: 64 * 1024 * 1024 }).toString('utf8').split('\0').filter(Boolean);
 
-const readTrackedText = (file: string): string | undefined => {
+const readTrackedContent = (root: string, file: string): Buffer | undefined => {
   try {
-    const content = readFileSync(join(REPOSITORY_ROOT, file));
-    return isBinary(content) ? undefined : content.toString('utf8');
+    return readFileSync(join(root, file));
   } catch {
     return undefined;
   }
+};
+
+/** Lists the home-path sightings of the tracked text files, and the tracked files that could not be read at all. */
+const scanTrackedFiles = (root: string) => {
+  const sightings: string[] = [];
+  const unreadableFiles: string[] = [];
+  for (const file of trackedFiles(root)) {
+    const content = readTrackedContent(root, file);
+    if (content === undefined) unreadableFiles.push(file);
+    else if (!isBinary(content)) sightings.push(...findNonNeutralHomePaths(content.toString('utf8')).map((sighting) => formatSighting(file, sighting)));
+  }
+  return { sightings, unreadableFiles };
 };
 
 const pathFrom = (...segments: readonly string[]): string => segments.join('/');
@@ -90,8 +106,20 @@ describe('personal-paths guard: finding home paths', () => {
     expect(findNonNeutralHomePaths(text)).toEqual([{ line: 1, name: NON_NEUTRAL_NAME }]);
   });
 
+  it('flags the dashed form that ends right after the name', () => {
+    const text = `dir: -Users-${NON_NEUTRAL_NAME}`;
+
+    expect(findNonNeutralHomePaths(text)).toEqual([{ line: 1, name: NON_NEUTRAL_NAME }]);
+  });
+
   it('flags the JSON-escaped form', () => {
     const text = String.raw`"cwd": "\/Users\/${NON_NEUTRAL_NAME}\/project"`;
+
+    expect(findNonNeutralHomePaths(text)).toEqual([{ line: 1, name: NON_NEUTRAL_NAME }]);
+  });
+
+  it.each([{ form: 'plain', separator: '\\' }, { form: 'JSON-escaped', separator: '\\\\' }])('flags the $form Windows form', ({ separator }) => {
+    const text = ['C:', 'Users', NON_NEUTRAL_NAME, 'project'].join(separator);
 
     expect(findNonNeutralHomePaths(text)).toEqual([{ line: 1, name: NON_NEUTRAL_NAME }]);
   });
@@ -107,6 +135,10 @@ describe('personal-paths guard: finding home paths', () => {
       pathFrom('', 'Users', neutralName, 'x'),
       pathFrom('', 'home', neutralName, 'x'),
       `-Users-${neutralName}-x`,
+      `-Users-${neutralName}`,
+      ['C:', 'Users', neutralName, 'x'].join('\\'),
+      ['C:', 'Users', neutralName, 'x'].join('\\\\'),
+      ['C:', 'Users', '.hidden', 'x'].join('\\'),
       String.raw`\/Users\/${neutralName}\/x`,
     ].join('\n');
 
@@ -114,7 +146,7 @@ describe('personal-paths guard: finding home paths', () => {
   });
 
   it('ignores a dotted directory after /home, which is not a user name', () => {
-    const text = pathFrom('', 'home', '.openfleet', 'db');
+    const text = [pathFrom('', 'home', '.openfleet', 'db'), '-Users-.openfleet'].join('\n');
 
     expect(findNonNeutralHomePaths(text)).toEqual([]);
   });
@@ -140,11 +172,22 @@ describe('personal-paths guard: finding home paths', () => {
 
 describe('personal-paths guard: tracked files', () => {
   it('contains no home path whose name is outside the neutral list', () => {
-    const sightings = trackedFiles().flatMap((file) => {
-      const text = readTrackedText(file);
-      return text === undefined ? [] : findNonNeutralHomePaths(text).map((sighting) => formatSighting(file, sighting));
-    });
+    expect(scanTrackedFiles(REPOSITORY_ROOT).sightings).toEqual([]);
+  });
 
-    expect(sightings).toEqual([]);
+  it('reads every tracked file of the repository', () => {
+    expect(scanTrackedFiles(REPOSITORY_ROOT).unreadableFiles).toEqual([]);
+  });
+
+  it('names a tracked file it cannot read instead of skipping it silently', () => {
+    const repository = mkdtempSync(join(tmpdir(), 'personal-paths-guard-'));
+    execFileSync('git', ['init', '--quiet'], { cwd: repository });
+    writeFileSync(join(repository, 'vanished.txt'), 'content');
+    execFileSync('git', ['add', 'vanished.txt'], { cwd: repository });
+    rmSync(join(repository, 'vanished.txt'));
+
+    expect(scanTrackedFiles(repository).unreadableFiles).toEqual(['vanished.txt']);
+
+    rmSync(repository, { recursive: true });
   });
 });
