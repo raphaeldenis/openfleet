@@ -29,7 +29,7 @@ Every claim below cites `file:line` on `main` (a43c0797). `UNVERIFIED` marks wha
 - **Config.** Host is always `127.0.0.1`, port `OPENFLEET_PORT` or 7331, data in `OPENFLEET_HOME` (default `~/.openfleet`), database `openfleet.db`, admin token in `admin.token` (`config.ts:27-34`).
 - **Composition root.** `startDaemon` (`daemon.ts:192`) opens the database (`:196`), creates the `EventBus` (`:197`), builds every service by hand, then calls `startServer` (`:377`). Only `daemon.ts` and `main.ts` may import `api/` (`.dependency-cruiser.cjs:90-94`; rule table in `README.md:108-128`).
 - **Boot order.** Sweeps stale launch dirs, starts the docs-folder watcher, resumes every session (`sessions.resumeAll()`), then starts the pulse, scheduled-event, CI-watch and idle-child timers (`daemon.ts:412-422`). A throw closes what started and refuses the boot (`:423-426`).
-- **Shutdown.** `close()` stops the timers, closes sessions, then the server (`daemon.ts:384-407`); `GET /health` answers 503 `shutting_down` meanwhile (`server.ts:177-182,250`). Stopping the CI watch aborts the `gh` call in flight and ends its process group, so no `gh` outlives the daemon.
+- **Shutdown.** `close()` stops the timers, closes sessions, then the server (`daemon.ts:384-407`); `GET /health` answers 503 `shutting_down` meanwhile (`server.ts:177-182,250`). Stopping the CI watch aborts the `gh` call in flight and ends its process group, so the CI watch leaves no `gh` behind; the other gh callers are not interrupted.
 - **Feature folders** under `packages/core/src`: `sessions managers governance escalation policy review usage notes stores projects worktrees knowledge workingState todos power diagnostics process db mcp api harness`. Their contracts are in the docs below.
 
 ## Harness
