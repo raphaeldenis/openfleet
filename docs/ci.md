@@ -80,7 +80,14 @@ Switches and guards:
 | Node other than the version in `scripts/release/node-version.txt` | the hook refuses to run, naming the expected version | `pre-push.sh:83`, `pre-push-lib.sh:107-135` (`assert_pinned_node`) |
 | Untracked, non-ignored files under `packages`, `apps`, `scripts` | the hook fails: CI's clean clone would not have them | `pre-push.sh:38-42,97`, `pre-push-lib.sh:7,59-62` |
 | Uncommitted tracked changes in those folders | warning only | `pre-push.sh:44-48,98`, `pre-push-lib.sh:64-67` |
+| A name from the local list in a tracked file, a pushed commit message or the branch name | the hook fails with `personal or client-specific name found: <file>:<line>` (or `commit <short sha>`, `branch name`), never printing the name nor the line. The list is one name per line, matched case-insensitively, at `~/.config/openfleet/forbidden-names.txt` or at `OPENFLEET_FORBIDDEN_NAMES_FILE`. An absent list skips the step with a one-line warning on stderr; an empty list passes; the step never runs when `CI` is set | `pre-push.sh` (`refuse_forbidden_names`), `pre-push-lib.sh` |
 | `git push --no-verify` | skips the hook | `pre-push.sh:26` (message) |
+
+The name check scans the tree of each pushed tip and, for each commit the target remote lacks, its message and the files it adds or modifies (read as text). It fails (exit 2, `forbidden-names check failed: <step>`, no name printed) when the list exists but cannot be read, when git fails, and when a pushed file name holds a control character (line feed, 0x1f byte, tab). Limits:
+
+- After changing the address of a remote, run `git fetch --prune <remote>` before the first push: the commits the old `refs/remotes/<remote>/*` refs hold count as published, and the step only rereads what the remote refs do not know.
+- A very long new branch is slow: each unpublished commit is read once.
+- Names written as a variant the list does not spell (another case is covered, another script or a typo is not) are not found.
 
 A worktree can have no hook: `.husky/_` is generated and untracked, so a worktree without it pushes unchecked. Check with `test -f .husky/_/pre-push`; one `pnpm install` generates it (`README.md:224`).
 

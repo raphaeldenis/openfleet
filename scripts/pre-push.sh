@@ -96,6 +96,7 @@ is_planned e2e && e2e_touched=yes
 
 assert_no_untracked_test_inputs
 warn_about_uncommitted_test_inputs
+printf '%s\n' "$pushed_refs" | report_forbidden_names_check "$1" || exit $?
 
 started_at=$(date +%s)
 
