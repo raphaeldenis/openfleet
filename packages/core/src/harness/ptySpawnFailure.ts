@@ -35,6 +35,20 @@ const isAmbiguousNodePtyMessage = (message: string): boolean =>
 const isAmbiguousNodePtyFailure = (error: unknown): boolean =>
   error instanceof Error && errnoOf(error) === undefined && isAmbiguousNodePtyMessage(error.message);
 
+const MIN_FREE_PTYS = 8;
+
+/**
+ * Throws `pty_exhausted` on macOS when fewer than MIN_FREE_PTYS ptys are free or the usage cannot be read, because node-pty writes out of bounds when no pty is free.
+ * Ptys can still run out between this check and the spawn.
+ */
+export function assertPtyHeadroom({ platform, probeUsage }: { platform: NodeJS.Platform; probeUsage: PtyUsageProbe }): void {
+  if (platform !== 'darwin') return;
+  const usage = probeUsage();
+  const hasHeadroom = usage !== undefined && usage.limit - usage.inUse >= MIN_FREE_PTYS;
+  if (hasHeadroom) return;
+  throw new OpenFleetError('pty_exhausted', messageOf({ usage, errno: undefined }), { detail: { ...usage } });
+}
+
 /** Returns a `pty_exhausted` error when the spawn failed for want of a pty (ENXIO/EAGAIN, or node-pty's errno-less spawn failure while every pty is in use); any other failure comes back untouched. */
 export function classifyPtySpawnFailure(error: unknown, probeUsage: PtyUsageProbe): unknown {
   const errno = errnoOf(error);
