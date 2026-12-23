@@ -143,6 +143,25 @@ describe('create: refused before the row is inserted', () => {
     expect(booted.events).toEqual([]);
     expect(booted.harness.launches).toEqual([]);
   });
+
+  const guardVerdicts = [
+    { verdict: 'a refusal', assertCanInsert: () => ({ refused: true }) },
+    { verdict: 'null', assertCanInsert: () => null },
+    { verdict: 'false', assertCanInsert: () => false },
+    { verdict: 'a resolving promise', assertCanInsert: async () => undefined },
+    { verdict: 'a rejecting promise', assertCanInsert: () => Promise.reject(new Error('invented refusal')) },
+  ];
+
+  it.each(guardVerdicts)('leaves no row, no event and no launch when assertCanInsert returns $verdict', async ({ assertCanInsert }) => {
+    const { events, harness, sessions } = boot();
+
+    const creation = sessions.create(specIn(makeDirectory('work')), { assertCanInsert });
+
+    await expect(creation).rejects.toThrow('refused it right before the insert');
+    expect(sessions.list()).toEqual([]);
+    expect(events).toEqual([]);
+    expect(harness.launches).toEqual([]);
+  });
 });
 
 describe('create: the harness fails to start', () => {

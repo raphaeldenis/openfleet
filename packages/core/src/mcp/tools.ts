@@ -30,6 +30,7 @@ import { guardedFor, ok, refuse } from './toolResults.js';
 import { lineageSessionView, managerView, sessionView } from './toolViews.js';
 import { resolveConfigDir } from '../sessions/configDir.js';
 import type { HeldFor, SessionService } from '../sessions/sessionService.js';
+import { SessionInsertRefusedError } from '../sessions/sessionInsertRefusedError.js';
 import { sessionLastMessage } from './sessionLastMessage.js';
 import { field, TOOL_NAME_MAX_CHARS } from '../sessions/daemonNotice.js';
 import { pendingPermissionViewOf, type PendingPermissionView } from './pendingPermissionView.js';
@@ -344,27 +345,29 @@ export function registerTools(server: McpServer, deps: RegisterToolsDeps): void 
     const isDirectoryUnchangedSinceChecks = existsSync(input.directory) && realpathSync.native(input.directory) === realDirectory;
     if (!isDirectoryUnchangedSinceChecks) return refuse('spawn_raced', `directory ${input.directory} changed while the spawn was being checked: retry`);
 
-    // No `await` between this re-check and the insert in sessions.create(): a concurrent create_session
-    // that passed the early check while this one awaited sameGitRepository is refused here.
-    const isCallerStillLive = sessions.get(caller.id)?.state !== 'closed';
-    if (!isCallerStillLive) return refuse('session_closed', `your session ${caller.id} is no longer live: it was closed while the spawn was being checked, so no child is created`);
-
-    const lateDuplicateRefusal = refuseLiveDuplicate();
-    if (lateDuplicateRefusal) return lateDuplicateRefusal;
+    const refuseClosedCaller = () => {
+      const isCallerStillLive = sessions.get(caller.id)?.state !== 'closed';
+      if (isCallerStillLive) return undefined;
+      return refuse('session_closed', `your session ${caller.id} is no longer live: it was closed while the spawn was being checked, so no child is created`);
+    };
+    const refuseAtChildrenCap = () => {
+      if (caller.role !== MANAGER_ROLE) return undefined;
+      const activeChildren = sessions.list().filter((s) => s.parentId === caller.id && countsAgainstChildrenCap(s)).length;
+      // A manager-role caller with no ManagerRecord (legacy data, a role forged before this guard existed,
+      // a deleted record) is capped at 0 rather than treated as unlimited — defence in depth.
+      const childrenCap = managers.get(caller.id)?.childrenCap ?? 0;
+      if (activeChildren < childrenCap) return undefined;
+      return refuse('children_cap', `children cap reached (${activeChildren}/${childrenCap})`);
+    };
+    // Asked here, so a refused caller gets no base or note warning, and again right before the insert:
+    // creating the session awaits, and other calls change these three answers meanwhile.
+    const refuseSpawn = () => refuseClosedCaller() ?? refuseLiveDuplicate() ?? refuseAtChildrenCap();
+    const spawnRefusal = refuseSpawn();
+    if (spawnRefusal) return spawnRefusal;
 
     const warnings: (typeof baseNotReadWarning | typeof noteNotReadWarning)[] = [];
     if (caller.role === MANAGER_ROLE) {
       const record = managers.get(caller.id);
-      // Synchronous check against a synchronous DB read, with no `await` between here and the insert
-      // inside sessions.create()/managers.createManagerSession() below: Node never interleaves another
-      // callback into this handler before that insert happens, so two concurrent create_session calls
-      // can never both pass this check before either session exists — see Review Focus #3.
-      const activeChildren = sessions.list().filter((s) => s.parentId === caller.id && countsAgainstChildrenCap(s)).length;
-      // A manager-role caller with no ManagerRecord (legacy data, a role forged before this guard existed,
-      // a deleted record) is capped at 0 rather than treated as unlimited — defence in depth.
-      const childrenCap = record ? record.childrenCap : 0;
-      if (activeChildren >= childrenCap) return refuse('children_cap', `children cap reached (${activeChildren}/${childrenCap})`);
-
       const baseReadVerdict = record && managerBase ? baseReadVerdictOf({ record, currentBase: managerBase, enforcement: deps.baseNotReadEnforcement }): 'allow';
       if (baseReadVerdict === 'refuse') return refuse('base_not_read', BASE_NOT_READ_MESSAGE, BASE_NOT_READ_HINT);
       if (baseReadVerdict === 'warn') {
@@ -394,9 +397,17 @@ export function registerTools(server: McpServer, deps: RegisterToolsDeps): void 
       seededPrompt: input.seeded_prompt, role: input.role, parentId: caller.id, harness: caller.harness, permissionMode, projectId: caller.projectId, effort: input.effort, configDir,
     };
 
-    const child = input.manager
-      ? await managers.createManagerSession({ ...spec, role: MANAGER_ROLE, manager: { pulseSeconds: input.manager.pulse_seconds, childrenCap: input.manager.children_cap, mission: input.manager.mission } })
-      : await sessions.create(spec);
+    let insertRefusal: ReturnType<typeof refuseSpawn>;
+    const assertCanInsert = () => (insertRefusal = refuseSpawn());
+    let child: Session;
+    try {
+      child = input.manager
+        ? await managers.createManagerSession({ ...spec, role: MANAGER_ROLE, manager: { pulseSeconds: input.manager.pulse_seconds, childrenCap: input.manager.children_cap, mission: input.manager.mission } }, { assertCanInsert })
+        : await sessions.create(spec, { assertCanInsert });
+    } catch (error) {
+      if (error instanceof SessionInsertRefusedError && insertRefusal) return insertRefusal;
+      throw error;
+    }
     const hasWarnings = warnings.length > 0;
     return ok(hasWarnings ? { ...sessionView(child), warnings } : sessionView(child));
   });
