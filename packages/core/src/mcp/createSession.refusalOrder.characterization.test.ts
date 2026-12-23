@@ -10,7 +10,7 @@ import { openDatabase } from '../db/database.js';
 import { EventBus } from '../events/eventBus.js';
 import { ApprovalService } from '../governance/approvalService.js';
 import { governanceQueueFor } from '../governance/governanceQueueFor.testkit.js';
-import { BINARY_HEALTH_CACHE_MS, BinaryHealthCheck } from '../harness/binaryHealth.js';
+import { BINARY_HEALTH_CACHE_MS, BinaryHealthCheck, type VersionProbeResult } from '../harness/binaryHealth.js';
 import { FakeHarness } from '../harness/fakeHarness.js';
 import { newId } from '../ids.js';
 import type { ManagerBase } from '../managers/managerBase.js';
@@ -75,7 +75,8 @@ async function bootWorld() {
   const otherHarness = Object.defineProperty(new ConfigurableHarness(), 'id', { value: 'gemini-cli' });
   const clock = { now: 0 };
   const binary = { exitCode: 0 };
-  const binaryHealth = new BinaryHealthCheck({ now: () => clock.now, run: async () => ({ exitCode: binary.exitCode, stdout: '1.0.0', stderr: 'broken' }) });
+  const versionProbe: { run: () => Promise<VersionProbeResult> } = { run: async () => ({ exitCode: binary.exitCode, stdout: '1.0.0', stderr: 'broken' }) };
+  const binaryHealth = new BinaryHealthCheck({ now: () => clock.now, run: () => versionProbe.run() });
   const sessions = new SessionService({ db, bus, harnesses: [harness, otherHarness], baseUrl: 'http://127.0.0.1:0', worktreesRoot, submitKeystrokeDelayMs: 0, binaryHealth });
   const managerRepo = new ManagerRepository(db);
   const pulseScheduler = new PulseScheduler({ managers: managerRepo, sessions, bus });
@@ -133,7 +134,7 @@ async function bootWorld() {
   const launchCount = () => harness.launches.length + otherHarness.launches.length;
   const liveChildrenOf = (caller: Session) => sessions.list().filter((session) => session.parentId === caller.id && session.state !== 'closed');
 
-  return { root, worktreesRoot, sessions, harness, otherHarness, binary, clock, makeDirectory, worktree, createProject, createSession, createManager, clientOf, spawn, spawnAs, launchCount, liveChildrenOf };
+  return { root, worktreesRoot, sessions, harness, otherHarness, binary, versionProbe, clock,makeDirectory, worktree, createProject, createSession, createManager, clientOf, spawn, spawnAs, launchCount, liveChildrenOf };
 }
 
 type World = Awaited<ReturnType<typeof bootWorld>>;
@@ -349,10 +350,34 @@ describe('create_session: two concurrent calls of the same caller', () => {
     };
   };
 
-  const spawnTwice = async (world: World, caller: Session, names: [string, string]) => {
+  const spawnTwice = async (world: World, caller: Session, names: [string, string], args: Record<string, unknown> = {}) => {
     const [firstClient, secondClient] = [await world.clientOf(caller), await world.clientOf(caller)];
-    const results = await Promise.all([world.spawnAs(firstClient, { name: names[0] }), world.spawnAs(secondClient, { name: names[1] })]);
+    const results = await Promise.all([world.spawnAs(firstClient, { ...args, name: names[0] }), world.spawnAs(secondClient, { ...args, name: names[1] })]);
     return results.map((result) => (result.isError ? result.text.split(':')[0]! : 'created')).sort();
+  };
+
+  /** Expires the cached binary answer and holds every later probe until `answerOnceAsked` sees the expected number of them. */
+  const expireIntoHeldProbes = (world: World) => {
+    const held: (() => void)[] = [];
+    world.clock.now += BINARY_HEALTH_CACHE_MS;
+    world.versionProbe.run = () => new Promise((resolve) => { held.push(() => resolve({ exitCode: 0, stdout: '1.0.0', stderr: '' })); });
+    return {
+      answerOnceAsked: async (probeCount: number, beforeAnswer: () => unknown = () => undefined) => {
+        await vi.waitFor(() => expect(held).toHaveLength(probeCount));
+        await beforeAnswer();
+        for (const answer of held) answer();
+      },
+    };
+  };
+
+  /** Two concurrent calls whose binary answer expires during the checks, so both wait on a probe right before the insert. */
+  const spawnTwiceAcrossAProbe = async (world: World, caller: Session, names: [string, string], args: Record<string, unknown> = {}) => {
+    let probes!: ReturnType<typeof expireIntoHeldProbes>;
+    holdBothAtTheChecks(() => { probes = expireIntoHeldProbes(world); });
+    const outcomes = spawnTwice(world, caller, names, args);
+    await vi.waitFor(() => expect(probes).toBeDefined());
+    await probes.answerOnceAsked(2);
+    return outcomes;
   };
 
   it('refuses the second as a duplicate once it sees the row of the first', async () => {
@@ -378,15 +403,54 @@ describe('create_session: two concurrent calls of the same caller', () => {
     expect(world.liveChildrenOf(manager)).toHaveLength(1);
   });
 
-  it('creates both children past a cap of one when the cached binary answer expires during the checks', async () => {
+  it('refuses the second on the children cap when the cached binary answer expires during the checks', async () => {
     const world = await bootWorld();
     const manager = await world.createManager();
     world.harness.binary = '/fake/bin/agent';
-    holdBothAtTheChecks(() => { world.clock.now += BINARY_HEALTH_CACHE_MS; });
 
-    const outcomes = await spawnTwice(world, manager, ['Builder', 'Reviewer']);
+    const outcomes = await spawnTwiceAcrossAProbe(world, manager, ['Builder', 'Reviewer']);
 
-    expect(outcomes).toEqual(['created', 'created']);
-    expect(world.liveChildrenOf(manager)).toHaveLength(2);
+    expect(outcomes).toEqual(['created', 'error children_cap']);
+    expect(world.liveChildrenOf(manager)).toHaveLength(1);
+  });
+
+  it('refuses the second sub-manager on the children cap when the cached binary answer expires during the checks', async () => {
+    const world = await bootWorld();
+    const manager = await world.createManager();
+    world.harness.binary = '/fake/bin/agent';
+
+    const outcomes = await spawnTwiceAcrossAProbe(world, manager, ['Builder', 'Reviewer'], { manager: MANAGER_SPEC });
+
+    expect(outcomes).toEqual(['created', 'error children_cap']);
+    expect(world.liveChildrenOf(manager)).toHaveLength(1);
+  });
+
+  it('refuses the second as a duplicate when the cached binary answer expires during the checks', async () => {
+    const world = await bootWorld();
+    const root = await world.createSession('Root');
+    world.harness.binary = '/fake/bin/agent';
+
+    const outcomes = await spawnTwiceAcrossAProbe(world, root, ['Builder', 'Builder']);
+
+    expect(outcomes).toEqual(['created', 'error duplicate_child']);
+    expect(world.liveChildrenOf(root)).toHaveLength(1);
+  });
+
+  it('creates no child for a caller closed while the binary probe is pending', async () => {
+    const world = await bootWorld();
+    const root = await world.createSession('Root');
+    world.harness.binary = '/fake/bin/agent';
+    let probes!: ReturnType<typeof expireIntoHeldProbes>;
+    duringTheChecks(() => { probes = expireIntoHeldProbes(world); });
+    const launchesBefore = world.launchCount();
+
+    const spawned = world.spawn(root);
+    await vi.waitFor(() => expect(probes).toBeDefined());
+    await probes.answerOnceAsked(1, () => world.sessions.close(root.id));
+    const result = await spawned;
+
+    expect(result.text).toContain('error session_closed');
+    expect(world.liveChildrenOf(root)).toHaveLength(0);
+    expect(world.launchCount()).toBe(launchesBefore);
   });
 });
