@@ -276,8 +276,8 @@ importers:
         specifier: workspace:*
         version: link:../shared
       node-pty:
-        specifier: ^1.1.0
-        version: 1.1.0
+        specifier: 1.2.0-beta.19
+        version: 1.2.0-beta.19
       ws:
         specifier: ^8.18.0
         version: 8.21.3
@@ -2776,8 +2776,8 @@ packages:
     resolution: {integrity: sha512-s+w+rBWnpTMwSFbaE0UXsRlg7hU4FjekKU4eyAih5T8nJuNZT1nNsskXpxmeqSK9UzkBl6UgRlnKc8hz8IEqOw==}
     hasBin: true
 
-  node-pty@1.1.0:
-    resolution: {integrity: sha512-20JqtutY6JPXTUnL0ij1uad7Qe1baT46lyolh2sSENDd4sTzKZ4nmAFkeAARDKwmlLjPx6XKRlwRUxwjOy+lUg==}
+  node-pty@1.2.0-beta.19:
+    resolution: {integrity: sha512-0+5A9oLX4GYEaPTNAxhVKe8AF4yCnJWdR7V5l4LO9crYafPtJyU73pLDxNxpYvXVuT+4JxxRXZmq4fPTI6630A==}
 
   node-releases@2.0.57:
     resolution: {integrity: sha512-kQK9LGGFiHtrWiNhZtA7Qbw17AQz+dmsEKODRIVTXA9+e5MS/2gZEBhYJt13GrAz5/IOZKddH/0Z3TP/Zgo+yw==}
@@ -5551,7 +5551,7 @@ snapshots:
       detect-libc: 2.1.2
     optional: true
 
-  node-pty@1.1.0:
+  node-pty@1.2.0-beta.19:
     dependencies:
       node-addon-api: 7.1.1
 

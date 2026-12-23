@@ -17,7 +17,8 @@ export interface PtyUsageReads {
   listDevices: () => string[];
 }
 
-const SLAVE_DEVICE_NAME = /^ttys\d+$/;
+// Three digits or more: macOS also keeps ttys0 to ttys9 in /dev, which are not ptys.
+const SLAVE_DEVICE_NAME = /^ttys\d{3,}$/;
 
 const SYSCTL_TIMEOUT_MS = 1000;
 const DECIMAL_INTEGER = /^\d+$/;
