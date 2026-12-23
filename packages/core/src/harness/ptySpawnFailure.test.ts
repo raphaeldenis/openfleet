@@ -82,6 +82,33 @@ describe('classifyPtySpawnFailure', () => {
     expect(classified.code).toBe('pty_exhausted');
   });
 
+  // The prefixes node-pty 1.2.0-beta.19 formats on macOS, each followed by ": <strerror>".
+  describe.each([
+    'posix_openpt failed',
+    'grantpt failed',
+    'unlockpt failed',
+    'ioctl(TIOCPTYGNAME) failed',
+    'open slave pty failed',
+    'tcsetattr failed',
+    'ioctl(TIOCSWINSZ) failed',
+    'posix_spawnattr_setflags failed',
+    'posix_spawnattr_setsigdefault failed',
+    'posix_spawnattr_setsigmask failed',
+    'posix_spawn failed',
+  ])('the "%s" failure without errno', (prefix) => {
+    const failure = new Error(`${prefix}: Device not configured`);
+
+    it('is named pty_exhausted when every pty is in use', () => {
+      const classified = classifyPtySpawnFailure(failure, everyPtyInUse) as OpenFleetError;
+
+      expect(classified.code).toBe('pty_exhausted');
+    });
+
+    it('stays the original error when the usage is under the limit', () => {
+      expect(classifyPtySpawnFailure(failure, fewPtysInUse)).toBe(failure);
+    });
+  });
+
   it('keeps a thrown non-error value as is', () => {
     expect(classifyPtySpawnFailure('boom', fewPtysInUse)).toBe('boom');
   });

@@ -17,6 +17,12 @@ describe('probePtyUsage', () => {
     expect(probePtyUsage(onMac())).toEqual({ inUse: 2, limit: 511 });
   });
 
+  it('does not count the legacy ttys0 to ttys9 entries macOS keeps in /dev', () => {
+    const listDevices = () => ['ttys0', 'ttys9', 'ttys000'];
+
+    expect(probePtyUsage(onMac({ listDevices }))).toEqual({ inUse: 1, limit: 511 });
+  });
+
   it('is unknown on a platform it does not cover', () => {
     expect(probePtyUsage(onMac({ platform: 'linux' }))).toBeUndefined();
   });
