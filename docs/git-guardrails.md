@@ -8,7 +8,7 @@ The hook is a best-effort deterrent, not a complete shell filter. The real guara
 
 `sh scripts/merge-pr.sh <number>` is the only merge gesture. A green `git push` writes a proof for its commit in `<git common dir>/openfleet-proofs/<sha>`: the sha, its tree, the date, `origin/main`, each step with its duration, and the steps not run with the reason. No proof is written by a dry run, by a call by hand with no pushed ref, when the tree is not clean, or when the push does not include `HEAD`.
 
-The script refuses a PR whose base is not `main`, whose head has no proof, or whose head does not contain the fetched `origin/main`. It also refuses a PR changing `.husky/`, `scripts/pre-push*`, `scripts/merge-pr.sh` or `.claude/hooks/` unless `--override-guard-files` is passed after reviewing them. After the merge it checks that the squash commit holds the proven tree.
+The script refuses a PR whose base is not `main`, whose head has no proof, or whose head does not contain the fetched `origin/main`. It also refuses a PR changing `.husky/`, `scripts/pre-push*`, `scripts/merge-pr.sh`, `.claude/hooks/` or `.claude/settings.json` (which registers the hook) unless `--override-guard-files` is passed after reviewing them. After the merge it checks that the squash commit holds the proven tree.
 
 In agent sessions the hook refuses `gh pr merge`, and the `gh api` calls that merge a pull request or a branch. The web button, a terminal outside an agent session and a proof written by hand are not covered; no GitHub branch protection rule requires the proof.
 

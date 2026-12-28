@@ -53,7 +53,7 @@ fetch_origin_main
 git merge-base --is-ancestor refs/remotes/origin/main "$head_sha" ||
   fail "origin/main is not in $head_sha: merge main into the branch and push again"
 
-guard_files=$(git diff --name-only --no-renames refs/remotes/origin/main "$head_sha" -- .husky 'scripts/pre-push*' scripts/merge-pr.sh .claude/hooks) ||
+guard_files=$(git diff --name-only --no-renames refs/remotes/origin/main "$head_sha" -- .husky 'scripts/pre-push*' scripts/merge-pr.sh .claude/hooks .claude/settings.json) ||
   fail "cannot list the files PR $pr_number changes"
 if [ -n "$guard_files" ]; then
   [ "$is_guard_override" = yes ] ||

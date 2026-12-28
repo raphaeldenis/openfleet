@@ -192,7 +192,7 @@ describe('merge-pr', () => {
   });
 
   describe('guard files', () => {
-    const GUARD_PATHS = ['.husky/commit-msg', 'scripts/pre-push.sh', 'scripts/pre-push.conf', '.claude/hooks/block.py'];
+    const GUARD_PATHS = ['.husky/commit-msg', 'scripts/pre-push.sh', 'scripts/pre-push.conf', '.claude/hooks/block.py', '.claude/settings.json'];
 
     it.each(GUARD_PATHS)('refuses a PR touching %s', (path) => {
       writeProof(publishPrHead(path));
