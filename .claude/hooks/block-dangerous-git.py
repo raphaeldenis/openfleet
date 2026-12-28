@@ -19,6 +19,9 @@ SHELL_GROUPING_KEYWORDS = {"{", "!", "if", "then", "do", "else", "elif", "while"
 GIT_GLOBAL_OPTIONS_WITH_VALUE = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path", "--config-env"}
 HOOK_DISABLING_VARIABLE = re.compile(r"HUSKY|^GIT_(CONFIG|DIR|WORK_TREE)", re.IGNORECASE)
 SHELL_INLINE_SCRIPT_FLAGS = {"-c", "-lc", "-ic", "-ec"}
+SHORTEST_NO_VERIFY_ABBREVIATION = "--no-veri"
+COMMIT_SHORT_OPTIONS_WITH_VALUE = set("cCFmStuU")
+PUSH_SHORT_OPTIONS_WITH_VALUE = {"o"}
 
 
 COMMIT_MESSAGE_PLACEHOLDER = "HEREDOC_COMMIT_MESSAGE_BODY"
@@ -258,8 +261,28 @@ def short_flag_letters(arguments):
     return {letter for a in arguments if re.fullmatch(r"-[A-Za-z]+", a) for letter in a[1:]}
 
 
+def short_flag_letters_before_values(arguments, value_letters):
+    """Returns the flags of each short-option cluster, ending at an option that takes the rest of the cluster as its value."""
+    letters = set()
+    for argument in arguments:
+        if not argument.startswith("-") or argument.startswith("--"):
+            continue
+        for letter in argument[1:]:
+            if not letter.isalnum():
+                break
+            letters.add(letter)
+            if letter in value_letters:
+                break
+    return letters
+
+
 def has_long_flag(arguments, *names):
     return any(a == name or a.startswith(f"{name}=") for a in arguments for name in names)
+
+
+def has_no_verify_flag(arguments):
+    """Returns True for `--no-verify` or any abbreviation git accepts for it; shorter ones are ambiguous with --no-verbose."""
+    return any(a.startswith(SHORTEST_NO_VERIFY_ABBREVIATION) and "--no-verify".startswith(a) for a in arguments)
 
 
 def positionals(arguments):
@@ -290,8 +313,8 @@ def names_protected_branch(refspec):
 
 
 def check_push(arguments, repository):
-    letters = short_flag_letters(arguments)
-    if has_long_flag(arguments, "--no-verify"):
+    letters = short_flag_letters_before_values(arguments, PUSH_SHORT_OPTIONS_WITH_VALUE)
+    if has_no_verify_flag(arguments):
         refuse("no-verify", "git push --no-verify skips the husky pre-push checks, fix what the hook reports.")
     is_forced = "f" in letters or has_long_flag(arguments, "--force", "--force-with-lease", "--force-if-includes")
     if is_forced:
@@ -314,7 +337,7 @@ def check_push(arguments, repository):
 
 
 def check_commit(arguments, _repository):
-    skips_hooks = "n" in short_flag_letters(arguments) or has_long_flag(arguments, "--no-verify")
+    skips_hooks = "n" in short_flag_letters_before_values(arguments, COMMIT_SHORT_OPTIONS_WITH_VALUE) or has_no_verify_flag(arguments)
     if skips_hooks:
         refuse("no-verify", "git commit --no-verify / -n skips commitlint and husky, fix what the hook reports.")
 

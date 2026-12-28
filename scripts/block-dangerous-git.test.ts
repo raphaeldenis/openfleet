@@ -290,7 +290,72 @@ const ALLOWED_BEHIND_SHELL_GROUPING = [
   'git switch x',
 ];
 
+const HOOK_SKIPPING_LONG_OPTION = '--no-verify';
+const ABBREVIATIONS_GIT_ACCEPTS_AS_NO_VERIFY = ['--no-veri', '--no-verif', '--no-verify'];
+const EXIT_GIT_REJECTS_THE_OPTION = 129;
+
+const LONG_OPTIONS_RESEMBLING_NO_VERIFY = [
+  'git commit --no-verbose -m x',
+  'git commit --no-verb -m x',
+  'git commit --verbose -m x',
+  'git commit --verify -m x',
+  'git push --no-verbose origin x',
+  'git push --no-verb origin x',
+  'git push --verify origin x',
+];
+
+const SHORT_OPTION_VALUES_THAT_ARE_NOT_FLAGS = [
+  'git commit -uno -m x',
+  'git commit -unormal -m x',
+  'git commit -mn',
+  'git commit -amnew',
+  'git commit -Fnotes.txt',
+  'git commit -Sden -m x',
+  'git push -odeploy=fast origin x',
+  'git commit -m x -m "- rename the function"',
+];
+
+const BLOCKED_SHORT_OPTION_CLUSTERS_HOLDING_A_REAL_FLAG = [
+  'git commit -nuno -m x',
+  'git commit -anm x',
+  'git commit -nm"fix: y"',
+  'git commit -nmfix(x)',
+  'git push -4f origin x',
+  'git push -fofast origin x',
+];
+
+const isOptionAcceptedByGit = (subcommand: string, option: string) => {
+  const environmentWithoutGitVariables = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('GIT_')));
+  const result = spawnSync('git', ['-C', featureCheckout, subcommand, option, '--dry-run'], { encoding: 'utf8', env: environmentWithoutGitVariables });
+  return result.status !== EXIT_GIT_REJECTS_THE_OPTION;
+};
+
 describe('block-dangerous-git hook', () => {
+  describe.each(['commit', 'push'])('abbreviations of --no-verify on git %s', (subcommand) => {
+    it('match what git itself accepts', () => {
+      const everyPrefix = Array.from({ length: HOOK_SKIPPING_LONG_OPTION.length - 2 }, (_, index) => HOOK_SKIPPING_LONG_OPTION.slice(0, index + 3));
+      expect(everyPrefix.filter((prefix) => isOptionAcceptedByGit(subcommand, prefix))).toEqual(ABBREVIATIONS_GIT_ACCEPTS_AS_NO_VERIFY);
+    });
+
+    it.each(ABBREVIATIONS_GIT_ACCEPTS_AS_NO_VERIFY)('blocks %s', (abbreviation) => {
+      expect(hookExitCode(`git ${subcommand} ${abbreviation}`, featureCheckout)).toBe(EXIT_BLOCKED);
+    });
+  });
+
+  it.each(LONG_OPTIONS_RESEMBLING_NO_VERIFY)('allows %j', (command) => {
+    expect(hookExitCode(command, featureCheckout)).toBe(EXIT_ALLOWED);
+  });
+
+  describe('short options that take a value', () => {
+    it.each(SHORT_OPTION_VALUES_THAT_ARE_NOT_FLAGS)('allows %j', (command) => {
+      expect(hookExitCode(command, featureCheckout)).toBe(EXIT_ALLOWED);
+    });
+
+    it.each(BLOCKED_SHORT_OPTION_CLUSTERS_HOLDING_A_REAL_FLAG)('blocks %j', (command) => {
+      expect(hookExitCode(command, featureCheckout)).toBe(EXIT_BLOCKED);
+    });
+  });
+
   it.each(ALLOWED_FROM_FEATURE_CHECKOUT)('allows %j', (command) => {
     expect(hookExitCode(command, featureCheckout)).toBe(EXIT_ALLOWED);
   });
