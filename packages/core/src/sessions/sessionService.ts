@@ -21,6 +21,7 @@ import { HandoffSeed } from '../notes/handoffSeed.js';
 import { NoteRepository } from '../notes/noteRepository.js';
 import { nodeHandoffFileReader } from '../notes/nodeHandoffFileReader.js';
 import { HumanDraft } from './humanDraft.js';
+import { SessionInsertRefusedError } from './sessionInsertRefusedError.js';
 import { MessageQueue, type ChildExchange } from './messageQueue.js';
 import { fixedText, idField, notice, sessionNameField, type Notice } from './daemonNotice.js';
 import { DeliveryReconciler, promptDigestsInTranscript } from './deliveryReconciler.js';
@@ -32,6 +33,12 @@ import { normalizePermissionMode, SessionRepository } from './sessionRepository.
 import { agentFinishedBy, notificationTriggerOf } from './notificationTriggers.js';
 import { ToolCompletionLedger } from './toolCompletionLedger.js';
 import { canDeliverNow, isClear, nextState, provesTurnEnded, startsClearedConversation, type SessionInput } from './stateMachine.js';
+
+export interface CreateSessionOptions {
+  branch?: string;
+  /** Runs synchronously right before the row is inserted; anything but undefined makes the creation throw SessionInsertRefusedError. */
+  assertCanInsert?: () => unknown;
+}
 
 // Injected, not imported: describeError imports this module's error classes, so importing it here would make a cycle.
 // Absent, the service still closes sessions with their reason but broadcasts no error events.
@@ -557,7 +564,7 @@ export class SessionService {
     this.deps.diskGuard?.assertEnoughDiskSpace();
   }
 
-  async create(spec: SessionSpec, options?: { branch?: string }): Promise<Session> {
+  async create(spec: SessionSpec, options?: CreateSessionOptions): Promise<Session> {
     this.assertNotShuttingDown();
     this.assertEnoughDiskSpace();
     this.deps.ptyUsageWarning?.checkBeforeSpawn();
@@ -567,7 +574,7 @@ export class SessionService {
     this.throwIfRefused({ harness, directory: judgedDirectory });
     const binaryProbe = this.preflightBinary(harness);
     if (binaryProbe) await binaryProbe;
-    // The refusal and the launch share one synchronous stretch from here: no await separates this check from harness.start.
+    // Synchronous from here to harness.start: the harness refusal, the caller's assertCanInsert and the insert all judge the same state.
     this.throwIfRefused({ harness, directory: judgedDirectory });
     this.assertProjectExists(spec.projectId);
     this.assertBriefFitsFirstPrompt(spec.seededPrompt);
@@ -576,6 +583,7 @@ export class SessionService {
     const hookToken = newToken();
     const mcpToken = newToken();
     const now = new Date().toISOString();
+    this.throwIfInsertRefused(options?.assertCanInsert);
     this.repo.insert({ id, name: spec.name, emoji: spec.emoji, directory: spec.directory, worktree: null, model: spec.model ?? null,
       parent_id: spec.parentId ?? null, role: spec.role ?? null, harness: spec.harness, state: 'starting', state_since: now, hook_token: hookToken, mcp_token: mcpToken,
       permission_mode: spec.permissionMode ?? null, branch: options?.branch ?? null, project_id: spec.projectId ?? null, effort: spec.effort ?? null, config_dir: spec.configDir ?? null, attended: isCreatedAttended(spec), read_directories: spec.readDirectories, created_at: now });
@@ -623,7 +631,7 @@ export class SessionService {
   }
 
   /** The session carries `warnings` (never stored) when the project's post-create hook failed: the worktree and the session exist regardless. */
-  async createInWorktree(spec: SessionSpec & { repoPath: string; branchName: string }): Promise<Session & { warnings?: WorktreeWarning[]; growthWarning?: WorktreeGrowthWarning }> {
+  async createInWorktree(spec: SessionSpec & { repoPath: string; branchName: string }, options?: CreateSessionOptions): Promise<Session & { warnings?: WorktreeWarning[]; growthWarning?: WorktreeGrowthWarning }> {
     this.assertEnoughDiskSpace();
     const repoPath = this.realDirectoryOf(spec.repoPath);
     this.assertHarnessAccepts({ harness: spec.harness, directory: repoPath });
@@ -633,7 +641,7 @@ export class SessionService {
     const hook = postCreateHookOf(project);
     const overlay = overlayOf(project, this.deps.worktreesRoot);
     const worktree = await createWorktreeWithHook({ repoPath, branchName: spec.branchName, worktreesRoot: this.deps.worktreesRoot, env: this.deps.env, hook, overlay });
-    const session = await this.create({ ...spec, directory: worktree.path }, { branch: worktree.branch });
+    const session = await this.create({ ...spec, directory: worktree.path }, { ...options, branch: worktree.branch });
     return { ...session, ...(worktree.warnings && { warnings: worktree.warnings }), ...(growthWarning && { growthWarning }) };
   }
 
@@ -684,6 +692,15 @@ export class SessionService {
       if (error instanceof UnknownHarnessError) return undefined;
       throw error;
     }
+  }
+
+  /** Refuses on any verdict other than undefined; a promise is a refusal, since nothing is awaited before the insert. */
+  private throwIfInsertRefused(assertCanInsert: CreateSessionOptions['assertCanInsert']): void {
+    const verdict = assertCanInsert?.();
+    if (verdict === undefined) return;
+    // A rejecting async guard must not surface as an unhandled rejection.
+    void Promise.resolve(verdict).catch(() => {});
+    throw new SessionInsertRefusedError();
   }
 
   private assertProjectExists(projectId: string | undefined): void {

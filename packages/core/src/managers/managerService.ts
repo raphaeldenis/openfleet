@@ -1,7 +1,7 @@
 import { isMissionWritable, MANAGER_ROLE, MAX_MISSION_DELTA_BYTES, OpenFleetError, UpdateManagerSchema, type ManagerMode, type ManagerProfile, type ManagerSpec, type ManagerView, type ScapeImportStatus, type Session, type SessionSpec, type UpdateManager } from '@openfleet/shared';
 import type { EventBus } from '../events/eventBus.js';
 import { NoteNotFoundError } from '../notes/noteService.js';
-import type { SessionService } from '../sessions/sessionService.js';
+import type { CreateSessionOptions, SessionService } from '../sessions/sessionService.js';
 import { StoreNotFoundError } from '../stores/dataStoreRepository.js';
 import { managerFirstPromptOf } from './managerFirstPrompt.js';
 import { isPulseEnabled, modeOf, type ManagerRecord, type ManagerRepository } from './managerRepository.js';
@@ -54,13 +54,13 @@ export class ManagerService {
     this.deps = deps;
   }
 
-  async createManagerSession(spec: SessionSpec & { manager: ManagerSpec; repoPath?: string; branchName?: string }): Promise<Session> {
+  async createManagerSession(spec: SessionSpec & { manager: ManagerSpec; repoPath?: string; branchName?: string }, options?: Pick<CreateSessionOptions, 'assertCanInsert'>): Promise<Session> {
     this.requireMissionWritable({ mission: spec.manager.mission });
     const managerSpec = { ...spec, role: MANAGER_ROLE, seededPrompt: spec.seededPrompt ?? managerFirstPromptOf(spec.manager.mission) };
     const hasRepo = spec.repoPath !== undefined && spec.branchName !== undefined;
     const session = hasRepo
-      ? await this.deps.sessions.createInWorktree({ ...managerSpec, repoPath: spec.repoPath!, branchName: spec.branchName! })
-      : await this.deps.sessions.create(managerSpec);
+      ? await this.deps.sessions.createInWorktree({ ...managerSpec, repoPath: spec.repoPath!, branchName: spec.branchName! }, options)
+      : await this.deps.sessions.create(managerSpec, options);
     const record: ManagerRecord = {
       sessionId: session.id,
       pulseSeconds: spec.manager.pulseSeconds ?? this.deps.heartbeatDefaultSeconds ?? DEFAULT_HEARTBEAT_SECONDS,
