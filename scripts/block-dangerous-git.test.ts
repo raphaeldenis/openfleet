@@ -335,6 +335,7 @@ const ALLOWED_BECAUSE_GIT_READS_AN_OPERAND_OR_A_PATH = [
   'git commit --message "-no-cache support"',
   'git commit -m --no-verify',
   'git commit -m x -- --no-verify',
+  'git commit --message x -- -notes.md',
 ];
 
 const BLOCKED_BECAUSE_GIT_HONOURS_THE_FLAG = [
@@ -348,6 +349,9 @@ const BLOCKED_BECAUSE_GIT_HONOURS_THE_FLAG = [
   'git commit -mx --no-verify',
   'git push -o x -f origin x',
   'git push -ox -f origin x',
+  'git commit --mess -- -n',
+  'git push --push-opt -- --no-verify origin x',
+  'git commit --mess -m -n',
 ];
 
 const OPTIONS_CONSUMING_THE_NEXT_ARGUMENT = {

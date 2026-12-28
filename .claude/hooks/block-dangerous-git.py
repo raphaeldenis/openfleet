@@ -282,17 +282,26 @@ def takes_next_argument_as_value(option, short_requiring_value, short_with_optio
 
 
 def options_read_by_git(arguments, short_requiring_value, short_with_optional_value, long_requiring_value):
-    """Returns the arguments git reads as options: none after `--`, and no value of a preceding option."""
+    """Returns the arguments git reads as options: none after `--`, and no value of a preceding option.
+
+    A long option without `=` may be an abbreviation that consumes the next argument, so that argument
+    neither ends the scan nor consumes another one.
+    """
     options = []
+    previous = ""
     remaining = iter(arguments)
     for argument in remaining:
-        if argument == "--":
+        may_be_value_of_previous = previous.startswith("--") and "=" not in previous
+        previous = argument
+        if argument == "--" and not may_be_value_of_previous:
             break
-        if not argument.startswith("-"):
+        if argument == "--" or not argument.startswith("-"):
             continue
         options.append(argument)
-        if takes_next_argument_as_value(argument, short_requiring_value, short_with_optional_value, long_requiring_value):
+        consumes_next = takes_next_argument_as_value(argument, short_requiring_value, short_with_optional_value, long_requiring_value)
+        if consumes_next and not may_be_value_of_previous:
             next(remaining, None)
+            previous = ""
     return options
 
 
