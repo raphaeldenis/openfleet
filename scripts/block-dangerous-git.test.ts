@@ -66,7 +66,18 @@ const ALLOWED_FROM_FEATURE_CHECKOUT = [
   'git rebase --abort',
   'git grep -n "no-verify" -- scripts',
   'gh pr create --draft --base main --head x --title t --body-file f',
-  'gh pr merge 350 --merge',
+  'sh scripts/merge-pr.sh 350',
+  'sh scripts/merge-pr.sh 350 --override-guard-files',
+  'gh pr view 350 --json headRefOid',
+  'gh pr checks 350',
+  'gh pr list --search merge',
+  'gh pr create --title "gh pr merge is refused" --body-file f',
+  'git commit -m "docs: never type gh pr merge"',
+  'gh api repos/o/r/pulls/350',
+  'gh api repos/o/r/pulls/350/merge',
+  'gh api repos/o/r/pulls/350/merge --method GET',
+  'gh api -X PUT repos/o/r/pulls/350/update-branch',
+  'echo sigh && echo through',
   'pnpm exec vitest run x',
   'env PATH=/opt/homebrew/bin:/usr/bin:/bin pnpm --filter @openfleet/core exec tsc --noEmit',
   '',
@@ -112,6 +123,28 @@ const BLOCKED_FROM_FEATURE_CHECKOUT_ALREADY_BEFORE_FOLLOWUP = [
   'cat <<EOF\n$(git reset --hard)\nEOF',
   'cat <<\'EOF\'\nbody\nEOF\ngit reset --hard',
   'echo "<<EOF"\ngit reset --hard\nEOF',
+];
+
+const BLOCKED_DIRECT_MERGES = [
+  'gh pr merge 350 --merge',
+  'gh pr merge 350 --squash --match-head-commit abc',
+  'gh pr merge --auto --squash',
+  'gh pr -R o/r merge 350',
+  'gh -R o/r pr merge 350',
+  'gh pr --repo=o/r merge 350',
+  '/opt/homebrew/bin/gh pr merge 350',
+  'env PATH=/opt/homebrew/bin gh pr merge 350',
+  'rtk gh pr merge 350',
+  'cd <feature> && gh pr merge 350',
+  "sh -c 'gh pr merge 350'",
+  'gh pr merge 350 "unterminated',
+  'gh api -X PUT repos/o/r/pulls/350/merge',
+  'gh api repos/o/r/pulls/350/merge --method put',
+  'gh api --method=PUT /repos/{owner}/{repo}/pulls/350/merge',
+  'gh api -XPUT repos/o/r/pulls/$n/merge',
+  'gh api repos/o/r/merges -f base=main -f head=x',
+  "gh api graphql -f query='mutation { mergePullRequest(input: {}) { clientMutationId } }'",
+  "gh api graphql -f query='mutation { enablePullRequestAutoMerge(input: {}) { clientMutationId } }'",
 ];
 
 const BLOCKED_FROM_FEATURE_CHECKOUT_BY_TARGET_DIRECTORY = [
@@ -419,6 +452,10 @@ describe('block-dangerous-git hook', () => {
   });
 
   it.each(BLOCKED_FROM_FEATURE_CHECKOUT_ALREADY_BEFORE_FOLLOWUP)('blocks %j', (command) => {
+    expect(hookExitCode(command, featureCheckout)).toBe(EXIT_BLOCKED);
+  });
+
+  it.each(BLOCKED_DIRECT_MERGES)('blocks the direct merge %j', (command) => {
     expect(hookExitCode(command, featureCheckout)).toBe(EXIT_BLOCKED);
   });
 

@@ -1,0 +1,74 @@
+#!/bin/sh
+# The only merge gesture: squash merges a PR whose head commit has a proof written by a green pre-push.
+# Usage: sh scripts/merge-pr.sh <pr-number> [--override-guard-files]
+# --override-guard-files merges a PR that changes the files enforcing this gate, after they are reviewed.
+
+OVERRIDE_FLAG=--override-guard-files
+
+fail() {
+  echo "merge-pr: $1" >&2
+  exit 1
+}
+
+usage() {
+  fail "usage: sh scripts/merge-pr.sh <pr-number> [$OVERRIDE_FLAG]"
+}
+
+pr_field() {
+  gh pr view "$pr_number" --json "$1" --jq "${2:-.$1}"
+}
+
+fetch_origin_main() {
+  git fetch --quiet origin +refs/heads/main:refs/remotes/origin/main || fail "cannot fetch origin/main"
+}
+
+pr_number=$1
+is_guard_override=no
+case $# in
+  1) ;;
+  2) [ "$2" = "$OVERRIDE_FLAG" ] && is_guard_override=yes || usage ;;
+  *) usage ;;
+esac
+case $pr_number in
+  '' | *[!0-9]*) usage ;;
+esac
+
+cd "$(dirname "$0")/.." || fail "cannot enter the repository root"
+for git_local_variable in $(git rev-parse --local-env-vars); do
+  unset "$git_local_variable"
+done
+
+base_branch=$(pr_field baseRefName) || fail "cannot read PR $pr_number"
+[ "$base_branch" = main ] || fail "PR $pr_number targets '$base_branch', not main"
+head_sha=$(pr_field headRefOid) || fail "cannot read the head of PR $pr_number"
+[ -n "$head_sha" ] || fail "PR $pr_number has no head commit"
+
+proof_file=$(git rev-parse --git-common-dir)/openfleet-proofs/$head_sha
+[ -f "$proof_file" ] || fail "no proof for $head_sha: push that commit so the pre-push hook proves it"
+head_tree=$(git rev-parse --verify -q "$head_sha^{tree}") || fail "commit $head_sha is not in this clone"
+grep -qx "sha: $head_sha" "$proof_file" && grep -qx "tree: $head_tree" "$proof_file" ||
+  fail "the proof $proof_file does not record $head_sha and its tree"
+
+fetch_origin_main
+git merge-base --is-ancestor refs/remotes/origin/main "$head_sha" ||
+  fail "origin/main is not in $head_sha: merge main into the branch and push again"
+
+guard_files=$(git diff --name-only --no-renames refs/remotes/origin/main "$head_sha" -- .husky 'scripts/pre-push*' scripts/merge-pr.sh .claude/hooks) ||
+  fail "cannot list the files PR $pr_number changes"
+if [ -n "$guard_files" ]; then
+  [ "$is_guard_override" = yes ] ||
+    fail "PR $pr_number changes files that enforce the merge gate, review them then pass $OVERRIDE_FLAG:
+$guard_files"
+  echo "merge-pr: override $OVERRIDE_FLAG used on PR $pr_number at $head_sha, merging changes to:
+$guard_files"
+fi
+
+gh pr merge "$pr_number" --squash --match-head-commit "$head_sha" || fail "gh did not merge PR $pr_number"
+
+merged_unverified="PR $pr_number is MERGED, but"
+merge_commit=$(pr_field mergeCommit .mergeCommit.oid) || fail "$merged_unverified its squash commit cannot be read"
+fetch_origin_main
+merged_tree=$(git rev-parse --verify -q "$merge_commit^{tree}") || fail "$merged_unverified its squash commit is not in origin/main"
+[ "$merged_tree" = "$head_tree" ] ||
+  fail "$merged_unverified the squash commit $merge_commit holds tree $merged_tree, not the proven tree $head_tree"
+echo "merge-pr: PR $pr_number merged as $merge_commit; the squash commit holds the proven tree"

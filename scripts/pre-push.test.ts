@@ -238,6 +238,7 @@ describe('pre-push gate', () => {
     writeRepoFile('scripts/pre-push.conf', e2eSetting);
     writeRepoFile('scripts/release/node-version.txt', '26.13.0\n');
     writeRepoFile('apps/desktop/src-tauri/Cargo.toml', 'rust-version = "1.88.0"\n');
+    writeRepoFile('scripts/cargo-clippy.sh', 'exit 0\n');
     git('add', '-A');
     git('commit', '-q', '-m', 'install hook');
     git('update-ref', 'refs/remotes/origin/main', 'HEAD');
@@ -246,8 +247,9 @@ describe('pre-push gate', () => {
   const MANUAL_CALL = ['scripts/pre-push.sh'];
   const CALL_BY_GIT_PUSH = ['.husky/pre-push', 'origin', 'git@example.com:owner/repo.git'];
 
-  const pushDocumentationOnly = ({ env = {}, dryRun = '1', call = MANUAL_CALL }: { env?: Record<string, string>; dryRun?: string; call?: string[] } = {}) => {
-    const localSha = commitFiles('docs/a.md');
+  const pushDocumentationOnly = ({ env = {}, dryRun = '1', call = MANUAL_CALL, beforeRun }: { env?: Record<string, string>; dryRun?: string; call?: string[]; beforeRun?: (headSha: string) => string | undefined } = {}) => {
+    const headSha = commitFiles('docs/a.md');
+    const localSha = beforeRun?.(headSha) ?? headSha;
     const result = spawnSync('/bin/sh', call, {
       cwd: repo,
       input: pushLine({ localSha }),
@@ -346,6 +348,126 @@ describe('pre-push gate', () => {
     const { stdout } = pushDocumentationOnly();
 
     expect(stdout).toContain('pnpm e2e');
+  });
+
+  describe('proof file', () => {
+    const proofPath = (sha: string) => join(repo, '.git/openfleet-proofs', sha);
+    const readProof = () => readFileSync(proofPath(git('rev-parse', 'HEAD')), 'utf8');
+    const hasProofForHead = () => existsSync(proofPath(git('rev-parse', 'HEAD')));
+    const gitPush = (options: Parameters<typeof pushDocumentationOnly>[0] = {}) => pushDocumentationOnly({ dryRun: '0', call: CALL_BY_GIT_PUSH, ...options });
+
+    it('records the sha, its tree, the date, origin/main and every step of a green push', () => {
+      installHook({ e2eSetting: 'E2E=off\n' });
+
+      const { status } = gitPush();
+
+      expect(status).toBe(0);
+      const proof = readProof();
+      expect(proof).toContain(`sha: ${git('rev-parse', 'HEAD')}\n`);
+      expect(proof).toContain(`tree: ${git('rev-parse', 'HEAD^{tree}')}\n`);
+      expect(proof).toContain(`origin-main: ${git('rev-parse', 'origin/main')}\n`);
+      expect(proof).toMatch(/^date: \d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/m);
+      for (const step of ['install', 'architecture', 'lint', 'typecheck', 'desktop build', 'root tests', 'desktop tests', 'Rust test toolchain', 'Rust clippy toolchain', 'cargo test', 'cargo clippy']) {
+        expect(proof).toMatch(new RegExp(`^step: ${step} \\| ok \\| \\d+s$`, 'm'));
+      }
+      expect(proof).toContain('not-run: e2e | coupé par le réglage du dépôt\n');
+      expect(proof).toContain('not-run: core tests without claude | claude is not installed\n');
+      expect(proof).not.toMatch(/^step: e2e/m);
+    });
+
+    it('records the core tests as not run when pnpm cannot run in the minimal environment', () => {
+      installHook({ e2eSetting: '' });
+      installFakeTool('claude', 'exit 0');
+      installFakeTool('pnpm', '[ "$1" = "--version" ] && exit 1\nexit 0');
+
+      gitPush();
+
+      expect(readProof()).toContain('not-run: core tests without claude | pnpm cannot run in a minimal PATH\n');
+      expect(readProof()).toMatch(/^step: e2e \| ok \| \d+s$/m);
+    });
+
+    it('is written in the common git directory when the push comes from a linked worktree', () => {
+      installHook({ e2eSetting: '' });
+      const linkedWorktree = join(fakeBin, 'linked');
+      git('worktree', 'add', '-q', '-b', 'linked', linkedWorktree);
+      const sha = git('rev-parse', 'linked');
+
+      const result = spawnSync('/bin/sh', CALL_BY_GIT_PUSH, { cwd: linkedWorktree, input: pushLine({ localSha: sha }), encoding: 'utf8', env: cleanEnv({ PATH: `${fakeBin}:/usr/bin:/bin`, HOME: fakeBin, OPENFLEET_FORBIDDEN_NAMES_FILE: join(fakeBin, 'no-list') }) });
+
+      expect(result.status).toBe(0);
+      expect(existsSync(proofPath(sha))).toBe(true);
+    });
+
+    it('is not written by a dry run', () => {
+      installHook({ e2eSetting: '' });
+
+      pushDocumentationOnly();
+
+      expect(hasProofForHead()).toBe(false);
+    });
+
+    it('is not written when the tree is dirty at the start', () => {
+      installHook({ e2eSetting: '' });
+
+      const { status, stdout } = gitPush({ beforeRun: () => void writeRepoFile('notes.txt', 'x\n') });
+
+      expect(status).toBe(0);
+      expect(stdout).toContain('no proof written: the working tree is not clean');
+      expect(hasProofForHead()).toBe(false);
+    });
+
+    it('is not written when a step dirties the tree', () => {
+      installHook({ e2eSetting: '' });
+      installFakeTool('pnpm', '[ "$1" = "lint" ] && echo x > left-behind.txt\nexit 0');
+
+      const { stdout } = gitPush();
+
+      expect(stdout).toContain('no proof written: the working tree is not clean');
+      expect(hasProofForHead()).toBe(false);
+    });
+
+    it('is not written when HEAD moves during the run', () => {
+      installHook({ e2eSetting: '' });
+      installFakeTool('pnpm', '[ "$1" = "lint" ] && git -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false commit -q --allow-empty -m moved\nexit 0');
+
+      const { status, stdout } = gitPush();
+
+      expect(status).toBe(0);
+      expect(stdout).toContain('no proof written: HEAD moved during the run');
+      expect(existsSync(join(repo, '.git/openfleet-proofs', git('rev-parse', 'HEAD~1')))).toBe(false);
+      expect(hasProofForHead()).toBe(false);
+    });
+
+    it('is not written when the pushed commit is not HEAD', () => {
+      installHook({ e2eSetting: '' });
+
+      const { status, stdout } = gitPush({ beforeRun: () => git('rev-parse', 'HEAD~1') });
+
+      expect(status).toBe(0);
+      expect(stdout).toContain('no proof written: the push does not include HEAD');
+      expect(hasProofForHead()).toBe(false);
+    });
+
+    it('is not written by a call with no pushed ref', () => {
+      installHook({ e2eSetting: '' });
+      commitFiles('docs/b.md');
+
+      spawnSync('/bin/sh', MANUAL_CALL, { cwd: repo, input: '', encoding: 'utf8', env: cleanEnv({ PATH: `${fakeBin}:/usr/bin:/bin`, HOME: fakeBin, OPENFLEET_FORBIDDEN_NAMES_FILE: join(fakeBin, 'no-list') }) });
+
+      expect(hasProofForHead()).toBe(false);
+    });
+
+    it('of an earlier green run is removed when the same commit fails', () => {
+      installHook({ e2eSetting: '' });
+      gitPush();
+      const sha = git('rev-parse', 'HEAD');
+      installFakeTool('pnpm', 'exit 1');
+
+      const result = spawnSync('/bin/sh', CALL_BY_GIT_PUSH, { cwd: repo, input: pushLine({ localSha: sha }), encoding: 'utf8', env: cleanEnv({ PATH: `${fakeBin}:/usr/bin:/bin`, HOME: fakeBin, OPENFLEET_FORBIDDEN_NAMES_FILE: join(fakeBin, 'no-list') }) });
+
+      expect(result.status).toBe(1);
+      expect(existsSync(proofPath(sha))).toBe(false);
+    });
   });
 });
 

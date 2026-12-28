@@ -40,6 +40,7 @@ claude_free_core_tests() {
   claude_free_tmpdir=$(default_tmpdir)
   if ! run_without_claude pnpm --version >/dev/null 2>&1; then
     echo "pre-push: pnpm cannot run in a minimal PATH here: claude-free check skipped" >&2
+    step_skip_reason="pnpm cannot run in a minimal PATH"
     return 0
   fi
   run_without_claude pnpm --filter @openfleet/core test && return 0

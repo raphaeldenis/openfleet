@@ -24,8 +24,58 @@ run_step() {
   fi
   echo "pre-push: ▶ $step_name"
   step_started_at=$(date +%s)
+  step_skip_reason=
   "$@" || fail "✖ failed at step '$step_name' — push aborted"
-  echo "pre-push: ✔ $step_name ($(($(date +%s) - step_started_at))s)"
+  step_seconds=$(($(date +%s) - step_started_at))
+  echo "pre-push: ✔ $step_name (${step_seconds}s)"
+  if [ -n "$step_skip_reason" ]; then
+    record_not_run "$step_name" "$step_skip_reason"
+  else
+    record_in_proof "step: $step_name | ok | ${step_seconds}s"
+  fi
+}
+
+record_in_proof() {
+  proof_body="$proof_body$1
+"
+}
+
+record_not_run() {
+  record_in_proof "not-run: $1 | $2"
+}
+
+is_working_tree_clean() {
+  changes=$(git status --porcelain --untracked-files=all) && [ -z "$changes" ]
+}
+
+is_head_pushed() {
+  printf '%s\n' "$pushed_refs" | awk -v head="$1" '$2 == head { found = 1 } END { exit !found }'
+}
+
+# Sets proof_refusal to why this run cannot prove HEAD, or to nothing.
+check_proof_preconditions() {
+  proof_refusal=
+  if [ "$is_manual_call" = yes ]; then
+    proof_refusal="the call is by hand, with no pushed ref"
+  elif ! is_head_pushed "$proven_sha"; then
+    proof_refusal="the push does not include HEAD"
+  elif ! is_working_tree_clean; then
+    proof_refusal="the working tree is not clean"
+  elif [ "$(git rev-parse HEAD)" != "$proven_sha" ]; then
+    proof_refusal="HEAD moved during the run"
+  fi
+}
+
+write_proof() {
+  mkdir -p "$proof_dir" || fail "cannot create $proof_dir"
+  {
+    echo "sha: $proven_sha"
+    echo "tree: $(git rev-parse "$proven_sha^{tree}")"
+    echo "date: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    echo "origin-main: $(git rev-parse --verify -q origin/main || echo unknown)"
+    printf '%s' "$proof_body"
+  } >"$proof_file.partial" && mv "$proof_file.partial" "$proof_file" || fail "cannot write the proof $proof_file"
+  echo "pre-push: proof written for $proven_sha"
 }
 
 comma_separated_head() {
@@ -57,6 +107,7 @@ run_cargo_checks() {
 run_e2e_unless_cut_off() {
   if is_e2e_cut_off "$SETTINGS_FILE"; then
     echo "pre-push: e2e : non joué, coupé par le réglage du dépôt"
+    record_not_run "e2e" "coupé par le réglage du dépôt"
     return 0
   fi
   run_step "e2e" pnpm e2e
@@ -87,7 +138,9 @@ assert_pinned_node "$PINNED_NODE_VERSION_FILE" || exit 1
 command -v pnpm >/dev/null 2>&1 || fail "pnpm not found in PATH"
 
 # By hand there is no stdin from git: the push is the current HEAD.
+is_manual_call=no
 if [ -t 0 ]; then
+  is_manual_call=yes
   pushed_refs="HEAD $(git rev-parse HEAD) HEAD $ZERO_SHA"
 else
   pushed_refs=$(cat)
@@ -99,6 +152,16 @@ printf '%s\n' "$pushed_refs" | report_forbidden_names_check "$1" || exit $?
 
 started_at=$(date +%s)
 
+# The proof of a green run, read by scripts/merge-pr.sh; shared by every worktree of the clone.
+proof_body=
+proven_sha=$(git rev-parse HEAD)
+proof_dir=$(git rev-parse --git-common-dir)/openfleet-proofs
+proof_file=$proof_dir/$proven_sha
+check_proof_preconditions
+proof_refusal_at_start=$proof_refusal
+# A rerun that goes red leaves no earlier proof of the same commit.
+[ "$is_dry_run" = yes ] || [ -n "$proof_refusal_at_start" ] || rm -f "$proof_file"
+
 run_step "install" pnpm install --frozen-lockfile
 run_step "architecture" pnpm arch
 run_step "lint" pnpm lint
@@ -109,6 +172,7 @@ if command -v claude >/dev/null 2>&1; then
   run_step "core tests without claude" claude_free_core_tests
 else
   echo "pre-push: core tests without claude skipped — claude is not installed, nothing to prove"
+  record_not_run "core tests without claude" "claude is not installed"
 fi
 run_step "desktop tests" pnpm --filter @openfleet/desktop test
 # Slow-test report skipped: ng test prints durations only above vitest's 300 ms threshold, and that needs the verbose reporter (a flood) or a runner config.
@@ -119,4 +183,11 @@ if [ "$is_dry_run" = yes ]; then
   echo "pre-push: dry run: nothing executed"
 else
   echo "pre-push: all checks passed in $(($(date +%s) - started_at))s"
+  proof_refusal=$proof_refusal_at_start
+  [ -n "$proof_refusal" ] || check_proof_preconditions
+  if [ -n "$proof_refusal" ]; then
+    echo "pre-push: no proof written: $proof_refusal"
+  else
+    write_proof
+  fi
 fi
