@@ -1,7 +1,7 @@
 #!/bin/sh
 # Runs the checks CI runs (.github/workflows/ci.yml) so a red CI is caught before the push.
 # Invoked by .husky/pre-push (git passes the pushed refs on stdin); also runnable by hand: sh scripts/pre-push.sh
-# OPENFLEET_PREPUSH_DRYRUN=1 prints the steps without running them.
+# OPENFLEET_PREPUSH_DRYRUN=1 prints the steps of a call by hand without running them. A git push ignores it: git passes the remote as arguments.
 # Every step runs whatever the push touches. scripts/pre-push.conf cuts the e2e off; OPENFLEET_PREPUSH_E2E=1 forces it.
 # The e2e picks free ports itself, so a running dev server never blocks it.
 
@@ -18,7 +18,7 @@ fail() {
 run_step() {
   step_name=$1
   shift
-  if [ "$OPENFLEET_PREPUSH_DRYRUN" = "1" ]; then
+  if [ "$is_dry_run" = yes ]; then
     echo "pre-push: ▷ $step_name (dry run) — $*"
     return 0
   fi
@@ -61,6 +61,15 @@ run_e2e_unless_cut_off() {
   fi
   run_step "e2e" pnpm e2e
 }
+
+is_dry_run=no
+if [ "$OPENFLEET_PREPUSH_DRYRUN" = "1" ]; then
+  if [ $# -eq 0 ]; then
+    is_dry_run=yes
+  else
+    echo "pre-push: OPENFLEET_PREPUSH_DRYRUN ignored: a git push runs every step"
+  fi
+fi
 
 cd "$(dirname "$0")/.." || fail "cannot enter the repository root"
 TAURI_RUST_VERSION=$(awk -F '"' '/^rust-version = / { print $2 }' "$TAURI_MANIFEST")
@@ -106,7 +115,7 @@ run_step "desktop tests" pnpm --filter @openfleet/desktop test
 run_cargo_checks
 run_e2e_unless_cut_off
 
-if [ "$OPENFLEET_PREPUSH_DRYRUN" = "1" ]; then
+if [ "$is_dry_run" = yes ]; then
   echo "pre-push: dry run: nothing executed"
 else
   echo "pre-push: all checks passed in $(($(date +%s) - started_at))s"

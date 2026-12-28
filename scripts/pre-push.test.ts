@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -234,6 +234,7 @@ describe('pre-push gate', () => {
 
   const installHook = ({ e2eSetting }: { e2eSetting: string }) => {
     for (const script of ['pre-push.sh', 'pre-push-lib.sh']) writeRepoFile(`scripts/${script}`, readFileSync(join(SCRIPTS_DIR, script), 'utf8'));
+    writeRepoFile('.husky/pre-push', readFileSync(join(SCRIPTS_DIR, '..', '.husky', 'pre-push'), 'utf8'));
     writeRepoFile('scripts/pre-push.conf', e2eSetting);
     writeRepoFile('scripts/release/node-version.txt', '26.13.0\n');
     writeRepoFile('apps/desktop/src-tauri/Cargo.toml', 'rust-version = "1.88.0"\n');
@@ -242,9 +243,12 @@ describe('pre-push gate', () => {
     git('update-ref', 'refs/remotes/origin/main', 'HEAD');
   };
 
-  const pushDocumentationOnly = ({ env = {}, dryRun = '1' }: { env?: Record<string, string>; dryRun?: string } = {}) => {
+  const MANUAL_CALL = ['scripts/pre-push.sh'];
+  const CALL_BY_GIT_PUSH = ['.husky/pre-push', 'origin', 'git@example.com:owner/repo.git'];
+
+  const pushDocumentationOnly = ({ env = {}, dryRun = '1', call = MANUAL_CALL }: { env?: Record<string, string>; dryRun?: string; call?: string[] } = {}) => {
     const localSha = commitFiles('docs/a.md');
-    const result = spawnSync('/bin/sh', ['scripts/pre-push.sh', 'origin'], {
+    const result = spawnSync('/bin/sh', call, {
       cwd: repo,
       input: pushLine({ localSha }),
       encoding: 'utf8',
@@ -317,17 +321,50 @@ describe('pre-push gate', () => {
     expect(stderr).not.toContain('no-verify');
   });
 
+  it('runs the steps on a git push even when OPENFLEET_PREPUSH_DRYRUN=1 is in the environment', () => {
+    installHook({ e2eSetting: 'E2E=off\n' });
+    installFakeTool('pnpm', 'exit 1');
+
+    const { status, stdout, stderr } = pushDocumentationOnly({ call: CALL_BY_GIT_PUSH });
+
+    expect(status).toBe(1);
+    expect(stderr).toContain("failed at step 'install' — push aborted");
+    expect(stdout).not.toContain('(dry run)');
+    expect(stdout).toContain('OPENFLEET_PREPUSH_DRYRUN ignored');
+  });
+
   it('never mentions a bypass in the hook sources', () => {
     const sources = ['pre-push.sh', 'pre-push-lib.sh'].map((script) => readFileSync(join(SCRIPTS_DIR, script), 'utf8')).join('\n');
 
     expect(sources).not.toContain('no-verify');
   });
 
-  it('cuts the e2e off in this repository, with a date', () => {
-    const setting = readFileSync(join(SCRIPTS_DIR, 'pre-push.conf'), 'utf8');
+  it('runs the e2e when the repository has no settings file', () => {
+    installHook({ e2eSetting: '' });
+    unlinkSync(join(repo, 'scripts/pre-push.conf'));
 
-    expect(setting).toMatch(/^# \d{4}-\d{2}-\d{2}: /m);
-    expect(setting).toMatch(/^E2E=off$/m);
+    const { stdout } = pushDocumentationOnly();
+
+    expect(stdout).toContain('pnpm e2e');
+  });
+});
+
+describe('pre-push.conf', () => {
+  const isUndatedCutOff = (setting: string) => /^E2E=off$/m.test(setting) && !/^# \d{4}-\d{2}-\d{2}: \S/m.test(setting);
+
+  it.each([
+    { label: 'a cut with no date and reason', setting: 'E2E=off\n', expected: true },
+    { label: 'a dated cut', setting: '# 2026-01-31: flaky\nE2E=off\n', expected: false },
+    { label: 'no cut', setting: '', expected: false },
+  ])('tells whether $label is undated', ({ setting, expected }) => {
+    expect(isUndatedCutOff(setting)).toBe(expected);
+  });
+
+  it('gives a date and a reason for any cut active in this repository', () => {
+    const settingsPath = join(dirname(fileURLToPath(import.meta.url)), 'pre-push.conf');
+    const setting = existsSync(settingsPath) ? readFileSync(settingsPath, 'utf8') : '';
+
+    expect(isUndatedCutOff(setting)).toBe(false);
   });
 });
 

@@ -75,7 +75,7 @@ Switches and guards:
 
 | What | Effect | Source |
 | --- | --- | --- |
-| `OPENFLEET_PREPUSH_DRYRUN=1` | prints each step instead of running it; the Node, untracked-file, forbidden-names, Cargo and rustup checks still run | `run_step` |
+| `OPENFLEET_PREPUSH_DRYRUN=1` | on a call by hand, prints each step instead of running it; a `git push` ignores it and runs every step; the Node, untracked-file, forbidden-names, Cargo and rustup checks still run | `run_step` |
 | `E2E=off` in `scripts/pre-push.conf` | cuts the e2e off; deleting the line restores it | `is_e2e_cut_off` |
 | `OPENFLEET_PREPUSH_E2E=1` | runs the e2e despite the cut-off | `is_e2e_cut_off` |
 | Node other than the version in `scripts/release/node-version.txt` | the hook refuses to run, naming the expected version | `assert_pinned_node` |
