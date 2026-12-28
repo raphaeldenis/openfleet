@@ -19,6 +19,17 @@ SHELL_GROUPING_KEYWORDS = {"{", "!", "if", "then", "do", "else", "elif", "while"
 GIT_GLOBAL_OPTIONS_WITH_VALUE = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path", "--config-env"}
 HOOK_DISABLING_VARIABLE = re.compile(r"HUSKY|^GIT_(CONFIG|DIR|WORK_TREE)", re.IGNORECASE)
 SHELL_INLINE_SCRIPT_FLAGS = {"-c", "-lc", "-ic", "-ec"}
+SHORTEST_NO_VERIFY_ABBREVIATION = "--no-veri"
+
+# A required value may be the next argument; an optional one is only ever attached to its option.
+COMMIT_SHORT_OPTIONS_REQUIRING_VALUE = set("cCFmtU")
+COMMIT_SHORT_OPTIONS_WITH_OPTIONAL_VALUE = set("Su")
+COMMIT_LONG_OPTIONS_REQUIRING_VALUE = {
+    "--message", "--file", "--author", "--date", "--reedit-message", "--reuse-message", "--fixup", "--squash",
+    "--trailer", "--template", "--cleanup", "--pathspec-from-file", "--unified", "--inter-hunk-context",
+}
+PUSH_SHORT_OPTIONS_REQUIRING_VALUE = {"o"}
+PUSH_LONG_OPTIONS_REQUIRING_VALUE = {"--push-option", "--repo", "--receive-pack", "--exec", "--recurse-submodules"}
 
 
 COMMIT_MESSAGE_PLACEHOLDER = "HEREDOC_COMMIT_MESSAGE_BODY"
@@ -258,8 +269,64 @@ def short_flag_letters(arguments):
     return {letter for a in arguments if re.fullmatch(r"-[A-Za-z]+", a) for letter in a[1:]}
 
 
+def takes_next_argument_as_value(option, short_requiring_value, short_with_optional_value, long_requiring_value):
+    if option.startswith("--"):
+        return option in long_requiring_value
+    for position, letter in enumerate(option[1:], start=1):
+        if letter in short_requiring_value:
+            is_last_of_cluster = position == len(option) - 1
+            return is_last_of_cluster
+        if letter in short_with_optional_value or not letter.isalnum():
+            return False
+    return False
+
+
+def options_read_by_git(arguments, short_requiring_value, short_with_optional_value, long_requiring_value):
+    """Returns the arguments git reads as options: none after `--`, and no value of a preceding option.
+
+    A long option without `=` may be an abbreviation that consumes the next argument, so that argument
+    neither ends the scan nor consumes another one.
+    """
+    options = []
+    previous = ""
+    remaining = iter(arguments)
+    for argument in remaining:
+        may_be_value_of_previous = previous.startswith("--") and "=" not in previous
+        previous = argument
+        if argument == "--" and not may_be_value_of_previous:
+            break
+        if argument == "--" or not argument.startswith("-"):
+            continue
+        options.append(argument)
+        consumes_next = takes_next_argument_as_value(argument, short_requiring_value, short_with_optional_value, long_requiring_value)
+        if consumes_next and not may_be_value_of_previous:
+            next(remaining, None)
+            previous = ""
+    return options
+
+
+def short_flag_letters_before_values(options, value_letters):
+    """Returns the flags of each short-option cluster, ending at an option that takes the rest of the cluster as its value."""
+    letters = set()
+    for argument in options:
+        if argument.startswith("--"):
+            continue
+        for letter in argument[1:]:
+            if not letter.isalnum():
+                break
+            letters.add(letter)
+            if letter in value_letters:
+                break
+    return letters
+
+
 def has_long_flag(arguments, *names):
     return any(a == name or a.startswith(f"{name}=") for a in arguments for name in names)
+
+
+def has_no_verify_flag(arguments):
+    """Returns True for `--no-verify` or any abbreviation git accepts for it; shorter ones are ambiguous with --no-verbose."""
+    return any(a.startswith(SHORTEST_NO_VERIFY_ABBREVIATION) and "--no-verify".startswith(a) for a in arguments)
 
 
 def positionals(arguments):
@@ -290,8 +357,9 @@ def names_protected_branch(refspec):
 
 
 def check_push(arguments, repository):
-    letters = short_flag_letters(arguments)
-    if has_long_flag(arguments, "--no-verify"):
+    options = options_read_by_git(arguments, PUSH_SHORT_OPTIONS_REQUIRING_VALUE, set(), PUSH_LONG_OPTIONS_REQUIRING_VALUE)
+    letters = short_flag_letters_before_values(options, PUSH_SHORT_OPTIONS_REQUIRING_VALUE)
+    if has_no_verify_flag(options):
         refuse("no-verify", "git push --no-verify skips the husky pre-push checks, fix what the hook reports.")
     is_forced = "f" in letters or has_long_flag(arguments, "--force", "--force-with-lease", "--force-if-includes")
     if is_forced:
@@ -314,7 +382,11 @@ def check_push(arguments, repository):
 
 
 def check_commit(arguments, _repository):
-    skips_hooks = "n" in short_flag_letters(arguments) or has_long_flag(arguments, "--no-verify")
+    options = options_read_by_git(
+        arguments, COMMIT_SHORT_OPTIONS_REQUIRING_VALUE, COMMIT_SHORT_OPTIONS_WITH_OPTIONAL_VALUE, COMMIT_LONG_OPTIONS_REQUIRING_VALUE
+    )
+    value_letters = COMMIT_SHORT_OPTIONS_REQUIRING_VALUE | COMMIT_SHORT_OPTIONS_WITH_OPTIONAL_VALUE
+    skips_hooks = "n" in short_flag_letters_before_values(options, value_letters) or has_no_verify_flag(options)
     if skips_hooks:
         refuse("no-verify", "git commit --no-verify / -n skips commitlint and husky, fix what the hook reports.")
 

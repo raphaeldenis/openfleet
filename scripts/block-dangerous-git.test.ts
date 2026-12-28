@@ -290,7 +290,130 @@ const ALLOWED_BEHIND_SHELL_GROUPING = [
   'git switch x',
 ];
 
+const HOOK_SKIPPING_LONG_OPTION = '--no-verify';
+const ABBREVIATIONS_GIT_ACCEPTS_AS_NO_VERIFY = ['--no-veri', '--no-verif', '--no-verify'];
+const EXIT_GIT_REJECTS_THE_OPTION = 129;
+
+const LONG_OPTIONS_RESEMBLING_NO_VERIFY = [
+  'git commit --no-verbose -m x',
+  'git commit --no-verb -m x',
+  'git commit --verbose -m x',
+  'git commit --verify -m x',
+  'git push --no-verbose origin x',
+  'git push --no-verb origin x',
+  'git push --verify origin x',
+];
+
+const SHORT_OPTION_VALUES_THAT_ARE_NOT_FLAGS = [
+  'git commit -uno -m x',
+  'git commit -unormal -m x',
+  'git commit -mn',
+  'git commit -amnew',
+  'git commit -Fnotes.txt',
+  'git commit -Sden -m x',
+  'git push -odeploy=fast origin x',
+  'git commit -m x -m "- rename the function"',
+];
+
+const BLOCKED_SHORT_OPTION_CLUSTERS_HOLDING_A_REAL_FLAG = [
+  'git commit -nuno -m x',
+  'git commit -anm x',
+  'git commit -nm"fix: y"',
+  'git commit -nmfix(x)',
+  'git push -4f origin x',
+  'git push -fofast origin x',
+];
+
+const ALLOWED_BECAUSE_GIT_READS_AN_OPERAND_OR_A_PATH = [
+  'git commit -m "-no-cache support"',
+  'git commit -m x -- -notes.md',
+  'git push -o -debug=true origin x',
+  'git commit -m -n',
+  'git commit -am -n',
+  'git commit -F -notes.txt',
+  'git commit -F -n',
+  'git commit --message "-no-cache support"',
+  'git commit -m --no-verify',
+  'git commit -m x -- --no-verify',
+  'git commit --message x -- -notes.md',
+];
+
+const BLOCKED_BECAUSE_GIT_HONOURS_THE_FLAG = [
+  'git commit -uno -n -m x',
+  'git commit -u -n -m x',
+  'git commit -S -n -m x',
+  'git commit -m x -n',
+  'git commit -m x -n -- notes.md',
+  'git commit -m -- -n',
+  'git commit --message x -n',
+  'git commit -mx --no-verify',
+  'git push -o x -f origin x',
+  'git push -ox -f origin x',
+  'git commit --mess -- -n',
+  'git push --push-opt -- --no-verify origin x',
+  'git commit --mess -m -n',
+];
+
+const OPTIONS_CONSUMING_THE_NEXT_ARGUMENT = {
+  commit: [
+    ...['-c', '-C', '-F', '-m', '-t', '-U', '--message', '--file', '--author', '--date', '--reedit-message', '--reuse-message'],
+    ...['--fixup', '--squash', '--trailer', '--template', '--cleanup', '--pathspec-from-file', '--unified', '--inter-hunk-context'],
+  ],
+  push: ['-o', '--push-option', '--repo', '--receive-pack', '--exec', '--recurse-submodules'],
+};
+
+const environmentWithoutGitVariables = () => Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('GIT_')));
+
+const isOptionRequiringAValueInGit = (subcommand: string, option: string) => {
+  const result = spawnSync('git', ['-C', featureCheckout, subcommand, option], { encoding: 'utf8', env: environmentWithoutGitVariables() });
+  return result.stderr.includes('requires a value');
+};
+
+const isOptionAcceptedByGit = (subcommand: string, option: string) => {
+  const result = spawnSync('git', ['-C', featureCheckout, subcommand, option, '--dry-run'], { encoding: 'utf8', env: environmentWithoutGitVariables() });
+  return result.status !== EXIT_GIT_REJECTS_THE_OPTION;
+};
+
 describe('block-dangerous-git hook', () => {
+  describe.each(['commit', 'push'])('abbreviations of --no-verify on git %s', (subcommand) => {
+    it('match what git itself accepts', () => {
+      const everyPrefix = Array.from({ length: HOOK_SKIPPING_LONG_OPTION.length - 2 }, (_, index) => HOOK_SKIPPING_LONG_OPTION.slice(0, index + 3));
+      expect(everyPrefix.filter((prefix) => isOptionAcceptedByGit(subcommand, prefix))).toEqual(ABBREVIATIONS_GIT_ACCEPTS_AS_NO_VERIFY);
+    });
+
+    it.each(ABBREVIATIONS_GIT_ACCEPTS_AS_NO_VERIFY)('blocks %s', (abbreviation) => {
+      expect(hookExitCode(`git ${subcommand} ${abbreviation}`, featureCheckout)).toBe(EXIT_BLOCKED);
+    });
+  });
+
+  it.each(LONG_OPTIONS_RESEMBLING_NO_VERIFY)('allows %j', (command) => {
+    expect(hookExitCode(command, featureCheckout)).toBe(EXIT_ALLOWED);
+  });
+
+  describe('option operands and paths', () => {
+    it.each(ALLOWED_BECAUSE_GIT_READS_AN_OPERAND_OR_A_PATH)('allows %j', (command) => {
+      expect(hookExitCode(command, featureCheckout)).toBe(EXIT_ALLOWED);
+    });
+
+    it.each(BLOCKED_BECAUSE_GIT_HONOURS_THE_FLAG)('blocks %j', (command) => {
+      expect(hookExitCode(command, featureCheckout)).toBe(EXIT_BLOCKED);
+    });
+
+    it.each(Object.entries(OPTIONS_CONSUMING_THE_NEXT_ARGUMENT))('are consumed by the options git %s requires a value for', (subcommand, options) => {
+      expect(options.filter((option) => !isOptionRequiringAValueInGit(subcommand, option))).toEqual([]);
+    });
+  });
+
+  describe('short options that take a value', () => {
+    it.each(SHORT_OPTION_VALUES_THAT_ARE_NOT_FLAGS)('allows %j', (command) => {
+      expect(hookExitCode(command, featureCheckout)).toBe(EXIT_ALLOWED);
+    });
+
+    it.each(BLOCKED_SHORT_OPTION_CLUSTERS_HOLDING_A_REAL_FLAG)('blocks %j', (command) => {
+      expect(hookExitCode(command, featureCheckout)).toBe(EXIT_BLOCKED);
+    });
+  });
+
   it.each(ALLOWED_FROM_FEATURE_CHECKOUT)('allows %j', (command) => {
     expect(hookExitCode(command, featureCheckout)).toBe(EXIT_ALLOWED);
   });
