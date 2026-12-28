@@ -13,12 +13,12 @@ Rules for anyone changing this repository. Each one restates what the repo alrea
 - `pnpm install` installs the husky `pre-push` hook (`scripts/pre-push.sh`). Every step runs on every push, documentation included; only `scripts/pre-push.conf` cuts a step off, with its date and reason (README, "Pre-push hook").
 - A push goes through the hook. A worktree created outside OpenFleet needs one `pnpm install` (or `pnpm prepare`) to get the hook; check with `test -f .husky/_/pre-push`.
 - The hook fails on untracked, non-ignored files under `packages/`, `apps/` and `scripts/`: `git add` them or list them in `.gitignore`.
-- `scripts/ci-hook-parity.test.ts` fails when CI runs a `pnpm` command the hook does not run. Change both together, or list the exception with its reason.
+- `scripts/ci-hook-parity.test.ts` fails when `ci.yml` (workflow disabled) lists a `pnpm` command the hook does not run. Change both together, or list the exception with its reason.
 - Node 26 or newer is required (`engines` in `package.json`); the exact version is `scripts/release/node-version.txt` (repeated in `.nvmrc`). The hook refuses any other version.
 
 ## Architecture
 
-- `pnpm arch` enforces the layering rules of `.dependency-cruiser.cjs` and runs in CI. Fix the import, not the rule.
+- `pnpm arch` enforces the layering rules of `.dependency-cruiser.cjs` and runs in the pre-push hook. Fix the import, not the rule.
 - `.dependency-cruiser-known-violations.json` is empty and only shrinks. Never regenerate it to admit a new violation.
 - `packages/shared` imports nothing but zod, because it ships to the browser. The daemon and the app never import each other; only `@openfleet/shared` is common.
 - TypeScript is strict (`tsconfig.base.json`: `strict`, `noUncheckedIndexedAccess`). Schemas import zod as `import * as z from 'zod'` to keep the bundle small (README, "Build budget").

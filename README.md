@@ -28,7 +28,7 @@ Build, test and run commands are in [Dev](#dev). Before contributing, read [docs
 - [CHANGELOG.md](CHANGELOG.md): the changes per version.
 - [RELEASING.md](RELEASING.md): how a local dmg release is prepared, built, checked and rolled back.
 - [docs/house-rules.md](docs/house-rules.md): rules for contributors.
-- [docs/ci.md](docs/ci.md): the five CI jobs (`rust`, `test`, `e2e`, `test-ubuntu`, `e2e-ubuntu`) that run on every pull request and push to `main`, and how the pre-push hook mirrors them.
+- [docs/ci.md](docs/ci.md): the pre-push hook, which is the merge check, and the five jobs of the disabled `ci` workflow (`rust`, `test`, `e2e`, `test-ubuntu`, `e2e-ubuntu`).
 - [SECURITY.md](SECURITY.md): the security policy: no private reporting channel is established yet, and what the code does today.
 - [docs/secrets.md](docs/secrets.md): where the repository's secrets live (`CLAUDE_CODE_OAUTH_TOKEN` in the `live` environment, the daemon's `admin.token`), by name and never by value.
 - [docs/health.md](docs/health.md): what the daemon's `/health` answers, proves and does not prove.
@@ -122,7 +122,7 @@ Edit rich cells from their grid Edit button or Row details above the history. En
 
 ## Dev
 
-Requires Node >=26 (`engines`); CI, the pre-push hook and the packaged app use the one exact version written in `scripts/release/node-version.txt`, which `.nvmrc` repeats: `nvm use` in this repo selects it. The hook refuses any other version, a patch included.
+Requires Node >=26 (`engines`); The pre-push hook, the packaged app and the workflows use the one exact version written in `scripts/release/node-version.txt`, which `.nvmrc` repeats: `nvm use` in this repo selects it. The hook refuses any other version, a patch included.
 
     pnpm install
     pnpm test
@@ -173,7 +173,7 @@ On another Mac (AirDrop, browser or Messages add the quarantine flag) Gatekeeper
 
 ### Architecture checks
 
-`pnpm arch` runs [dependency-cruiser](https://github.com/sverweij/dependency-cruiser) (`.dependency-cruiser.cjs`) over `packages/core/src`, `packages/shared/src` and `apps/desktop/src`; it takes about a second. It is the first step of the pre-push hook and runs in CI. Test files (`*.test.ts`, `*.spec.ts`, testkits, fixtures, `__testing__/`) are exempt from the layering rules.
+`pnpm arch` runs [dependency-cruiser](https://github.com/sverweij/dependency-cruiser) (`.dependency-cruiser.cjs`) over `packages/core/src`, `packages/shared/src` and `apps/desktop/src`; it takes about a second. The pre-push hook runs it. Test files (`*.test.ts`, `*.spec.ts`, testkits, fixtures, `__testing__/`) are exempt from the layering rules.
 
 | Rule | Forbids |
 | --- | --- |
@@ -201,25 +201,25 @@ The repo has no known violation: `.dependency-cruiser-known-violations.json` (`-
 
 Cost: the claude-free step runs the core tests a second time (about 35 s more). The hook fails when Cargo or rustup is missing, and installs the test and pinned Clippy toolchains when needed. Both use `--locked` and `TAURI_CONFIG='{"bundle":{"externalBin":[],"resources":[]}}'` to check Rust without packaging the Node sidecar or daemon. Packaging builds still need both inputs.
 
-CI runs Rust in a separate macOS job, in parallel with JavaScript tests and e2e, with a 30-minute timeout. It caches Cargo downloads and build outputs by OS, architecture, Rust 1.88.0 and `Cargo.lock`, with a restore prefix that omits the lock hash. Only successful runs on `main` save a missing cache entry; PRs restore it without saving their own entry. Each run logs the additional Rust job seconds and runner minutes, plus the cache hit, in its log and job summary; the Actions job duration includes checkout and cache upload too. The declared minimum Rust version is 1.88.0: the committed lock contains dependencies requiring it, so 1.77.2 cannot compile that lock.
+In `ci.yml` (workflow disabled), Rust has a separate macOS job, in parallel with JavaScript tests and e2e, with a 30-minute timeout. That job caches Cargo downloads and build outputs by OS, architecture, Rust 1.88.0 and `Cargo.lock`, with a restore prefix that omits the lock hash. Only successful runs on `main` save a missing cache entry; PRs restore it without saving their own entry. Each run logs the additional Rust job seconds and runner minutes, plus the cache hit, in its log and job summary; the Actions job duration includes checkout and cache upload too. The declared minimum Rust version is 1.88.0: the committed lock contains dependencies requiring it, so 1.77.2 cannot compile that lock.
 
-Clippy is blocking in both CI and the hook: all Tauri targets run with `-D warnings` on the exact Rust 1.99.0 toolchain. This pin must be bumped deliberately in `.github/workflows/ci.yml` and `CLIPPY_RUST_VERSION` in `scripts/pre-push.sh`, after checking the new diagnostics and Rust 1.88.0 compatibility. `scripts/cargo-clippy.sh` preserves the exit code, prints the warning and error diagnostic count excluding Cargo's compilation summaries, and adds the count to the CI summary. Cargo tests remain blocking on Rust 1.88.0.
+Clippy is blocking in the hook, as in `ci.yml`: all Tauri targets run with `-D warnings` on the exact Rust 1.99.0 toolchain. This pin must be bumped deliberately in `.github/workflows/ci.yml` and `CLIPPY_RUST_VERSION` in `scripts/pre-push.sh`, after checking the new diagnostics and Rust 1.88.0 compatibility. `scripts/cargo-clippy.sh` preserves the exit code, prints the warning and error diagnostic count excluding Cargo's compilation summaries, and adds the count to the job summary when a workflow runs it. Cargo tests remain blocking on Rust 1.88.0.
 
 #### Hook / CI parity
 
-| CI step | Hook | Difference |
+| `ci.yml` step (workflow disabled) | Hook | Difference |
 | --- | --- | --- |
 | `pnpm install --frozen-lockfile`, `pnpm arch`, `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm --filter @openfleet/desktop test` | always | none |
 | `pnpm --filter @openfleet/desktop build` (production build: budgets, AOT strict templates) | always | none |
-| `pnpm e2e` | unless `scripts/pre-push.conf` cuts it off | CI runs it on macOS and Ubuntu |
+| `pnpm e2e` | unless `scripts/pre-push.conf` cuts it off | `ci.yml` lists it for macOS and Ubuntu |
 | `cargo +1.88.0 test --lib`, `cargo +1.99.0 clippy --all-targets -- -D warnings` (both `--locked`) | always | tests use the declared minimum Rust version, Clippy uses an exact pin, both disable bundle inputs and block on failure |
 | `playwright install` | never | the browsers are installed once on the machine |
-| clean clone of the pushed commit | working tree | the hook fails on untracked, non-ignored files under `packages/`, `apps/`, `scripts/` (absent from CI's clone: `git add` them or list them in `.gitignore`) and warns on uncommitted tracked changes |
-| macOS shared runner | your machine | timing-sensitive tests can fail on CI only |
+| clean clone of the pushed commit | working tree | the hook fails on untracked, non-ignored files under `packages/`, `apps/`, `scripts/` (absent from a clean clone: `git add` them or list them in `.gitignore`) and warns on uncommitted tracked changes |
+| macOS shared runner | your machine | nothing runs on a shared runner while the workflow is disabled |
 
 `scripts/ci-hook-parity.test.ts` fails when `ci.yml` runs a `pnpm` command that the hook neither runs nor lists, with a reason, in its `EXCEPTIONS`. It also checks Cargo command parity, the test toolchain against `rust-version`, the exact Clippy pin and blocking arguments, failure propagation and the shared bundle-free configuration.
 
-`ci.yml` describes runs on `pull_request` and on pushes to `main`. While the workflow is disabled, nothing tests Linux, a clean machine or the result of a merge.
+The `ci` workflow is disabled: no pull request and no push to `main` runs it, although `ci.yml` declares both triggers. The pre-push hook is the merge check, and nothing tests Linux, a clean machine or the result of a merge.
 
 The hook path is shared by all worktrees through the common `.git/config`, but the `.husky/_` it points to is generated and untracked: a worktree without it runs no hook, and a push passes unchecked. Worktrees created by OpenFleet (`create_worktree`, `POST /api/sessions` with `repoPath` and `branchName`) receive a copy of the main checkout's `.husky/_`, with a `hooks_path_missing` warning when there is none to copy. A worktree created any other way (Scape, `git worktree add`) needs one `pnpm install` (or `pnpm prepare`) to generate it; check with `test -f .husky/_/pre-push`.
 

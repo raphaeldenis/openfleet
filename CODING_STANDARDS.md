@@ -19,7 +19,7 @@ Contents: [1. Observed conventions](#1-observed-conventions), [2. Deep modules, 
 | Scripts | TypeScript run by `tsx`, `.mjs` for release tooling, POSIX `sh` for hooks and shims | `scripts/` | `scripts/tsconfig.json`, `scripts/release/set-version.mjs`, `scripts/pre-push.sh` |
 | Tests | Vitest 4 everywhere; `@testing-library/angular` and jsdom for the desktop; Playwright for the e2e; `cargo test` and `syn` for the Rust crate | see [3. Tests](#3-tests) | `vitest.config.ts`, `apps/desktop/playwright.config.ts`, `apps/desktop/src-tauri/Cargo.toml` (`dev-dependencies`) |
 
-Package manager: pnpm, workspace of `packages/*` and `apps/*` (`pnpm-workspace.yaml`). Node version: `.nvmrc` reads `system`; the hook and CI require 26 (`docs/house-rules.md`, "Hooks and CI").
+Package manager: pnpm, workspace of `packages/*` and `apps/*` (`pnpm-workspace.yaml`). Node version: `.nvmrc` reads `system`; the hook and the workflows require 26 (`docs/house-rules.md`, "Hooks and CI").
 
 TypeScript is strict with `noUncheckedIndexedAccess` for every package (`tsconfig.base.json`); the desktop adds `noImplicitOverride`, `noPropertyAccessFromIndexSignature`, `noImplicitReturns`, `noFallthroughCasesInSwitch` and strict Angular templates (`apps/desktop/tsconfig.json`).
 
@@ -83,7 +83,7 @@ There is no ESLint, Biome or other linter configuration in the repository. What 
 | Source-scan tests (tests that read source files) | zod import style; no test runner in production code; no literal token shape in tests; every daemon log literal catalogued; no hard-coded e2e ports; focus-ring widths in the desktop; release `.gitignore` contents; hook and CI parity | `packages/shared/src/zodImportStyle.test.ts`, `packages/core/src/productionSources.test.ts`, `packages/core/src/noLiteralTokenShape.test.ts`, `packages/core/src/logCatalogue.test.ts`, `scripts/e2e/noHardcodedPorts.test.ts`, `scripts/focus-ring-source-scan.test.ts`, `scripts/release/gitignore.test.ts`, `scripts/ci-hook-parity.test.ts` |
 | Contract pins | the MCP tool schemas against `contract.pinned.json` and `CONTRACT_VERSION`; the wire codes; the error envelope shape; the migration files and their checksums | `packages/core/src/mcp/contractGuard.test.ts`, `packages/core/src/errors/wireCodes.contract.test.ts`, `packages/core/src/api/errorEnvelope.contract.test.ts`, `packages/core/src/db/migrate.freshdb.test.ts`, `packages/core/src/db/migrate.pinnedChecksums.test.ts` |
 | Rust | `cargo test --lib` on 1.88.0; Clippy 1.99.0 with `-D warnings`; banned macros and methods; a `syn`-based source policy on the event log | `.github/workflows/ci.yml`, `scripts/cargo-clippy.sh`, `apps/desktop/src-tauri/clippy.toml`, `apps/desktop/src-tauri/src/event_log/arch_test.rs` |
-| Angular production build | bundle budgets (470 kB warning, 600 kB error), strict AOT templates | `apps/desktop/angular.json`, CI job `test` |
+| Angular production build | bundle budgets (470 kB warning, 600 kB error), strict AOT templates | `apps/desktop/angular.json`, pre-push hook (also the `test` job of `ci.yml`, disabled) |
 
 Formatting: `apps/desktop/.prettierrc` (print width 100, single quotes, Angular parser for HTML) and `apps/desktop/.editorconfig` (2 spaces, single quotes, final newline) exist for the desktop app only. No format script or hook runs Prettier; the observed style across the repository is 2-space indentation, single quotes, trailing commas in multi-line literals, and inline Angular templates and styles (no `templateUrl` or `styleUrls` anywhere under `apps/desktop/src/app`). See [4. Known deviations](#4-known-deviations) for what this leaves unenforced.
 
@@ -91,17 +91,17 @@ Formatting: `apps/desktop/.prettierrc` (print width 100, single quotes, Angular 
 
 | Command | What it runs | Who runs it |
 | --- | --- | --- |
-| `pnpm arch` | dependency-cruiser over the three `src` roots | hook, CI, `scripts/verify.sh` |
-| `pnpm typecheck` | `tsc --noEmit` everywhere | hook, CI, `scripts/verify.sh` |
-| `pnpm test` | root Vitest: `packages/*` and `scripts/` projects (`vitest.config.ts`) | hook, CI |
+| `pnpm arch` | dependency-cruiser over the three `src` roots | hook, `scripts/verify.sh` |
+| `pnpm typecheck` | `tsc --noEmit` everywhere | hook, `scripts/verify.sh` |
+| `pnpm test` | root Vitest: `packages/*` and `scripts/` projects (`vitest.config.ts`) | hook |
 | `pnpm --filter @openfleet/core test` | the daemon suites only | `scripts/verify.sh` |
-| `pnpm --filter @openfleet/desktop test` | `ng test` (Vitest, jsdom, `apps/desktop/src/test-setup.ts`) | hook, CI |
-| `pnpm --filter @openfleet/desktop build` | the production build with its budgets | CI; hook when the push touches the desktop or `packages/shared` |
-| `pnpm e2e` | Playwright on a throwaway daemon with the fake harness, free ports | CI; hook when the push touches `apps/desktop/src`, `packages/core/src/api` or `packages/shared/src` |
+| `pnpm --filter @openfleet/desktop test` | `ng test` (Vitest, jsdom, `apps/desktop/src/test-setup.ts`) | hook |
+| `pnpm --filter @openfleet/desktop build` | the production build with its budgets | hook |
+| `pnpm e2e` | Playwright on a throwaway daemon with the fake harness, free ports | hook, unless `scripts/pre-push.conf` cuts it off |
 | `pnpm docs:errors` | regenerates `docs/errors.md` | the author of a new error code |
 | `pnpm --filter @openfleet/core test:live` | the suites that need a logged-in `claude` (`OPENFLEET_LIVE=1`) | by hand, never in CI (`docs/phase1-smoke.md`) |
 | `sh scripts/pre-push.sh` | the whole hook by hand; `OPENFLEET_PREPUSH_DRYRUN=1` lists the steps | anyone before a push |
-| `bash scripts/verify.sh <worktree>` | `arch`, `typecheck`, core tests: a subset of CI (`docs/ci.md`, "scripts/verify.sh") | manager-driven sessions |
+| `bash scripts/verify.sh <worktree>` | `arch`, `typecheck`, core tests: a subset of the hook (`docs/ci.md`, "scripts/verify.sh") | manager-driven sessions |
 
 "Passing" is claimed only with a command output: the PR body separates `Vérification` from `Non vérifié` (`.github/pull_request_template.md`, `CONTRIBUTING.md`).
 

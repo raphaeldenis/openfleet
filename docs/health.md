@@ -13,7 +13,7 @@
 | Item | What the code does today | Source |
 | --- | --- | --- |
 | Route | `GET /health`, registered before the API routes | `packages/core/src/api/server.ts:177` |
-| Auth | none: it is an unauthenticated readiness probe for CI and e2e `webServer` checks, which run before the admin token is known | `server.ts:173` |
+| Auth | none: it is an unauthenticated readiness probe for workflow and e2e `webServer` checks, which run before the admin token is known | `server.ts:173` |
 | Address | the daemon binds `127.0.0.1`; the port is `OPENFLEET_PORT`, default `7331` | `packages/core/src/config.ts:27-28` |
 | `version` | the version injected at bundle time, or `dev` when run from sources | `packages/core/src/version.ts:6` |
 | `status` | `ok` when the degraded registry lists no issue, else `degraded`; `ok` when the daemon has no registry | `server.ts:178-179`, `packages/core/src/process/degradedRegistry.ts:106-108` |

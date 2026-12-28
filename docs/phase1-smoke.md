@@ -1,6 +1,6 @@
 # Phase 1 smoke checklist
 
-Checks that need a real `claude` (subscription) and cannot run in CI (CI covers everything else via the `fake` harness in `apps/desktop/e2e/phase1.spec.ts`). The builder fills *observed* once; Raphaël re-runs it as final QA before merge.
+Checks that need a real `claude` (subscription) and cannot run in the automated checks (the e2e covers everything else via the `fake` harness in `apps/desktop/e2e/phase1.spec.ts`; `scripts/pre-push.conf` says whether the pre-push hook runs it). The builder fills *observed* once; Raphaël re-runs it as final QA before merge.
 
 | Check | Command or gesture | Expected | Observed |
 |---|---|---|---|

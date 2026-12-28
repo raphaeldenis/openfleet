@@ -2,11 +2,11 @@
 
 ## En bref
 
-Every pull request and every push to `main` runs five GitHub Actions jobs: `rust`, `test`, `e2e`, `test-ubuntu` and `e2e-ubuntu` (`.github/workflows/ci.yml:2-5,11,64,80,92,108`). They run in parallel. If one is red, the change is not safe to merge. Most of the same checks run on your machine before each push through a git hook (some steps are conditional and a few CI steps are not replayed), so most failures show up before CI starts. Whether GitHub actually blocks a merge on red checks is a repository setting that this repo does not record: see [Branch protection](#branch-protection).
+The GitHub `ci` workflow is disabled. The merge check is the local [pre-push hook](#the-pre-push-hook): a change is safe to merge only when the hook passes on it. `.github/workflows/ci.yml` still describes five jobs, `rust`, `test`, `e2e`, `test-ubuntu` and `e2e-ubuntu`; the sections below describe what they do when the workflow is enabled.
 
 ## What CI runs
 
-Workflow `ci` (`.github/workflows/ci.yml`). It triggers on `push` to `main` and on every `pull_request` (`ci.yml:2-5`). Its token is read-only (`ci.yml:7-8`).
+Workflow `ci` (`.github/workflows/ci.yml`), disabled. Its file declares triggers on `push` to `main` and on every `pull_request` (`ci.yml:2-5`). Its token is read-only (`ci.yml:7-8`).
 
 | Job | Runner | What it does | Source |
 | --- | --- | --- | --- |
@@ -16,7 +16,7 @@ Workflow `ci` (`.github/workflows/ci.yml`). It triggers on `push` to `main` and 
 | `test-ubuntu` | `ubuntu-latest`, 30 min timeout | The same steps as `test` | `ci.yml:92-106` |
 | `e2e-ubuntu` | `ubuntu-latest`, 30 min timeout | The same steps as `e2e` | `ci.yml:108-118` |
 
-None of the five jobs carries `continue-on-error`: a red `rust`, `test`, `e2e`, `test-ubuntu` or `e2e-ubuntu` fails the workflow and the change is not safe to merge. Whether GitHub refuses the merge on a red job depends on the required checks of `main`, which this repo does not record (see [Branch protection](#branch-protection)); `test-ubuntu` and `e2e-ubuntu` block a merge only if that list names them. The four `test` and `e2e` jobs carry a 30 min timeout, as does `rust`. The Ubuntu jobs catch failures that only happen on Linux (inode reuse, macOS path assumptions) and give an independent runner pool when the macOS runners are starved. Tests that need macOS skip themselves on Linux.
+While the workflow is disabled, none of these jobs runs. None of the five carries `continue-on-error`: a red `rust`, `test`, `e2e`, `test-ubuntu` or `e2e-ubuntu` fails the workflow and the change is not safe to merge. Whether GitHub refuses the merge on a red job depends on the required checks of `main`, which this repo does not record (see [Branch protection](#branch-protection)); `test-ubuntu` and `e2e-ubuntu` block a merge only if that list names them. The four `test` and `e2e` jobs carry a 30 min timeout, as does `rust`. The Ubuntu jobs catch failures that only happen on Linux (inode reuse, macOS path assumptions) and give an independent runner pool when the macOS runners are starved. Tests that need macOS skip themselves on Linux.
 
 Details:
 
@@ -91,7 +91,7 @@ The name check scans the tree of each pushed tip and, for each commit the target
 
 A worktree can have no hook: `.husky/_` is generated and untracked, so a worktree without it pushes unchecked. Check with `test -f .husky/_/pre-push`; one `pnpm install` generates it (README, "Pre-push hook").
 
-What the hook does not replay: the Playwright browser install, and the CI runners, macOS and Ubuntu.
+What the hook does not replay: the Playwright browser install, and the runners of `ci.yml`, macOS and Ubuntu.
 
 `scripts/ci-hook-parity.test.ts` fails when `ci.yml` runs a `pnpm` command that the hook neither runs nor lists as an exception (its `EXCEPTIONS` table).
 
@@ -105,7 +105,7 @@ What the hook does not replay: the Playwright browser install, and the CI runner
 
 The worktree path is the one argument, or the `WORKTREE` variable. Without it the script prints its usage and exits 2 (`verify.sh:4-8`). It also exits 2 when the path is not a git worktree or has no `package.json` (`verify.sh:11-15`, `shim-guards.sh:3-11`).
 
-`verify.sh` is a subset of CI: it does not run `pnpm lint`, the desktop build, the desktop tests, the root `pnpm test`, Cargo, or the e2e. A green `verify.sh` does not mean a green CI. `scripts/pre-push.sh` is the closest local replay, but not a full one: it runs the CI commands on your machine (the claude-free core tests need `claude` installed, the e2e can be cut off by `scripts/pre-push.conf`, the Playwright browser install is never run, and the macOS and Ubuntu runners are not reproduced).
+`verify.sh` is a subset of the pre-push hook: it does not run `pnpm lint`, the desktop build, the desktop tests, the root `pnpm test`, Cargo, or the e2e. A green `verify.sh` is not the merge check. `scripts/pre-push.sh` is, and it is not a full replay of `ci.yml`: it runs the workflow's commands on your machine (the claude-free core tests need `claude` installed, the e2e can be cut off by `scripts/pre-push.conf`, the Playwright browser install is never run, and the macOS and Ubuntu runners are not reproduced).
 
 ## Read a failure
 
@@ -125,8 +125,7 @@ The worktree path is the one argument, or the `WORKTREE` variable. Without it th
 
 Other facts that help:
 
-- A CI-only failure with a local green: `README.md:218` notes that timing-sensitive tests can fail on the shared macOS runner only. The README gives no retry rule: UNVERIFIED whether to re-run; ask the PR owner.
-- CI on a branch runs only when the branch has a PR or is `main`. A branch pushed without a PR does not run CI (`ci.yml:2-5`, `README.md:222`).
+- No branch and no pull request runs the `ci` workflow while it is disabled.
 - The `live` workflow needs the secret `CLAUDE_CODE_OAUTH_TOKEN` in the `live` environment (`live.yml:8`). Its value is never in the repo and is not described here.
 
 ## Known gaps
