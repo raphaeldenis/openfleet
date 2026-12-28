@@ -324,9 +324,49 @@ const BLOCKED_SHORT_OPTION_CLUSTERS_HOLDING_A_REAL_FLAG = [
   'git push -fofast origin x',
 ];
 
+const ALLOWED_BECAUSE_GIT_READS_AN_OPERAND_OR_A_PATH = [
+  'git commit -m "-no-cache support"',
+  'git commit -m x -- -notes.md',
+  'git push -o -debug=true origin x',
+  'git commit -m -n',
+  'git commit -am -n',
+  'git commit -F -notes.txt',
+  'git commit -F -n',
+  'git commit --message "-no-cache support"',
+  'git commit -m --no-verify',
+  'git commit -m x -- --no-verify',
+];
+
+const BLOCKED_BECAUSE_GIT_HONOURS_THE_FLAG = [
+  'git commit -uno -n -m x',
+  'git commit -u -n -m x',
+  'git commit -S -n -m x',
+  'git commit -m x -n',
+  'git commit -m x -n -- notes.md',
+  'git commit -m -- -n',
+  'git commit --message x -n',
+  'git commit -mx --no-verify',
+  'git push -o x -f origin x',
+  'git push -ox -f origin x',
+];
+
+const OPTIONS_CONSUMING_THE_NEXT_ARGUMENT = {
+  commit: [
+    ...['-c', '-C', '-F', '-m', '-t', '-U', '--message', '--file', '--author', '--date', '--reedit-message', '--reuse-message'],
+    ...['--fixup', '--squash', '--trailer', '--template', '--cleanup', '--pathspec-from-file', '--unified', '--inter-hunk-context'],
+  ],
+  push: ['-o', '--push-option', '--repo', '--receive-pack', '--exec', '--recurse-submodules'],
+};
+
+const environmentWithoutGitVariables = () => Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('GIT_')));
+
+const isOptionRequiringAValueInGit = (subcommand: string, option: string) => {
+  const result = spawnSync('git', ['-C', featureCheckout, subcommand, option], { encoding: 'utf8', env: environmentWithoutGitVariables() });
+  return result.stderr.includes('requires a value');
+};
+
 const isOptionAcceptedByGit = (subcommand: string, option: string) => {
-  const environmentWithoutGitVariables = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('GIT_')));
-  const result = spawnSync('git', ['-C', featureCheckout, subcommand, option, '--dry-run'], { encoding: 'utf8', env: environmentWithoutGitVariables });
+  const result = spawnSync('git', ['-C', featureCheckout, subcommand, option, '--dry-run'], { encoding: 'utf8', env: environmentWithoutGitVariables() });
   return result.status !== EXIT_GIT_REJECTS_THE_OPTION;
 };
 
@@ -344,6 +384,20 @@ describe('block-dangerous-git hook', () => {
 
   it.each(LONG_OPTIONS_RESEMBLING_NO_VERIFY)('allows %j', (command) => {
     expect(hookExitCode(command, featureCheckout)).toBe(EXIT_ALLOWED);
+  });
+
+  describe('option operands and paths', () => {
+    it.each(ALLOWED_BECAUSE_GIT_READS_AN_OPERAND_OR_A_PATH)('allows %j', (command) => {
+      expect(hookExitCode(command, featureCheckout)).toBe(EXIT_ALLOWED);
+    });
+
+    it.each(BLOCKED_BECAUSE_GIT_HONOURS_THE_FLAG)('blocks %j', (command) => {
+      expect(hookExitCode(command, featureCheckout)).toBe(EXIT_BLOCKED);
+    });
+
+    it.each(Object.entries(OPTIONS_CONSUMING_THE_NEXT_ARGUMENT))('are consumed by the options git %s requires a value for', (subcommand, options) => {
+      expect(options.filter((option) => !isOptionRequiringAValueInGit(subcommand, option))).toEqual([]);
+    });
   });
 
   describe('short options that take a value', () => {
