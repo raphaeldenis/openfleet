@@ -1,12 +1,13 @@
 #!/bin/sh
 # Runs the checks CI runs (.github/workflows/ci.yml) so a red CI is caught before the push.
 # Invoked by .husky/pre-push (git passes the pushed refs on stdin); also runnable by hand: sh scripts/pre-push.sh
-# OPENFLEET_PREPUSH_DRYRUN=1 prints the steps without running them.
-# OPENFLEET_PREPUSH_E2E=1 forces the e2e, =0 skips it. The e2e picks free ports itself, so a running dev server never blocks it.
+# OPENFLEET_PREPUSH_DRYRUN=1 prints the steps of a call by hand without running them. A git push ignores it: git passes the remote as arguments.
+# Every step runs whatever the push touches. scripts/pre-push.conf cuts the e2e off; OPENFLEET_PREPUSH_E2E=1 forces it.
+# The e2e picks free ports itself, so a running dev server never blocks it.
 
 PINNED_NODE_VERSION_FILE=scripts/release/node-version.txt
-TAURI_DIR=apps/desktop/src-tauri
-TAURI_MANIFEST=$TAURI_DIR/Cargo.toml
+SETTINGS_FILE=scripts/pre-push.conf
+TAURI_MANIFEST=apps/desktop/src-tauri/Cargo.toml
 CLIPPY_RUST_VERSION=1.99.0
 
 fail() {
@@ -17,18 +18,14 @@ fail() {
 run_step() {
   step_name=$1
   shift
-  if [ "$OPENFLEET_PREPUSH_DRYRUN" = "1" ]; then
+  if [ "$is_dry_run" = yes ]; then
     echo "pre-push: ▷ $step_name (dry run) — $*"
     return 0
   fi
   echo "pre-push: ▶ $step_name"
   step_started_at=$(date +%s)
-  "$@" || fail "✖ failed at step '$step_name' — push aborted (bypass: git push --no-verify)"
+  "$@" || fail "✖ failed at step '$step_name' — push aborted"
   echo "pre-push: ✔ $step_name ($(($(date +%s) - step_started_at))s)"
-}
-
-is_planned() {
-  printf '%s\n' "$planned_steps" | grep -qx "$1"
 }
 
 comma_separated_head() {
@@ -48,7 +45,7 @@ warn_about_uncommitted_test_inputs() {
 }
 
 run_cargo_checks() {
-  require_cargo || fail "✖ cargo missing — push aborted (bypass: git push --no-verify)"
+  require_cargo || fail "✖ cargo missing — push aborted"
   command -v rustup >/dev/null 2>&1 || fail "rustup is required for the CI Rust toolchains"
   export TAURI_CONFIG='{"bundle":{"externalBin":[],"resources":[]}}'
   run_step "Rust test toolchain" rustup toolchain install "$TAURI_RUST_VERSION" --profile minimal
@@ -57,16 +54,22 @@ run_cargo_checks() {
   run_step "cargo clippy" sh scripts/cargo-clippy.sh cargo +"$CLIPPY_RUST_VERSION" clippy --locked --manifest-path "$TAURI_MANIFEST" --all-targets -- -D warnings
 }
 
-run_e2e_when_decided() {
-  case "$(decide_e2e "$e2e_touched")" in
-    force | auto)
-      run_step "e2e" pnpm e2e
-      ;;
-    *)
-      echo "pre-push: e2e skipped — the push does not touch apps/desktop/src, packages/core/src/api or packages/shared/src (force with OPENFLEET_PREPUSH_E2E=1)"
-      ;;
-  esac
+run_e2e_unless_cut_off() {
+  if is_e2e_cut_off "$SETTINGS_FILE"; then
+    echo "pre-push: e2e : non joué, coupé par le réglage du dépôt"
+    return 0
+  fi
+  run_step "e2e" pnpm e2e
 }
+
+is_dry_run=no
+if [ "$OPENFLEET_PREPUSH_DRYRUN" = "1" ]; then
+  if [ $# -eq 0 ]; then
+    is_dry_run=yes
+  else
+    echo "pre-push: OPENFLEET_PREPUSH_DRYRUN ignored: a git push runs every step"
+  fi
+fi
 
 cd "$(dirname "$0")/.." || fail "cannot enter the repository root"
 TAURI_RUST_VERSION=$(awk -F '"' '/^rust-version = / { print $2 }' "$TAURI_MANIFEST")
@@ -89,10 +92,6 @@ if [ -t 0 ]; then
 else
   pushed_refs=$(cat)
 fi
-pushed_file_names=$(printf '%s\n' "$pushed_refs" | pushed_files) || fail "✖ cannot list the pushed files — push aborted (bypass: git push --no-verify)"
-planned_steps=$(printf '%s\n' "$pushed_file_names" | steps_for_files)
-e2e_touched=no
-is_planned e2e && e2e_touched=yes
 
 assert_no_untracked_test_inputs
 warn_about_uncommitted_test_inputs
@@ -100,14 +99,11 @@ printf '%s\n' "$pushed_refs" | report_forbidden_names_check "$1" || exit $?
 
 started_at=$(date +%s)
 
+run_step "install" pnpm install --frozen-lockfile
 run_step "architecture" pnpm arch
 run_step "lint" pnpm lint
 run_step "typecheck" pnpm typecheck
-if is_planned desktop-build; then
-  run_step "desktop build" pnpm --filter @openfleet/desktop build
-else
-  echo "pre-push: desktop build skipped — the push touches neither apps/desktop nor packages/shared"
-fi
+run_step "desktop build" pnpm --filter @openfleet/desktop build
 run_step "root tests" pnpm test
 if command -v claude >/dev/null 2>&1; then
   run_step "core tests without claude" claude_free_core_tests
@@ -116,14 +112,10 @@ else
 fi
 run_step "desktop tests" pnpm --filter @openfleet/desktop test
 # Slow-test report skipped: ng test prints durations only above vitest's 300 ms threshold, and that needs the verbose reporter (a flood) or a runner config.
-if is_planned cargo; then
-  run_cargo_checks
-else
-  echo "pre-push: cargo skipped (no src-tauri change) — the push does not touch $TAURI_DIR"
-fi
-run_e2e_when_decided
+run_cargo_checks
+run_e2e_unless_cut_off
 
-if [ "$OPENFLEET_PREPUSH_DRYRUN" = "1" ]; then
+if [ "$is_dry_run" = yes ]; then
   echo "pre-push: dry run: nothing executed"
 else
   echo "pre-push: all checks passed in $(($(date +%s) - started_at))s"

@@ -2,59 +2,7 @@
 # Decisions of scripts/pre-push.sh, kept apart so scripts/pre-push.test.ts can exercise them. Sourced, never run.
 
 ZERO_SHA=0000000000000000000000000000000000000000
-CARGO_TRIGGER_PATTERN='^apps/desktop/src-tauri/'
-DESKTOP_BUILD_TRIGGER_PATTERN='^(apps/desktop/(src/|[^/]+$)|packages/shared/)'
 TEST_INPUT_DIRS='packages apps scripts'
-E2E_TRIGGER_PATTERN='^(apps/desktop/src/|packages/core/src/api/|packages/shared/src/)'
-
-# Reads git's pre-push stdin (<local ref> <local sha> <remote ref> <remote sha>) and prints the files each ref would publish.
-# Fails closed: when the files of one ref cannot be listed, prints nothing and returns 1, so no step is skipped on a guess.
-pushed_files() {
-  all_pushed_files=""
-  while read -r _local_ref local_sha _remote_ref remote_sha; do
-    [ -n "$local_sha" ] || continue
-    [ "$local_sha" != "$ZERO_SHA" ] || continue
-    if [ "$remote_sha" != "$ZERO_SHA" ] && git cat-file -e "$remote_sha^{commit}" 2>/dev/null; then
-      ref_files=$(changed_file_names "$remote_sha" "$local_sha")
-    else
-      ref_files=$(files_since_origin_main "$local_sha")
-    fi || { echo "pre-push: cannot list the files of $local_sha: push aborted rather than guessing which checks to run" >&2; return 1; }
-    all_pushed_files="$all_pushed_files
-$ref_files"
-  done
-  printf '%s\n' "$all_pushed_files" | grep -v '^$' | sort -u
-  return 0
-}
-
-# Prints the paths changed between two revisions: old paths of renames included, never quoted (-z, since quotePath=false still quotes tabs). Returns git's status.
-changed_file_names() {
-  changed_names_file=$(mktemp) || return 1
-  git diff -z --name-only --no-renames "$@" >"$changed_names_file" && tr '\0' '\n' <"$changed_names_file"
-  changed_names_status=$?
-  rm -f "$changed_names_file"
-  return $changed_names_status
-}
-
-files_since_origin_main() {
-  if git rev-parse --verify --quiet origin/main >/dev/null; then
-    changed_file_names origin/main..."$1"
-  else
-    tree_names_file=$(mktemp) || return 1
-    git ls-tree -r -z --name-only "$1" >"$tree_names_file" && tr '\0' '\n' <"$tree_names_file"
-    tree_names_status=$?
-    rm -f "$tree_names_file"
-    return $tree_names_status
-  fi
-}
-
-# Reads file names on stdin and prints the optional steps they call for: cargo, desktop-build, e2e.
-steps_for_files() {
-  pushed_file_names=$(cat)
-  printf '%s\n' "$pushed_file_names" | grep -Eq "$CARGO_TRIGGER_PATTERN" && echo cargo
-  printf '%s\n' "$pushed_file_names" | grep -Eq "$DESKTOP_BUILD_TRIGGER_PATTERN" && echo desktop-build
-  printf '%s\n' "$pushed_file_names" | grep -Eq "$E2E_TRIGGER_PATTERN" && echo e2e
-  return 0
-}
 
 # Prints the untracked, non-ignored files the tests could read: a clean CI clone does not have them.
 untracked_test_inputs() {
@@ -66,10 +14,10 @@ uncommitted_test_inputs() {
   git diff -z --name-only HEAD -- $TEST_INPUT_DIRS | tr '\0' '\n'
 }
 
-# Fails with a message when cargo is absent: a push that touches src-tauri must not reach CI's Rust job unchecked.
+# Fails with a message when cargo is absent: no push passes without the Rust checks.
 require_cargo() {
   command -v cargo >/dev/null 2>&1 && return 0
-  echo "pre-push: cargo is not installed but the push touches apps/desktop/src-tauri: install Rust (rustup) to run the CI Rust checks" >&2
+  echo "pre-push: cargo is not installed: install Rust (rustup) to run the CI Rust checks" >&2
   return 1
 }
 
@@ -134,13 +82,9 @@ assert_pinned_node() {
   return 1
 }
 
-# Prints force | skip | auto from OPENFLEET_PREPUSH_E2E (1 forces, 0 skips) and whether the push touches e2e-relevant code (yes|no).
-decide_e2e() {
-  e2e_touched=$1
-  [ "$OPENFLEET_PREPUSH_E2E" = "1" ] && { echo force; return 0; }
-  [ "$OPENFLEET_PREPUSH_E2E" = "0" ] && { echo skip; return 0; }
-  [ "$e2e_touched" = "yes" ] && { echo auto; return 0; }
-  echo skip
+# Succeeds when the settings file $1 cuts the e2e off and OPENFLEET_PREPUSH_E2E=1 does not force it.
+is_e2e_cut_off() {
+  [ "$OPENFLEET_PREPUSH_E2E" != "1" ] && grep -qx 'E2E=off' "$1" 2>/dev/null
 }
 
 FORBIDDEN_NAMES_DEFAULT_PATH="$HOME/.config/openfleet/forbidden-names.txt"
@@ -293,6 +237,6 @@ refuse_forbidden_names() {
 report_forbidden_names_check() {
   refuse_forbidden_names "$1"
   names_check_status=$?
-  [ "$names_check_status" -ne 1 ] || { echo "pre-push: ✖ a personal or client-specific name is in the push — push aborted (bypass: git push --no-verify)" >&2; return 1; }
-  [ "$names_check_status" -eq 0 ] || { echo "pre-push: ✖ the names check could not run — push aborted (bypass: git push --no-verify)" >&2; return 2; }
+  [ "$names_check_status" -ne 1 ] || { echo "pre-push: ✖ a personal or client-specific name is in the push — push aborted" >&2; return 1; }
+  [ "$names_check_status" -eq 0 ] || { echo "pre-push: ✖ the names check could not run — push aborted" >&2; return 2; }
 }

@@ -2,7 +2,7 @@
 
 ## En bref
 
-Work on a branch, never on `main`. Write commit subjects as `type(scope): description`. Push the branch (the `pre-push` hook runs what CI runs), publish it, then open the pull request with `scripts/open-pr.sh`. The PR title follows the same format as a commit subject and the body follows [`.github/pull_request_template.md`](.github/pull_request_template.md) (in French). A person marks the PR ready and merges it by default. Every rule below names its source; what the repository does not establish is marked `UNVERIFIED` or left to Raphael.
+Work on a branch, never on `main`. Write commit subjects as `type(scope): description`. Push the branch (the `pre-push` hook is the merge check; the `ci` workflow is disabled), publish it, then open the pull request with `scripts/open-pr.sh`. The PR title follows the same format as a commit subject and the body follows [`.github/pull_request_template.md`](.github/pull_request_template.md) (in French). A person marks the PR ready and merges it by default. Every rule below names its source; what the repository does not establish is marked `UNVERIFIED` or left to Raphael.
 
 Read [docs/house-rules.md](docs/house-rules.md) first. Build, test and run commands are in the [README](README.md#dev).
 
@@ -23,13 +23,13 @@ Read [docs/house-rules.md](docs/house-rules.md) first. Build, test and run comma
 - Subjects are lowercase, in English, without a final period (observed in `git log`).
 - Trailers: most commits carry none; at least one recent commit carries `Co-Authored-By`. Whether trailers are allowed: to be decided by Raphael.
 - [CHANGELOG.md](CHANGELOG.md) exists and recent commits update it (`docs(changelog): …`). A rule saying when an entry is required: UNVERIFIED.
-- Commit and push through the hook: `git push --no-verify` is the only bypass (`docs/house-rules.md:14`, README, "Pre-push hook").
+- Commit and push through the hook: a push that did not run it proves nothing (README, "Pre-push hook").
 
 ## Checks before and after the push
 
-- The `pre-push` hook (`scripts/pre-push.sh`) runs `pnpm arch`, `pnpm lint`, `pnpm typecheck`, `pnpm test`, the desktop tests, plus the desktop build (`pre-push.sh:105-109`), Cargo and e2e steps when the push touches the matching paths (README:196-224). Node exactly as in `scripts/release/node-version.txt`.
-- CI runs on `pull_request` and on pushes to `main` (`.github/workflows/ci.yml:3-5`). Five jobs: `rust`, `test`, `e2e`, `test-ubuntu`, `e2e-ubuntu` (`ci.yml:11,64,80,92,108`). A branch pushed without a PR does not run CI (README:222).
-- `scripts/ci-hook-parity.test.ts` keeps hook and CI aligned (`docs/house-rules.md:16`).
+- The `pre-push` hook (`scripts/pre-push.sh`) runs every step on every push: frozen install, arch, lint, typecheck, desktop build, root, core and desktop tests, Cargo, and the e2e unless `scripts/pre-push.conf` cuts it off (README, "Pre-push hook"). Node exactly as in `scripts/release/node-version.txt`.
+- The GitHub `ci` workflow is disabled: the local `pre-push` hook is the merge check. `.github/workflows/ci.yml` still declares five jobs: `rust`, `test`, `e2e`, `test-ubuntu`, `e2e-ubuntu`.
+- `scripts/ci-hook-parity.test.ts` keeps the hook and `ci.yml` aligned (`docs/house-rules.md:16`).
 - Which checks are required to merge: UNVERIFIED (branch protection is a GitHub setting).
 
 ## Opening the pull request: `scripts/open-pr.sh`

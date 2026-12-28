@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -50,8 +50,6 @@ const runLib = (script: string, { stdin = '', env = {} }: { stdin?: string; env?
 
 const pushLine = ({ localRef = 'refs/heads/feature', localSha, remoteRef = 'refs/heads/feature', remoteSha = ZEROS }: { localRef?: string; localSha: string; remoteRef?: string; remoteSha?: string }) => `${localRef} ${localSha} ${remoteRef} ${remoteSha}\n`;
 
-const stepsForPush = (stdin: string) => runLib('pushed_files | steps_for_files', { stdin });
-
 beforeEach(() => {
   repo = mkdtempSync(join(tmpdir(), 'pre-push-lib-'));
   git('init', '-q', '-b', 'main');
@@ -62,117 +60,6 @@ beforeEach(() => {
 
 afterEach(() => {
   removeFixtureTree(repo);
-});
-
-describe('pushed_files', () => {
-  it('lists the files of a new branch against origin/main', () => {
-    const localSha = commitFiles('apps/desktop/src-tauri/src/lib.rs', 'docs/a.md');
-
-    const files = runLib('pushed_files', { stdin: pushLine({ localSha }) });
-
-    expect(files).toEqual(['apps/desktop/src-tauri/src/lib.rs', 'docs/a.md']);
-  });
-
-  it('lists only the files since the remote sha for an existing branch', () => {
-    const remoteSha = commitFiles('docs/old.md');
-    const localSha = commitFiles('packages/shared/src/x.ts');
-
-    const files = runLib('pushed_files', { stdin: pushLine({ localSha, remoteSha }) });
-
-    expect(files).toEqual(['packages/shared/src/x.ts']);
-  });
-
-  it('falls back to origin/main when the remote sha is unknown locally', () => {
-    const localSha = commitFiles('docs/a.md');
-
-    const files = runLib('pushed_files', { stdin: pushLine({ localSha, remoteSha: 'f'.repeat(40) }) });
-
-    expect(files).toEqual(['docs/a.md']);
-  });
-
-  it('ignores a deleted ref without calling git on it', () => {
-    commitFiles('docs/a.md');
-
-    const { stdout, stderr } = runLibCapturingAll('pushed_files', { stdin: pushLine({ localRef: '(delete)', localSha: ZEROS, remoteSha: 'a'.repeat(40) }) });
-
-    expect(stdout).toBe('');
-    expect(stderr).toBe('');
-  });
-
-  it('lists the old path of a file renamed out of its folder', () => {
-    const remoteSha = commitFiles('apps/desktop/src-tauri/src/lib.rs');
-    mkdirSync(join(repo, 'other'));
-    git('mv', 'apps/desktop/src-tauri/src/lib.rs', 'other/lib.rs');
-    git('commit', '-q', '-m', 'move out');
-    const localSha = git('rev-parse', 'HEAD');
-
-    const files = runLib('pushed_files', { stdin: pushLine({ localSha, remoteSha }) });
-
-    expect(files).toEqual(['apps/desktop/src-tauri/src/lib.rs', 'other/lib.rs']);
-  });
-
-  it('lists the old path of a file renamed out of its folder on a new branch', () => {
-    git('checkout', '-q', 'main');
-    commitFiles('apps/desktop/src-tauri/src/lib.rs');
-    git('update-ref', 'refs/remotes/origin/main', 'HEAD');
-    git('checkout', '-q', '-b', 'mover');
-    mkdirSync(join(repo, 'other'));
-    git('mv', 'apps/desktop/src-tauri/src/lib.rs', 'other/lib.rs');
-    git('commit', '-q', '-m', 'move out');
-    const localSha = git('rev-parse', 'HEAD');
-
-    const files = runLib('pushed_files', { stdin: pushLine({ localSha }) });
-
-    expect(files).toEqual(['apps/desktop/src-tauri/src/lib.rs', 'other/lib.rs']);
-  });
-
-  it.each([
-    { label: 'an accent', path: 'apps/desktop/src/café.ts' },
-    { label: 'a space', path: 'apps/desktop/src/my file.ts' },
-    { label: 'a tab', path: 'apps/desktop/src/tab\there.ts' },
-  ])('prints a path with $label unquoted', ({ path }) => {
-    const localSha = commitFiles(path);
-
-    const files = runLib('pushed_files', { stdin: pushLine({ localSha }) });
-
-    expect(files).toEqual([path]);
-  });
-
-  it('merges several refs without duplicates', () => {
-    const firstSha = commitFiles('docs/a.md', 'shared.txt');
-    git('checkout', '-q', '-b', 'second', 'origin/main');
-    const secondSha = commitFiles('packages/core/src/api/routes.ts', 'shared.txt');
-
-    const files = runLib('pushed_files', { stdin: pushLine({ localSha: firstSha }) + pushLine({ localRef: 'refs/heads/second', remoteRef: 'refs/heads/second', localSha: secondSha }) });
-
-    expect(files).toEqual(['docs/a.md', 'packages/core/src/api/routes.ts', 'shared.txt']);
-  });
-
-  it('prints nothing for an empty stdin', () => {
-    expect(runLib('pushed_files')).toEqual([]);
-  });
-
-  it.each([
-    { label: 'a new branch whose local sha is unknown', remoteSha: ZEROS },
-    { label: 'an existing branch whose local sha is unknown', remoteSha: 'REMOTE_HEAD' },
-  ])('fails closed instead of listing nothing for $label', ({ remoteSha }) => {
-    const knownRemoteSha = remoteSha === 'REMOTE_HEAD' ? git('rev-parse', 'HEAD') : remoteSha;
-
-    const { status, stdout, stderr } = runLibCapturingAll('pushed_files', { stdin: pushLine({ localSha: 'f'.repeat(40), remoteSha: knownRemoteSha }) });
-
-    expect(status).not.toBe(0);
-    expect(stdout).toBe('');
-    expect(stderr).toContain('pre-push: cannot list the files of');
-  });
-
-  it('fails closed when a later ref cannot be listed, without printing the files of the earlier ones', () => {
-    const localSha = commitFiles('docs/a.md');
-
-    const { status, stdout } = runLibCapturingAll('pushed_files', { stdin: pushLine({ localSha }) + pushLine({ localRef: 'refs/heads/broken', localSha: 'f'.repeat(40) }) });
-
-    expect(status).not.toBe(0);
-    expect(stdout).toBe('');
-  });
 });
 
 describe('require_cargo', () => {
@@ -186,11 +73,11 @@ describe('require_cargo', () => {
     removeFixtureTree(emptyBin);
   });
 
-  it('fails with a message naming src-tauri when cargo is not on the PATH', () => {
+  it('fails with a message saying how to install Rust when cargo is not on the PATH', () => {
     const { status, stderr } = runLibCapturingAll('require_cargo', { env: { PATH: emptyBin } });
 
     expect(status).toBe(1);
-    expect(stderr).toContain('cargo is not installed but the push touches apps/desktop/src-tauri');
+    expect(stderr).toContain('cargo is not installed: install Rust (rustup)');
   });
 
   it('succeeds silently when cargo is on the PATH', () => {
@@ -201,86 +88,6 @@ describe('require_cargo', () => {
 
     expect(status).toBe(0);
     expect(stderr).toBe('');
-  });
-});
-
-describe('steps_for_files', () => {
-  it('runs cargo only when src-tauri is touched', () => {
-    const localSha = commitFiles('apps/desktop/src-tauri/src/lib.rs');
-
-    expect(stepsForPush(pushLine({ localSha }))).toEqual(['cargo']);
-  });
-
-  it('runs the desktop build and e2e when desktop src is touched', () => {
-    const localSha = commitFiles('apps/desktop/src/app/app-root.ts');
-
-    expect(stepsForPush(pushLine({ localSha }))).toEqual(['desktop-build', 'e2e']);
-  });
-
-  it('runs the desktop build when the desktop package files are touched', () => {
-    const localSha = commitFiles('apps/desktop/angular.json');
-
-    expect(stepsForPush(pushLine({ localSha }))).toEqual(['desktop-build']);
-  });
-
-  it('does not build the desktop for e2e specs only', () => {
-    const localSha = commitFiles('apps/desktop/e2e/phase1.spec.ts');
-
-    expect(stepsForPush(pushLine({ localSha }))).toEqual([]);
-  });
-
-  it('runs e2e when core api is touched', () => {
-    const localSha = commitFiles('packages/core/src/api/routes.ts');
-
-    expect(stepsForPush(pushLine({ localSha }))).toEqual(['e2e']);
-  });
-
-  it('runs the desktop build and e2e when shared src is touched', () => {
-    const localSha = commitFiles('packages/shared/src/index.ts');
-
-    expect(stepsForPush(pushLine({ localSha }))).toEqual(['desktop-build', 'e2e']);
-  });
-
-  it('runs nothing extra for docs only', () => {
-    const localSha = commitFiles('docs/a.md', 'README.md');
-
-    expect(stepsForPush(pushLine({ localSha }))).toEqual([]);
-  });
-
-  it('does not treat core sources outside api as e2e relevant', () => {
-    const localSha = commitFiles('packages/core/src/harness/x.ts');
-
-    expect(stepsForPush(pushLine({ localSha }))).toEqual([]);
-  });
-
-  it('runs both steps when several refs touch both areas', () => {
-    const firstSha = commitFiles('apps/desktop/src-tauri/src/lib.rs');
-    git('checkout', '-q', '-b', 'second', 'origin/main');
-    const secondSha = commitFiles('apps/desktop/src/app/app-root.ts');
-
-    const steps = stepsForPush(pushLine({ localSha: firstSha }) + pushLine({ localRef: 'refs/heads/second', remoteRef: 'refs/heads/second', localSha: secondSha }));
-
-    expect(steps).toEqual(['cargo', 'desktop-build', 'e2e']);
-  });
-
-  it('runs e2e for an accented file name in desktop src', () => {
-    const localSha = commitFiles('apps/desktop/src/café.ts');
-
-    expect(stepsForPush(pushLine({ localSha }))).toEqual(['desktop-build', 'e2e']);
-  });
-
-  it('runs cargo when a file is moved out of src-tauri', () => {
-    const remoteSha = commitFiles('apps/desktop/src-tauri/src/lib.rs');
-    mkdirSync(join(repo, 'other'));
-    git('mv', 'apps/desktop/src-tauri/src/lib.rs', 'other/lib.rs');
-    git('commit', '-q', '-m', 'move out');
-    const localSha = git('rev-parse', 'HEAD');
-
-    expect(stepsForPush(pushLine({ localSha, remoteSha }))).toEqual(['cargo']);
-  });
-
-  it('runs nothing for a deleted ref', () => {
-    expect(stepsForPush(pushLine({ localRef: '(delete)', localSha: ZEROS, remoteSha: 'a'.repeat(40) }))).toEqual([]);
   });
 });
 
@@ -410,17 +217,154 @@ describe('claude_free_core_tests', () => {
   });
 });
 
-describe('decide_e2e', () => {
-  it.each([
-    { forced: '1', touched: 'no', expected: 'force' },
-    { forced: '1', touched: 'yes', expected: 'force' },
-    { forced: '0', touched: 'yes', expected: 'skip' },
-    { forced: '', touched: 'yes', expected: 'auto' },
-    { forced: '', touched: 'no', expected: 'skip' },
-  ])('prints $expected when OPENFLEET_PREPUSH_E2E="$forced" and touched=$touched', ({ forced, touched, expected }) => {
-    const decision = runLib(`decide_e2e ${touched}`, { env: { OPENFLEET_PREPUSH_E2E: forced } });
+describe('pre-push gate', () => {
+  const SCRIPTS_DIR = dirname(fileURLToPath(import.meta.url));
+  const CUT_OFF_LINE = 'e2e : non joué, coupé par le réglage du dépôt';
+  let fakeBin: string;
 
-    expect(decision).toEqual([expected]);
+  const writeRepoFile = (path: string, content: string) => {
+    mkdirSync(join(repo, dirname(path)), { recursive: true });
+    writeFileSync(join(repo, path), content);
+  };
+
+  const installFakeTool = (name: string, body: string) => {
+    writeFileSync(join(fakeBin, name), `#!/bin/sh\n${body}\n`);
+    chmodSync(join(fakeBin, name), 0o755);
+  };
+
+  const installHook = ({ e2eSetting }: { e2eSetting: string }) => {
+    for (const script of ['pre-push.sh', 'pre-push-lib.sh']) writeRepoFile(`scripts/${script}`, readFileSync(join(SCRIPTS_DIR, script), 'utf8'));
+    writeRepoFile('.husky/pre-push', readFileSync(join(SCRIPTS_DIR, '..', '.husky', 'pre-push'), 'utf8'));
+    writeRepoFile('scripts/pre-push.conf', e2eSetting);
+    writeRepoFile('scripts/release/node-version.txt', '26.13.0\n');
+    writeRepoFile('apps/desktop/src-tauri/Cargo.toml', 'rust-version = "1.88.0"\n');
+    git('add', '-A');
+    git('commit', '-q', '-m', 'install hook');
+    git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+  };
+
+  const MANUAL_CALL = ['scripts/pre-push.sh'];
+  const CALL_BY_GIT_PUSH = ['.husky/pre-push', 'origin', 'git@example.com:owner/repo.git'];
+
+  const pushDocumentationOnly = ({ env = {}, dryRun = '1', call = MANUAL_CALL }: { env?: Record<string, string>; dryRun?: string; call?: string[] } = {}) => {
+    const localSha = commitFiles('docs/a.md');
+    const result = spawnSync('/bin/sh', call, {
+      cwd: repo,
+      input: pushLine({ localSha }),
+      encoding: 'utf8',
+      env: cleanEnv({ PATH: `${fakeBin}:/usr/bin:/bin`, HOME: fakeBin, OPENFLEET_FORBIDDEN_NAMES_FILE: join(fakeBin, 'no-list'), OPENFLEET_PREPUSH_DRYRUN: dryRun, ...env }),
+    });
+    return { status: result.status, stdout: result.stdout, stderr: result.stderr };
+  };
+
+  beforeEach(() => {
+    fakeBin = mkdtempSync(join(tmpdir(), 'pre-push-gate-'));
+    installFakeTool('node', 'echo 26.13.0');
+    for (const tool of ['cargo', 'rustup', 'pnpm']) installFakeTool(tool, 'exit 0');
+  });
+
+  afterEach(() => {
+    removeFixtureTree(fakeBin);
+  });
+
+  it.each([
+    'pnpm install --frozen-lockfile',
+    'pnpm --filter @openfleet/desktop build',
+    'cargo +1.88.0 test --locked',
+    'clippy --locked',
+    'pnpm e2e',
+  ])('plans "%s" for a documentation-only push', (command) => {
+    installHook({ e2eSetting: '' });
+
+    const { status, stdout } = pushDocumentationOnly();
+
+    expect(status).toBe(0);
+    expect(stdout).toContain(command);
+  });
+
+  it('prints the cut-off instead of running the e2e when the repository setting turns it off', () => {
+    installHook({ e2eSetting: '# reason\nE2E=off\n' });
+
+    const { status, stdout } = pushDocumentationOnly();
+
+    expect(status).toBe(0);
+    expect(stdout).toContain(CUT_OFF_LINE);
+    expect(stdout).not.toContain('pnpm e2e');
+    expect(stdout).toContain('cargo +1.88.0 test --locked');
+  });
+
+  it('runs the e2e despite the cut-off when OPENFLEET_PREPUSH_E2E=1', () => {
+    installHook({ e2eSetting: 'E2E=off\n' });
+
+    const { stdout } = pushDocumentationOnly({ env: { OPENFLEET_PREPUSH_E2E: '1' } });
+
+    expect(stdout).toContain('pnpm e2e');
+    expect(stdout).not.toContain(CUT_OFF_LINE);
+  });
+
+  it('runs the e2e when only OPENFLEET_PREPUSH_E2E=0 asks to skip it', () => {
+    installHook({ e2eSetting: '' });
+
+    const { stdout } = pushDocumentationOnly({ env: { OPENFLEET_PREPUSH_E2E: '0' } });
+
+    expect(stdout).toContain('pnpm e2e');
+  });
+
+  it('aborts on a failing step without suggesting to bypass the hook', () => {
+    installHook({ e2eSetting: 'E2E=off\n' });
+    installFakeTool('pnpm', 'exit 1');
+
+    const { status, stderr } = pushDocumentationOnly({ dryRun: '0' });
+
+    expect(status).toBe(1);
+    expect(stderr).toContain("failed at step 'install' — push aborted");
+    expect(stderr).not.toContain('no-verify');
+  });
+
+  it('runs the steps on a git push even when OPENFLEET_PREPUSH_DRYRUN=1 is in the environment', () => {
+    installHook({ e2eSetting: 'E2E=off\n' });
+    installFakeTool('pnpm', 'exit 1');
+
+    const { status, stdout, stderr } = pushDocumentationOnly({ call: CALL_BY_GIT_PUSH });
+
+    expect(status).toBe(1);
+    expect(stderr).toContain("failed at step 'install' — push aborted");
+    expect(stdout).not.toContain('(dry run)');
+    expect(stdout).toContain('OPENFLEET_PREPUSH_DRYRUN ignored');
+  });
+
+  it('never mentions a bypass in the hook sources', () => {
+    const sources = ['pre-push.sh', 'pre-push-lib.sh'].map((script) => readFileSync(join(SCRIPTS_DIR, script), 'utf8')).join('\n');
+
+    expect(sources).not.toContain('no-verify');
+  });
+
+  it('runs the e2e when the repository has no settings file', () => {
+    installHook({ e2eSetting: '' });
+    unlinkSync(join(repo, 'scripts/pre-push.conf'));
+
+    const { stdout } = pushDocumentationOnly();
+
+    expect(stdout).toContain('pnpm e2e');
+  });
+});
+
+describe('pre-push.conf', () => {
+  const isUndatedCutOff = (setting: string) => /^E2E=off$/m.test(setting) && !/^# \d{4}-\d{2}-\d{2}: \S/m.test(setting);
+
+  it.each([
+    { label: 'a cut with no date and reason', setting: 'E2E=off\n', expected: true },
+    { label: 'a dated cut', setting: '# 2026-01-31: flaky\nE2E=off\n', expected: false },
+    { label: 'no cut', setting: '', expected: false },
+  ])('tells whether $label is undated', ({ setting, expected }) => {
+    expect(isUndatedCutOff(setting)).toBe(expected);
+  });
+
+  it('gives a date and a reason for any cut active in this repository', () => {
+    const settingsPath = join(dirname(fileURLToPath(import.meta.url)), 'pre-push.conf');
+    const setting = existsSync(settingsPath) ? readFileSync(settingsPath, 'utf8') : '';
+
+    expect(isUndatedCutOff(setting)).toBe(false);
   });
 });
 
