@@ -14,7 +14,6 @@ interface CiCommand {
 
 /** CI pnpm commands the hook deliberately does not run, each with the reason. */
 const EXCEPTIONS: Record<string, string> = {
-  'pnpm install --frozen-lockfile': 'the hook runs in an already installed checkout (husky installs on pnpm install)',
   'pnpm --filter @openfleet/desktop exec playwright install --with-deps chromium': 'downloads browsers and system packages (network, sudo); a developer machine installs them once',
 };
 
@@ -136,13 +135,11 @@ describe('CI and pre-push hook parity', () => {
     expect(readRepoFile('scripts/pre-push.sh')).toContain(`TAURI_RUST_VERSION=$(awk -F '"' '/^rust-version = / { print $2 }' "$TAURI_MANIFEST")`);
   });
 
-  it('wires the hook to fail, not skip, on a missing cargo or an unreadable pushed-files list', () => {
+  it('wires the hook to fail, not skip, on a missing cargo', () => {
     const hookSource = readRepoFile('scripts/pre-push.sh');
 
     expect(hookSource).toContain('require_cargo || fail');
-    expect(hookSource).not.toMatch(/cargo skipped — cargo is not installed/);
-    expect(hookSource).toMatch(/pushed_file_names=\$\(.*\| pushed_files\) \|\| fail/);
-    expect(hookSource).toContain('cargo skipped (no src-tauri change)');
+    expect(hookSource).not.toContain('cargo skipped');
   });
 
   it('uses the same bundle-free Tauri configuration in CI and the hook', () => {

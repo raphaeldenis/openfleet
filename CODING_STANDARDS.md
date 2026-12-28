@@ -215,7 +215,7 @@ What the code does today against the rules above. Listed, not corrected, with no
 - No business logic in the desktop app or the Tauri shell: both talk to the daemon (`apps/desktop/README.md`, "In brief").
 - No import of another package's `src/`, no import of test code from production code, no import cycle (`.dependency-cruiser.cjs`).
 - No regeneration of `.dependency-cruiser-known-violations.json` to admit a violation, no edit of a shipped migration, no version bump outside `scripts/release/set-version.mjs` (`docs/house-rules.md`).
-- No `git push --no-verify` as a habit: it is the only bypass and it is named as one (`docs/house-rules.md`). No history rewrite, force-push or destructive git command from an agent session (`docs/git-guardrails.md`).
+- No push that skips the pre-push hook (`docs/house-rules.md`). No history rewrite, force-push or destructive git command from an agent session (`docs/git-guardrails.md`).
 - No tokens, `.env` files or passwords in the repository, no secret in a log line or an error envelope, no literal credential shape in a test (1.5).
 - No `console.log` in the daemon, no `println!` or `log::` macro in the Rust crate (`packages/core/src/logger.ts`, `apps/desktop/src-tauri/clippy.toml`).
 - No gate that passes on a missing command, an empty output or a swallowed exit code; no `|| true` on a decisive step (`docs/gate-steps.md`).
