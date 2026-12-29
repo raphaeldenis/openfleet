@@ -28,7 +28,8 @@ import { startServer } from './server.js';
 const ADMIN_TOKEN = 'admin';
 const ID_PATTERN = /^[0-9a-f]{8}$/;
 const MARKER = 'hostile-marker-9137';
-const ANSWER_DEADLINE_MS = 3000;
+// Cuts a request that is never answered, below the 20 s test timeout so the failure names the route.
+const ANSWER_DEADLINE_MS = 15_000;
 
 let server: Awaited<ReturnType<typeof startServer>>;
 let errorLog: ReturnType<typeof vi.spyOn>;
@@ -66,13 +67,18 @@ function makeEveryHandlerThrow(error: unknown) {
   vi.spyOn(Router.prototype, 'match').mockReturnValue({ handler: () => { throw error; }, params: {}, template: '/api/stubbed' });
 }
 
-const callRoute = ({ method, path }: { method: string; path: string }) =>
-  fetch(`${server.url}${concretePath(path)}`, {
-    method,
-    headers: { authorization: `Bearer ${ADMIN_TOKEN}`, 'content-type': 'application/json' },
-    body: method === 'GET' ? undefined : '{}',
-    signal: AbortSignal.timeout(ANSWER_DEADLINE_MS),
-  });
+const callRoute = async ({ method, path }: { method: string; path: string }) => {
+  try {
+    return await fetch(`${server.url}${concretePath(path)}`, {
+      method,
+      headers: { authorization: `Bearer ${ADMIN_TOKEN}`, 'content-type': 'application/json' },
+      body: method === 'GET' ? undefined : '{}',
+      signal: AbortSignal.timeout(ANSWER_DEADLINE_MS),
+    });
+  } catch (cause) {
+    throw new Error(`no answer to ${method} ${path} (deadline ${ANSWER_DEADLINE_MS} ms)`, { cause });
+  }
+};
 
 const getSessions = () => callRoute({ method: 'GET', path: '/api/sessions' });
 

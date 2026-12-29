@@ -13,7 +13,11 @@ import { createTempDirTracker } from '../../tempDirTracker.js';
 const timestamp = '2026-10-07T00:00:00.000Z';
 const sourceRow = (id: string) => ({ id, repo: 'source', area: 'architecture', fact: `Searchable knowledge ${id}`, source_task: null as string | null, source_kind: null as string | null, verified_by: null as string | null, created_at: timestamp, retired_at: null as string | null, retired_why: null as string | null });
 
-describe('packaged knowledge import', () => {
+// Each import is a real child process: a loaded machine stretches its start several times over.
+const CHILD_DEADLINE_MS = 60_000;
+const SPEC_DEADLINE_MS = 120_000;
+
+describe('packaged knowledge import', { timeout: SPEC_DEADLINE_MS }, () => {
   const directories = createTempDirTracker();
   let bundlePath: string;
   let workDir: string;
@@ -58,7 +62,8 @@ describe('packaged knowledge import', () => {
   };
   const run = (flags: string[] = [], input: { preloadPath?: string } = {}) => {
     const preloadArgs = input.preloadPath === undefined ? [] : ['--import', input.preloadPath];
-    const result = spawnSync(process.execPath, [...preloadArgs, bundlePath, 'import', 'knowledge', '--file', file, '--mapping', mappingFile, '--home', home, ...flags], { encoding: 'utf8', timeout: 15_000, env: { ...process.env, OPENFLEET_HOME: join(workDir, 'unexpected'), OPENFLEET_PORT: 'invalid' } });
+    const result = spawnSync(process.execPath, [...preloadArgs, bundlePath, 'import', 'knowledge', '--file', file, '--mapping', mappingFile, '--home', home, ...flags], { encoding: 'utf8', timeout: CHILD_DEADLINE_MS, env: { ...process.env, OPENFLEET_HOME: join(workDir, 'unexpected'), OPENFLEET_PORT: 'invalid' } });
+    if (result.error) throw new Error(`import knowledge ${flags.join(' ')} gave no exit status (deadline ${CHILD_DEADLINE_MS} ms): ${result.error.message}`);
     return { ...result, report: () => JSON.parse(result.stdout) as Record<string, unknown> };
   };
   const inspect = <T>(read: (db: DatabaseSync) => T): T => {
