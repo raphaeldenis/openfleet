@@ -1,4 +1,6 @@
-import { ChangeDetectionStrategy, Component, HostListener, computed, inject } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, HostListener, Injector, afterNextRender, computed, inject } from '@angular/core';
+import { SidebarRailComponent } from './sidebar-rail.component';
+import { SidebarState } from '../core/sidebar-state';
 import { Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { MANAGER_ROLE } from '@openfleet/shared';
 import { environment } from '../../environments/environment';
@@ -22,12 +24,16 @@ const RUNNING_STATES = new Set(['generating', 'starting']);
 @Component({
   selector: 'of-app-shell',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, RouterLinkActive, RouterOutlet, SessionListComponent, ManagerGroupComponent, BannerComponent, CopyDetailsButtonComponent, RightPanelComponent, SidebarFooterComponent, SidebarGroupComponent],
+  imports: [RouterLink, RouterLinkActive, RouterOutlet, SessionListComponent, ManagerGroupComponent, BannerComponent, CopyDetailsButtonComponent, RightPanelComponent, SidebarFooterComponent, SidebarGroupComponent, SidebarRailComponent],
   template: `
-    <div class="shell" data-testid="app-shell">
+    <div class="shell" data-testid="app-shell" [class.sidebar-collapsed]="!sidebar.expanded()">
       <div class="body">
         <nav class="sidebar" data-testid="app-nav">
-          <div class="brand">OpenFleet</div>
+          @if (sidebar.expanded()) {
+          <div class="brand">
+            <span class="brand-name">OpenFleet</span>
+            <button type="button" class="collapse" data-sidebar-toggle aria-label="Collapse sidebar" title="Collapse sidebar (⌘B)" (click)="toggleSidebar()">«</button>
+          </div>
           <div class="groups">
             <of-sidebar-group groupKey="sessions" title="Sessions" [summary]="runningCount() + ' running'" [growWhenOpen]="2">
               <a groupAction class="group-action" routerLink="/new" aria-label="New session" title="New session">+</a>
@@ -63,6 +69,9 @@ const RUNNING_STATES = new Set(['generating', 'starting']);
             </of-sidebar-group>
           </div>
           <of-sidebar-footer />
+          } @else {
+            <of-sidebar-rail [navItems]="navItems()" [inboxBadge]="inboxBadge()" [hasInboxIssues]="hasBackgroundFailures()" (expand)="toggleSidebar()" />
+          }
         </nav>
         <div class="main-column">
           @if (versionMismatch(); as mismatch) {
@@ -109,7 +118,12 @@ const RUNNING_STATES = new Set(['generating', 'starting']);
     .shell { --sidebar-width: 17.5rem; display: flex; flex-direction: column; width: 100%; height: 100%; min-width: min(75rem, 1200px); position: relative; overflow: hidden; }
     .body { flex: 1; min-height: 0; display: flex; container-type: inline-size; }
     .sidebar { width: var(--sidebar-width); flex: none; display: flex; flex-direction: column; background: var(--side); border-right: 1px solid var(--line); min-height: 0; overflow-y: auto; }
-    .brand { height: 2.75rem; flex: none; display: flex; align-items: center; padding: 0 .875rem; font-weight: 600; letter-spacing: -.01em; border-bottom: 1px solid var(--line); }
+    .shell.sidebar-collapsed { --sidebar-width: 3.25rem; }
+    of-sidebar-rail { flex: 1; }
+    .brand { height: 2.75rem; flex: none; display: flex; align-items: center; gap: .5rem; padding: 0 .875rem; font-weight: 600; letter-spacing: -.01em; border-bottom: 1px solid var(--line); }
+    .brand-name { flex: 1; }
+    .collapse { width: 1.5rem; height: 1.5rem; border: 0; border-radius: .375rem; background: transparent; color: var(--mut); font-size: .75rem; cursor: pointer; }
+    .collapse:hover, .collapse:focus-visible { background: var(--hover); color: var(--fg); }
     .groups { flex: 1; min-height: 0; display: flex; flex-direction: column; }
     .group-action { flex: none; padding: 0 .25rem; color: var(--mut); font-size: .875rem; line-height: 1; text-decoration: none; }
     .group-action:hover, .group-action:focus-visible { color: var(--fg); }
@@ -134,6 +148,9 @@ export class AppShellComponent {
   protected readonly events = inject(FleetEventsService);
   protected readonly versions = inject(VersionsService);
   private readonly router = inject(Router);
+  protected readonly sidebar = inject(SidebarState);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly injector = inject(Injector);
   protected readonly daemonAddress = environment.daemonAddress;
   private readonly currentManagerId = computed(() => {
     const openManager = this.events.sessions().find((session) => session.role === MANAGER_ROLE && session.state !== 'closed');
@@ -171,6 +188,14 @@ export class AppShellComponent {
     void this.versions.loadAppVersion();
   }
 
+  /** The toggle button swaps with the sidebar it controls, so focus moves to the one that replaces it. */
+  protected toggleSidebar(): void {
+    const isFocusOnToggle = document.activeElement?.hasAttribute('data-sidebar-toggle') ?? false;
+    this.sidebar.toggle();
+    if (!isFocusOnToggle) return;
+    afterNextRender(() => this.host.nativeElement.querySelector<HTMLButtonElement>('[data-sidebar-toggle]')?.focus(), { injector: this.injector });
+  }
+
   onSessionSelected(sessionId: string): void {
     void this.router.navigate(['/session', sessionId]);
   }
@@ -181,6 +206,13 @@ export class AppShellComponent {
 
   @HostListener('document:keydown', ['$event'])
   onKeydown(event: KeyboardEvent): void {
+    // ⌘ alone: Ctrl+B belongs to the terminal and ⌥⌘B to the right panel.
+    const isCommandB = event.metaKey && !event.altKey && !event.ctrlKey && !event.shiftKey && event.code === 'KeyB';
+    if (isCommandB && !event.repeat) {
+      event.preventDefault();
+      this.toggleSidebar();
+      return;
+    }
     const hasCommandModifier = event.metaKey || event.ctrlKey;
     const isCommandOrCtrlComma = hasCommandModifier && event.key === ',';
     if (!isCommandOrCtrlComma) return;

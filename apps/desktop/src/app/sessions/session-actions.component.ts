@@ -9,6 +9,7 @@ import { SessionRequestsService } from '../core/session-requests';
 
 const CLOSE_CONFIRM_BODY =
   'The process stops. The worktree, branch and transcript are kept; you can reopen it later with its history.';
+const CLOSE_CONFIRM_RUNNING_TURN_WARNING = 'A turn is running. Closing interrupts it.';
 const CLOSE_CONFIRM_PENDING_SWITCH_WARNING = 'Closing cancels the pending model switch.';
 const ESCAPE_KEY = '\x1b';
 const NO_DOCS_FOLDER_REASON = 'No handoff: this project has no docs folder yet.';
@@ -69,6 +70,9 @@ const unavailableReasonOf = (target: HandoffTarget): string =>
         <div #dialog class="close-confirm" role="dialog" aria-modal="true" aria-labelledby="close-confirm-title" data-testid="close-confirm-dialog">
           <span id="close-confirm-title" class="close-confirm-title">Close {{ sessionName() }}?</span>
           <p class="close-confirm-body">{{ closeConfirmBody }}</p>
+          @if (busy()) {
+            <p class="close-confirm-warning" data-testid="close-confirm-running-turn"><span class="warning-glyph" aria-hidden="true">!</span> {{ closeConfirmRunningTurnWarning }}</p>
+          }
           <div class="close-handoff">
             <label class="close-handoff-choice">
               <input
@@ -149,7 +153,8 @@ export class SessionActionsComponent {
   private readonly destroyRef = inject(DestroyRef);
 
   protected readonly closeConfirmBody = CLOSE_CONFIRM_BODY;
-  protected readonly closeConfirmPendingSwitchWarning = CLOSE_CONFIRM_PENDING_SWITCH_WARNING;
+  protected readonly closeConfirmRunningTurnWarning = CLOSE_CONFIRM_RUNNING_TURN_WARNING;
+  protected readonly closeConfirmPendingSwitchWarning =CLOSE_CONFIRM_PENDING_SWITCH_WARNING;
 
   protected readonly busy = computed(() => this.state() === 'generating');
   protected readonly closed = computed(() => this.state() === 'closed');

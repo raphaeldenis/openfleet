@@ -10,6 +10,9 @@ import { StateChipComponent } from '../design/state-chip.component';
 import { showInvisibleControlsAsEscapes } from '../core/bidi-escapes';
 import { ManagerCardComponent } from '../managers/manager-card.component';
 import { OverdueChipComponent } from '../working-state/overdue-chip.component';
+import { readGroupOpenPreference, writeGroupOpenPreference } from '../core/sidebar-group-open-preference';
+
+const subtreeKeyOf = (sessionId: string) => `session.${sessionId}`;
 
 @Component({
   selector: 'of-session-list',
@@ -46,7 +49,21 @@ import { OverdueChipComponent } from '../working-state/overdue-chip.component';
       }
     </ul>
     <ng-template #node let-session>
-      <li>
+      @let children = childrenOf(session.id);
+      @let isExpanded = isSubtreeExpanded(session.id);
+      <li class="node">
+        @if (children.length > 0) {
+          <button
+            type="button"
+            class="caret"
+            [attr.aria-expanded]="isExpanded"
+            [attr.aria-label]="(isExpanded ? 'Collapse' : 'Expand') + ' children of ' + visibleNameOf(session)"
+            [title]="isExpanded ? 'Collapse children' : 'Expand children'"
+            (click)="toggleSubtree(session.id)"
+          >{{ isExpanded ? '▾' : '▸' }}</button>
+        } @else {
+          <span class="caret" aria-hidden="true"></span>
+        }
         <button
           type="button"
           class="row"
@@ -72,18 +89,27 @@ import { OverdueChipComponent } from '../working-state/overdue-chip.component';
             </span>
           </span>
         </button>
+        @if (!isExpanded) {
+          @for (gated of hiddenGatedDescendantsOf(session.id); track gated.id) {
+            <button
+              type="button"
+              class="hidden-gate"
+              [attr.aria-label]="visibleNameOf(gated) + ' needs permission'"
+              [title]="visibleNameOf(gated) + ' needs permission'"
+              (click)="onSessionClick(gated)"
+            >!</button>
+          }
+        }
       </li>
       @if (managerOf(session.id); as manager) {
         <li><of-manager-card [manager]="manager" [session]="session" /></li>
       }
-      @if (childrenOf(session.id); as children) {
-        @if (children.length > 0) {
-          <ul class="children">
-            @for (child of children; track child.id) {
-              <ng-container [ngTemplateOutlet]="node" [ngTemplateOutletContext]="{ $implicit: child }" />
-            }
-          </ul>
-        }
+      @if (children.length > 0 && isExpanded) {
+        <ul class="children">
+          @for (child of children; track child.id) {
+            <ng-container [ngTemplateOutlet]="node" [ngTemplateOutletContext]="{ $implicit: child }" />
+          }
+        </ul>
       }
     </ng-template>
   `,
@@ -91,9 +117,15 @@ import { OverdueChipComponent } from '../working-state/overdue-chip.component';
     :host { display: flex; flex-direction: column; flex: 1; min-height: 0 }
     .sessions { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; flex: 1; min-height: 0; overflow-y: auto }
     .children { list-style: none; padding: 0 0 0 1.6rem; margin: 0 0 0 .75rem; border-left: 1px solid var(--line-2); display: flex; flex-direction: column }
+    .node { display: flex; align-items: stretch }
+    .hidden-gate { flex: none; align-self: center; width: 1.25rem; height: 1.25rem; margin-right: .375rem; padding: 0; border: none; border-radius: .25rem; background: var(--state-permission-fill); color: var(--on-state); font-weight: 700; cursor: pointer }
+    .hidden-gate:focus-visible { outline: .125rem solid var(--accent); outline-offset: .125rem }
+    .caret { flex: none; width: .875rem; padding: 0; border: none; background: none; color: var(--mut); font-size: .6875rem; }
+    button.caret { cursor: pointer }
+    button.caret:focus-visible { outline: .125rem solid var(--accent); outline-offset: -.125rem }
     .row {
       display: flex; align-items: center; gap: .5rem;
-      padding: .4rem .6rem; cursor: pointer; width: 100%; border: none; background: none;
+      padding: .4rem .6rem .4rem .25rem; cursor: pointer; flex: 1; border: none; background: none;
       font: inherit; color: inherit; text-align: left; min-width: 0;
     }
     .tile { display: flex; flex: none; align-items: center; justify-content: center; width: 1.5rem; height: 1.5rem; border: 1px solid var(--line); border-radius: .375rem; background: var(--sunk) }
@@ -125,6 +157,7 @@ export class SessionListComponent {
   private readonly api = inject(FleetApiService);
   protected readonly showClosed = signal(readShowClosedPreference());
   private readonly projectNames = signal<ReadonlyMap<string, string>>(new Map());
+  private readonly toggledSubtrees = signal<ReadonlyMap<string, boolean>>(new Map());
 
   protected readonly roots = computed(() => rootsOfSessionList(this.events.sessions(), { showClosed: this.showClosed() }));
   protected readonly groups = computed(() => groupByProject(this.roots(), this.projectNames()));
@@ -152,6 +185,24 @@ export class SessionListComponent {
 
   childrenOf(parentId: string): Session[] {
     return childrenOfInList(this.events.sessions(), parentId, { showClosed: this.showClosed() });
+  }
+
+  isSubtreeExpanded(sessionId: string): boolean {
+    return this.toggledSubtrees().get(sessionId) ?? readGroupOpenPreference(subtreeKeyOf(sessionId));
+  }
+
+  /** Every descendant waiting for a permission, so a collapsed branch never hides a gate. */
+  protected hiddenGatedDescendantsOf(sessionId: string): Session[] {
+    return this.childrenOf(sessionId).flatMap((child) => {
+      const gatedBelow = this.hiddenGatedDescendantsOf(child.id);
+      return child.state === 'waiting_permission' ? [child, ...gatedBelow] : gatedBelow;
+    });
+  }
+
+  protected toggleSubtree(sessionId: string): void {
+    const isExpandedNow = !this.isSubtreeExpanded(sessionId);
+    this.toggledSubtrees.update((toggled) => new Map(toggled).set(sessionId, isExpandedNow));
+    writeGroupOpenPreference(subtreeKeyOf(sessionId), isExpandedNow);
   }
 
   visibleNameOf(session: Session): string {

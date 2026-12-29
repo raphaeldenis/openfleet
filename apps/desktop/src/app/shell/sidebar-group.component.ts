@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, input, linkedSignal } from '@angular/core';
-import { readGroupOpenPreference, writeGroupOpenPreference } from './sidebar-group-open-preference';
+import { readGroupOpenPreference, writeGroupOpenPreference } from '../core/sidebar-group-open-preference';
 
 /** A sidebar group: a caret header that collapses its body, a short summary on the right and room for header actions. */
 @Component({
