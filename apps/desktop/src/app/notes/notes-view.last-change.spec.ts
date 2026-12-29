@@ -15,7 +15,7 @@ const page = <T>(items: T[]) => ({ items, total: items.length, limit: 200, offse
 const fileNote = (rev: number, bodyMd: string): NoteView =>
   aNoteView({ id: 'n1', projectId: 'p1', rev, bodyMd, fileBacked: true, docsRelativePath: 'specs/daemon-protocol.md' });
 
-async function renderView({ author = 'Nori · T7' as string | null, isOpenerAvailable = false } = {}) {
+async function renderView({ author = 'Nori · T7' as string | null, isOpenerAvailable = false, firstAuthorResponse = null as Promise<string> | null } = {}) {
   const versions = author === null ? [] : [aNoteVersion({ rev: 1, author })];
   const api = {
     listProjects: vi.fn().mockResolvedValue(page([{ id: 'p1', name: 'OpenFleet', docsFolderPath: '/docs/openfleet' }])),
@@ -25,9 +25,10 @@ async function renderView({ author = 'Nori · T7' as string | null, isOpenerAvai
     noteRevisionAuthor: vi.fn((_project: string, _note: string, rev: number) =>
       Promise.resolve(versions.find((version) => version.rev === rev)?.author ?? '')),
   };
+  if (firstAuthorResponse) api.noteRevisionAuthor.mockReturnValueOnce(firstAuthorResponse);
   const noteChanges = new Subject<NoteChangeEvent>();
   const opener = { isAvailable: isOpenerAvailable, open: vi.fn().mockResolvedValue(undefined) };
-  await render(NotesViewComponent, {
+  const { fixture } = await render(NotesViewComponent, {
     providers: [
       provideRouter([]),
       { provide: FleetApiService, useValue: api },
@@ -43,7 +44,7 @@ async function renderView({ author = 'Nori · T7' as string | null, isOpenerAvai
     api.getNote.mockResolvedValue(fileNote(2, 'Fresh body'));
     noteChanges.next({ type: 'note.updated', noteId: 'n1', projectId: 'p1', rev: 2, source: 'file' });
   };
-  return { api, opener, writeRevisionTwo };
+  return { api, fixture, opener, writeRevisionTwo };
 }
 
 const lastChange = () => screen.getByTestId('note-editor-last-change');
@@ -83,6 +84,21 @@ describe('NotesViewComponent last change', () => {
     await vi.waitFor(() => expect(lastChange()).toHaveTextContent('Gimli · T6 · rev 2'));
     expect(screen.getByTestId('note-updated-notice')).toHaveTextContent('This note was updated');
     expect(screen.queryByRole('button', { name: 'Show in History' })).not.toBeInTheDocument();
+  });
+
+  it('keeps the disk explanation when the author of an older revision arrives late', async () => {
+    let answerRevisionOne: (author: string) => void = () => undefined;
+    const lateAuthor = new Promise<string>((resolve) => (answerRevisionOne = resolve));
+    const { fixture, writeRevisionTwo } = await renderView({ firstAuthorResponse: lateAuthor });
+    writeRevisionTwo('disk');
+    await screen.findByRole('button', { name: 'Show in History' });
+
+    answerRevisionOne('Nori · T7');
+    await lateAuthor;
+    await fixture.whenStable();
+
+    expect(screen.getByRole('button', { name: 'Show in History' })).toBeInTheDocument();
+    expect(lastChange()).toHaveTextContent('disk · rev 2');
   });
 
   it('opens the folder of the file from its path', async () => {

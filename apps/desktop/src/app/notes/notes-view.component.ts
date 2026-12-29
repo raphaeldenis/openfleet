@@ -293,7 +293,8 @@ export class NotesViewComponent {
   private async loadLastChangeAuthor({ projectId, id: noteId, rev }: NoteView): Promise<void> {
     try {
       const author = await this.api.noteRevisionAuthor(projectId, noteId, rev);
-      this.latestKnownChange.set({ noteId, rev, author });
+      const isStillOnScreen = this.note()?.id === noteId && this.note()?.rev === rev;
+      if (isStillOnScreen) this.latestKnownChange.set({ noteId, rev, author });
     } catch {
       // the header names no author
     }
