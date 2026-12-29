@@ -70,7 +70,7 @@ type LifecycleBanner = { kind: 'resuming'; isFresh: boolean } | { kind: 'strip';
           </div>
           <of-terminal [sessionId]="s.id" />
           @if (pendingApproval(); as approval) {
-            <of-permission-gate-card [approval]="approval" />
+            <of-permission-gate-card [approval]="approval" [directory]="s.directory" />
           }
         </div>
         @if (closedPresentation(); as closed) {

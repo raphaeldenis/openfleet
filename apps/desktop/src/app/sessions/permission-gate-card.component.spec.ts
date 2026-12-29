@@ -158,4 +158,24 @@ describe('PermissionGateCardComponent', () => {
     expect(always.disabled).toBe(true);
     expect(always.title).toMatch(/later phase/i);
   });
+
+  it('user sees the working directory and how long the agent has been waiting', async () => {
+    vi.useFakeTimers({ now: new Date('2026-01-01T10:00:42Z'), toFake: ['Date', 'setInterval', 'clearInterval'] });
+    try {
+      const { fixture } = await render(PermissionGateCardComponent, {
+        bindings: [inputBinding('approval', () => approval({ createdAt: '2026-01-01T10:00:00Z' })), inputBinding('directory', () => '/src/openfleet')],
+        providers: [{ provide: FleetApiService, useValue: { decide: vi.fn() } }],
+      });
+
+      expect(screen.getByText('cwd /src/openfleet')).toBeInTheDocument();
+      expect(screen.getByText('waiting 42s')).toBeInTheDocument();
+
+      await vi.advanceTimersByTimeAsync(80_000);
+      await fixture.whenStable();
+
+      expect(screen.getByText('waiting 2m 2s')).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
