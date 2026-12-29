@@ -13,9 +13,11 @@ import { governanceQueueFor } from '../governance/governanceQueueFor.testkit.js'
 import { BINARY_HEALTH_CACHE_MS, BinaryHealthCheck, type VersionProbeResult } from '../harness/binaryHealth.js';
 import { FakeHarness } from '../harness/fakeHarness.js';
 import { newId } from '../ids.js';
+import type { BaseNotReadEnforcement } from '../managers/baseReadGuard.js';
 import type { ManagerBase } from '../managers/managerBase.js';
 import { ManagerRepository } from '../managers/managerRepository.js';
 import { ManagerService } from '../managers/managerService.js';
+import type { NoteNotReadEnforcement } from '../managers/noteReadGuard.js';
 import { PulseScheduler } from '../managers/pulseScheduler.js';
 import { DEFAULT_MODEL_TABLE } from '../models.js';
 import { DocsFolderService } from '../notes/docsFolderService.js';
@@ -63,7 +65,8 @@ afterEach(async () => {
   for (const cleanup of cleanups.splice(0)) await cleanup();
 });
 
-async function bootWorld() {
+async function bootWorld({ noteNotReadEnforcement = 'refuse', baseNotReadEnforcement }: { noteNotReadEnforcement?: NoteNotReadEnforcement; baseNotReadEnforcement?: BaseNotReadEnforcement } = {}) {
+  const denialJournal = { record: vi.fn() };
   vi.spyOn(console, 'warn').mockImplementation(() => {});
   vi.spyOn(console, 'error').mockImplementation(() => {});
   const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'of-refusal-order-')));
@@ -90,7 +93,7 @@ async function bootWorld() {
   const notes = new NoteService({ repo: noteRepo, db, expandMentions, clock: () => new Date().toISOString(), newId });
   const docs = new DocsFolderService({ notes, noteRepo, projects, fs: nodeDocsFolderFs, clock: () => new Date().toISOString() });
   const workingStates = new WorkingStateService({ db, clock: () => new Date().toISOString(), stateRoot: join(root, 'state'), maxBytes: 6144 });
-  const mcp = createMcpHandler({ knowledgeSearch: knowledgeSearchFor(db), governanceQueue: governanceQueueFor(db), sessions, approvals, managers, pulseScheduler, modelTable, stores, storeRepo, notes, noteRepo, docs, projects, workingStates, worktreesRoot, managerBase: BASE as ManagerBase, noteNotReadEnforcement: 'refuse' });
+  const mcp = createMcpHandler({ knowledgeSearch: knowledgeSearchFor(db), governanceQueue: governanceQueueFor(db), sessions, approvals, managers, pulseScheduler, modelTable, stores, storeRepo, notes, noteRepo, docs, projects, workingStates, worktreesRoot, managerBase: BASE as ManagerBase, noteNotReadEnforcement, baseNotReadEnforcement, denialJournal: denialJournal as never });
   const server = await startServer({ host: '127.0.0.1', port: 0, adminToken: 'admin', sessions, approvals, managers, pulseScheduler, bus, modelTable, modelConfigPath: join(root, 'config.json'), mcp });
   cleanups.push(async () => {
     await server.close();
@@ -134,7 +137,7 @@ async function bootWorld() {
   const launchCount = () => harness.launches.length + otherHarness.launches.length;
   const liveChildrenOf = (caller: Session) => sessions.list().filter((session) => session.parentId === caller.id && session.state !== 'closed');
 
-  return { root, worktreesRoot, sessions, harness, otherHarness, binary, versionProbe, clock,makeDirectory, worktree, createProject, createSession, createManager, clientOf, spawn, spawnAs, launchCount, liveChildrenOf };
+  return { denialJournal, root, worktreesRoot,sessions, harness, otherHarness, binary, versionProbe, clock,makeDirectory, worktree, createProject, createSession, createManager, clientOf, spawn, spawnAs, launchCount, liveChildrenOf };
 }
 
 type World = Awaited<ReturnType<typeof bootWorld>>;
@@ -412,6 +415,37 @@ describe('create_session: two concurrent calls of the same caller', () => {
 
     expect(outcomes).toEqual(['created', 'error children_cap']);
     expect(world.liveChildrenOf(manager)).toHaveLength(1);
+  });
+
+  const warnedOnly = { noteNotReadEnforcement: 'warn_only', baseNotReadEnforcement: 'warn_only' } as const;
+  const unreadManager = { hasReadBase: false, hasUnreadMissionNote: true };
+  const warningLinesAbout = (subject: string) => vi.mocked(console.warn).mock.calls.filter(([line]) => String(line).includes(subject));
+
+  it('journals and logs the warnings of the winning call alone', async () => {
+    const world = await bootWorld(warnedOnly);
+    const manager = await world.createManager(unreadManager);
+    world.harness.binary = '/fake/bin/agent';
+
+    const outcomes = await spawnTwiceAcrossAProbe(world, manager, ['Builder', 'Reviewer']);
+
+    expect(outcomes).toEqual(['created', 'error children_cap']);
+    expect(world.denialJournal.record).toHaveBeenCalledTimes(1);
+    expect(warningLinesAbout('mission note in full')).toHaveLength(1);
+    expect(warningLinesAbout('current manager base')).toHaveLength(1);
+  });
+
+  it('records the warnings of a sub-manager that runs although its registration fails', async () => {
+    const world = await bootWorld(warnedOnly);
+    const manager = await world.createManager(unreadManager);
+    vi.spyOn(ManagerRepository.prototype, 'insert').mockImplementation(() => { throw new Error('insert failed'); });
+
+    const result = await world.spawn(manager, { manager: MANAGER_SPEC });
+
+    expect(result.isError).toBe(true);
+    expect(world.liveChildrenOf(manager)).toHaveLength(1);
+    expect(world.denialJournal.record).toHaveBeenCalledTimes(1);
+    expect(warningLinesAbout('mission note in full')).toHaveLength(1);
+    expect(warningLinesAbout('current manager base')).toHaveLength(1);
   });
 
   it('refuses the second sub-manager on the children cap when the cached binary answer expires during the checks', async () => {

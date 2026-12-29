@@ -22,6 +22,16 @@ function setup() {
 }
 
 describe('ManagerService.createManagerSession', () => {
+  it('takes no insert guard together with a repository, which a refusal would leave holding a new worktree', () => {
+    const { service } = setup();
+    const spec = { directory: '/repo', name: 'Lead', emoji: '🧭', harness: 'fake', manager: { childrenCap: 1, mission: 'x' } } as const;
+
+    // @ts-expect-error assertCanInsert belongs to the path that creates no worktree
+    const misuse = () => service.createManagerSession({ ...spec, repoPath: '/repo', branchName: 'task/x' }, { assertCanInsert: () => undefined });
+
+    expect(misuse).toBeTypeOf('function');
+  });
+
   it('creates a role=manager session, seeds the mission as the prompt, and records the manager', async () => {
     const { service, managerRepo, scheduler } = setup();
     const session = await service.createManagerSession({
