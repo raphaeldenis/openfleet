@@ -33,10 +33,14 @@ base_repository_url() {
   fail "the URL gh gives for PR $pr_number is not a https://github.com/ pull request without credentials"
 }
 
+# Sets main_sha, read through a ref of this run: other processes move the shared refs.
 # Usage: fetch_main <failure message prefix>
 fetch_main() {
-  GIT_TERMINAL_PROMPT=0 git fetch --quiet "$main_url" +refs/heads/main:refs/remotes/origin/main ||
+  [ "$(git ls-remote --get-url "$main_url")" = "$main_url" ] ||
+    fail "$1git config rewrites $main_url (url.*.insteadOf), so main cannot be fetched from it"
+  GIT_TERMINAL_PROMPT=0 git fetch --quiet --no-tags "$main_url" "+refs/heads/main:$run_ref" ||
     fail "$1cannot fetch main from $main_url"
+  main_sha=$(git rev-parse --verify -q "$run_ref^{commit}") || fail "$1cannot read the fetched main"
 }
 
 pr_number=$1
@@ -70,13 +74,15 @@ grep -qx "sha: $head_sha" "$proof_file" && grep -qx "tree: $head_tree" "$proof_f
   fail "the proof $proof_file does not record $head_sha and its tree"
 
 main_url=$(base_repository_url) || exit 1
+run_ref=refs/merge-pr/$$
+changed_files=
+trap 'git update-ref -d "$run_ref"; rm -f "$changed_files"' EXIT
 fetch_main ""
-git merge-base --is-ancestor refs/remotes/origin/main "$head_sha" ||
-  fail "origin/main is not in $head_sha: merge main into the branch and push again"
+git merge-base --is-ancestor "$main_sha" "$head_sha" ||
+  fail "main is not in $head_sha: merge main into the branch and push again"
 
 changed_files=$(mktemp) || fail "cannot create a temporary file"
-trap 'rm -f "$changed_files"' EXIT
-git diff --no-renames --name-only -z refs/remotes/origin/main "$head_sha" >"$changed_files" ||
+git diff --no-renames --name-only -z "$main_sha" "$head_sha" >"$changed_files" ||
   fail "cannot list the files PR $pr_number changes"
 guard_files=$(LC_ALL=C tr '\0' '\n' <"$changed_files" | LC_ALL=C grep -a -i -E "$GUARD_FILE_PATTERN")
 [ $? -le 1 ] || fail "cannot match the files PR $pr_number changes"
@@ -93,7 +99,9 @@ gh pr merge "$pr_number" --squash --match-head-commit "$head_sha" || fail "gh di
 merged_unverified="PR $pr_number is MERGED, but"
 merge_commit=$(pr_field mergeCommit .mergeCommit.oid) || fail "$merged_unverified its squash commit cannot be read"
 fetch_main "$merged_unverified "
-merged_tree=$(git rev-parse --verify -q "$merge_commit^{tree}") || fail "$merged_unverified its squash commit is not in origin/main"
+git merge-base --is-ancestor "$merge_commit" "$main_sha" ||
+  fail "$merged_unverified its squash commit $merge_commit is not in the fetched main"
+merged_tree=$(git rev-parse --verify -q "$merge_commit^{tree}") || fail "$merged_unverified the tree of $merge_commit cannot be read"
 [ "$merged_tree" = "$head_tree" ] ||
   fail "$merged_unverified the squash commit $merge_commit holds tree $merged_tree, not the proven tree $head_tree"
 echo "merge-pr: PR $pr_number merged as $merge_commit; the squash commit holds the proven tree"

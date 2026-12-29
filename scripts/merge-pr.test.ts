@@ -22,10 +22,28 @@ case "$*" in
     squashed=$(cat "$FIXTURE/squashed-commit" 2>/dev/null || cat "$FIXTURE/pr-head")
     merge_commit=$(git -C "$origin" -c user.name=t -c user.email=t@example.com commit-tree "$squashed^{tree}" -p refs/heads/main -m squash)
     git -C "$origin" update-ref refs/heads/main "$merge_commit"
+    [ ! -e "$FIXTURE/reports-off-main-commit" ] || merge_commit=$squashed
     echo "$merge_commit" > "$FIXTURE/merge-commit"
     [ ! -e "$FIXTURE/unreachable-after-merge" ] || mv "$origin" "$origin.gone" ;;
   *) exit 64 ;;
 esac
+`;
+
+/**
+ * A `git` in front of the real one: it logs every fetch and serves the GitHub URL from the bare origin, leaving git config alone.
+ * With `clobbers-origin-main`, another process moves the local origin/main right after each fetch.
+ */
+const GIT_STUB = `#!/bin/sh
+PATH=/usr/bin:/bin
+[ "$1" = fetch ] || exec git "$@"
+echo "$*" >> "$FIXTURE/fetch-calls"
+for argument do
+  shift
+  [ "$argument" != https://github.com/owner/repo.git ] || argument="$FIXTURE/origin.git"
+  set -- "$@" "$argument"
+done
+git "$@" || exit
+[ ! -e "$FIXTURE/clobbers-origin-main" ] || git update-ref refs/remotes/origin/main "$(cat "$FIXTURE/clobbers-origin-main")"
 `;
 
 let fixture: string;
@@ -106,11 +124,12 @@ beforeEach(() => {
   mkdirSync(repo);
   writeFileSync(join(fixture, 'bin/gh'), FAKE_GH);
   chmodSync(join(fixture, 'bin/gh'), 0o755);
+  writeFileSync(join(fixture, 'bin/git'), GIT_STUB);
+  chmodSync(join(fixture, 'bin/git'), 0o755);
   writeFixtureFile('pr-base', 'main');
   writeFixtureFile('pr-url', 'https://github.com/owner/repo/pull/7');
   git('init', '-q', '--bare', '-b', 'main', join(fixture, 'origin.git'));
   git('init', '-q', '-b', 'main');
-  git('config', `url.${join(fixture, 'origin.git')}.insteadOf`, 'https://github.com/owner/repo.git');
   writeRepoFile('scripts/merge-pr.sh', SCRIPT);
   writeRepoFile('.husky/pre-push', 'exit 0\n');
   commitAll('base');
@@ -168,7 +187,7 @@ describe('merge-pr', () => {
     const { status, output } = mergePr();
 
     expect(status).not.toBe(0);
-    expect(output).toContain('origin/main is not in');
+    expect(output).toContain('main is not in');
     expect(hasAskedToMerge()).toBe(false);
   });
 
@@ -240,6 +259,62 @@ describe('merge-pr', () => {
 
       expect(status).not.toBe(0);
       expect(output).toContain('main is not in');
+      expect(hasAskedToMerge()).toBe(false);
+    });
+
+    it('fetches twice, only from the PR repository into a ref of this run that it deletes', () => {
+      writeProof(publishPrHead('docs/a.md'));
+
+      mergePr();
+
+      const fetches = readFileSync(join(fixture, 'fetch-calls'), 'utf8').trim().split('\n');
+      const expectedFetch = /^fetch --quiet --no-tags https:\/\/github\.com\/owner\/repo\.git \+refs\/heads\/main:refs\/merge-pr\/\d+$/;
+      expect(fetches).toEqual([expect.stringMatching(expectedFetch), expect.stringMatching(expectedFetch)]);
+      expect(git('for-each-ref', 'refs/merge-pr')).toBe('');
+    });
+
+    it('deletes its ref when it refuses', () => {
+      writeProof(publishPrHead('docs/a.md'));
+      advanceOriginMain();
+
+      mergePr();
+
+      expect(git('for-each-ref', 'refs/merge-pr')).toBe('');
+    });
+
+    it('keeps checking the fetched main when another process moves origin/main', () => {
+      writeProof(publishPrHead('docs/a.md'));
+      advanceOriginMain();
+      writeFixtureFile('clobbers-origin-main', git('rev-parse', 'main'));
+
+      const { status, output } = mergePr();
+
+      expect(status).not.toBe(0);
+      expect(output).toContain('main is not in');
+      expect(hasAskedToMerge()).toBe(false);
+    });
+
+    it('fails, saying the PR is merged, when the squash commit is not in the fetched main', () => {
+      writeProof(publishPrHead('docs/a.md'));
+      writeFixtureFile('reports-off-main-commit', '');
+
+      const { status, output } = mergePr();
+
+      expect(status).not.toBe(0);
+      expect(output).toContain('MERGED, but');
+      expect(output).toContain('is not in the fetched main');
+    });
+
+    it('refuses, before any fetch, a git config that rewrites the URL', () => {
+      writeProof(publishPrHead('docs/a.md'));
+      writeFixtureFile('.gitconfig', '[url "git@forge.test:"]\n\tinsteadOf = https://github.com/');
+
+      const { status, output } = mergePr();
+
+      expect(status).not.toBe(0);
+      expect(output).toContain('git config rewrites https://github.com/owner/repo.git');
+      expect(output).not.toContain('forge.test');
+      expect(existsSync(join(fixture, 'fetch-calls'))).toBe(false);
       expect(hasAskedToMerge()).toBe(false);
     });
 
