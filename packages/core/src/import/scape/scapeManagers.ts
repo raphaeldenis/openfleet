@@ -23,6 +23,8 @@ export interface PlannedManager {
   id: string;
   session: { name: string; directory: string; model: string | null; harness: HarnessId; projectId: string; createdAt: string };
   manager: { pulseSeconds: number; childrenCap: number; missionText: string };
+  /** The mission to store when the archive note its wording points at is not there after the write; none when it points at no note. */
+  missionTextWithoutArchiveNote: string | undefined;
   isNotFullyConverted: boolean;
   modelFinding: string | undefined;
   /** The Scape card named no model and the default alias is planned instead. */
@@ -106,7 +108,8 @@ export interface PlanManagersInput {
   notes: { id: string; record: RecordValues }[];
   availableResources: AvailableResources;
   managersRoot: string;
-  isArchivingPlaybooks: boolean;
+  /** The projects whose archive note this run writes: empty unless it archives playbooks. */
+  archivedProjectIds: ReadonlySet<string>;
 }
 
 /** Plans one manager per Scape Argus whose mission note is part of the plan; the mission body is the markdown the note import writes. */
@@ -124,13 +127,19 @@ export function planManagers(input: PlanManagersInput): ManagersPlan {
     const harness = harnessOf(argus);
     assertPulseAndCapWithinBounds(argus);
     const { model, isRecognized: isModelRecognized, isDefaulted: isModelDefaulted, finding: modelFinding } = modelOf(argus.model);
-    const mission = composeMission({ noteBody: String(missionNote.body_md), governanceRequests: argus.governanceRequests, resourceGrants: argus.resourceGrants, availabilityOf, isArchivingPlaybooks: input.isArchivingPlaybooks });
-    if (!isUsableMission(mission.text)) { skippedCount++; continue; }
+    const projectId = String(missionNote.project_id);
+    const missionParts = { noteBody: String(missionNote.body_md), governanceRequests: argus.governanceRequests, resourceGrants: argus.resourceGrants, availabilityOf };
+    const isArchivingPlaybooks = input.archivedProjectIds.has(projectId);
+    const mission = composeMission({ ...missionParts, isArchivingPlaybooks });
+    const missionTextWithoutArchiveNote = isArchivingPlaybooks ? composeMission(missionParts).text : undefined;
+    const areBothWordingsUsable = isUsableMission(mission.text) && isUsableMission(missionTextWithoutArchiveNote ?? mission.text);
+    if (!areBothWordingsUsable) { skippedCount++; continue; }
 
     managers.push({
       id: argus.id,
-      session: { name: argus.name, directory: join(input.managersRoot, folderNames.get(argus.id)!), model, harness, projectId: String(missionNote.project_id), createdAt: appleReferenceToIso(argus.createdAt) },
+      session: { name: argus.name, directory: join(input.managersRoot, folderNames.get(argus.id)!), model, harness, projectId, createdAt: appleReferenceToIso(argus.createdAt) },
       manager: { pulseSeconds: argus.pulseInterval, childrenCap: argus.childrenCap, missionText: mission.text },
+      missionTextWithoutArchiveNote,
       isNotFullyConverted: mission.hasUnconvertedGrant || !isModelRecognized,
       modelFinding,
       isModelDefaulted,

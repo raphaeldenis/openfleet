@@ -178,7 +178,8 @@ export function buildImportPlan(source: ScapeSource, options: PlanOptions): Impo
   }
   const availableResources = { noteIds: new Set(plan.notes.map((note) => note.id)), tableIds: new Set(plan.dataStores.map((store) => store.id)) };
   const arguses = source.arguses();
-  const managersPlan = planManagers({ arguses, notes: plan.notes, availableResources, managersRoot: options.managersRoot, isArchivingPlaybooks: options.isArchivingPlaybooks });
+  const archivedProjectIds = new Set(options.isArchivingPlaybooks ? plan.playbookArchives.map((archive) => String(archive.record.project_id)) : []);
+  const managersPlan = planManagers({ arguses, notes: plan.notes, availableResources, managersRoot: options.managersRoot, archivedProjectIds });
   plan.managers = managersPlan.managers;
   plan.skippedManagerCount = managersPlan.skippedCount;
   const lawsPlan = planLaws({ arguses, managers: plan.managers });

@@ -26,9 +26,11 @@ command, http body or path stays.
 A run without the flag leaves the archives of earlier runs exactly as they are.
 
 A manager mission that names a playbook reading tool (`get_playbook`,
-`list_playbooks`) points at the archive note with the flag, and says the
-playbook stays in Scape without it. A re-import with the other choice rewrites
-that wording in a mission left alone in OpenFleet, reported as `updated`.
+`list_playbooks`) points at the archive note with the flag when the mission's
+project has that note after the run. Without the flag, for a project with no
+playbook, or once the note is removed, it says the playbook stays in Scape. A
+re-import that changes the answer rewrites that wording in a mission left alone
+in OpenFleet, reported as `updated`.
 
 ### Removing an archive already written
 
@@ -40,9 +42,12 @@ Only the human does this. An archive lives in two places:
   migration or before an import that changes an existing database. A copy taken
   after the archive was written holds it.
 
-**What gets deleted:** every note whose id ends in `@scape-playbooks` (one
-**Playbooks (ex-Scape)** note per project), all its versions and its search
-index entries. No other note is touched.
+**What gets deleted:** each note whose id is exactly its own project id followed
+by `@scape-playbooks` **and** that the import ledger records as a
+`playbook_archive` (one **Playbooks (ex-Scape)** note per project), with all its
+versions and its search index entries. The command takes nothing to type but
+`<home>`. No other note is touched, whatever its id or title. An archive moved to
+another project no longer matches: delete it from the app.
 
 1. Stop the daemon and the app.
 2. Make a copy of the database, outside `<home>/backups/`:
@@ -55,7 +60,8 @@ sqlite3 <home>/openfleet.db "VACUUM INTO '<home>/openfleet-before-removal.db'"
 
 ```
 sqlite3 <home>/openfleet.db "PRAGMA secure_delete=ON; PRAGMA foreign_keys=ON;
-  DELETE FROM notes WHERE id LIKE '%@scape-playbooks';
+  DELETE FROM notes WHERE id = project_id || '@scape-playbooks'
+    AND EXISTS (SELECT 1 FROM scape_import_ledger WHERE kind = 'playbook_archive' AND scape_import_ledger.id = notes.id);
   INSERT INTO note_fts(note_fts) VALUES('optimize');
   VACUUM; PRAGMA wal_checkpoint(TRUNCATE);"
 ```

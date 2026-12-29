@@ -2,7 +2,7 @@ import { PlaybookPolicySchema } from '@openfleet/shared';
 import type { DatabaseSync } from 'node:sqlite';
 import { SecretRefRepository } from '../../secrets/secretRefRepository.js';
 import { TriggerRepository } from '../../triggers/triggerRepository.js';
-import { countOutcome, inlineMarkdownText, type ImportReport,type PlaybookImportTally } from './importReport.js';
+import { countOutcome, reportedName, type ImportReport, type PlaybookImportTally } from './importReport.js';
 import { maskedLiteralCredentials } from './literalCredentials.js';
 import { convertPlaybook, type ImportedTables, type NativePlaybook } from './playbookConversion.js';
 import { hashOfValues, type ImportLedger } from './scapeLedger.js';
@@ -105,7 +105,7 @@ function reportIfStillLive(input: { db: DatabaseSync; report: ImportReport; play
   if (!isApprovedOrArmed(db, playbookId)) return;
   const { name, isApproved, isArmed } = liveStateOf(db, playbookId)!;
   const states = [isApproved ? 'approved' : undefined, isArmed ? 'armed' : undefined].filter(Boolean).join(' and ');
-  report.playbooksStillApprovedOrArmed.push(`${inlineMarkdownText(name)} — still ${states}: ${because}`);
+  report.playbooksStillApprovedOrArmed.push(`${reportedName(name)} — still ${states}: ${because}`);
 }
 
 /**

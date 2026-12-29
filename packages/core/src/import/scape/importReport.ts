@@ -1,3 +1,4 @@
+import { maskedLiteralCredentials } from './literalCredentials.js';
 import type { ManagerMissionReport } from './managerMissionReport.js';
 import { emptyLawsReport, type LawsReport } from './scapeLaws.js';
 
@@ -80,8 +81,11 @@ const MARKDOWN_SYNTAX_CHARACTER = /[\\`*_{}[\]<>#|]/g;
 /** Returns the text as one line of inert Markdown: line breaks and control characters become a space, syntax characters are escaped. */
 export const inlineMarkdownText = (text: string): string => text.replace(WHITESPACE_AND_CONTROL_RUN, ' ').trim().replace(MARKDOWN_SYNTAX_CHARACTER, '\\$&');
 
+/** A name from a source, as one line of inert Markdown with any recognised credential masked. */
+export const reportedName = (name: string): string => inlineMarkdownText(maskedLiteralCredentials(name));
+
 export function addManagerFinding(report: ImportReport, finding: { managerName: string; text: string }): void {
-  report.managerFindings.push(`${inlineMarkdownText(finding.managerName)} — ${finding.text}`);
+  report.managerFindings.push(`${reportedName(finding.managerName)} — ${finding.text}`);
 }
 
 export const emptyCounts = ():EntityCounts => ({ expected: 0, written: 0, updated: 0, alreadyPresent: 0, conflict: 0, deletedInOpenFleet: 0, removedInScape: 0, notConverted: 0 });

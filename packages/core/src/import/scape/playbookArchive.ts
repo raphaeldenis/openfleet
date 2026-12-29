@@ -8,6 +8,7 @@ import type { ScapePlaybook, ScapeProject } from './scapeSource.js';
 import { isLeftAlone, upsertRecord, type RecordValues } from './scapeTarget.js';
 import { scapeNotesDateToIso } from './scapeTime.js';
 
+export const playbookArchiveIdOf = (projectId: string) => `${projectId}@scape-playbooks`;
 export const playbookArchiveVersionIdOf = (archiveId: string) => `${archiveId}@rev1`;
 
 export interface PlannedPlaybookArchive { id: string; record: RecordValues; extra: { playbookCount: number; nativeCount: number } }
@@ -78,7 +79,7 @@ export function planPlaybookArchive(input: { project: ScapeProject; playbooks: S
   const createdAt = dates.map((date) => date.created).sort()[0]!;
   const updatedAt = dates.map((date) => date.updated).sort().at(-1)!;
   return {
-    id: `${input.project.id}@scape-playbooks`,
+    id: playbookArchiveIdOf(input.project.id),
     record: { project_id: input.project.id, title: 'Playbooks (ex-Scape)', body_md: body, folder: null, rev: 1, shared: 0, created_at: createdAt, updated_at: updatedAt },
     extra: { playbookCount: input.playbooks.length, nativeCount: nativeIds.size },
   };

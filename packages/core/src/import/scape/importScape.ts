@@ -3,7 +3,8 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import { loadManagerBase } from '../../managers/managerBase.js';
-import { addManagerFinding, emptyReport, hasChanges, inlineMarkdownText, renderImportReport, type ImportReport } from './importReport.js';
+import { addManagerFinding, emptyReport, hasChanges, renderImportReport, reportedName, type ImportReport } from './importReport.js';
+import { maskedLiteralCredentials } from './literalCredentials.js';
 import { reportManagerMission, type ManagerMissionReport } from './managerMissionReport.js';
 import { prepareManagerFolders, type PreparedManagerFolders } from './managerFolders.js';
 import { ScapeImportError } from './scapeImportError.js';
@@ -126,20 +127,27 @@ function reportFoldersNeedingALook(report: ImportReport, input: { choices: Manag
     const verdict = input.verdictOf(choice);
     if (verdict !== 'preparable') { addManagerFinding(report, { managerName, text: STORED_FOLDER_FINDINGS[verdict] }); continue; }
     const isKeptUnderAnotherName = basename(directory) !== basename(plannedDirectory);
-    if (isKeptUnderAnotherName) addManagerFinding(report, { managerName, text: `folder kept as ${inlineMarkdownText(basename(directory))}, its name now maps to ${inlineMarkdownText(basename(plannedDirectory))}` });
+    if (isKeptUnderAnotherName) addManagerFinding(report, { managerName, text: keptFolderFinding(choice) });
   }
+}
+
+/** A folder name derived from a name that holds a credential spells it in a form no mask recognises: it is left out. */
+function keptFolderFinding({ managerName, directory, plannedDirectory }: ManagerFolderChoice): string {
+  const keptAs = `folder kept as ${reportedName(basename(directory))}`;
+  const isNameHoldingACredential = maskedLiteralCredentials(managerName) !== managerName;
+  return isNameHoldingACredential ? keptAs : `${keptAs}, its name now maps to ${reportedName(basename(plannedDirectory))}`;
 }
 
 function managerMissionsOf(plan: ImportPlan): ManagerMissionReport[] {
   const baseSections = loadManagerBase().sections;
-  return plan.managers.map((manager) => reportManagerMission({ managerId: manager.id, name: manager.session.name, missionText: manager.manager.missionText }, baseSections));
+  return plan.managers.map((manager) => reportManagerMission({ managerId: manager.id, name: maskedLiteralCredentials(manager.session.name),missionText: manager.manager.missionText }, baseSections));
 }
 
 function writeToTarget(plan: ImportPlan, options: ImportScapeOptions): ImportReport {
   const dryRun = options.dryRun ?? false;
   const scratchRoot = options.scratchRoot ?? tmpdir();
   const isArchivingPlaybooks = options.archivePlaybooks ?? false;
-  const report = { ...emptyReport({ dryRun }), isArchivingPlaybooks,...plan.sourceLosses, playbookImport: plan.playbookImport, managerMissions: managerMissionsOf(plan), laws: { ...plan.lawsReport, perManager: [] } };
+  const report = { ...emptyReport({ dryRun }), isArchivingPlaybooks,...plan.sourceLosses, playbookImport: plan.playbookImport, laws: { ...plan.lawsReport, perManager: [] } };
   const databaseExistedBefore = existsSync(join(options.home, DATABASE_FILE_NAME));
   const mustBackUpBeforeCommit = () => {
     const isOverwritingAnExistingDatabase = !dryRun && databaseExistedBefore && hasChanges(report);
@@ -147,6 +155,8 @@ function writeToTarget(plan: ImportPlan, options: ImportScapeOptions): ImportRep
   };
   let preparedFolders: PreparedManagerFolders | undefined;
   const prepareFoldersBeforeCommit = (managerOutcomes: Map<string, UpsertOutcome>) => {
+    // The write settles each mission's wording, so the missions are described after it.
+    report.managerMissions = managerMissionsOf(plan);
     const folderChoices = folderChoicesOfManagersKept({ plan, outcomes: managerOutcomes, db: target!.db });
     const managersRoot = managersRootOf(options);
     const verdictOf = folderVerdictFor(managersRoot);

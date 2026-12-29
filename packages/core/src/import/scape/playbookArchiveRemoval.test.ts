@@ -11,12 +11,23 @@ const ARCHIVED_MARKER = 'inventedarchivedvalue';
 const KEPT_MARKER = 'inventedkeptvalue';
 const CREATED_AT = '2026-12-01T00:00:00.000Z';
 
+/** Each decoy misses one condition of the removal: the exact id of its own project's archive, or the ledger entry. */
+const DECOYS = [
+  { id: 'meeting@scape-playbooks', projectId: 'project-1', isInTheLedger: true },
+  { id: 'project-1@Scape-Playbooks', projectId: 'project-1', isInTheLedger: true },
+  { id: 'PROJECT-1@scape-playbooks', projectId: 'project-1', isInTheLedger: true },
+  { id: 'project-2@scape-playbooks', projectId: 'project-2', isInTheLedger: false },
+  { id: 'note-kept', projectId: 'project-1', isInTheLedger: false },
+];
+
 const workDirectories: string[] = [];
 afterEach(() => workDirectories.splice(0).forEach((directory) => rmSync(directory, { recursive: true, force: true })));
 
-function addNoteWithAVersion(db: DatabaseSync, note: { id: string; title: string; body: string }): void {
-  db.prepare("INSERT INTO notes (id, project_id, title, body_md, created_at, updated_at) VALUES (?, 'project-1', ?, ?, ?, ?)").run(note.id, note.title, note.body, CREATED_AT, CREATED_AT);
+function addNoteWithAVersion(db: DatabaseSync, note: { id: string; projectId: string; body: string; isInTheLedger: boolean }): void {
+  db.prepare("INSERT INTO notes (id, project_id, title, body_md, created_at, updated_at) VALUES (?, ?, 'Playbooks (ex-Scape)', ?, ?, ?)").run(note.id, note.projectId, note.body, CREATED_AT, CREATED_AT);
   db.prepare("INSERT INTO note_versions (id, note_id, rev, body_md, author, created_at) VALUES (?, ?, 1, ?, 'import', ?)").run(`${note.id}@rev1`, note.id, note.body, CREATED_AT);
+  if (!note.isInTheLedger) return;
+  db.prepare("INSERT INTO scape_import_ledger (kind, id, record_hash, imported_at) VALUES ('playbook_archive', ?, ?, ?)").run(note.id, 'a'.repeat(64), CREATED_AT);
 }
 
 function migratedDatabaseWithAnArchive(): string {
@@ -24,9 +35,9 @@ function migratedDatabaseWithAnArchive(): string {
   workDirectories.push(home);
   const databasePath = join(home, 'openfleet.db');
   const db = openDatabase(databasePath);
-  db.prepare("INSERT INTO projects (id, name, created_at) VALUES ('project-1', 'Invented', ?)").run(CREATED_AT);
-  addNoteWithAVersion(db, { id: 'project-1@scape-playbooks', title: 'Playbooks (ex-Scape)', body: ARCHIVED_MARKER });
-  addNoteWithAVersion(db, { id: 'note-kept', title: 'Meeting', body: KEPT_MARKER });
+  for (const projectId of ['project-1', 'project-2']) db.prepare('INSERT INTO projects (id, name, created_at) VALUES (?, ?, ?)').run(projectId, projectId, CREATED_AT);
+  addNoteWithAVersion(db, { id: 'project-1@scape-playbooks', projectId: 'project-1', body: ARCHIVED_MARKER, isInTheLedger: true });
+  for (const decoy of DECOYS) addNoteWithAVersion(db, { ...decoy, body: KEPT_MARKER });
   db.close();
   return databasePath;
 }
@@ -35,7 +46,7 @@ const bytesOf = (databasePath: string) =>
   [databasePath, `${databasePath}-wal`].filter(existsSync).map((path) => readFileSync(path).toString('latin1')).join('');
 
 describe('the documented removal of a playbook archive', () => {
-  it('removes the archive note, its version and its search entry, and keeps the other note', () => {
+  it('removes only the archive the import wrote, with its version and its search entry', () => {
     const databasePath = migratedDatabaseWithAnArchive();
     const removal = DOCUMENTED_REMOVAL.exec(readFileSync(SHIMS_DOC, 'utf8'))![1]!;
     const db = openDatabase(databasePath);
@@ -43,9 +54,11 @@ describe('the documented removal of a playbook archive', () => {
 
     db.exec(removal);
 
-    expect(db.prepare('SELECT id FROM notes').all()).toEqual([{ id: 'note-kept' }]);
-    expect(db.prepare('SELECT note_id FROM note_versions').all()).toEqual([{ note_id: 'note-kept' }]);
-    expect(db.prepare('SELECT note_id FROM note_fts').all()).toEqual([{ note_id: 'note-kept' }]);
+    const keptIds = DECOYS.map((decoy) => decoy.id).sort();
+    const idsIn = (query: string) => db.prepare(query).all().map((row) => String(row.id)).sort();
+    expect(idsIn('SELECT id FROM notes')).toEqual(keptIds);
+    expect(idsIn('SELECT note_id AS id FROM note_versions')).toEqual(keptIds);
+    expect(idsIn('SELECT note_id AS id FROM note_fts')).toEqual(keptIds);
     db.close();
     expect(bytesOf(databasePath)).not.toContain(ARCHIVED_MARKER);
     expect(bytesOf(databasePath)).toContain(KEPT_MARKER);
