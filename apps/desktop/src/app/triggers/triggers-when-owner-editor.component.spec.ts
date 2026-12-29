@@ -21,7 +21,7 @@ describe('Trigger editor: the WHEN', () => {
     await openEditor();
 
     expect(combobox('Source')).toHaveValue('session_state');
-    expect(combobox('État de la session')).toHaveValue('waiting_permission');
+    expect(combobox('Session state')).toHaveValue('waiting_permission');
     expect(textbox('Minutes')).toHaveValue('7');
   });
 
@@ -29,7 +29,7 @@ describe('Trigger editor: the WHEN', () => {
     const { api } = await renderTriggers();
     await choose(FIRST);
     await openEditor();
-    await userEvent.type(textbox('Titre'), '!');
+    await userEvent.type(textbox('Title'), '!');
 
     await save();
 
@@ -38,22 +38,22 @@ describe('Trigger editor: the WHEN', () => {
 
   it.each<[string, TriggerWhen, () => Promise<void>]>([
     ['session_state', { source: 'session_state', state: 'idle', minutes: 15 }, async () => { await replaceText('Minutes', '15'); }],
-    ['session_state closed_with_error', { source: 'session_state', state: 'closed_with_error' }, async () => { await chooseOption('État de la session', 'closed_with_error'); }],
+    ['session_state closed_with_error', { source: 'session_state', state: 'closed_with_error' }, async () => { await chooseOption('Session state', 'closed_with_error'); }],
     ['silent_run', { source: 'silent_run', minutes: 20 }, async () => { await chooseOption('Source', 'silent_run'); await replaceText('Minutes', '20'); }],
     ['data_store_query new rows', { source: 'data_store_query', storeId: 's1', event: 'new_matching_rows' }, async () => {
-      await chooseOption('Source', 'data_store_query'); await replaceText('Identifiant de la table', 's1');
+      await chooseOption('Source', 'data_store_query'); await replaceText('Table id', 's1');
     }],
     ['data_store_query row_count', { source: 'data_store_query', storeId: 's1', event: 'row_count', op: 'gte', value: 3 }, async () => {
-      await chooseOption('Source', 'data_store_query'); await replaceText('Identifiant de la table', 's1');
-      await chooseOption('Événement de la table', 'row_count'); await chooseOption('Opérateur', 'gte'); await replaceText('Seuil', '3');
+      await chooseOption('Source', 'data_store_query'); await replaceText('Table id', 's1');
+      await chooseOption('Table event', 'row_count'); await chooseOption('Operator', 'gte'); await replaceText('Threshold', '3');
     }],
     ['cron', { source: 'cron', expression: '*/5 * * * *', timezone: 'Europe/London', catchUp: 'run_once' }, async () => {
-      await chooseOption('Source', 'cron'); await replaceText('Expression cron', '*/5 * * * *'); await replaceText('Fuseau horaire', 'Europe/London'); await chooseOption('Rattrapage', 'run_once');
+      await chooseOption('Source', 'cron'); await replaceText('Cron expression', '*/5 * * * *'); await replaceText('Time zone', 'Europe/London'); await chooseOption('Catch-up', 'run_once');
     }],
     ['integration_records changed_record', { source: 'integration_records', integrationId: 'i1', event: 'changed_record', keyPrefix: 'CCM', statuses: ['Done', 'In Review'] }, async () => {
-      await chooseOption('Source', 'integration_records'); await replaceText("Identifiant de l'intégration", 'i1');
-      await chooseOption("Événement de l'intégration", 'changed_record'); await replaceText('Clé de projet (facultatif)', 'CCM');
-      await replaceText('Statuts (facultatif, séparés par des virgules)', 'Done, In Review');
+      await chooseOption('Source', 'integration_records'); await replaceText('Integration id', 'i1');
+      await chooseOption('Integration event', 'changed_record'); await replaceText('Project key (optional)', 'CCM');
+      await replaceText('Statuses (optional, comma-separated)', 'Done, In Review');
     }],
   ])('sends the WHEN of a %s trigger, against the revision it was opened from', async (_label, expectedWhen, fillForm) => {
     const { api } = await renderTriggers();
@@ -71,7 +71,7 @@ describe('Trigger editor: the WHEN', () => {
     await choose(FIRST);
     await openEditor();
 
-    await chooseOption('Événement de la table', 'row_updated');
+    await chooseOption('Table event', 'row_updated');
     await save();
 
     expect(lastUpdate(api).changes.when).toEqual({ source: 'data_store_query', storeId: 's1', event: 'row_updated' });
@@ -90,8 +90,8 @@ describe('Trigger editor: the WHEN', () => {
     await userEvent.clear(textbox(fieldName));
     if (value !== '') await userEvent.type(textbox(fieldName), value);
 
-    expect(screen.getByRole('button', { name: 'Enregistrer' })).toBeDisabled();
-    expect(screen.getByTestId('editor-problem')).toHaveTextContent('Quand');
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    expect(screen.getByTestId('editor-problem')).toHaveTextContent('When');
     expect(api.updateTrigger).not.toHaveBeenCalled();
   });
 
@@ -101,15 +101,15 @@ describe('Trigger editor: the WHEN', () => {
     await openEditor();
 
     await replaceText('Minutes', '1');
-    expect(screen.getByRole('button', { name: 'Enregistrer' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
     await replaceText('Minutes', '10080');
-    expect(screen.getByRole('button', { name: 'Enregistrer' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
   });
 
   it.each([
-    ['a cron expression that never fires', 'Expression cron', '0 0 30 2 *'],
-    ['a cron expression of four fields', 'Expression cron', '* * * *'],
-    ['an unknown time zone', 'Fuseau horaire', 'Mars/Olympus'],
+    ['a cron expression that never fires', 'Cron expression', '0 0 30 2 *'],
+    ['a cron expression of four fields', 'Cron expression', '* * * *'],
+    ['an unknown time zone', 'Time zone', 'Mars/Olympus'],
   ])('refuses %s without calling the daemon', async (_label, fieldName, value) => {
     const { api } = await renderTriggers({ triggers: [trigger({ when: { source: 'cron', expression: '0 9 * * *', timezone: 'Europe/Paris', catchUp: 'skip' } })] });
     await choose(FIRST);
@@ -117,7 +117,7 @@ describe('Trigger editor: the WHEN', () => {
 
     await replaceText(fieldName, value);
 
-    expect(screen.getByRole('button', { name: 'Enregistrer' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
     expect(screen.getByTestId('editor-problem')).toBeInTheDocument();
     expect(api.updateTrigger).not.toHaveBeenCalled();
   });
@@ -127,13 +127,13 @@ describe('Trigger editor: the WHEN', () => {
     await choose(FIRST);
     await openEditor();
 
-    await chooseOption('Événement de la table', 'row_count');
-    expect(screen.getByRole('button', { name: 'Enregistrer' })).toBeDisabled();
+    await chooseOption('Table event', 'row_count');
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
 
     await chooseOption('Source', 'integration_records');
-    expect(screen.getByRole('button', { name: 'Enregistrer' })).toBeDisabled();
-    await replaceText("Identifiant de l'intégration", 'i1');
-    expect(screen.getByRole('button', { name: 'Enregistrer' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    await replaceText('Integration id', 'i1');
+    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
   });
 
   it('shows what it cannot edit instead of dropping it: a source it does not know is neither shown as a form nor sent', async () => {
@@ -141,7 +141,7 @@ describe('Trigger editor: the WHEN', () => {
     const { api } = await renderTriggers({ triggers: [trigger({ when: futureWhen })] });
     await choose(FIRST);
     await openEditor();
-    await userEvent.type(textbox('Titre'), '!');
+    await userEvent.type(textbox('Title'), '!');
 
     expect(screen.getByTestId('when-not-editable')).toBeInTheDocument();
     expect(screen.queryByRole('combobox', { name: 'Source' })).toBeNull();
@@ -155,7 +155,7 @@ describe('Trigger editor: the WHEN', () => {
     const { api } = await renderTriggers({ triggers: [trigger({ when: whenWithExtraField })] });
     await choose(FIRST);
     await openEditor();
-    await userEvent.type(textbox('Titre'), '!');
+    await userEvent.type(textbox('Title'), '!');
 
     expect(screen.getByTestId('when-not-editable')).toBeInTheDocument();
     await save();
@@ -168,10 +168,10 @@ describe('Trigger editor: the WHEN', () => {
     await choose(FIRST);
     await openEditor();
 
-    await replaceText('Expression cron', '<img src=x onerror=alert(1)>');
+    await replaceText('Cron expression', '<img src=x onerror=alert(1)>');
 
     expect(document.querySelector('img')).toBeNull();
-    expect(textbox('Expression cron')).toHaveValue('<img src=x onerror=alert(1)>');
+    expect(textbox('Cron expression')).toHaveValue('<img src=x onerror=alert(1)>');
   });
 });
 
@@ -190,7 +190,7 @@ describe('Trigger editor: the owner', () => {
     await openEditor();
 
     const options = (await screen.findAllByRole('option')).map((option) => option.textContent);
-    expect(options).toEqual(expect.arrayContaining(['Capitaine', 'Second', 'Aucun manager']));
+    expect(options).toEqual(expect.arrayContaining(['Capitaine', 'Second', 'No manager']));
     expect(options).not.toContain('Autre projet');
     expect(options).not.toContain('Ouvrier');
   });
@@ -201,8 +201,8 @@ describe('Trigger editor: the owner', () => {
 
     await openEditor();
 
-    expect(screen.queryByRole('textbox', { name: /Propriétaire/ })).toBeNull();
-    expect(combobox('Propriétaire')).toHaveValue('m1');
+    expect(screen.queryByRole('textbox', { name: /Owner/ })).toBeNull();
+    expect(combobox('Owner')).toHaveValue('m1');
   });
 
   it('sends the owner chosen, and null for no manager', async () => {
@@ -211,14 +211,14 @@ describe('Trigger editor: the owner', () => {
     await openEditor();
     await screen.findByRole('option', { name: 'Second' });
 
-    await chooseOption('Propriétaire', 'Second');
+    await chooseOption('Owner', 'Second');
     await save();
     expect(lastUpdate(api).changes.ownerManagerId).toBe('m2');
 
     await choose(FIRST);
     await openEditor();
     await screen.findByRole('option', { name: 'Second' });
-    await chooseOption('Propriétaire', 'Aucun manager');
+    await chooseOption('Owner', 'No manager');
     await save();
     expect(lastUpdate(api).changes.ownerManagerId).toBeNull();
   });
@@ -228,7 +228,7 @@ describe('Trigger editor: the owner', () => {
     await choose(FIRST);
     await openEditor();
     await screen.findByRole('option', { name: 'Second' });
-    await userEvent.type(textbox('Titre'), '!');
+    await userEvent.type(textbox('Title'), '!');
 
     await save();
 
@@ -241,9 +241,9 @@ describe('Trigger editor: the owner', () => {
     await openEditor();
     await screen.findByRole('option', { name: 'Second' });
 
-    expect(screen.getByRole('option', { name: /introuvable parmi les managers du projet/ })).toBeInTheDocument();
-    await chooseOption('Propriétaire', 'Capitaine');
-    expect(combobox('Propriétaire')).toHaveValue('m1');
+    expect(screen.getByRole('option', { name: /not found among the project’s managers/ })).toBeInTheDocument();
+    await chooseOption('Owner', 'Capitaine');
+    expect(combobox('Owner')).toHaveValue('m1');
     await save();
 
     expect(lastUpdate(api).changes.ownerManagerId).toBe('m1');
@@ -268,8 +268,8 @@ describe('Trigger editor: the owner', () => {
     await openEditor();
 
     expect(await screen.findByTestId('owner-unavailable')).toBeInTheDocument();
-    expect(combobox('Propriétaire')).toBeDisabled();
-    await userEvent.type(textbox('Titre'), '!');
+    expect(combobox('Owner')).toBeDisabled();
+    await userEvent.type(textbox('Title'), '!');
     await save();
     expect(lastUpdate(api).changes).not.toHaveProperty('ownerManagerId');
   });
@@ -281,10 +281,10 @@ describe('Trigger editor: the owner', () => {
     await openEditor();
     await screen.findByTestId('owner-unavailable');
 
-    await userEvent.click(screen.getByRole('button', { name: 'Réessayer les managers' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Retry managers' }));
 
     expect(await screen.findByRole('option', { name: 'Second' })).toBeInTheDocument();
-    expect(combobox('Propriétaire')).toBeEnabled();
+    expect(combobox('Owner')).toBeEnabled();
   });
 
   it('ignores a list of managers that arrives after the form was closed and opened again for another trigger', async () => {
@@ -310,7 +310,7 @@ describe('Trigger editor: the owner', () => {
     const { fixture } = await renderTriggers({ api: { listSessions } });
     await choose(FIRST);
     await openEditor();
-    await userEvent.click(screen.getByRole('button', { name: 'Annuler' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     await openEditor();
     await screen.findByRole('option', { name: 'Capitaine' });
 
@@ -329,7 +329,7 @@ describe('Trigger editor: saving', () => {
     const listTriggers = vi.fn(() => Promise.resolve([trigger(), secondMovedElsewhere ? second(6) : second(5)]));
     const { api, fixture } = await renderTriggers({ api: { listTriggers, armTrigger: vi.fn(() => armAnswer.promise) } });
     await choose(FIRST);
-    await userEvent.click(screen.getByRole('button', { name: 'Armer la révision 2' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Arm revision 2' }));
     await letPendingAnswersLand(fixture);
     await choose('Surveiller la table');
     await openEditor();
@@ -351,14 +351,14 @@ describe('Trigger editor: saving', () => {
     await screen.findByRole('option', { name: 'Second' });
     await chooseOption('Source', 'silent_run');
     await replaceText('Minutes', '20');
-    await chooseOption('Propriétaire', 'Second');
+    await chooseOption('Owner', 'Second');
 
     await save();
 
     expect(await screen.findByRole('alert')).toHaveTextContent('The daemon rejected these values');
     expect(combobox('Source')).toHaveValue('silent_run');
     expect(textbox('Minutes')).toHaveValue('20');
-    expect(combobox('Propriétaire')).toHaveValue('m2');
+    expect(combobox('Owner')).toHaveValue('m2');
   });
 
   it('says the armed trigger is disarmed and has to be read again once the daemon accepted the change', async () => {
@@ -374,7 +374,7 @@ describe('Trigger editor: saving', () => {
     await screen.findByTestId('edit-saved-notice');
     await fixture.whenStable();
 
-    expect(screen.getByTestId('edit-saved-notice')).toHaveTextContent('désarmé, à relire');
+    expect(screen.getByTestId('edit-saved-notice')).toHaveTextContent('disarmed; read it again');
     expect(screen.getByTestId('trigger-arming-pill')).toHaveTextContent('Disarmed');
   });
 
@@ -385,6 +385,6 @@ describe('Trigger editor: saving', () => {
     await openEditor();
     await fixture.whenStable();
 
-    expect(document.activeElement).toBe(textbox('Titre'));
+    expect(document.activeElement).toBe(textbox('Title'));
   });
 });

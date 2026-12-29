@@ -15,8 +15,8 @@ interface RestoreFailure {
   isReloadAdvised: boolean;
 }
 
-const ORIGIN_LABELS = { native: 'Créé ici', imported: 'Importé', agent: 'Écrit par un agent' } as const;
-const SOURCE_LABELS = { edit: 'Modification', restore: 'Restauration' } as const;
+const ORIGIN_LABELS = { native: 'Created here', imported: 'Imported', agent: 'Written by an agent' } as const;
+const SOURCE_LABELS = { edit: 'Edit', restore: 'Restore' } as const;
 
 /**
  * The playbooks of a project: the list, then for the chosen one its cells, the status of its secrets and its versions.
@@ -30,23 +30,23 @@ const SOURCE_LABELS = { edit: 'Modification', restore: 'Restauration' } as const
     <div class="split">
       <nav class="list" aria-label="Playbooks">
         @switch (playbooks().status) {
-          @case ('loading') { <div class="skeleton" data-testid="playbooks-loading" role="status" aria-label="Chargement des playbooks"></div> }
+          @case ('loading') { <div class="skeleton" data-testid="playbooks-loading" role="status" aria-label="Loading playbooks"></div> }
           @case ('failed') {
-            <of-banner data-testid="playbooks-error" variant="error" glyph="✕" title="Playbooks indisponibles" [description]="failureMessage()">
-              <button type="button" class="of-btn of-btn--compact" (click)="reload()">Réessayer</button>
+            <of-banner data-testid="playbooks-error" variant="error" glyph="✕" title="Playbooks unavailable" [description]="failureMessage()">
+              <button type="button" class="of-btn of-btn--compact" (click)="reload()">Retry</button>
             </of-banner>
           }
         }
         @if (loadedPlaybooks(); as items) {
           @if (items.length === 0) {
-            <p class="empty" data-testid="playbooks-empty"><span class="empty-title">Aucun playbook</span>Ce projet n’en a pas encore.</p>
+            <p class="empty" data-testid="playbooks-empty"><span class="empty-title">No playbooks yet.</span>This project has none.</p>
           } @else {
             <ul>
               @for (playbook of items; track playbook.id) {
                 <li>
                   <button type="button" class="row of-focus-ring" [attr.aria-current]="playbook.id === selectedId() ? 'true' : null" (click)="select(playbook.id)">
                     <span class="row-title">{{ playbook.name }}</span>
-                    <span class="row-meta">{{ playbook.flow.cells.length }} cellules · rév. {{ playbook.contentRev }}</span>
+                    <span class="row-meta">{{ playbook.flow.cells.length }} cells · rev. {{ playbook.contentRev }}</span>
                   </button>
                 </li>
               }
@@ -60,17 +60,17 @@ const SOURCE_LABELS = { edit: 'Modification', restore: 'Restauration' } as const
           <header>
             <h2 #playbookHeading tabindex="-1">{{ playbook.name }}</h2>
             <p class="meta">
-              {{ originLabel(playbook) }} · révision {{ playbook.contentRev }}
-              @if (playbook.agentLocked) { · verrouillé aux agents }
-              · {{ playbook.approvedDigest === null ? 'jamais approuvé' : 'approuvé' }}
+              {{ originLabel(playbook) }} · revision {{ playbook.contentRev }}
+              @if (playbook.agentLocked) { · locked to agents }
+              · {{ playbook.approvedDigest === null ? 'never approved' : 'approved' }}
             </p>
           </header>
 
-          <h3>Cellules</h3>
+          <h3>Cells</h3>
           @if (playbook.flow.cells.length === 0) {
-            <p class="muted" data-testid="playbook-no-cells">Ce playbook n’a aucune cellule.</p>
+            <p class="muted" data-testid="playbook-no-cells">This playbook has no cells.</p>
           } @else {
-            <ol class="cells" aria-label="Cellules du playbook">
+            <ol class="cells" aria-label="Playbook cells">
               @for (cell of playbook.flow.cells; track cell.id) {
                 <li><code>{{ cell.kind }}</code> {{ cell.label ?? cell.id }}</li>
               }
@@ -78,25 +78,25 @@ const SOURCE_LABELS = { edit: 'Modification', restore: 'Restauration' } as const
           }
 
           @switch (detail().status) {
-            @case ('loading') { <div class="skeleton" data-testid="playbook-detail-loading" role="status" aria-label="Chargement du détail"></div> }
+            @case ('loading') { <div class="skeleton" data-testid="playbook-detail-loading" role="status" aria-label="Loading details"></div> }
             @case ('failed') {
-              <of-banner data-testid="playbook-detail-error" variant="error" glyph="✕" title="Détail indisponible" [description]="detailFailureMessage()">
-                <button type="button" class="of-btn of-btn--compact" (click)="select(playbook.id)">Réessayer</button>
+              <of-banner data-testid="playbook-detail-error" variant="error" glyph="✕" title="Details unavailable" [description]="detailFailureMessage()">
+                <button type="button" class="of-btn of-btn--compact" (click)="select(playbook.id)">Retry</button>
               </of-banner>
             }
           }
 
           @if (loadedDetail(); as loaded) {
-            <h3>Secrets déclarés</h3>
+            <h3>Declared secrets</h3>
             @if (loaded.secrets.length === 0) {
-              <p class="muted" data-testid="playbook-no-secrets">Aucun secret déclaré.</p>
+              <p class="muted" data-testid="playbook-no-secrets">No declared secrets.</p>
             } @else {
-              <ul class="secrets" aria-label="Secrets du playbook">
+              <ul class="secrets" aria-label="Playbook secrets">
                 @for (secret of loaded.secrets; track secret.name) {
                   <li [attr.data-testid]="'secret-' + secret.name">
                     <code>{{ secret.name }}</code>
-                    <span class="status" [attr.data-status]="secret.status">{{ secret.status === 'stored' ? 'Renseigné sur cet appareil' : 'Manquant' }}</span>
-                    @if (secret.status === 'missing') { <span class="muted">à saisir dans l’app, pas encore possible ici</span> }
+                    <span class="status" [attr.data-status]="secret.status">{{ secret.status === 'stored' ? 'Stored on this device' : 'Missing' }}</span>
+                    @if (secret.status === 'missing') { <span class="muted">enter it in the app, not possible here yet</span> }
                   </li>
                 }
               </ul>
@@ -106,29 +106,29 @@ const SOURCE_LABELS = { edit: 'Modification', restore: 'Restauration' } as const
             @if (restoreFailure(); as failure) {
               <div class="restore-failure">
                 <p #restoreAlert tabindex="-1" class="error" role="alert" data-testid="restore-error">{{ failure.message }}</p>
-                @if (failure.isReloadAdvised) { <button type="button" class="of-btn of-btn--compact" (click)="reloadPlaybook(playbook.id)">Recharger</button> }
+                @if (failure.isReloadAdvised) { <button type="button" class="of-btn of-btn--compact" (click)="reloadPlaybook(playbook.id)">Reload</button> }
               </div>
             }
-            <ul class="versions" aria-label="Versions du playbook">
+            <ul class="versions" aria-label="Playbook versions">
               @for (version of loaded.versions.versions; track version.rev) {
                 <li>
-                  <span>Rév. {{ version.rev }} · {{ sourceLabel(version.source) }} · {{ version.cellCount }} cellules</span>
-                  <button type="button" class="of-btn of-btn--compact" [attr.aria-label]="'Lire la révision ' + version.rev" (click)="readVersion(playbook.id, version.rev)">Lire</button>
+                  <span>Rev. {{ version.rev }} · {{ sourceLabel(version.source) }} · {{ version.cellCount }} cells</span>
+                  <button type="button" class="of-btn of-btn--compact" [attr.aria-label]="'Read revision ' + version.rev" (click)="readVersion(playbook.id, version.rev)">Read</button>
                   @if (version.rev === loaded.versions.currentContentRev) {
-                    <span class="muted">révision actuelle</span>
+                    <span class="muted">current revision</span>
                   } @else {
-                    <button type="button" class="of-btn of-btn--compact" [attr.aria-label]="'Restaurer la révision ' + version.rev" [disabled]="isRestoring()" (click)="restore(playbook.id, version.rev)">Restaurer</button>
+                    <button type="button" class="of-btn of-btn--compact" [attr.aria-label]="'Restore revision ' + version.rev" [disabled]="isRestoring()" (click)="restore(playbook.id, version.rev)">Restore</button>
                   }
                 </li>
               }
             </ul>
             @switch (openedVersion().status) {
-              @case ('loading') { <p class="muted" role="status">Lecture de la révision…</p> }
+              @case ('loading') { <p class="muted" role="status">Reading the revision…</p> }
               @case ('failed') { <p class="error" role="alert" data-testid="version-error">{{ openedVersionFailure() }}</p> }
             }
             @if (loadedOpenedVersion(); as opened) {
-              <section class="opened" [attr.aria-label]="'Révision ' + opened.rev" data-testid="opened-version">
-                <h4>Révision {{ opened.rev }} : {{ opened.name }}</h4>
+              <section class="opened" [attr.aria-label]="'Revision ' + opened.rev" data-testid="opened-version">
+                <h4>Revision {{ opened.rev }}: {{ opened.name }}</h4>
                 <ol class="cells">
                   @for (cell of opened.flow.cells; track cell.id) { <li><code>{{ cell.kind }}</code> {{ cell.label ?? cell.id }}</li> }
                 </ol>
@@ -136,7 +136,7 @@ const SOURCE_LABELS = { edit: 'Modification', restore: 'Restauration' } as const
             }
           }
         } @else {
-          <p class="muted" data-testid="playbook-none-selected">Choisissez un playbook pour lire ses cellules, ses secrets et ses versions.</p>
+          <p class="muted" data-testid="playbook-none-selected">Choose a playbook to read its cells, secrets and versions.</p>
         }
       </section>
     </div>

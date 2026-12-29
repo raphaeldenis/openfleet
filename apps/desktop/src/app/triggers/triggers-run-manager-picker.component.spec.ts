@@ -5,7 +5,7 @@ import { ApiError } from '../core/fleet-api.service';
 import { FIRST, choose, managerOf, openEditor, renderTriggers, save, trigger } from './triggers-spec-support';
 
 const promptManagerTrigger = (managerId?: string) => trigger({ run: { kind: 'prompt_manager', ...(managerId !== undefined && { managerId }), prompt: 'Réveille-toi.' } });
-const managerPicker = () => screen.getByRole('combobox', { name: 'Manager cible (facultatif)' });
+const managerPicker = () => screen.getByRole('combobox', { name: 'Target manager (optional)' });
 const lastRunSent = (api: { updateTrigger: ReturnType<typeof vi.fn> }) => (api.updateTrigger.mock.calls.at(-1)![0] as { changes: { run?: unknown } }).changes.run;
 
 describe('Trigger editor: choosing the manager a prompt goes to', () => {
@@ -16,7 +16,7 @@ describe('Trigger editor: choosing the manager a prompt goes to', () => {
     await choose(FIRST);
     await openEditor();
 
-    const picker = await screen.findByRole('combobox', { name: 'Manager cible (facultatif)' });
+    const picker = await screen.findByRole('combobox', { name: 'Target manager (optional)' });
 
     expect(within(picker).getByRole('option', { name: 'Capitaine' })).toBeInTheDocument();
     expect(within(picker).getByRole('option', { name: 'Éclaireur' })).toBeInTheDocument();
@@ -27,7 +27,7 @@ describe('Trigger editor: choosing the manager a prompt goes to', () => {
     const { api } = await renderTriggers({ triggers: [promptManagerTrigger()], sessions });
     await choose(FIRST);
     await openEditor();
-    await screen.findByRole('combobox', { name: 'Manager cible (facultatif)' });
+    await screen.findByRole('combobox', { name: 'Target manager (optional)' });
 
     await userEvent.selectOptions(managerPicker(), 'Éclaireur');
     await save();
@@ -39,7 +39,7 @@ describe('Trigger editor: choosing the manager a prompt goes to', () => {
     const { api } = await renderTriggers({ triggers: [promptManagerTrigger('m1')], sessions });
     await choose(FIRST);
     await openEditor();
-    await screen.findByRole('combobox', { name: 'Manager cible (facultatif)' });
+    await screen.findByRole('combobox', { name: 'Target manager (optional)' });
     expect(managerPicker()).toHaveValue('m1');
 
     await userEvent.selectOptions(managerPicker(), '');
@@ -53,10 +53,10 @@ describe('Trigger editor: choosing the manager a prompt goes to', () => {
     await choose(FIRST);
     await openEditor();
 
-    await screen.findByRole('combobox', { name: 'Manager cible (facultatif)' });
+    await screen.findByRole('combobox', { name: 'Target manager (optional)' });
 
     expect(managerPicker()).toHaveValue('ghost-9');
-    expect(screen.getByRole('option', { name: /ghost-9 — introuvable/ })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: /ghost-9 — not found/ })).toBeInTheDocument();
   });
 
   it('falls back to typing the id when the project has no manager', async () => {
@@ -64,8 +64,8 @@ describe('Trigger editor: choosing the manager a prompt goes to', () => {
     await choose(FIRST);
     await openEditor();
 
-    expect(await screen.findByRole('textbox', { name: 'Identifiant du manager (facultatif)' })).toBeInTheDocument();
-    expect(screen.queryByRole('combobox', { name: 'Manager cible (facultatif)' })).toBeNull();
+    expect(await screen.findByRole('textbox', { name: 'Manager id (optional)' })).toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: 'Target manager (optional)' })).toBeNull();
   });
 
   it('falls back to typing the id when the managers cannot be listed, and still saves what is typed', async () => {
@@ -74,7 +74,7 @@ describe('Trigger editor: choosing the manager a prompt goes to', () => {
     await choose(FIRST);
     await openEditor();
 
-    await userEvent.type(await screen.findByRole('textbox', { name: 'Identifiant du manager (facultatif)' }), 'm7');
+    await userEvent.type(await screen.findByRole('textbox', { name: 'Manager id (optional)' }), 'm7');
     await save();
 
     expect(lastRunSent(api)).toEqual({ kind: 'prompt_manager', managerId: 'm7', prompt: 'Réveille-toi.' });

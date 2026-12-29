@@ -58,5 +58,5 @@ export function runOrProblemOf(draft: RunDraft): { run: TriggerRun } | { problem
   if (parsed.success) return { run: parsed.data };
   const issue = parsed.error.issues[0]!;
   const place = issue.path.length === 0 ? '' : ` · ${issue.path.join('.')}`;
-  return { problem: `Alors${place} : ${issue.message}` };
+  return { problem: `Then${place}: ${issue.message}` };
 }

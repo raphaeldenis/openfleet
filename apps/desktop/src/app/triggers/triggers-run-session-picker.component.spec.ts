@@ -6,7 +6,7 @@ import { FIRST, choose, managerOf, openEditor, renderTriggers, save, sessionOf, 
 
 const closeSessionTrigger = (sessionId = '') => trigger({ run: { kind: 'close_session', sessionId } });
 const promptSessionTrigger = (sessionId = '') => trigger({ run: { kind: 'prompt_session', sessionId, prompt: 'Où en es-tu ?' } });
-const sessionPicker = () => screen.getByRole('combobox', { name: 'Session cible' });
+const sessionPicker = () => screen.getByRole('combobox', { name: 'Target session' });
 const lastRunSent = (api: { updateTrigger: ReturnType<typeof vi.fn> }) => (api.updateTrigger.mock.calls.at(-1)![0] as { changes: { run?: unknown } }).changes.run;
 
 describe('Trigger editor: choosing the session a prompt or a close goes to', () => {
@@ -23,7 +23,7 @@ describe('Trigger editor: choosing the session a prompt or a close goes to', () 
     await choose(FIRST);
     await openEditor();
 
-    await screen.findByRole('combobox', { name: 'Session cible' });
+    await screen.findByRole('combobox', { name: 'Target session' });
 
     expect(screen.getByRole('option', { name: 'Worker A' })).toBeInTheDocument();
     expect(screen.getByRole('option', { name: 'Worker B' })).toBeInTheDocument();
@@ -38,7 +38,7 @@ describe('Trigger editor: choosing the session a prompt or a close goes to', () 
     const { api } = await renderTriggers({ triggers: [makeTrigger()], sessions });
     await choose(FIRST);
     await openEditor();
-    await screen.findByRole('combobox', { name: 'Session cible' });
+    await screen.findByRole('combobox', { name: 'Target session' });
 
     await userEvent.selectOptions(sessionPicker(), 'Worker B');
     await save();
@@ -51,10 +51,10 @@ describe('Trigger editor: choosing the session a prompt or a close goes to', () 
     await choose(FIRST);
     await openEditor();
 
-    await screen.findByRole('combobox', { name: 'Session cible' });
+    await screen.findByRole('combobox', { name: 'Target session' });
 
     expect(sessionPicker()).toHaveValue('gone-5');
-    expect(screen.getByRole('option', { name: /gone-5 — introuvable/ })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: /gone-5 — not found/ })).toBeInTheDocument();
   });
 
   it('falls back to typing the id when the project has no session', async () => {
@@ -62,8 +62,8 @@ describe('Trigger editor: choosing the session a prompt or a close goes to', () 
     await choose(FIRST);
     await openEditor();
 
-    expect(await screen.findByRole('textbox', { name: 'Identifiant de la session' })).toBeInTheDocument();
-    expect(screen.queryByRole('combobox', { name: 'Session cible' })).toBeNull();
+    expect(await screen.findByRole('textbox', { name: 'Session id' })).toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: 'Target session' })).toBeNull();
   });
 
   it('falls back to typing the id when the sessions cannot be listed, and still saves what is typed', async () => {
@@ -72,7 +72,7 @@ describe('Trigger editor: choosing the session a prompt or a close goes to', () 
     await choose(FIRST);
     await openEditor();
 
-    await userEvent.type(await screen.findByRole('textbox', { name: 'Identifiant de la session' }), 's9');
+    await userEvent.type(await screen.findByRole('textbox', { name: 'Session id' }), 's9');
     await save();
 
     expect(lastRunSent(api)).toEqual({ kind: 'close_session', sessionId: 's9' });

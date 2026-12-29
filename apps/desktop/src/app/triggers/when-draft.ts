@@ -115,5 +115,5 @@ export function whenOrProblemOf(draft: WhenDraft): { when: TriggerWhen } | { pro
   if (parsed.success) return { when: parsed.data };
   const issue = firstIssueOfChosenSource(parsed.error.issues[0] as Issue);
   const place = issue.path.length === 0 ? '' : ` · ${issue.path.join('.')}`;
-  return { problem: `Quand${place} : ${issue.message}` };
+  return { problem: `When${place}: ${issue.message}` };
 }

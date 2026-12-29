@@ -11,7 +11,7 @@ const textbox = (name: string) => screen.getByRole('textbox', { name });
 const combobox = (name: string) => screen.getByRole('combobox', { name });
 const replaceText = async (name: string, text: string) => { await userEvent.clear(textbox(name)); if (text !== '') await userEvent.type(textbox(name), text); };
 const chooseOption = (name: string, option: string) => userEvent.selectOptions(combobox(name), option);
-const saveButton = () => screen.getByRole('button', { name: 'Enregistrer' });
+const saveButton = () => screen.getByRole('button', { name: 'Save' });
 
 type UpdateCall = { triggerId: string; expectedRev: number; changes: { run?: unknown; title?: string } };
 const lastUpdate = (api: { updateTrigger: ReturnType<typeof vi.fn> }) => api.updateTrigger.mock.calls.at(-1)![0] as UpdateCall;
@@ -29,13 +29,13 @@ describe('Trigger editor: the RUN', () => {
       await openWith();
 
       expect(combobox('Action')).toHaveValue('notify');
-      expect(textbox('Titre de la notification')).toHaveValue('Inactive');
+      expect(textbox('Notification title')).toHaveValue('Inactive');
       expect(textbox('Message')).toHaveValue('Une session dort.');
     });
 
     it('sends no RUN when the human left it as stored', async () => {
       const { api } = await openWith();
-      await userEvent.type(textbox('Titre'), '!');
+      await userEvent.type(textbox('Title'), '!');
 
       await save();
 
@@ -60,7 +60,7 @@ describe('Trigger editor: the RUN', () => {
       const listTriggers = vi.fn(() => Promise.resolve([trigger(), changedElsewhere ? second(6) : second(5)]));
       const { api, fixture } = await renderTriggers({ api: { listTriggers, armTrigger: vi.fn(() => armAnswer.promise) } });
       await choose(FIRST);
-      await userEvent.click(screen.getByRole('button', { name: 'Armer la révision 2' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Arm revision 2' }));
       await letPendingAnswersLand(fixture);
       await choose('Surveiller la table');
       await openEditor();
@@ -75,9 +75,9 @@ describe('Trigger editor: the RUN', () => {
     });
 
     it.each<[string, string, Record<string, string>, TriggerRun]>([
-      ['prompt_manager', 'Prompt à un manager', { Prompt: 'Réveille-toi' }, { kind: 'prompt_manager', prompt: 'Réveille-toi' }],
-      ['prompt_session', 'Prompt à une session', { 'Identifiant de la session': 's9', Prompt: 'Continue' }, { kind: 'prompt_session', sessionId: 's9', prompt: 'Continue' }],
-      ['close_session', 'Fermeture d’une session', { 'Identifiant de la session': 's9' }, { kind: 'close_session', sessionId: 's9' }],
+      ['prompt_manager', 'Prompt a manager', { Prompt: 'Réveille-toi' }, { kind: 'prompt_manager', prompt: 'Réveille-toi' }],
+      ['prompt_session', 'Prompt a session', { 'Session id': 's9', Prompt: 'Continue' }, { kind: 'prompt_session', sessionId: 's9', prompt: 'Continue' }],
+      ['close_session', 'Close a session', { 'Session id': 's9' }, { kind: 'close_session', sessionId: 's9' }],
     ])('builds a %s RUN when the human switches the action to it', async (_kind, optionLabel, fields, expected) => {
       const { api } = await openWith();
 
@@ -90,9 +90,9 @@ describe('Trigger editor: the RUN', () => {
 
     it('sends the manager of a prompt_manager RUN only when the human typed one', async () => {
       const { api } = await openWith({ run: { kind: 'prompt_manager', managerId: 'm7', prompt: 'Salut' } });
-      expect(textbox('Identifiant du manager (facultatif)')).toHaveValue('m7');
+      expect(textbox('Manager id (optional)')).toHaveValue('m7');
 
-      await replaceText('Identifiant du manager (facultatif)', '');
+      await replaceText('Manager id (optional)', '');
       await save();
 
       expect(lastUpdate(api).changes.run).toEqual({ kind: 'prompt_manager', prompt: 'Salut' });
@@ -110,7 +110,7 @@ describe('Trigger editor: the RUN', () => {
         expect(screen.getByTestId('run-not-editable')).toBeInTheDocument();
         expect(screen.queryByRole('combobox', { name: 'Action' })).toBeNull();
 
-        await userEvent.type(textbox('Titre'), '!');
+        await userEvent.type(textbox('Title'), '!');
         await save();
 
         expect(lastUpdate(api).changes).not.toHaveProperty('run');
@@ -138,13 +138,13 @@ describe('Trigger editor: the RUN', () => {
       const listTriggers = vi.fn(() => Promise.resolve([isSaved ? trigger({ contentRev: 3, run: savedRun }) : trigger()]));
       const updateTrigger = vi.fn(() => { isSaved = true; return Promise.resolve(trigger({ contentRev: 3, run: savedRun })); });
       await openWith({ api: { listTriggers, updateTrigger } });
-      await replaceText('Titre de la notification', 'Alerte');
+      await replaceText('Notification title', 'Alerte');
       await replaceText('Message', 'a\u001bb <b>gras</b>');
 
       await save();
 
       const review = await screen.findByTestId('review-fields');
-      expect(review).toHaveTextContent('Alors · message');
+      expect(review).toHaveTextContent('Then · message');
       expect(review).toHaveTextContent('a\\u001bb <b>gras</b>');
       expect(review.querySelector('b')).toBeNull();
       expect(screen.getByTestId('edit-saved-notice')).toBeInTheDocument();
@@ -155,16 +155,16 @@ describe('Trigger editor: the RUN', () => {
     it('puts the focus on the first field of the action the human switches to', async () => {
       const { fixture } = await openWith();
 
-      await chooseOption('Action', 'Fermeture d’une session');
+      await chooseOption('Action', 'Close a session');
       await fixture.whenStable();
 
-      expect(textbox('Identifiant de la session')).toHaveFocus();
+      expect(textbox('Session id')).toHaveFocus();
     });
   });
 
   describe('the playbook of a run_playbook RUN', () => {
     const playbook = (id: string, name: string, projectId = 'p1') => ({ id, name, projectId, contentRev: 1, flow: { cells: [] } });
-    const PLAYBOOK_ACTION = 'Lancer un playbook';
+    const PLAYBOOK_ACTION = 'Run a playbook';
     const listOf = (...items: ReturnType<typeof playbook>[]) => vi.fn(() => Promise.resolve(items));
     /** The Playbooks tab reads the same list when the screen opens; the answers queued here start with the first read made by the editor. */
     function listAnsweringFromEditor(...answers: Promise<ReturnType<typeof playbook>[]>[]) {
@@ -183,7 +183,7 @@ describe('Trigger editor: the RUN', () => {
       await chooseOption('Playbook', 'Rapport');
       await save();
 
-      expect(Array.from(chooser.querySelectorAll('option')).map((option) => option.textContent)).toEqual(['Choisir un playbook', 'Nettoyage', 'Rapport']);
+      expect(Array.from(chooser.querySelectorAll('option')).map((option) => option.textContent)).toEqual(['Choose a playbook', 'Nettoyage', 'Rapport']);
       expect(lastUpdate(api).changes.run).toEqual({ kind: 'run_playbook', playbookId: 'pb3' });
     });
 
@@ -213,7 +213,7 @@ describe('Trigger editor: the RUN', () => {
       await screen.findByRole('combobox', { name: 'Playbook' });
 
       expect(saveButton()).toBeDisabled();
-      expect(screen.getByTestId('editor-problem')).toHaveTextContent(/^Alors · playbookId : /);
+      expect(screen.getByTestId('editor-problem')).toHaveTextContent(/^Then · playbookId: /);
     });
 
     it('announces the loading, then the failure with a way to try again', async () => {
@@ -223,11 +223,11 @@ describe('Trigger editor: the RUN', () => {
       editorOpened();
 
       await chooseOption('Action', PLAYBOOK_ACTION);
-      expect(await screen.findByRole('status', { name: 'Chargement des playbooks' })).toBeInTheDocument();
+      expect(await screen.findByRole('status', { name: 'Loading playbooks' })).toBeInTheDocument();
       answer.reject(new ApiError(500, 'boom', 'internal'));
       await letPendingAnswersLand(fixture);
       expect(screen.getByTestId('playbooks-unavailable')).toBeInTheDocument();
-      await userEvent.click(screen.getByRole('button', { name: 'Réessayer les playbooks' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Retry playbooks' }));
 
       expect(await screen.findByRole('combobox', { name: 'Playbook' })).toBeInTheDocument();
     });
@@ -246,8 +246,8 @@ describe('Trigger editor: the RUN', () => {
 
       const chooser = await screen.findByRole('combobox', { name: 'Playbook' });
       expect(chooser).toHaveValue('pb-gone');
-      expect(screen.getByRole('option', { name: 'pb-gone — introuvable parmi les playbooks du projet' })).toBeInTheDocument();
-      await userEvent.type(textbox('Titre'), '!');
+      expect(screen.getByRole('option', { name: 'pb-gone — not found among the project’s playbooks' })).toBeInTheDocument();
+      await userEvent.type(textbox('Title'), '!');
       await save();
 
       expect(lastUpdate(api).changes).not.toHaveProperty('run');
@@ -260,7 +260,7 @@ describe('Trigger editor: the RUN', () => {
       const { fixture } = await openWith({ api: { listPlaybooks }, triggers: [trigger(), second] });
       editorOpened();
       await chooseOption('Action', PLAYBOOK_ACTION);
-      await userEvent.click(screen.getByRole('button', { name: 'Annuler' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
       await choose('Surveiller la table');
       await openEditor();
       await chooseOption('Action', PLAYBOOK_ACTION);
@@ -280,7 +280,7 @@ describe('Trigger editor: the RUN', () => {
 
       await replaceText('Message', '   ');
 
-      expect(await screen.findByTestId('editor-problem')).toHaveTextContent(/^Alors · message : /);
+      expect(await screen.findByTestId('editor-problem')).toHaveTextContent(/^Then · message: /);
       expect(saveButton()).toBeDisabled();
     });
   });

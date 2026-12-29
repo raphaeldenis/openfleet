@@ -125,7 +125,7 @@ export function problemOfConditions({ conditions, source }: { conditions: readon
     if (parsed.success) continue;
     const issue = parsed.error.issues[0]!;
     const place = issue.path.length === 0 ? '' : ` · ${issue.path.join('.')}`;
-    return `Condition ${position + 1}${place} : ${issue.message}`;
+    return `Condition ${position + 1}${place}: ${issue.message}`;
   }
   return undefined;
 }

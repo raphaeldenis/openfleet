@@ -16,9 +16,9 @@ const textbox = (name: string) => screen.getByRole('textbox', { name });
 const combobox = (name: string) => screen.getByRole('combobox', { name });
 const replaceText = async (name: string, text: string) => { await userEvent.clear(textbox(name)); await userEvent.type(textbox(name), text); };
 const chooseOption = (name: string, option: string) => userEvent.selectOptions(combobox(name), option);
-const addCondition = () => userEvent.click(screen.getByRole('button', { name: 'Ajouter une condition' }));
-const removeCondition = (position: number) => userEvent.click(screen.getByRole('button', { name: `Supprimer la condition ${position}` }));
-const saveButton = () => screen.getByRole('button', { name: 'Enregistrer' });
+const addCondition = () => userEvent.click(screen.getByRole('button', { name: 'Add condition' }));
+const removeCondition = (position: number) => userEvent.click(screen.getByRole('button', { name: `Remove condition ${position}` }));
+const saveButton = () => screen.getByRole('button', { name: 'Save' });
 
 type UpdateCall = { triggerId: string; expectedRev: number; changes: { conditions?: Record<string, unknown>[]; when?: unknown } };
 const lastUpdate = (api: { updateTrigger: ReturnType<typeof vi.fn> }) => api.updateTrigger.mock.calls.at(-1)![0] as UpdateCall;
@@ -36,14 +36,14 @@ describe('Trigger editor: the conditions', () => {
 
     expect(screen.getByTestId('conditions-counter')).toHaveTextContent('1/32');
     expect(screen.getByTestId('condition-namespace-1')).toHaveTextContent('event.session.');
-    expect(textbox('Chemin de la condition 1')).toHaveValue('state');
-    expect(combobox('Opérateur de la condition 1')).toHaveValue('eq');
-    expect(textbox('Valeur de la condition 1')).toHaveValue('idle');
+    expect(textbox('Path of condition 1')).toHaveValue('state');
+    expect(combobox('Operator of condition 1')).toHaveValue('eq');
+    expect(textbox('Value of condition 1')).toHaveValue('idle');
   });
 
   it('sends no conditions when the human left them as stored', async () => {
     const { api } = await openWith({ conditions: [idleCondition] });
-    await userEvent.type(textbox('Titre'), '!');
+    await userEvent.type(textbox('Title'), '!');
 
     await save();
 
@@ -54,9 +54,9 @@ describe('Trigger editor: the conditions', () => {
     const { api } = await openWith({ conditions: [idleCondition] });
 
     await addCondition();
-    await replaceText('Chemin de la condition 2', 'error');
-    await chooseOption('Jointure de la condition 2', 'or');
-    await replaceText('Valeur de la condition 2', 'boom');
+    await replaceText('Path of condition 2', 'error');
+    await chooseOption('Join of condition 2', 'or');
+    await replaceText('Value of condition 2', 'boom');
     await save();
 
     expect(lastUpdate(api)).toMatchObject({
@@ -81,7 +81,7 @@ describe('Trigger editor: the conditions', () => {
     const { api } = await openWith({ conditions: [], when });
 
     await addCondition();
-    await replaceText('Chemin de la condition 1', 'title');
+    await replaceText('Path of condition 1', 'title');
     await save();
 
     expect(lastUpdate(api).changes.conditions![0]).toMatchObject({ lhs: `${namespace}title` });
@@ -91,8 +91,8 @@ describe('Trigger editor: the conditions', () => {
     const { api } = await openWith({ conditions: [], when: { source: 'data_store_query', storeId: 's1', event: 'row_updated' } });
 
     await addCondition();
-    await chooseOption('Espace de la condition 1', 'event.previous.');
-    await replaceText('Chemin de la condition 1', 'status');
+    await chooseOption('Namespace of condition 1', 'event.previous.');
+    await replaceText('Path of condition 1', 'status');
     await save();
 
     expect(lastUpdate(api).changes.conditions![0]).toMatchObject({ lhs: 'event.previous.status' });
@@ -104,15 +104,15 @@ describe('Trigger editor: the conditions', () => {
       when: { source: 'data_store_query', storeId: 's1', event: 'row_updated' },
     });
 
-    expect(combobox('Espace de la condition 1')).toHaveValue('event.previous.');
-    expect(textbox('Chemin de la condition 1')).toHaveValue('status');
+    expect(combobox('Namespace of condition 1')).toHaveValue('event.previous.');
+    expect(textbox('Path of condition 1')).toHaveValue('status');
   });
 
   it('moves the conditions to the namespace of the source the human chooses, and sends them even though they were not edited', async () => {
     const { api } = await openWith({ conditions: [idleCondition] });
 
     await chooseOption('Source', 'cron');
-    await replaceText('Expression cron', '0 9 * * *');
+    await replaceText('Cron expression', '0 9 * * *');
     await save();
 
     expect(screen.queryByTestId('conditions-counter')).toBeNull();
@@ -139,12 +139,12 @@ describe('Trigger editor: the conditions', () => {
   it('stops offering to add a condition at 32', async () => {
     const thirtyOne = Array.from({ length: 31 }, (_, index) => condition(`c${index}`));
     await openWith({ conditions: thirtyOne });
-    expect(screen.getByRole('button', { name: 'Ajouter une condition' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Add condition' })).toBeEnabled();
 
     await addCondition();
 
     expect(screen.getByTestId('conditions-counter')).toHaveTextContent('32/32');
-    expect(screen.getByRole('button', { name: 'Ajouter une condition' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Add condition' })).toBeDisabled();
     expect(screen.getByTestId('conditions-full')).toBeInTheDocument();
   });
 
@@ -159,7 +159,7 @@ describe('Trigger editor: the conditions', () => {
 
   it('joins the first condition with and, whatever it held, and offers no join for it', async () => {
     const { api } = await openWith({ conditions: [condition('c1'), condition('c2', { join: 'or', rhs: 'b' })] });
-    expect(screen.queryByRole('combobox', { name: 'Jointure de la condition 1' })).toBeNull();
+    expect(screen.queryByRole('combobox', { name: 'Join of condition 1' })).toBeNull();
 
     await removeCondition(1);
     await save();
@@ -170,8 +170,8 @@ describe('Trigger editor: the conditions', () => {
   it('asks for no value and sends none for exists and not_exists', async () => {
     const { api } = await openWith({ conditions: [idleCondition] });
 
-    await chooseOption('Opérateur de la condition 1', 'exists');
-    expect(screen.queryByRole('textbox', { name: 'Valeur de la condition 1' })).toBeNull();
+    await chooseOption('Operator of condition 1', 'exists');
+    expect(screen.queryByRole('textbox', { name: 'Value of condition 1' })).toBeNull();
     await save();
 
     expect(lastUpdate(api).changes.conditions![0]).not.toHaveProperty('rhs');
@@ -183,8 +183,8 @@ describe('Trigger editor: the conditions', () => {
   ])('sends the value as %s when the human chose that type', async (_label, valueKind, typed, expected) => {
     const { api } = await openWith({ conditions: [idleCondition] });
 
-    await chooseOption('Type de la valeur de la condition 1', valueKind);
-    await replaceText('Valeur de la condition 1', typed);
+    await chooseOption('Value type of condition 1', valueKind);
+    await replaceText('Value of condition 1', typed);
     await save();
 
     expect(lastUpdate(api).changes.conditions![0]).toMatchObject({ rhs: expected });
@@ -192,11 +192,11 @@ describe('Trigger editor: the conditions', () => {
 
   it('sends a boolean value and keeps a stored boolean, a stored number and the case flag', async () => {
     const { api } = await openWith({ conditions: [condition('c1', { rhs: true }), condition('c2', { rhs: 2.5, op: 'gt' })] });
-    expect(combobox('Valeur de la condition 1')).toHaveValue('true');
-    expect(textbox('Valeur de la condition 2')).toHaveValue('2.5');
+    expect(combobox('Value of condition 1')).toHaveValue('true');
+    expect(textbox('Value of condition 2')).toHaveValue('2.5');
 
-    await chooseOption('Valeur de la condition 1', 'false');
-    await userEvent.click(screen.getByRole('checkbox', { name: 'Ignorer la casse de la condition 2' }));
+    await chooseOption('Value of condition 1', 'false');
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Ignore case in condition 2' }));
     await save();
 
     expect(lastUpdate(api).changes.conditions).toEqual([
@@ -206,13 +206,13 @@ describe('Trigger editor: the conditions', () => {
   });
 
   it.each([
-    ['a path left empty', 'Chemin de la condition 1', ''],
-    ['a path with a space', 'Chemin de la condition 1', 'a b'],
-    ['a path that starts with a dot', 'Chemin de la condition 1', '.state'],
-    ['a value that is not a number', 'Valeur de la condition 1', 'abc'],
+    ['a path left empty', 'Path of condition 1', ''],
+    ['a path with a space', 'Path of condition 1', 'a b'],
+    ['a path that starts with a dot', 'Path of condition 1', '.state'],
+    ['a value that is not a number', 'Value of condition 1', 'abc'],
   ])('refuses %s without calling the daemon', async (_label, fieldName, value) => {
     const { api } = await openWith({ conditions: [idleCondition] });
-    if (fieldName.startsWith('Valeur')) await chooseOption('Type de la valeur de la condition 1', 'number');
+    if (fieldName.startsWith('Value')) await chooseOption('Value type of condition 1', 'number');
 
     await userEvent.clear(textbox(fieldName));
     if (value !== '') await userEvent.type(textbox(fieldName), value);
@@ -225,12 +225,12 @@ describe('Trigger editor: the conditions', () => {
   it('refuses a number left empty and a path longer than the schema allows', async () => {
     await openWith({ conditions: [idleCondition] });
 
-    await chooseOption('Type de la valeur de la condition 1', 'number');
-    await userEvent.clear(textbox('Valeur de la condition 1'));
+    await chooseOption('Value type of condition 1', 'number');
+    await userEvent.clear(textbox('Value of condition 1'));
     expect(saveButton()).toBeDisabled();
 
-    await chooseOption('Type de la valeur de la condition 1', 'text');
-    await replaceText('Chemin de la condition 1', 'a'.repeat(200));
+    await chooseOption('Value type of condition 1', 'text');
+    await replaceText('Path of condition 1', 'a'.repeat(200));
     expect(saveButton()).toBeDisabled();
   });
 
@@ -244,10 +244,10 @@ describe('Trigger editor: the conditions', () => {
     ])('keeps a condition with %s in its place, untouched, and edits the others', async (_label, opaque) => {
       const { api } = await openWith({ conditions: [condition('c1'), opaque, condition('c3', { rhs: 'c' })] });
       expect(screen.getByTestId('condition-not-editable')).toBeInTheDocument();
-      expect(screen.queryByRole('textbox', { name: 'Chemin de la condition 2' })).toBeNull();
-      expect(screen.queryByRole('button', { name: 'Supprimer la condition 2' })).toBeNull();
+      expect(screen.queryByRole('textbox', { name: 'Path of condition 2' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Remove condition 2' })).toBeNull();
 
-      await replaceText('Chemin de la condition 3', 'other');
+      await replaceText('Path of condition 3', 'other');
       await save();
 
       expect(lastUpdate(api).changes.conditions).toEqual([
@@ -268,8 +268,8 @@ describe('Trigger editor: the conditions', () => {
       const { api } = await openWith({ conditions: [idleCondition], when: futureWhen });
 
       expect(screen.getByTestId('condition-not-editable')).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: 'Ajouter une condition' })).toBeDisabled();
-      await userEvent.type(textbox('Titre'), '!');
+      expect(screen.getByRole('button', { name: 'Add condition' })).toBeDisabled();
+      await userEvent.type(textbox('Title'), '!');
       await save();
 
       expect(lastUpdate(api).changes).not.toHaveProperty('conditions');
@@ -290,7 +290,7 @@ describe('Trigger editor: the conditions', () => {
     it('holds a value that looks like markup in the field, as text', async () => {
       await openWith({ conditions: [condition('c1', { rhs: '<img src=x onerror=boom>' })] });
 
-      expect(textbox('Valeur de la condition 1')).toHaveValue('<img src=x onerror=boom>');
+      expect(textbox('Value of condition 1')).toHaveValue('<img src=x onerror=boom>');
       expect(document.querySelector('img')).toBeNull();
     });
   });
@@ -302,7 +302,7 @@ describe('Trigger editor: the conditions', () => {
       await addCondition();
       await fixture.whenStable();
 
-      expect(textbox('Chemin de la condition 2')).toHaveFocus();
+      expect(textbox('Path of condition 2')).toHaveFocus();
     });
 
     it('goes to the condition that takes the place of the one removed', async () => {
@@ -311,7 +311,7 @@ describe('Trigger editor: the conditions', () => {
       await removeCondition(2);
       await fixture.whenStable();
 
-      expect(textbox('Chemin de la condition 2')).toHaveFocus();
+      expect(textbox('Path of condition 2')).toHaveFocus();
     });
 
     it('goes to the previous condition when the last one is removed', async () => {
@@ -320,7 +320,7 @@ describe('Trigger editor: the conditions', () => {
       await removeCondition(2);
       await fixture.whenStable();
 
-      expect(textbox('Chemin de la condition 1')).toHaveFocus();
+      expect(textbox('Path of condition 1')).toHaveFocus();
     });
 
     it('goes to the add button when the last condition left is removed', async () => {
@@ -329,14 +329,14 @@ describe('Trigger editor: the conditions', () => {
       await removeCondition(1);
       await fixture.whenStable();
 
-      expect(screen.getByRole('button', { name: 'Ajouter une condition' })).toHaveFocus();
+      expect(screen.getByRole('button', { name: 'Add condition' })).toHaveFocus();
     });
 
     it('can leave the conditions with the keyboard: the add button is a tab stop after the last condition', async () => {
       await openWith({ conditions: [idleCondition] });
-      textbox('Chemin de la condition 1').focus();
+      textbox('Path of condition 1').focus();
 
-      const addButton = screen.getByRole('button', { name: 'Ajouter une condition' });
+      const addButton = screen.getByRole('button', { name: 'Add condition' });
       const tabStopsOfOneCondition = 10;
       for (let stop = 0; stop < tabStopsOfOneCondition && document.activeElement !== addButton; stop++) await userEvent.tab();
 
@@ -350,12 +350,12 @@ describe('Trigger editor: the conditions', () => {
       await renderTriggers({ triggers: [trigger({ conditions: [idleCondition] })], api: { updateTrigger } });
       await choose(FIRST);
       await openEditor();
-      await replaceText('Chemin de la condition 1', 'error');
+      await replaceText('Path of condition 1', 'error');
 
       await save();
 
       expect(await screen.findByTestId('write-error')).toBeInTheDocument();
-      expect(textbox('Chemin de la condition 1')).toHaveValue('error');
+      expect(textbox('Path of condition 1')).toHaveValue('error');
     });
 
     it('keeps the conditions typed in the second trigger when the save of the first comes back late', async () => {
@@ -367,12 +367,12 @@ describe('Trigger editor: the conditions', () => {
       await save();
       await choose(SECOND);
       await openEditor();
-      await replaceText('Valeur de la condition 1', 'typed');
+      await replaceText('Value of condition 1', 'typed');
 
       saveAnswer.resolve(trigger());
       await letPendingAnswersLand(fixture);
 
-      expect(textbox('Valeur de la condition 1')).toHaveValue('typed');
+      expect(textbox('Value of condition 1')).toHaveValue('typed');
     });
 
     it('saves against the revision and the conditions the form was opened from when the list moved on meanwhile', async () => {
@@ -382,14 +382,14 @@ describe('Trigger editor: the conditions', () => {
       const listTriggers = vi.fn(() => Promise.resolve([trigger(), changedElsewhere ? second(6, 'elsewhere') : second(5, 'opened')]));
       const { api, fixture } = await renderTriggers({ api: { listTriggers, armTrigger: vi.fn(() => armAnswer.promise) } });
       await choose(FIRST);
-      await userEvent.click(screen.getByRole('button', { name: 'Armer la révision 2' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Arm revision 2' }));
       await letPendingAnswersLand(fixture);
       await choose(SECOND);
       await openEditor();
       changedElsewhere = true;
       armAnswer.resolve(trigger());
       await letPendingAnswersLand(fixture);
-      await replaceText('Valeur de la condition 1', 'mine');
+      await replaceText('Value of condition 1', 'mine');
 
       await save();
 
@@ -407,13 +407,13 @@ describe('Trigger editor: the conditions', () => {
       await choose(FIRST);
       await openEditor();
       await addCondition();
-      await replaceText('Chemin de la condition 2', 'error');
+      await replaceText('Path of condition 2', 'error');
 
       await save();
 
       const review = await screen.findByTestId('review-fields');
       expect(review).toHaveTextContent('Condition 2');
-      expect(review).toHaveTextContent('or · event.session.error eq "boom" · casse ignorée : oui · id c2');
+      expect(review).toHaveTextContent('or · event.session.error eq "boom" · case ignored: yes · id c2');
     });
   });
 });
