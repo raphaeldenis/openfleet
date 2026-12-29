@@ -4,7 +4,7 @@ import { inputBinding, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
 import { Subject } from 'rxjs';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { Session } from '@openfleet/shared';
 import { SessionViewComponent } from './session-view.component';
 import { FleetApiService } from '../core/fleet-api.service';
@@ -49,12 +49,32 @@ describe('Open session tab bar', () => {
     expect(tabBar().getByRole('button', { name: 'Gimli' })).not.toHaveAttribute('aria-current');
   });
 
-  it('user finds the tab bar under the terminal', async () => {
-    await openSessionView();
+  // Where the bar sits on screen is layout, which jsdom cannot show and no e2e covers.
+  it('user keeps + outside the strip of tabs that scrolls', async () => {
+    const { tabBar } = await openSessionView();
 
-    const tabBar = screen.getByRole('navigation', { name: 'Open sessions' });
+    const strip = within(tabBar().getByRole('group', { name: 'Tabs' }));
 
-    expect(screen.getByTestId('terminal').compareDocumentPosition(tabBar) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(strip.getByRole('button', { name: 'Gimli' })).toBeInTheDocument();
+    expect(strip.queryByRole('button', { name: 'New session' })).toBeNull();
+    expect(tabBar().getByRole('button', { name: 'New session' })).toBeInTheDocument();
+  });
+
+  it('user finds the tab of the session shown scrolled into view', async () => {
+    const scrolledIntoView: string[] = [];
+    const nativeScrollIntoView = HTMLElement.prototype.scrollIntoView;
+    HTMLElement.prototype.scrollIntoView = function recordScroll(this: HTMLElement) {
+      scrolledIntoView.push(this.textContent ?? '');
+    };
+    onTestFinished(() => {
+      HTMLElement.prototype.scrollIntoView = nativeScrollIntoView;
+    });
+    const { show, view } = await openSessionView();
+
+    await show('s2');
+    await view.fixture.whenStable();
+
+    expect(scrolledIntoView.at(-1)).toContain('Nori');
   });
 
   it.each([

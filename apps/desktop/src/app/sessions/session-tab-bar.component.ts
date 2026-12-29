@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, inject, input } from '@angular/core';
+import { ChangeDetectionStrategy, Component, type ElementRef, afterRenderEffect, computed, inject, input, viewChild } from '@angular/core';
 import { Router } from '@angular/router';
 import { MANAGER_ROLE, type Session } from '@openfleet/shared';
 import { showInvisibleControlsAsEscapes } from '../core/bidi-escapes';
@@ -13,6 +13,7 @@ import { OpenTabs } from './open-tabs';
   template: `
     <button type="button" class="icon" aria-label="Toggle sidebar" title="Toggle sidebar (⌘B)" (click)="sidebar.toggle()">◧</button>
     <nav class="tabs" aria-label="Open sessions">
+      <div #strip class="strip" role="group" aria-label="Tabs">
       @for (tab of tabs(); track tab.id) {
         <span class="tab" [class.shown]="tab.id === shownSessionId()">
           <button
@@ -30,14 +31,16 @@ import { OpenTabs } from './open-tabs';
           <button type="button" class="close" [attr.aria-label]="'Close tab ' + nameOf(tab)" title="Close tab" (click)="close(tab)">×</button>
         </span>
       }
+      </div>
       <button type="button" class="icon" aria-label="New session" title="New session" (click)="openNewSession()">+</button>
     </nav>
     <ng-content />
   `,
   styles: `
     :host { flex: none; min-width: 0; display: flex; align-items: center; gap: .25rem; padding: .25rem .375rem; border-top: 1px solid var(--line); font-size: .75rem; }
-    .tabs { flex: 1; min-width: 0; display: flex; align-items: center; gap: .125rem; overflow: hidden; }
-    .tab { flex: 0 1 10.5rem; min-width: 5.5rem; height: 1.75rem; display: flex; align-items: center; border-radius: .375rem; color: var(--mut); }
+    .tabs { flex: 1; min-width: 0; display: flex; align-items: center; gap: .125rem; }
+    .strip { flex: 0 1 auto; min-width: 0; display: flex; gap: .125rem; overflow-x: auto; }
+    .tab { flex: 0 0 auto; width: 10.5rem; height: 1.75rem; display: flex; align-items: center; border-radius: .375rem; color: var(--mut); }
     .tab.shown { background: var(--active); color: var(--fg); }
     button { border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; }
     button:focus-visible { outline: .125rem solid var(--accent); outline-offset: -.125rem; }
@@ -63,6 +66,18 @@ export class SessionTabBarComponent {
   protected readonly tabs = computed(() =>
     this.openTabs.sessionIds().flatMap((id) => this.events.sessions().find((session) => session.id === id) ?? []),
   );
+
+  private readonly strip = viewChild.required<ElementRef<HTMLElement>>('strip');
+  // Changes when the shown tab appears or another one is shown, never on a session patch, so a strip scrolled by hand stays put.
+  private readonly drawnShownTabId = computed(() => this.tabs().find((tab) => tab.id === this.shownSessionId())?.id);
+
+  constructor() {
+    afterRenderEffect(() => {
+      if (!this.drawnShownTabId()) return;
+      const shownTab = this.strip().nativeElement.querySelector('[aria-current="page"]')?.parentElement;
+      shownTab?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+    });
+  }
 
   protected nameOf(session: Session): string {
     return showInvisibleControlsAsEscapes(session.name);
