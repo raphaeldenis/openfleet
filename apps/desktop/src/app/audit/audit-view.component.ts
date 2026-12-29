@@ -1,13 +1,16 @@
-import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import type { ActivityRow } from '@openfleet/shared';
 import { RouterLink } from '@angular/router';
 import { FILE_DOWNLOAD } from '../core/file-download';
 import { FleetApiService } from '../core/fleet-api.service';
+import { FleetEventsService } from '../core/fleet-events.service';
 import { BannerComponent } from '../design/banner.component';
+import { dayHeadingsOf } from './audit-days';
 import { activityAsCsv, activityAsJson } from './audit-export';
 import {
-  AUDIT_ACTORS, AUDIT_OUTCOMES, AUDIT_PERIODS, DEFAULT_AUDIT_FILTERS, activityQueryOf, choiceOf, hasNonDefaultFilter, periodOf, type AuditFilters,
+  AUDIT_ACTORS, AUDIT_ENTITIES, AUDIT_ENTITY_KINDS, AUDIT_OUTCOMES, AUDIT_PERIODS, DEFAULT_AUDIT_FILTERS, activityQueryOf, choiceOf, hasNonDefaultFilter, periodOf, type AuditFilters,
 } from './audit-filters';
+import { auditScopesOf } from './audit-scope';
 import { detailFieldsOf, entityNameOf, inertText, linkableSessionIdOf, utcTimeOf } from './audit-row-text';
 
 type AuditLoad = 'loading' | 'failed' | 'loaded';
@@ -22,7 +25,7 @@ const EXPORT_FORMATS: Record<ExportFormat, { mimeType: string; serialize: (rows:
   json: { mimeType: 'application/json', serialize: activityAsJson },
 };
 
-/** Every mutating action of the fleet, newest first, narrowed by actor, outcome, action and period; each row opens into its full record. */
+/** Every mutating action of the fleet, newest first, headed by day and narrowed by session or lineage, entity, actor, outcome, action and period; each row opens into its full record. */
 @Component({
   selector: 'of-audit-view',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -35,6 +38,22 @@ const EXPORT_FORMATS: Record<ExportFormat, { mimeType: string; serialize: (rows:
       </header>
 
       <div class="filters" role="group" aria-label="Filters">
+        <label>Session
+          <select #scope (change)="pickScope(scope.value)">
+            <option value="" [selected]="filters().scope === ''">All sessions</option>
+            @for (option of scopes(); track option.key) {
+              <option [value]="option.key" [selected]="filters().scope === option.key">{{ option.label }}</option>
+            }
+          </select>
+        </label>
+        <label>Entity
+          <select #entity (change)="pickEntity(entity.value)">
+            <option value="" [selected]="filters().entity === ''">All entities</option>
+            @for (option of entities; track option.kind) {
+              <option [value]="option.kind" [selected]="filters().entity === option.kind">{{ option.label }}</option>
+            }
+          </select>
+        </label>
         <label>Actor
           <select #actor (change)="pickActor(actor.value)">
             <option value="" [selected]="filters().actor === ''">All actors</option>
@@ -63,6 +82,17 @@ const EXPORT_FORMATS: Record<ExportFormat, { mimeType: string; serialize: (rows:
         </label>
       </div>
 
+      @if (filters().scope) {
+        <div class="scope" data-testid="audit-scope">
+          <span class="scope-note">Scoped to</span>
+          <span class="scope-name">{{ scopeLabel() }}</span>
+          @if (load() === 'loaded') {
+            <span class="scope-note">· {{ actionCount() }}</span>
+          }
+          <button type="button" class="of-btn of-btn--compact scope-clear" (click)="clearScope()">Clear scope</button>
+        </div>
+      }
+
       @switch (load()) {
         @case ('loading') {
           <div class="loading" data-testid="audit-loading" role="status" aria-label="Loading the audit log"></div>
@@ -76,7 +106,7 @@ const EXPORT_FORMATS: Record<ExportFormat, { mimeType: string; serialize: (rows:
           @if (rows().length === 0) {
             <div class="empty" data-testid="audit-empty">
               <span class="empty-title">No actions match</span>
-              <span>Widen the period or clear a filter.</span>
+              <span>Widen the time range or clear a filter.</span>
               @if (isFiltered()) {
                 <button type="button" class="of-btn of-btn--compact" (click)="resetFilters()">Reset filters</button>
               }
@@ -99,6 +129,9 @@ const EXPORT_FORMATS: Record<ExportFormat, { mimeType: string; serialize: (rows:
                 </thead>
                 <tbody>
                   @for (row of rows(); track row.id) {
+                    @if (dayHeadings().get(row.id); as day) {
+                      <tr class="day"><th scope="rowgroup" colspan="6">{{ day }}</th></tr>
+                    }
                     <tr class="entry" [attr.data-testid]="'audit-row-' + row.id" (keydown.escape)="closeDetail(row, detailsButton)">
                       <td class="time">{{ time(row) }}</td>
                       <td><span class="kind" [attr.data-kind]="row.actorKind">{{ row.actorKind }}</span> {{ text(row.actorLabel) }}</td>
@@ -149,6 +182,10 @@ const EXPORT_FORMATS: Record<ExportFormat, { mimeType: string; serialize: (rows:
     .filters label { display: flex; align-items: center; gap: .375rem; font-size: .75rem; color: var(--mut); }
     .filters select, .filters input { height: 1.625rem; padding: 0 .5rem; border: 1px solid var(--line); border-radius: .375rem; background: var(--panel); color: var(--fg); font-size: .75rem; }
     .filters input { width: 11rem; }
+    .scope { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; padding: .4375rem 0; border-bottom: 1px solid var(--line); font-size: .75rem; }
+    .scope-note { color: var(--mut); }
+    .scope-name { padding: 0 .375rem; border-radius: .25rem; background: var(--acc-bg); color: var(--acc); }
+    .scope-clear { margin-left: auto; }
     .loading { height: 12rem; border-radius: .625rem; background: var(--sunk); }
     .empty { padding: 4rem 1rem; display: flex; flex-direction: column; align-items: center; gap: .375rem; color: var(--mut); text-align: center; }
     .empty-title { color: var(--fg); font-weight: 500; }
@@ -156,6 +193,7 @@ const EXPORT_FORMATS: Record<ExportFormat, { mimeType: string; serialize: (rows:
     .log { width: 100%; border-collapse: collapse; font-size: .75rem; }
     th, td { padding: .5rem .75rem; border-bottom: 1px solid var(--line); text-align: left; font-weight: 400; white-space: nowrap; }
     thead th { color: var(--mut); font-size: .6875rem; font-weight: 600; }
+    .day th { padding-block: .25rem; color: var(--mut); font-size: .6875rem; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; }
     .time, .action { font-family: var(--mono); }
     .kind, .entity-kind { padding: 0 .25rem; border-radius: .1875rem; background: var(--sunk); color: var(--mut); font-size: .6875rem; }
     .outcome[data-outcome='denied'], .outcome[data-outcome='error'] { color: var(--s-err); }
@@ -174,6 +212,19 @@ const EXPORT_FORMATS: Record<ExportFormat, { mimeType: string; serialize: (rows:
 export class AuditViewComponent {
   private readonly api = inject(FleetApiService);
   protected readonly actors = AUDIT_ACTORS;
+  protected readonly entities = AUDIT_ENTITIES;
+  private readonly events = inject(FleetEventsService);
+  protected readonly scopes = computed(() => auditScopesOf({ sessions: this.events.sessions(), managers: this.events.managers() }));
+  protected readonly scopeLabel = computed(() => {
+    const { scope } = this.filters();
+    return this.scopes().find(({ key }) => key === scope)?.label ?? scope;
+  });
+  protected readonly actionCount = computed(() => {
+    const count = this.rows().length;
+    const isExactlyOne = count === 1 && this.nextCursor() === undefined;
+    return `${count}${this.nextCursor() === undefined ? '' : '+'} ${isExactlyOne ? 'action' : 'actions'}`;
+  });
+  protected readonly dayHeadings = computed(() => dayHeadingsOf({ rows: this.rows(), now: new Date() }));
   protected readonly outcomes = AUDIT_OUTCOMES;
   protected readonly periods = AUDIT_PERIODS;
   protected readonly filters = signal<AuditFilters>(DEFAULT_AUDIT_FILTERS);
@@ -215,6 +266,18 @@ export class AuditViewComponent {
 
   protected pickActor(value: string): void {
     this.changeFilters({ actor: choiceOf(AUDIT_ACTORS, value) });
+  }
+
+  protected pickScope(value: string): void {
+    this.changeFilters({ scope: this.scopes().find(({ key }) => key === value)?.key ?? '' });
+  }
+
+  protected clearScope(): void {
+    this.changeFilters({ scope: '' });
+  }
+
+  protected pickEntity(value: string): void {
+    this.changeFilters({ entity: choiceOf(AUDIT_ENTITY_KINDS, value) });
   }
 
   protected pickOutcome(value: string): void {
