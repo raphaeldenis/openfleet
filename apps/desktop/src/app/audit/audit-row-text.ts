@@ -6,8 +6,8 @@ const NO_VALUE = '—';
 /** Text the log carries, with every invisible or bidi control spelled out so it reads as what it is. */
 export const inertText = showInvisibleControlsAsEscapes;
 
-/** "2026-11-01 14:10:03", the UTC wall-clock time of the row. */
-export const utcTimeOf = (row: ActivityRow): string => row.at.slice(0, 19).replace('T', ' ');
+/** "14:10", the UTC wall-clock time of the row; its day heads the group of rows. */
+export const utcTimeOf = (row: ActivityRow): string => row.at.slice(11, 16);
 
 /** What the row acted on: its label, else its id, else a dash. */
 export const entityNameOf = (row: ActivityRow): string => inertText(row.entityLabel ?? row.entityId ?? NO_VALUE);

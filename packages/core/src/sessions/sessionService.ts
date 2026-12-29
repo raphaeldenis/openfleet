@@ -631,7 +631,7 @@ export class SessionService {
   }
 
   /** The session carries `warnings` (never stored) when the project's post-create hook failed: the worktree and the session exist regardless. */
-  async createInWorktree(spec: SessionSpec & { repoPath: string; branchName: string }, options?: CreateSessionOptions): Promise<Session & { warnings?: WorktreeWarning[]; growthWarning?: WorktreeGrowthWarning }> {
+  async createInWorktree(spec: SessionSpec & { repoPath: string; branchName: string }): Promise<Session & { warnings?: WorktreeWarning[]; growthWarning?: WorktreeGrowthWarning }> {
     this.assertEnoughDiskSpace();
     const repoPath = this.realDirectoryOf(spec.repoPath);
     this.assertHarnessAccepts({ harness: spec.harness, directory: repoPath });
@@ -641,7 +641,7 @@ export class SessionService {
     const hook = postCreateHookOf(project);
     const overlay = overlayOf(project, this.deps.worktreesRoot);
     const worktree = await createWorktreeWithHook({ repoPath, branchName: spec.branchName, worktreesRoot: this.deps.worktreesRoot, env: this.deps.env, hook, overlay });
-    const session = await this.create({ ...spec, directory: worktree.path }, { ...options, branch: worktree.branch });
+    const session = await this.create({ ...spec, directory: worktree.path }, { branch: worktree.branch });
     return { ...session, ...(worktree.warnings && { warnings: worktree.warnings }), ...(growthWarning && { growthWarning }) };
   }
 
