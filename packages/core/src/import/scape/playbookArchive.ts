@@ -84,13 +84,15 @@ export function planPlaybookArchive(input: { project: ScapeProject; playbooks: S
   };
 }
 
-export function writePlaybookArchives(input: { db: DatabaseSync; ledger: ImportLedger; archives: PlannedPlaybookArchive[]; report: ImportReport }): void {
+/** Counts the playbooks of every project; writes their archive note only when the run asks for it, and otherwise leaves a stored one as it is. */
+export function writePlaybookArchives(input: { db: DatabaseSync; ledger: ImportLedger; archives: PlannedPlaybookArchive[]; isArchiving: boolean; report: ImportReport }): void {
   const { db, ledger, report } = input;
   for (const archive of input.archives) {
-    const outcome = upsertRecord(db, { table: 'notes', kind: 'playbook_archive', id: archive.id, record: archive.record, ledger });
     const counts = report.counts.playbooks;
     counts.expected += archive.extra.playbookCount;
     counts.notConverted += archive.extra.playbookCount - archive.extra.nativeCount;
+    if (!input.isArchiving) continue;
+    const outcome = upsertRecord(db, { table: 'notes', kind: 'playbook_archive', id: archive.id, record: archive.record, ledger });
     countOutcome(counts, outcome, archive.extra.playbookCount);
     if (isLeftAlone(outcome)) continue;
     const versionRecord = {

@@ -19,7 +19,7 @@ export interface NativePlaybook {
   secretNames: string[];
 }
 
-export type PlaybookConversion = { cellKinds: string[] } & ({ native: NativePlaybook } | { archivedBecause: string });
+export type PlaybookConversion = { cellKinds: string[] } & ({ native: NativePlaybook } | { notConvertedBecause: string });
 
 type DocumentNode = Record<string, unknown> & { type?: unknown; children?: unknown };
 
@@ -157,7 +157,7 @@ export function convertPlaybook(playbook: ScapePlaybook, tables: ImportedTables)
   try {
     return { cellKinds, native: nativePlaybookOf(playbook, nodes, tables) };
   } catch (error) {
-    if (error instanceof Unconvertible) return { cellKinds, archivedBecause: error.message };
+    if (error instanceof Unconvertible) return { cellKinds, notConvertedBecause: error.message };
     throw error;
   }
 }

@@ -52,6 +52,17 @@ describe('runImportCli', () => {
     expect(existsSync(home)).toBe(false);
   });
 
+  it('archives the playbooks only when --archive-playbooks is passed', () => {
+    const warning = 'The archive note is readable by any session of the project';
+
+    const byDefault = runImportCli(argv('--dry-run'), { homeDirectory, env: {} });
+    const asked = runImportCli(argv('--dry-run', '--archive-playbooks'), { homeDirectory, env: {} });
+
+    expect(byDefault.output).not.toContain(warning);
+    expect(asked.exitCode).toBe(0);
+    expect(asked.output).toContain(warning);
+  });
+
   describe('--json', () => {
     it('is a dry run: it prints the report as JSON and writes nothing', () => {
       const result = runImportCli(argv('--json'), { homeDirectory, env: {} });

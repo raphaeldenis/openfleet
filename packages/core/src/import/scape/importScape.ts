@@ -26,6 +26,8 @@ export interface ImportScapeOptions {
   superpowersRoot: string;
   dryRun?: boolean;
   projectName?: string;
+  /** Copies the masked playbook text into one note per project, readable by any session of that project; off unless the human asks. */
+  archivePlaybooks?: boolean;
   /** Where `import-report.md` goes; defaults to the home. */
   reportDir?: string;
   /** Where the temporary snapshots live (removed before returning); defaults to the OS temp folder. */
@@ -136,7 +138,8 @@ function managerMissionsOf(plan: ImportPlan): ManagerMissionReport[] {
 function writeToTarget(plan: ImportPlan, options: ImportScapeOptions): ImportReport {
   const dryRun = options.dryRun ?? false;
   const scratchRoot = options.scratchRoot ?? tmpdir();
-  const report = { ...emptyReport({ dryRun }), ...plan.sourceLosses, playbookImport: plan.playbookImport, managerMissions: managerMissionsOf(plan), laws: { ...plan.lawsReport, perManager: [] } };
+  const isArchivingPlaybooks = options.archivePlaybooks ?? false;
+  const report = { ...emptyReport({ dryRun }), isArchivingPlaybooks,...plan.sourceLosses, playbookImport: plan.playbookImport, managerMissions: managerMissionsOf(plan), laws: { ...plan.lawsReport, perManager: [] } };
   const databaseExistedBefore = existsSync(join(options.home, DATABASE_FILE_NAME));
   const mustBackUpBeforeCommit = () => {
     const isOverwritingAnExistingDatabase = !dryRun && databaseExistedBefore && hasChanges(report);
@@ -160,7 +163,7 @@ function writeToTarget(plan: ImportPlan, options: ImportScapeOptions): ImportRep
   try {
     target = dryRun ? openDryRunTarget({ home: options.home, scratchRoot }) : openWritableTarget(options.home);
     if (options.refuseReimport && !dryRun) assertNoProjectImportedYet(target.db, plan);
-    writePlan(target.db, plan, report, { coversEveryProject: options.projectName === undefined, memories }, prepareFoldersBeforeCommit);
+    writePlan(target.db, plan, report, { coversEveryProject: options.projectName === undefined, memories, isArchivingPlaybooks }, prepareFoldersBeforeCommit);
     return report;
   } catch (cause) {
     preparedFolders?.rollback();

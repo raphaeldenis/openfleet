@@ -18,7 +18,8 @@ describe('native playbook import: dry-run tally', () => {
 
     expect(report.playbookImport).toEqual({
       cellKinds: { bash: 1, manual: 3 },
-      archivedBecause: { 'unknown playbook step field fanOut': 1, 'unsupported cell kind bash': 1 },
+      notConvertedBecause: { 'unknown playbook step field fanOut': 1, 'unsupported cell kind bash': 1 },
+      unconverted: [{ name: 'pb-odd', reason: 'unknown playbook step field fanOut' }, { name: 'pb-shell', reason: 'unsupported cell kind bash' }],
       triggersNotImported: 1,
     });
     expect(renderImportReport(report)).toContain('- manual: 3');
@@ -70,15 +71,15 @@ describe('native playbook import: writing', () => {
     ['a literal credential', aStep('http', { method: 'GET', url: 'https://tracker.example.test', headers: { Authorization: 'Bearer abcdefghijklmnopqrstuvwxyz012345' } }), 'literal credential'],
     ['a table that is not imported', aStep('readFromStore', { storeID: 'no-such-table' }), 'table not imported'],
     ['a sub-playbook that stays archived', aStep('subPlaybook', { playbookId: 'pb-absent' }), 'sub-playbook not converted'],
-  ])('keeps %s as inert archive only', (_name, step, reason) => {
+  ])('leaves %s unconverted', (_name, step, reason) => {
     const { fixture, options } = buildPlaybookFixture();
     addPlaybook(fixture, { id: 'pb-refused', nodes: [step] });
 
     const report = importScape(options);
 
     expect(storedPlaybooks(options.home)).toEqual([]);
-    expect(report.playbookImport.archivedBecause).toEqual({ [reason]: 1 });
-    expect(report.counts.playbooks).toMatchObject({ written: 1, notConverted: 1 });
+    expect(report.playbookImport.notConvertedBecause).toEqual({ [reason]: 1 });
+    expect(report.counts.playbooks).toMatchObject({ expected: 1, written: 0, notConverted: 1 });
   });
 
   const anHttpStep = (args: Record<string, unknown>) => aStep('http', { method: 'GET', url: 'https://tracker.example.test/issues', ...args });
@@ -95,14 +96,14 @@ describe('native playbook import: writing', () => {
     ['a query parameter', { url: `https://tracker.example.test/issues?page=2&key=${LITERAL}` }],
     ['a query parameter spelled with escapes', { url: `https://tracker.example.test/issues?%73ig=${LITERAL}` }],
     ['a query parameter of a templated URL', { url: `{{inputs.base}}/issues?access_key=${LITERAL}` }],
-  ])('keeps a literal value in %s as inert archive and never prints it', (_name, args) => {
+  ])('leaves a literal value in %s unconverted and never prints it', (_name, args) => {
     const { fixture, options } = buildPlaybookFixture();
     addPlaybook(fixture, { id: 'pb-literal', nodes: [anInputsNode([{ name: 'apiKey' }, { name: 'base' }]), anHttpStep(args)] });
 
-    const report = importScape(options);
+    const report = importArchiving(options);
 
     expect(storedPlaybooks(options.home)).toEqual([]);
-    expect(report.playbookImport.archivedBecause).toEqual({ 'literal credential': 1 });
+    expect(report.playbookImport.notConvertedBecause).toEqual({ 'literal credential': 1 });
     expect(JSON.stringify(report) + renderImportReport(report)).not.toContain(LITERAL);
     expect(archivedBodies(options.home)).toHaveLength(2);
     expect(archivedBodies(options.home).join('\n')).not.toContain(LITERAL);
@@ -112,6 +113,7 @@ describe('native playbook import: writing', () => {
     withTarget(home, (db) => db.prepare('SELECT body_md FROM notes UNION ALL SELECT body_md FROM note_versions').all() as { body_md: string }[])
       .map((row) => row.body_md)
       .filter((body) => body.includes('ex-Scape'));
+  const importArchiving = (options: Parameters<typeof importScape>[0]) => importScape({ ...options, archivePlaybooks: true });
 
   it.each([
     ['headers of a kind never converted', aStep('webhook', { request: { headers: { 'X-Api-Key': LITERAL } } })],
@@ -124,7 +126,7 @@ describe('native playbook import: writing', () => {
     const { fixture, options } = buildPlaybookFixture();
     addPlaybook(fixture, { id: 'pb-literal', nodes: [node] });
 
-    importScape(options);
+    importArchiving(options);
 
     expect(archivedBodies(options.home)).toHaveLength(2);
     expect(archivedBodies(options.home).join('\n')).not.toContain(LITERAL);
@@ -141,7 +143,7 @@ describe('native playbook import: writing', () => {
     const { fixture, options } = buildPlaybookFixture();
     addPlaybook(fixture, { id: 'pb-nested', nodes: [aStep('webhook', args)] });
 
-    importScape(options);
+    importArchiving(options);
 
     expect(archivedBodies(options.home)).toHaveLength(2);
     expect(archivedBodies(options.home).join('\n')).not.toContain(LITERAL);
@@ -150,7 +152,7 @@ describe('native playbook import: writing', () => {
   const archiveOfACommandCalling = (query: string) => {
     const { fixture, options } = buildPlaybookFixture();
     addPlaybook(fixture, { id: 'pb-query', nodes: [aStep('bash', { command: `curl 'https://tracker.example.test/issues?${query}'` })] });
-    importScape(options);
+    importArchiving(options);
     return archivedBodies(options.home).join('\n');
   };
 
@@ -179,7 +181,7 @@ describe('native playbook import: writing', () => {
     const headers = { Accept: 'application/json', 'X-Api-Key': '{{secret:TRACKER_KEY}}' };
     addPlaybook(fixture, { id: 'pb-safe', nodes: [anHttpStep({ url: 'https://tracker.example.test/issues?state=open', headers })] });
 
-    importScape(options);
+    importArchiving(options);
 
     const body = archivedBodies(options.home)[0]!;
     expect(body).toContain('application/json');
@@ -195,7 +197,7 @@ describe('native playbook import: writing', () => {
 
     const report = importScape(options);
 
-    expect(report.playbookImport.archivedBecause).toEqual({});
+    expect(report.playbookImport.notConvertedBecause).toEqual({});
     expect(report.counts.nativePlaybooks).toMatchObject({ written: 1 });
   });
 
@@ -203,7 +205,7 @@ describe('native playbook import: writing', () => {
     ['a kind that is a list', aStep(['manual'] as unknown as string, { prompt: 'Go' }), 'unsupported cell kind other'],
     ['a kind with no callable toString', aStep({ toString: 1 } as unknown as string, { prompt: 'Go' }), 'unsupported cell kind other'],
     ['a node type with no callable toString', { type: { toString: 1 } }, 'unknown node other'],
-  ])('archives %s and imports the rest of the batch', (_name, node, reason) => {
+  ])('leaves %s unconverted and imports the rest of the batch', (_name, node, reason) => {
     const { fixture, options } = buildPlaybookFixture();
     addPlaybook(fixture, { id: 'pb-malformed', nodes: [node, aManualStep()] });
     addPlaybook(fixture, { id: 'pb-manual', nodes: [aManualStep()] });
@@ -211,7 +213,7 @@ describe('native playbook import: writing', () => {
     const report = importScape(options);
 
     expect(storedPlaybooks(options.home)).toEqual([expect.objectContaining({ id: 'pb-manual' })]);
-    expect(report.playbookImport.archivedBecause).toEqual({ [reason]: 1 });
+    expect(report.playbookImport.notConvertedBecause).toEqual({ [reason]: 1 });
   });
 
   const armedAndApproved = `UPDATE playbooks SET approved_digest = 'digest', approved_by = 'human', approved_at = '2026-12-01T00:00:00.000Z';
@@ -283,10 +285,10 @@ describe('native playbook import: writing', () => {
     addPlaybook(fixture, { id: 'pb-manual', nodes: [aManualStep()] });
     editScapeNotes(fixture, (db) => db.prepare("UPDATE playbooks SET secrets = ? WHERE id = 'pb-bad'").run(secretsColumn));
 
-    const report = importScape(options);
+    const report = importArchiving(options);
 
     expect(storedPlaybooks(options.home)).toEqual([expect.objectContaining({ id: 'pb-manual' })]);
-    expect(report.playbookImport.archivedBecause).toEqual({ 'invalid secrets': 1 });
+    expect(report.playbookImport.notConvertedBecause).toEqual({ 'invalid secrets': 1 });
     expect(archivedBodies(options.home)[0]).toContain('pb-bad');
     expect(archivedBodies(options.home).join('\n') + renderImportReport(report)).not.toContain('syntheticValue123');
   });
@@ -332,7 +334,7 @@ describe('native playbook import: writing', () => {
 
     const report = importScape(options);
 
-    expect(report.playbookImport.archivedBecause).toEqual({});
+    expect(report.playbookImport.notConvertedBecause).toEqual({});
     expect(report.counts.nativePlaybooks).toMatchObject({ written: 2 });
   });
 

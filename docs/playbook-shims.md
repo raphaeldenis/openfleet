@@ -1,12 +1,53 @@
 # Playbook shims (MIG-05)
 
-The Scape importer archives each project's playbooks in one note named
-**Playbooks (ex-Scape)**. Descriptions and step authoring bodies are escaped
-text, marked `[non converti: playbook]` when the playbook has no native form
-(see below). The archive never runs a step and
-excludes run caches, run history and secret values. Declared secret names
-are listed with **to set as environment variables**. The archive holds every
-source playbook, including those also imported natively.
+The Scape importer converts a playbook into a native one when it can (see
+below). A playbook it cannot convert stays in Scape: the report lists it by name
+with a reason, as not converted.
+
+**Importing real data is the human's own act only.** No agent runs an import on
+a real Scape home, and no agent reads, lists or deletes a real archive note or
+database backup.
+
+## Playbook archive (opt-in)
+
+The importer writes no archive note and no note version by default. With
+`--archive-playbooks` on the import command, it copies each project's playbooks
+into one note named **Playbooks (ex-Scape)**. Descriptions and step authoring
+bodies are escaped text, marked `[non converti: playbook]` when the playbook has
+no native form. The archive never runs a step and excludes run caches, run
+history and secret values. Declared secret names are listed with **to set as
+environment variables**. The archive holds every source playbook of the project,
+including those also imported natively.
+
+The note is **readable by any session of the project**. Recognised credentials
+are masked, with a limit: an opaque value with no recognisable shape in a bash
+command, http body or path stays.
+
+A run without the flag leaves the archives of earlier runs exactly as they are.
+
+### Removing an archive already written
+
+Only the human does this. An archive lives in two places:
+
+- the database `<home>/openfleet.db`: the note, its versions and its search index;
+- `<home>/backups/`, beside the database: each `openfleet-<schema
+  version>-<timestamp>.db` is a full copy (`VACUUM INTO`), taken before a
+  migration or before an import that changes an existing database. A copy taken
+  after the archive was written holds it.
+
+Stop the daemon and the app first. Then remove the notes and scrub the freed
+pages:
+
+```
+sqlite3 <home>/openfleet.db "PRAGMA secure_delete=ON; PRAGMA foreign_keys=ON;
+  DELETE FROM notes WHERE id LIKE '%@scape-playbooks';
+  INSERT INTO note_fts(note_fts) VALUES('optimize');
+  VACUUM; PRAGMA wal_checkpoint(TRUNCATE);"
+```
+
+`foreign_keys=ON` removes the note versions with their note. Then delete by hand
+each backup file that holds the archive; a deleted backup is no longer a restore
+point. A later `--archive-playbooks` run does not write a deleted note again.
 
 ## Native import
 
@@ -69,13 +110,16 @@ these commands.
 
 ## Report counts
 
-The `playbooks` report row counts individual source playbooks. Its write,
-already present and conflict counts follow the outcome of their shared
-project archive. An existing archive with different content is a conflict;
-the importer preserves it for manual review. Repeating an unchanged import
-writes zero records. Dry runs use disposable snapshots and write nothing
-to either home. Its `not converted` column counts the playbooks without a
-native form. The `nativePlaybooks` row counts the converted ones.
+The `playbooks` report row counts individual source playbooks. Its `expected`
+column counts them all and its `not converted` column those without a native
+form. The `nativePlaybooks` row counts the converted ones.
+
+The write, already present and conflict columns of the `playbooks` row stay at
+zero without `--archive-playbooks`. With it, they follow the outcome of the
+shared project archive. An existing archive with different content is a
+conflict; the importer preserves it for manual review. Repeating an unchanged
+import writes zero records. Dry runs use disposable snapshots and write nothing
+to either home.
 
 ## OpenFleet mapping
 

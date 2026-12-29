@@ -3,6 +3,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import { SecretRefRepository } from '../../secrets/secretRefRepository.js';
 import { TriggerRepository } from '../../triggers/triggerRepository.js';
 import { countOutcome, inlineMarkdownText, type ImportReport,type PlaybookImportTally } from './importReport.js';
+import { maskedLiteralCredentials } from './literalCredentials.js';
 import { convertPlaybook, type ImportedTables, type NativePlaybook } from './playbookConversion.js';
 import { hashOfValues, type ImportLedger } from './scapeLedger.js';
 import type { ScapePlaybook, ScapeProject } from './scapeSource.js';
@@ -35,21 +36,26 @@ function recordOf(input: { project: ScapeProject; playbook: ScapePlaybook; nativ
 const isSubPlaybookWithoutTarget = (native: NativePlaybook, convertedIds: ReadonlySet<string>): boolean =>
   native.flow.cells.some((cell) => cell.kind === 'subPlaybook' && !convertedIds.has(cell.playbookId));
 
-/** The playbooks of one project that have a native form; the tally counts their cells and why the others stay archived only. */
+/** The playbooks of one project that have a native form; the tally counts their cells and names why the others have none. */
 export function planNativePlaybooks(input: { project: ScapeProject; playbooks: ScapePlaybook[]; tables: ImportedTables; tally: PlaybookImportTally }): PlannedNativePlaybook[] {
   const { project, tables, tally } = input;
   const conversions = input.playbooks.map((playbook) => ({ playbook, conversion: convertPlaybook(playbook, tables) }));
   for (const kind of conversions.flatMap(({ conversion }) => conversion.cellKinds)) oneMore(tally.cellKinds, kind);
-  for (const { conversion } of conversions) {
-    if ('archivedBecause' in conversion) oneMore(tally.archivedBecause, conversion.archivedBecause);
+  const tallyNotConverted = (playbook: ScapePlaybook, reason: string) => {
+    oneMore(tally.notConvertedBecause, reason);
+    tally.unconverted.push({ name: maskedLiteralCredentials(playbook.name), reason });
+  };
+  for (const { playbook, conversion } of conversions) {
+    if ('notConvertedBecause' in conversion) tallyNotConverted(playbook, conversion.notConvertedBecause);
   }
   let candidates = conversions.flatMap(({ playbook, conversion }) => ('native' in conversion ? [{ playbook, native: conversion.native }] : []));
-  // A sub-playbook left archived leaves its callers archived too, however long the chain.
+  // A sub-playbook left unconverted leaves its callers unconverted too, however long the chain.
   for (;;) {
     const convertedIds = new Set(candidates.map(({ playbook }) => playbook.id));
     const callable = candidates.filter(({ native }) => !isSubPlaybookWithoutTarget(native, convertedIds));
     if (callable.length === candidates.length) break;
-    for (let dropped = callable.length; dropped < candidates.length; dropped += 1) oneMore(tally.archivedBecause, 'sub-playbook not converted');
+    const droppedCallers = candidates.filter((candidate) => !callable.includes(candidate));
+    for (const { playbook } of droppedCallers) tallyNotConverted(playbook, 'sub-playbook not converted');
     candidates = callable;
   }
   return candidates.map(({ playbook, native }) => ({ id: playbook.id, record: recordOf({ project, playbook, native }), extra: { secretNames: native.secretNames } }));

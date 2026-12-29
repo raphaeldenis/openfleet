@@ -85,9 +85,17 @@ The rehearsal predates the native playbook import (`docs/playbook-shims.md`).
 How many of the 48 playbooks convert is **UNVERIFIED**: no dry run has read the
 real Scape home with it. The owner's dry run of step 6 gives the oracle:
 
+Importing real data is the human's own act only. The playbook archive is
+opt-in (`--archive-playbooks`): without it no archive note is written, and a
+playbook that does not convert stays in Scape. The note is readable by any
+session of its project; an opaque value with no recognisable shape in a bash
+command, http body or path stays in it. Where archives already written and
+database backups (`<home>/backups/`) are, and how the human removes them:
+`docs/playbook-shims.md`.
+
 | Report line | Expected on the day |
 | --- | --- |
-| `playbooks` | `expected` = every Scape playbook (48 in the rehearsal) |
+| `playbooks` | `expected` = every Scape playbook (48 in the rehearsal); nothing `written` without `--archive-playbooks` |
 | `nativePlaybooks` | `expected` = N, as printed by the step 6 dry run; `written` = N on the real import, `already present` = N on the re-import |
 | `playbooks`, `not converted` | `expected` minus N |
 | Native playbooks section | cells by kind and archive reasons identical between steps 6, 7 and 13 |
@@ -146,7 +154,7 @@ Run one command at a time and stop at the first unexpected result.
 | 5b | Update `main`. | `git pull` | up to date with `origin/main` | **PLANNED** |
 | 5c | Install dependencies. | `pnpm install --frozen-lockfile` | "Lockfile is up to date" | **VERIFIED** (REH 2, worktree at `875fc1e0`) |
 | 6 | Dry run, text report. Pass `--state-dir` and `--claude-dir` explicitly (P4b). | `OPENFLEET_HOME=<home> pnpm --filter @openfleet/core import:scape --home <home> --dry-run --report-dir <report-dir> --state-dir <state-dir> --claude-dir <claude-dir>` | exit 0, no error, no conflict; **no file** in `<report-dir>` | **VERIFIED** (REH 3, run twice; CLI) without `--state-dir` and `--claude-dir` (the defaults); with these flags passed explicitly, **UNVERIFIED** |
-| 7 | Real import. | same command without `--dry-run` | exit 0; `import-report.md` in `<report-dir>`; `written` equals `expected` for every entity | **VERIFIED** (REH 4) with the old `--json` trigger; the command without `--json` is **UNVERIFIED** until rerun on `main` |
+| 7 | Real import, run by the human only. | same command without `--dry-run` | exit 0; `import-report.md` in `<report-dir>`; `written` equals `expected` for every entity except `playbooks` (see section 1) | **VERIFIED** (REH 4) with the old `--json` trigger; the command without `--json` is **UNVERIFIED** until rerun on `main` |
 | 8 | Read the report. | read `<report-dir>/import-report.md` | `conflict = 0`; managers 7 | **VERIFIED** (REP2) |
 | 9 | Boot the daemon from sources, with `nohup` or in a second terminal; note the pid. | `OPENFLEET_HOME=<home> pnpm --filter @openfleet/core exec tsx src/main.ts` | one line "listening on http://127.0.0.1:7331", 0 errors; migrations applied | **VERIFIED** at `875fc1e0` (REH 5: 001 to 060); `main` expects 001 to 061 (`061_plan_question_reopens_index.sql`), **UNVERIFIED** |
 | 10 | Check health (B7). | `GET http://127.0.0.1:7331/health` | HTTP 200 on a first and a second start | **VERIFIED** at `875fc1e0` (REH 5); on `main` with migration 061, **UNVERIFIED** |

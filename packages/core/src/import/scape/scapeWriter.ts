@@ -203,6 +203,7 @@ export interface WritePlanOptions {
   coversEveryProject: boolean;
   /** Absent when the run does not cover the Claude memory. */
   memories?: MemoryWriteContext;
+  isArchivingPlaybooks: boolean;
 }
 
 /** The whole write phase, ledger included, is one transaction, each entity family a savepoint inside it: any failure undoes the run. */
@@ -211,7 +212,7 @@ export function writePlan(db: DatabaseSync, plan: ImportPlan, report: ImportRepo
   inTransaction(db, 'importScape', () => {
     inTransaction(db, 'importScapeProjects', () => writeProjects({ db, ledger, plan, report }));
     inTransaction(db, 'importScapeNotes', () => writeNotes({ db, ledger, plan, report }));
-    inTransaction(db, 'importScapePlaybooks', () => writePlaybookArchives({ db, ledger, archives: plan.playbookArchives, report }));
+    inTransaction(db, 'importScapePlaybooks', () => writePlaybookArchives({ db, ledger, archives: plan.playbookArchives, isArchiving: options.isArchivingPlaybooks, report }));
     inTransaction(db, 'importScapeNativePlaybooks', () => writeNativePlaybooks({ db, ledger, playbooks: plan.nativePlaybooks, scapePlaybookIds: plan.scapePlaybookIds, coversEveryProject: options.coversEveryProject, report }));
     const blockedStores = inTransaction(db, 'importScapeDataStores', () => writeDataStoreDefinitions({ db, ledger, plan, report }));
     const rowOutcomes = inTransaction(db, 'importScapeRows', () => writeRows({ db, ledger, plan, report, blockedStores }));
