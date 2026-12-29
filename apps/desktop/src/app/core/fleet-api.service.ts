@@ -298,6 +298,11 @@ export class FleetApiService {
   listNoteVersions(projectId: string, noteId: string, page: PageRequest = {}) {
     return this.call<Page<NoteVersionSummary>>(this.noteUrl(noteId, '/versions', { projectId, ...pageParams(page) }));
   }
+  /** Revisions are numbered from 1 and listed oldest first, so revision `rev` sits at offset `rev - 1`; '' when it is not there. */
+  async noteRevisionAuthor(projectId: string, noteId: string, rev: number): Promise<string> {
+    const { items } = await this.listNoteVersions(projectId, noteId, { limit: 1, offset: rev - 1 });
+    return items.find((version) => version.rev === rev)?.author ?? '';
+  }
   restoreNoteVersion(projectId: string, noteId: string, restore: NoteRestore) {
     return this.post<NoteView>(this.noteUrl(noteId, '/restore'), { projectId, ...restore });
   }

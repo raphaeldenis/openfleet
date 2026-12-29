@@ -113,6 +113,20 @@ describe('FleetApiService notes', () => {
     expect(lastRequest().url.searchParams.get('projectId')).toBe('p1');
   });
 
+  it('names the author of one revision by reading only that revision', async () => {
+    fetchMock.mockResolvedValue(jsonResponse(200, { items: [{ rev: 3, author: 'disk' }] }));
+
+    await expect(api.noteRevisionAuthor('p1', 'n1', 3)).resolves.toBe('disk');
+
+    expect(sentQuery()).toEqual({ projectId: 'p1', limit: '1', offset: '2' });
+  });
+
+  it('names no author when the history does not hold the revision', async () => {
+    fetchMock.mockResolvedValue(jsonResponse(200, { items: [{ rev: 4, author: 'You' }] }));
+
+    await expect(api.noteRevisionAuthor('p1', 'n1', 3)).resolves.toBe('');
+  });
+
   it('restores a version by its revision', async () => {
     await api.restoreNoteVersion('p1', 'n1', { rev: 2, expectedRev: 4 });
 
