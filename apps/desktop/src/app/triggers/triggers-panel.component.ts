@@ -37,6 +37,8 @@ interface WriteTarget {
 
 type ListRefresh = { confirmed: true } | { confirmed: false; error: unknown };
 
+const HISTORY_READS_AT_ONCE = 4;
+
 const PILL_LABELS: Record<PillState, string> = { disarmed: 'Disarmed', armed: 'Armed', lapsed: 'Arming lapsed', unknown: 'State unknown — reload' };
 
 /** An armed trigger whose digest to review is no longer the approved one is armed on paper only: the engine does not fire it. */
@@ -328,6 +330,9 @@ export class TriggersPanelComponent {
   private latestFiresRequest = 0;
   private latestManagersRequest = 0;
   private latestPlaybooksRequest = 0;
+  private latestFiresBatch = 0;
+  private startedHistoryReads = 0;
+  private readonly publishedReadByTriggerId = new Map<string, number>();
   private addedConditionCount = 0;
 
   constructor() {
@@ -346,6 +351,7 @@ export class TriggersPanelComponent {
 
   protected async reload(): Promise<void> {
     const request = ++this.latestListRequest;
+    this.latestFiresBatch += 1;
     this.triggers.set(LOADING);
     try {
       const items = await this.api.listTriggers(this.projectId());
@@ -362,13 +368,40 @@ export class TriggersPanelComponent {
     void this.loadLastFires(items);
   }
 
-  /** The newest fire of each listed trigger says whether it is in error; a history that cannot be read leaves the trigger to its arming. */
+  /**
+   * Reads the history of each listed trigger, a few at a time, until a newer list takes over.
+   * A history that cannot be read keeps the last fire known for its trigger.
+   */
   private async loadLastFires(items: TriggerView[]): Promise<void> {
-    const request = this.latestListRequest;
-    const histories = await Promise.all(items.map((trigger) => this.api.listTriggerFires(trigger.id).catch(() => [])));
-    if (request !== this.latestListRequest) return;
-    const newestFires = histories.flatMap((history) => history.slice(0, 1));
-    this.lastFireById.set(new Map(newestFires.map((fire) => [fire.triggerId, fire])));
+    const batch = ++this.latestFiresBatch;
+    const unreadTriggers = items.values();
+    const readInTurn = async () => {
+      for (const trigger of unreadTriggers) {
+        await this.readHistory(trigger.id).catch(() => undefined);
+        if (batch !== this.latestFiresBatch) return;
+      }
+    };
+    await Promise.all(Array.from({ length: HISTORY_READS_AT_ONCE }, readInTurn));
+  }
+
+  private async readHistory(triggerId: string): Promise<TriggerFireView[]> {
+    const read = ++this.startedHistoryReads;
+    const fires = await this.api.listTriggerFires(triggerId);
+    this.publishNewestFire({ triggerId, read, newestFire: fires[0] });
+    return fires;
+  }
+
+  /** The newest fire says whether a trigger is in error; a read that started before the published one is out of date. */
+  private publishNewestFire({ triggerId, read, newestFire }: { triggerId: string; read: number; newestFire: TriggerFireView | undefined }): void {
+    const isOutOfDate = read < (this.publishedReadByTriggerId.get(triggerId) ?? 0);
+    if (isOutOfDate) return;
+    this.publishedReadByTriggerId.set(triggerId, read);
+    this.lastFireById.update((fireById) => {
+      const next = new Map(fireById);
+      if (newestFire === undefined) next.delete(triggerId);
+      else next.set(triggerId, newestFire);
+      return next;
+    });
   }
 
   protected async select(triggerId: string): Promise<void> {
@@ -378,7 +411,7 @@ export class TriggersPanelComponent {
     this.fires.set(LOADING);
     void this.loadManagers();
     try {
-      const fires = await this.api.listTriggerFires(triggerId);
+      const fires = await this.readHistory(triggerId);
       if (request === this.latestFiresRequest) this.fires.set({ status: 'loaded', value: fires });
     } catch (error) {
       if (request === this.latestFiresRequest) this.fires.set(failedLoadOf(error));

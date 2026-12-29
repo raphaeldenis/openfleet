@@ -18,6 +18,7 @@ export function isFailedFire(fire: TriggerFireView): boolean {
 }
 
 export function listStateOf({ isArmed, lastFire }: { isArmed: boolean; lastFire: TriggerFireView | undefined }): TriggerListState {
-  if (lastFire !== undefined && isFailedFire(lastFire)) return 'error';
-  return isArmed ? 'armed' : 'needs arming';
+  if (!isArmed) return 'needs arming';
+  const hasFailed = lastFire !== undefined && isFailedFire(lastFire);
+  return hasFailed ? 'error' : 'armed';
 }
