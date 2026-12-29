@@ -26,7 +26,7 @@ GH_REPOSITORY_OPTIONS = {"-R", "--repo"}
 GH_PULL_MERGE_ENDPOINT = re.compile(r"pulls/[^/]+/merge/?(\?.*)?$")
 GH_BRANCH_MERGE_ENDPOINT = re.compile(r"repos/[^/]+/[^/]+/merges/?$")
 GH_GRAPHQL_MERGE_MUTATION = re.compile(r"mergePullRequest|enablePullRequestAutoMerge|mergeBranch")
-GH_API_PUT_METHOD = re.compile(r"(^| )(-X ?|--method[ =])PUT( |$)", re.IGNORECASE)
+GH_API_PUT_METHOD = re.compile(r"(^| )(-[a-z]*X[ =]?|--method[ =])PUT( |$)", re.IGNORECASE)
 
 # A required value may be the next argument; an optional one is only ever attached to its option.
 COMMIT_SHORT_OPTIONS_REQUIRING_VALUE = set("cCFmtU")

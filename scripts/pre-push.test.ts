@@ -457,6 +457,53 @@ describe('pre-push gate', () => {
       expect(hasProofForHead()).toBe(false);
     });
 
+    const INVENTED_NAME = 'zorblax-inventia';
+    const commitInventedName = () => {
+      writeRepoFile('docs/client.md', `${INVENTED_NAME}\n`);
+      git('add', '-A');
+      git('commit', '-q', '-m', 'add a note');
+      return git('rev-parse', 'HEAD');
+    };
+
+    const pushAgain = (sha: string, env: Record<string, string> = {}) =>
+      spawnSync('/bin/sh', CALL_BY_GIT_PUSH, { cwd: repo, input: pushLine({ localSha: sha }), encoding: 'utf8', env: cleanEnv({ PATH: `${fakeBin}:/usr/bin:/bin`, HOME: fakeBin, CI: '', OPENFLEET_FORBIDDEN_NAMES_FILE: join(fakeBin, 'no-list'), ...env }) });
+
+    it.each([
+      {
+        refusal: 'the names check',
+        refuse: () => {
+          writeFileSync(join(fakeBin, 'names'), `${INVENTED_NAME}\n`);
+          return { OPENFLEET_FORBIDDEN_NAMES_FILE: join(fakeBin, 'names') };
+        },
+      },
+      { refusal: 'an untracked test input', refuse: () => writeRepoFile('scripts/forgotten.sh', 'x\n') },
+      { refusal: 'the Node version', refuse: () => installFakeTool('node', 'echo 1.0.0') },
+      { refusal: 'a missing pnpm', refuse: () => unlinkSync(join(fakeBin, 'pnpm')) },
+    ])('of an earlier green run is removed when $refusal refuses the same commit', ({ refuse }) => {
+      installHook({ e2eSetting: '' });
+      gitPush({ beforeRun: commitInventedName, env: { CI: '' } });
+      const sha = git('rev-parse', 'HEAD');
+      expect(existsSync(proofPath(sha))).toBe(true);
+
+      const result = pushAgain(sha, refuse() ?? {});
+
+      expect(result.status).not.toBe(0);
+      expect(existsSync(proofPath(sha))).toBe(false);
+    });
+
+    it('that cannot be removed aborts the push', () => {
+      installHook({ e2eSetting: '' });
+      gitPush();
+      const sha = git('rev-parse', 'HEAD');
+      chmodSync(join(repo, '.git/openfleet-proofs'), 0o500);
+
+      const result = pushAgain(sha);
+      chmodSync(join(repo, '.git/openfleet-proofs'), 0o700);
+
+      expect(result.status).not.toBe(0);
+      expect(result.stderr).toContain('cannot remove the earlier proof');
+    });
+
     it('of an earlier green run is removed when the same commit fails', () => {
       installHook({ e2eSetting: '' });
       gitPush();

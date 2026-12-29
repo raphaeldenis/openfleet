@@ -66,6 +66,16 @@ check_proof_preconditions() {
   fi
 }
 
+remove_proofs_of_pushed_commits() {
+  while read -r _local_ref pushed_sha _remote_ref _remote_sha; do
+    pushed_commit=$(git rev-parse -q --verify "$pushed_sha^{commit}") || continue
+    earlier_proof=$proof_dir/$pushed_commit
+    rm -f "$earlier_proof" && [ ! -e "$earlier_proof" ] || fail "cannot remove the earlier proof $earlier_proof"
+  done <<EOF
+$pushed_refs
+EOF
+}
+
 write_proof() {
   mkdir -p "$proof_dir" || fail "cannot create $proof_dir"
   {
@@ -134,9 +144,6 @@ done
 [ -d "$HOME/.cargo/bin" ] && PATH="$HOME/.cargo/bin:$PATH"
 export PATH
 
-assert_pinned_node "$PINNED_NODE_VERSION_FILE" || exit 1
-command -v pnpm >/dev/null 2>&1 || fail "pnpm not found in PATH"
-
 # By hand there is no stdin from git: the push is the current HEAD.
 is_manual_call=no
 if [ -t 0 ]; then
@@ -146,21 +153,25 @@ else
   pushed_refs=$(cat)
 fi
 
+# The proof of a green run, read by scripts/merge-pr.sh; shared by every worktree of the clone.
+proof_dir=$(git rev-parse --git-common-dir)/openfleet-proofs
+# Before any step that can fail: a commit refused now keeps no earlier proof.
+[ "$is_dry_run" = yes ] || remove_proofs_of_pushed_commits
+
+assert_pinned_node "$PINNED_NODE_VERSION_FILE" || exit 1
+command -v pnpm >/dev/null 2>&1 || fail "pnpm not found in PATH"
+
 assert_no_untracked_test_inputs
 warn_about_uncommitted_test_inputs
 printf '%s\n' "$pushed_refs" | report_forbidden_names_check "$1" || exit $?
 
 started_at=$(date +%s)
 
-# The proof of a green run, read by scripts/merge-pr.sh; shared by every worktree of the clone.
 proof_body=
 proven_sha=$(git rev-parse HEAD)
-proof_dir=$(git rev-parse --git-common-dir)/openfleet-proofs
 proof_file=$proof_dir/$proven_sha
 check_proof_preconditions
 proof_refusal_at_start=$proof_refusal
-# A rerun that goes red leaves no earlier proof of the same commit.
-[ "$is_dry_run" = yes ] || [ -n "$proof_refusal_at_start" ] || rm -f "$proof_file"
 
 run_step "install" pnpm install --frozen-lockfile
 run_step "architecture" pnpm arch

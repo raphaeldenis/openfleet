@@ -6,7 +6,7 @@ The hook is a best-effort deterrent, not a complete shell filter. The real guara
 
 ## Merging
 
-`sh scripts/merge-pr.sh <number>` is the only merge gesture. A green `git push` writes a proof for its commit in `<git common dir>/openfleet-proofs/<sha>`: the sha, its tree, the date, `origin/main`, each step with its duration, and the steps not run with the reason. No proof is written by a dry run, by a call by hand with no pushed ref, when the tree is not clean, or when the push does not include `HEAD`.
+`sh scripts/merge-pr.sh <number>` is the only merge gesture. A `git push` first removes any earlier proof of the commits it pushes. A green one writes a proof for its commit in `<git common dir>/openfleet-proofs/<sha>`: the sha, its tree, the date, `origin/main`, each step with its duration, and the steps not run with the reason. No proof is written by a dry run, by a call by hand with no pushed ref, when the tree is not clean, or when the push does not include `HEAD`.
 
 The script refuses a PR whose base is not `main`, whose head has no proof, or whose head does not contain the fetched `origin/main`. It also refuses a PR changing `.husky/`, `scripts/pre-push*`, `scripts/merge-pr.sh`, `.claude/hooks/` or `.claude/settings.json` (which registers the hook) unless `--override-guard-files` is passed after reviewing them. After the merge it checks that the squash commit holds the proven tree.
 
@@ -16,6 +16,7 @@ In agent sessions the hook refuses `gh pr merge`, and the `gh api` calls that me
 
 Classes of command the hook does not cover (`gh` merges have the same limits, plus `gh alias`):
 
+- Substitution in an assignment before the command: `GH_TOKEN=$(gh auth token) gh pr merge 1`.
 - Substitution in an argument: `echo $(git reset --hard)`, backticks, `git commit -m "$(git push -f)"`.
 - Obfuscated git names: `g''it push -f`, `"g"it push -f`, `$'\x67it' push -f`.
 - Command wrappers: `timeout`, `sudo`, `env -i` / `-u` / `-S`, `xargs`, `find -exec`, the `command` builtin, `case ... esac`, `python -c` with `os.system`.

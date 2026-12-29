@@ -76,10 +76,23 @@ const advanceOriginMain = () => {
   git('checkout', '-q', 'feature');
 };
 
-const mergePr = (...args: string[]) => {
-  const result = spawnSync('/bin/sh', ['scripts/merge-pr.sh', ...(args.length > 0 ? args : ['7'])], { cwd: repo, encoding: 'utf8', env: cleanEnv() });
+/** Commits a path through the index only, so its letter case survives a case-insensitive file system. */
+const publishIndexOnlyPrHead = (path: string): string => {
+  writeFixtureFile('blob', path);
+  git('update-index', '--add', '--cacheinfo', `100644,${git('hash-object', '-w', join(fixture, 'blob'))},${path}`);
+  git('commit', '-q', '-m', `add ${path}`);
+  git('push', '-q', 'origin', 'feature');
+  const sha = git('rev-parse', 'HEAD');
+  writeFixtureFile('pr-head', sha);
+  return sha;
+};
+
+const mergePrWithEnv = (env: Record<string, string>, ...args: string[]) => {
+  const result = spawnSync('/bin/sh', ['scripts/merge-pr.sh', ...(args.length > 0 ? args : ['7'])], { cwd: repo, encoding: 'utf8', env: { ...cleanEnv(), ...env } });
   return { status: result.status, output: `${result.stdout}${result.stderr}` };
 };
+
+const mergePr = (...args: string[]) => mergePrWithEnv({}, ...args);
 
 const ghCalls = () => (existsSync(join(fixture, 'gh-calls')) ? readFileSync(join(fixture, 'gh-calls'), 'utf8') : '');
 const hasAskedToMerge = () => ghCalls().includes('pr merge');
@@ -202,6 +215,26 @@ describe('merge-pr', () => {
       expect(status).not.toBe(0);
       expect(output).toContain(path);
       expect(output).toContain(OVERRIDE);
+      expect(hasAskedToMerge()).toBe(false);
+    });
+
+    it.each(['.Husky/commit-msg', 'Scripts/Pre-Push.sh', 'scripts/Merge-PR.sh', '.Claude/Hooks/block.py', '.claude/Settings.json'])('refuses a PR touching the case variant %s', (path) => {
+      writeProof(publishIndexOnlyPrHead(path));
+
+      const { status, output } = mergePr();
+
+      expect(status).not.toBe(0);
+      expect(output).toContain(path);
+      expect(hasAskedToMerge()).toBe(false);
+    });
+
+    it.each(['GIT_LITERAL_PATHSPECS', 'GIT_NOGLOB_PATHSPECS'])('refuses a guard file with %s set', (variable) => {
+      writeProof(publishPrHead('scripts/pre-push.sh'));
+
+      const { status, output } = mergePrWithEnv({ [variable]: '1' });
+
+      expect(status).not.toBe(0);
+      expect(output).toContain('scripts/pre-push.sh');
       expect(hasAskedToMerge()).toBe(false);
     });
 

@@ -18,8 +18,10 @@ let sandbox = '';
 let mainCheckout = '';
 let featureCheckout = '';
 
+const environmentWithoutGitVariables = () => Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('GIT_')));
+
 const initCheckoutOnBranch = (path: string, branch: string) => {
-  spawnSync('git', ['init', '-q', '-b', branch, path], { encoding: 'utf8' });
+  spawnSync('git', ['init', '-q', '-b', branch, path], { encoding: 'utf8', env: environmentWithoutGitVariables() });
 };
 
 beforeAll(() => {
@@ -36,7 +38,7 @@ afterAll(() => {
 
 const fillPlaceholders = (template: string) => template.replaceAll(MAIN_PLACEHOLDER, mainCheckout).replaceAll(FEATURE_PLACEHOLDER, featureCheckout);
 
-const runHookOnRawPayload = (payload: string) => spawnSync('python3', ['-I', HOOK_PATH], { input: payload, encoding: 'utf8' });
+const runHookOnRawPayload = (payload: string) => spawnSync('python3', ['-I', HOOK_PATH], { input: payload, encoding: 'utf8', env: environmentWithoutGitVariables() });
 
 const hookExitCode = (template: string, workingDirectory: string) => {
   const payload = JSON.stringify({ tool_name: 'Bash', tool_input: { command: fillPlaceholders(template) }, cwd: workingDirectory });
@@ -143,6 +145,9 @@ const BLOCKED_DIRECT_MERGES = [
   'gh api --method=PUT /repos/{owner}/{repo}/pulls/350/merge',
   'gh api -XPUT repos/o/r/pulls/$n/merge',
   'gh api repos/o/r/merges -f base=main -f head=x',
+  'gh api -X=PUT repos/o/r/pulls/350/merge',
+  'gh api -iXPUT repos/o/r/pulls/350/merge',
+  'gh api -iX=PUT repos/o/r/pulls/350/merge',
   "gh api graphql -f query='mutation { mergePullRequest(input: {}) { clientMutationId } }'",
   "gh api graphql -f query='mutation { enablePullRequestAutoMerge(input: {}) { clientMutationId } }'",
 ];
@@ -394,8 +399,6 @@ const OPTIONS_CONSUMING_THE_NEXT_ARGUMENT = {
   ],
   push: ['-o', '--push-option', '--repo', '--receive-pack', '--exec', '--recurse-submodules'],
 };
-
-const environmentWithoutGitVariables = () => Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('GIT_')));
 
 const isOptionRequiringAValueInGit = (subcommand: string, option: string) => {
   const result = spawnSync('git', ['-C', featureCheckout, subcommand, option], { encoding: 'utf8', env: environmentWithoutGitVariables() });

@@ -4,6 +4,8 @@
 # --override-guard-files merges a PR that changes the files enforcing this gate, after they are reviewed.
 
 OVERRIDE_FLAG=--override-guard-files
+# Matched without case: a case-insensitive file system reads .Husky/ as .husky/.
+GUARD_FILE_PATTERN='^(\.husky(/|$)|scripts/pre-push|scripts/merge-pr\.sh$|\.claude/hooks(/|$)|\.claude/settings\.json$)'
 
 fail() {
   echo "merge-pr: $1" >&2
@@ -37,6 +39,7 @@ cd "$(dirname "$0")/.." || fail "cannot enter the repository root"
 for git_local_variable in $(git rev-parse --local-env-vars); do
   unset "$git_local_variable"
 done
+unset GIT_LITERAL_PATHSPECS GIT_GLOB_PATHSPECS GIT_NOGLOB_PATHSPECS GIT_ICASE_PATHSPECS
 
 base_branch=$(pr_field baseRefName) || fail "cannot read PR $pr_number"
 [ "$base_branch" = main ] || fail "PR $pr_number targets '$base_branch', not main"
@@ -53,8 +56,12 @@ fetch_origin_main
 git merge-base --is-ancestor refs/remotes/origin/main "$head_sha" ||
   fail "origin/main is not in $head_sha: merge main into the branch and push again"
 
-guard_files=$(git diff --name-only --no-renames refs/remotes/origin/main "$head_sha" -- .husky 'scripts/pre-push*' scripts/merge-pr.sh .claude/hooks .claude/settings.json) ||
+changed_files=$(mktemp) || fail "cannot create a temporary file"
+trap 'rm -f "$changed_files"' EXIT
+git diff --no-renames --name-only -z refs/remotes/origin/main "$head_sha" >"$changed_files" ||
   fail "cannot list the files PR $pr_number changes"
+guard_files=$(LC_ALL=C tr '\0' '\n' <"$changed_files" | LC_ALL=C grep -a -i -E "$GUARD_FILE_PATTERN")
+[ $? -le 1 ] || fail "cannot match the files PR $pr_number changes"
 if [ -n "$guard_files" ]; then
   [ "$is_guard_override" = yes ] ||
     fail "PR $pr_number changes files that enforce the merge gate, review them then pass $OVERRIDE_FLAG:
