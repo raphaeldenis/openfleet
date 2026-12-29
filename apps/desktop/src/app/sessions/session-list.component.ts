@@ -10,7 +10,7 @@ import { StateChipComponent } from '../design/state-chip.component';
 import { showInvisibleControlsAsEscapes } from '../core/bidi-escapes';
 import { ManagerCardComponent } from '../managers/manager-card.component';
 import { OverdueChipComponent } from '../working-state/overdue-chip.component';
-import { readGroupOpenPreference, writeGroupOpenPreference } from '../shell/sidebar-group-open-preference';
+import { readGroupOpenPreference, writeGroupOpenPreference } from '../core/sidebar-group-open-preference';
 
 const subtreeKeyOf = (sessionId: string) => `session.${sessionId}`;
 

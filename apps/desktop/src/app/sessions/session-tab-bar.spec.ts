@@ -9,7 +9,7 @@ import type { Session } from '@openfleet/shared';
 import { SessionViewComponent } from './session-view.component';
 import { FleetApiService } from '../core/fleet-api.service';
 import { FleetEventsService } from '../core/fleet-events.service';
-import { SidebarState } from '../shell/sidebar-state';
+import { SidebarState } from '../core/sidebar-state';
 import { silentWorkingStateSignals } from '../working-state/working-state-fixtures';
 
 const sessionOf = (id: string, name: string, patch: Partial<Session> = {}) =>

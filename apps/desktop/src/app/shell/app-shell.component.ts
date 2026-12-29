@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, ElementRef, HostListener, Injector, afterNextRender, computed, inject } from '@angular/core';
 import { SidebarRailComponent } from './sidebar-rail.component';
-import { SidebarState } from './sidebar-state';
+import { SidebarState } from '../core/sidebar-state';
 import { Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { MANAGER_ROLE } from '@openfleet/shared';
 import { environment } from '../../environments/environment';

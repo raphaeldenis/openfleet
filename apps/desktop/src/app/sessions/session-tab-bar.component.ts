@@ -3,7 +3,7 @@ import { Router } from '@angular/router';
 import { MANAGER_ROLE, type Session } from '@openfleet/shared';
 import { showInvisibleControlsAsEscapes } from '../core/bidi-escapes';
 import { FleetEventsService } from '../core/fleet-events.service';
-import { SidebarState } from '../shell/sidebar-state';
+import { SidebarState } from '../core/sidebar-state';
 import { OpenTabs } from './open-tabs';
 
 /** The bar under the terminal: sidebar toggle, one tab per open session, new session, then the projected actions. */
