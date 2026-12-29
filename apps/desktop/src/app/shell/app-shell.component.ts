@@ -70,7 +70,7 @@ const RUNNING_STATES = new Set(['generating', 'starting']);
           </div>
           <of-sidebar-footer />
           } @else {
-            <of-sidebar-rail [navItems]="navItems()" (expand)="toggleSidebar()" />
+            <of-sidebar-rail [navItems]="navItems()" [inboxBadge]="inboxBadge()" [hasInboxIssues]="hasBackgroundFailures()" (expand)="toggleSidebar()" />
           }
         </nav>
         <div class="main-column">

@@ -28,7 +28,9 @@ const sessions = [
   { id: 'x1', name: 'Gone', emoji: '🪦', state: 'closed' },
 ];
 
-async function openShell() {
+const pendingGate = { id: 'a1', sessionId: 's1', toolName: 'Bash', toolInput: {}, status: 'pending', createdAt: 't' };
+
+async function openShell({ approvals = [] as unknown[], backgroundFailures = [] as unknown[] } = {}) {
   TestBed.configureTestingModule({
     providers: [
       provideRouter(routes),
@@ -37,11 +39,11 @@ async function openShell() {
         useValue: {
           sessions: signal(sessions),
           managers: signal([]),
-          approvals: signal([]),
+          approvals: signal(approvals),
           connected: signal(true),
           ...silentWorkingStateSignals(),
           daemonIssues: signal([]),
-          backgroundFailures: signal([]),
+          backgroundFailures: signal(backgroundFailures),
           workingStates: signal(new Map()),
           workingStatesReported: signal(false),
         },
@@ -93,6 +95,36 @@ describe('Sidebar collapse', () => {
     fireEvent.keyDown(document, { code: 'KeyB', key: '∫', metaKey: true, altKey: true });
     await settle();
     expect(shell.getByRole('button', { name: 'Collapse sidebar' })).toBeInTheDocument();
+  });
+
+  it('user with the rail still sees how many items need them, a pending gate included', async () => {
+    const { shell, settle } = await openShell({ approvals: [pendingGate] });
+    pressCommandB();
+    await settle();
+
+    const inbox = shell.getByRole('link', { name: /^Inbox, 1 / });
+
+    expect(inbox).toHaveTextContent('1');
+  });
+
+  it('user with the rail still sees that the Inbox has issues', async () => {
+    const { shell, settle } = await openShell({ backgroundFailures: [{ id: 'f1' }] });
+    pressCommandB();
+    await settle();
+
+    expect(shell.getByRole('link', { name: 'Inbox, Inbox has issues' })).toBeInTheDocument();
+  });
+
+  it('user with the rail can still reach Settings and switch the theme', async () => {
+    const { shell, settle } = await openShell();
+    pressCommandB();
+    await settle();
+
+    expect(shell.getByRole('button', { name: /theme/i })).toBeInTheDocument();
+    await userEvent.click(shell.getByRole('button', { name: 'Settings' }));
+    await settle();
+
+    expect(TestBed.inject(Router).url).toBe('/settings');
   });
 
   it('user collapsing from the keyboard keeps focus on the toggle', async () => {
