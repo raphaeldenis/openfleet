@@ -49,7 +49,9 @@ export const emptyPlaybookImportTally = (): PlaybookImportTally => ({ cellKinds:
 export interface ImportReport extends SourceLosses {
   dryRun: boolean;
   playbookImport: PlaybookImportTally;
-  counts: Record<EntityName, EntityCounts>;
+  /** One line per playbook the import leaves approved or armed: changed in OpenFleet, or deleted in Scape. Led by its name. */
+  playbooksStillApprovedOrArmed: string[];
+  counts:Record<EntityName, EntityCounts>;
   projectsWithoutDocsFolder: string[];
   unconvertedNodeTypes: Record<string, number>;
   /** Each note version (the version number is its rev) holding at least one lexical node without a markdown form, with those node types. */
@@ -94,7 +96,8 @@ export const emptyReport = (input: { dryRun: boolean }): ImportReport => ({
   ...emptySourceLosses(),
   dryRun: input.dryRun,
   playbookImport: emptyPlaybookImportTally(),
-  counts: Object.fromEntries(ENTITY_NAMES.map((name) => [name, emptyCounts()])) as Record<EntityName, EntityCounts>,
+  playbooksStillApprovedOrArmed: [],
+  counts:Object.fromEntries(ENTITY_NAMES.map((name) => [name, emptyCounts()])) as Record<EntityName, EntityCounts>,
   projectsWithoutDocsFolder: [],
   unconvertedNodeTypes: {},
   unconvertedNoteVersions: [],
@@ -140,7 +143,7 @@ function lawsSection({ laws }: ImportReport): string[] {
   ];
 }
 
-function nativePlaybooksSection({ playbookImport }: ImportReport): string[] {
+function nativePlaybooksSection({ playbookImport, playbooksStillApprovedOrArmed }: ImportReport): string[] {
   const countLines = (tally: Record<string, number>) => bulletList(Object.entries(tally).sort(([a], [b]) => a.localeCompare(b)).map(([key, count]) => `${key}: ${count}`));
   return [
     '## Native playbooks',
@@ -151,6 +154,9 @@ function nativePlaybooksSection({ playbookImport }: ImportReport): string[] {
     '',
     'Playbooks archived as inert text only, by reason:',
     ...countLines(playbookImport.archivedBecause),
+    '',
+    'Playbooks left as they are and still approved or armed (check each by hand):',
+    ...bulletList(playbooksStillApprovedOrArmed),
     '',
     `${playbookImport.triggersNotImported} Scape trigger(s) not imported: recreate each by hand and leave it disarmed until reviewed.`,
     '',

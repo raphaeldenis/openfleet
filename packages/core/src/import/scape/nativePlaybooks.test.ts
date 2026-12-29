@@ -103,6 +103,43 @@ describe('native playbook import: writing', () => {
     expect(storedPlaybooks(options.home)).toEqual([]);
     expect(report.playbookImport.archivedBecause).toEqual({ 'literal credential': 1 });
     expect(JSON.stringify(report) + renderImportReport(report)).not.toContain(LITERAL);
+    expect(archivedBodies(options.home)).toHaveLength(2);
+    expect(archivedBodies(options.home).join('\n')).not.toContain(LITERAL);
+  });
+
+  const archivedBodies = (home: string) =>
+    withTarget(home, (db) => db.prepare('SELECT body_md FROM notes UNION ALL SELECT body_md FROM note_versions').all() as { body_md: string }[])
+      .map((row) => row.body_md)
+      .filter((body) => body.includes('ex-Scape'));
+
+  it.each([
+    ['headers of a kind never converted', aStep('webhook', { request: { headers: { 'X-Api-Key': LITERAL } } })],
+    ['headers that are not a map', anHttpStep({ headers: [{ name: 'X-Api-Key', value: LITERAL }] })],
+    ['a URL with userinfo inside a command', aStep('bash', { command: `git clone https://ci-bot:${LITERAL}@git.example.test/repo` })],
+    ['a query key inside a command', aStep('bash', { command: `curl 'https://tracker.example.test/issues?key=${LITERAL}'` })],
+    ['a paragraph', { type: 'paragraph', children: [{ type: 'text', text: `See https://tracker.example.test/issues?sig=${LITERAL}` }] }],
+    ['a step label', aStep('bash', { command: 'ls' }, { label: `Authorization: Bearer ${LITERAL}` })],
+  ])('leaves a literal credential in %s out of the archive', (_name, node) => {
+    const { fixture, options } = buildPlaybookFixture();
+    addPlaybook(fixture, { id: 'pb-literal', nodes: [node] });
+
+    importScape(options);
+
+    expect(archivedBodies(options.home)).toHaveLength(2);
+    expect(archivedBodies(options.home).join('\n')).not.toContain(LITERAL);
+  });
+
+  it('keeps safe headers, secret references and ordinary parameters readable in the archive', () => {
+    const { fixture, options } = buildPlaybookFixture();
+    const headers = { Accept: 'application/json', 'X-Api-Key': '{{secret:TRACKER_KEY}}' };
+    addPlaybook(fixture, { id: 'pb-safe', nodes: [anHttpStep({ url: 'https://tracker.example.test/issues?state=open', headers })] });
+
+    importScape(options);
+
+    const body = archivedBodies(options.home)[0]!;
+    expect(body).toContain('application/json');
+    expect(body).toContain('{{secret:TRACKER_KEY}}');
+    expect(body).toContain('https://tracker.example.test/issues?state=open');
   });
 
   it('converts known-safe literal headers, secret references and ordinary query parameters', () => {
@@ -180,6 +217,66 @@ describe('native playbook import: writing', () => {
     importScape(options);
 
     expect(withTarget(options.home, (db) => db.prepare('SELECT name FROM secret_refs').all())).toEqual([{ name: 'LOCAL_TOKEN' }]);
+  });
+
+  it('leaves a secret declared again in OpenFleet after an import removed its own', () => {
+    const { fixture, options } = buildPlaybookFixture();
+    addPlaybook(fixture, { id: 'pb-manual', nodes: [aManualStep()], secrets: ['SCAPE_TOKEN'] });
+    importScape(options);
+    editScapeNotes(fixture, (db) => db.exec("UPDATE playbooks SET secrets = '[]'"));
+    importScape(options);
+    withTarget(options.home, (db) => db.exec("INSERT INTO secret_refs (id, scope_kind, scope_id, name, status) VALUES ('local', 'playbook', 'pb-manual', 'SCAPE_TOKEN', 'missing')"));
+
+    importScape(options);
+
+    expect(withTarget(options.home, (db) => db.prepare('SELECT name FROM secret_refs').all())).toEqual([{ name: 'SCAPE_TOKEN' }]);
+  });
+
+  it.each(['{', 'syntheticValue123'])('keeps a playbook whose secrets column is %s archived and imports the rest', (secretsColumn) => {
+    const { fixture, options } = buildPlaybookFixture();
+    addPlaybook(fixture, { id: 'pb-bad', nodes: [aManualStep()] });
+    addPlaybook(fixture, { id: 'pb-manual', nodes: [aManualStep()] });
+    editScapeNotes(fixture, (db) => db.prepare("UPDATE playbooks SET secrets = ? WHERE id = 'pb-bad'").run(secretsColumn));
+
+    const report = importScape(options);
+
+    expect(storedPlaybooks(options.home)).toEqual([expect.objectContaining({ id: 'pb-manual' })]);
+    expect(report.playbookImport.archivedBecause).toEqual({ 'invalid secrets': 1 });
+    expect(archivedBodies(options.home)[0]).toContain('pb-bad');
+    expect(archivedBodies(options.home).join('\n') + renderImportReport(report)).not.toContain('syntheticValue123');
+  });
+
+  it.each([
+    ['changed in Scape so that it no longer converts', "UPDATE playbooks SET lexicalContent = 'not json'"],
+    ['unchanged in Scape', 'SELECT 1'],
+  ])('names as still approved and armed a playbook edited in OpenFleet and %s', (_name, change) => {
+    const { options } = importApprovedThenChangeInScape(change);
+    withTarget(options.home, (db) => db.exec("UPDATE playbooks SET name = 'renamed here'"));
+
+    const report = importScape(options);
+
+    expect(renderImportReport(report)).toContain('- renamed here — still approved and armed: changed in OpenFleet');
+  });
+
+  it('names as still approved and armed a playbook deleted in Scape, and leaves it so', () => {
+    const { options } = importApprovedThenChangeInScape("DELETE FROM project_items WHERE id = 'pb-manual'; DELETE FROM playbooks WHERE id = 'pb-manual'");
+
+    const report = importScape(options);
+
+    expect(renderImportReport(report)).toContain('- pb-manual — still approved and armed: deleted in Scape');
+    expect(storedPlaybooks(options.home)).toEqual([expect.objectContaining({ approved_digest: 'digest' })]);
+    expect(storedTriggers(options.home)).toEqual([{ armed_at: '2026-12-01T00:00:00.000Z', approved_graph_digest: 'graph' }]);
+  });
+
+  it('names no playbook that is neither approved nor armed', () => {
+    const { fixture, options } = buildPlaybookFixture();
+    addPlaybook(fixture, { id: 'pb-manual', nodes: [aManualStep()] });
+    importScape(options);
+    withTarget(options.home, (db) => db.exec("UPDATE playbooks SET name = 'renamed here'"));
+
+    const report = importScape(options);
+
+    expect(report.playbooksStillApprovedOrArmed).toEqual([]);
   });
 
   it('writes the store cells of an imported table and a playbook that calls a converted one', () => {

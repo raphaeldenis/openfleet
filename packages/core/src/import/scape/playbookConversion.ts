@@ -88,9 +88,14 @@ function inputsOf(inputsNodes: DocumentNode[]): PlaybookInputDeclaration[] {
   return parsed.data;
 }
 
-function declaredSecretNamesOf(playbook: ScapePlaybook): string[] {
-  const declarations: unknown = JSON.parse(playbook.secrets);
-  return Array.isArray(declarations) ? declarations.filter((name): name is string => typeof name === 'string') : [];
+/** The names the secrets column declares; undefined when the column is not JSON. The parse error is dropped: it quotes the column. */
+export function declaredSecretNamesOf(playbook: ScapePlaybook): string[] | undefined {
+  try {
+    const declarations: unknown = JSON.parse(playbook.secrets);
+    return Array.isArray(declarations) ? declarations.filter((name): name is string => typeof name === 'string') : [];
+  } catch {
+    return undefined;
+  }
 }
 
 const columnNamesOf = (cell: Extract<PlaybookCell, { kind: 'readFromStore' | 'writeToStore' }>): string[] => {
@@ -127,7 +132,9 @@ function nativePlaybookOf(playbook: ScapePlaybook, nodes: DocumentNode[], tables
   if (holdsALiteralCredential({ document, cells: flow.cells })) throw new Unconvertible('literal credential');
   assertStoreCellsReachImportedTables(flow.cells, tables);
   const referencedSecretNames = soundSecretNamesOf({ inputs, flow });
-  const secretNames = [...new Set([...declaredSecretNamesOf(playbook), ...referencedSecretNames])].sort();
+  const declaredSecretNames = declaredSecretNamesOf(playbook);
+  if (declaredSecretNames === undefined) throw new Unconvertible('invalid secrets');
+  const secretNames = [...new Set([...declaredSecretNames, ...referencedSecretNames])].sort();
   if (!secretNames.every((name) => SECRET_NAME.test(name))) throw new Unconvertible('invalid secret name');
   const name = playbook.name?.trim().slice(0, MAX_NAME_CHARS) || DEFAULT_PLAYBOOK_NAME;
   return { name, inputs, flow, secretNames };

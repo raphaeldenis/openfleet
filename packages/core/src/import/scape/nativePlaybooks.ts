@@ -2,7 +2,7 @@ import { PlaybookPolicySchema } from '@openfleet/shared';
 import type { DatabaseSync } from 'node:sqlite';
 import { SecretRefRepository } from '../../secrets/secretRefRepository.js';
 import { TriggerRepository } from '../../triggers/triggerRepository.js';
-import { countOutcome, type ImportReport, type PlaybookImportTally } from './importReport.js';
+import { countOutcome, inlineMarkdownText, type ImportReport,type PlaybookImportTally } from './importReport.js';
 import { convertPlaybook, type ImportedTables, type NativePlaybook } from './playbookConversion.js';
 import { hashOfValues, type ImportLedger } from './scapeLedger.js';
 import type { ScapePlaybook, ScapeProject } from './scapeSource.js';
@@ -74,13 +74,33 @@ function declareSecretsAsMissing(input: { secretRefs: SecretRefRepository; ledge
   }
   for (const { name } of secretRefs.listOf(scope)) {
     const isOwnedByTheImport = ledger.hashOf('playbook_secret', ownershipIdOf(name)) !== undefined;
-    if (isOwnedByTheImport && !names.includes(name)) secretRefs.undeclareWhenMissing(scope, name);
+    if (!isOwnedByTheImport || names.includes(name)) continue;
+    secretRefs.undeclareWhenMissing(scope, name);
+    const isRemoved = secretRefs.find(scope, name) === undefined;
+    if (isRemoved) ledger.forget('playbook_secret', ownershipIdOf(name));
   }
 }
 
-const isApprovedOrArmed = (db: DatabaseSync, playbookId: string): boolean =>
-  db.prepare(`SELECT 1 FROM playbooks WHERE id = @id AND approved_digest IS NOT NULL
-    UNION ALL SELECT 1 FROM triggers WHERE armed_at IS NOT NULL AND json_extract(run_json, '$.playbookId') = @id`).get({ id: playbookId }) !== undefined;
+interface LiveState { name: string; isApproved: number; isArmed: number }
+
+const liveStateOf = (db: DatabaseSync, playbookId: string): LiveState | undefined =>
+  db.prepare(`SELECT name, approved_digest IS NOT NULL AS isApproved,
+    EXISTS (SELECT 1 FROM triggers WHERE armed_at IS NOT NULL AND json_extract(run_json, '$.playbookId') = @id) AS isArmed
+    FROM playbooks WHERE id = @id`).get({ id: playbookId }) as LiveState | undefined;
+
+const isApprovedOrArmed = (db: DatabaseSync, playbookId: string): boolean => {
+  const state = liveStateOf(db, playbookId);
+  return state !== undefined && Boolean(state.isApproved || state.isArmed);
+};
+
+/** Names in the report a playbook the import leaves as it is while something may still run it. */
+function reportIfStillLive(input: { db: DatabaseSync; report: ImportReport; playbookId: string; because: 'changed in OpenFleet' | 'deleted in Scape' }): void {
+  const { db, report, playbookId, because } = input;
+  if (!isApprovedOrArmed(db, playbookId)) return;
+  const { name, isApproved, isArmed } = liveStateOf(db, playbookId)!;
+  const states = [isApproved ? 'approved' : undefined, isArmed ? 'armed' : undefined].filter(Boolean).join(' and ');
+  report.playbooksStillApprovedOrArmed.push(`${inlineMarkdownText(name)} — still ${states}: ${because}`);
+}
 
 /**
  * A playbook still in Scape that no longer converts keeps its last imported content here, but nothing may run it: the approval of that content is withdrawn.
@@ -97,7 +117,7 @@ function withdrawLostConversion(input: { db: DatabaseSync; ledger: ImportLedger;
   return 'updated';
 }
 
-export function writeNativePlaybooks(input: { db: DatabaseSync; ledger: ImportLedger; playbooks: PlannedNativePlaybook[]; scapePlaybookIds: string[]; report: ImportReport }): void {
+export function writeNativePlaybooks(input: { db: DatabaseSync; ledger: ImportLedger; playbooks: PlannedNativePlaybook[]; scapePlaybookIds: string[]; coversEveryProject: boolean; report: ImportReport }): void {
   const { db, ledger, report } = input;
   const secretRefs = new SecretRefRepository(db);
   const counts = report.counts.nativePlaybooks;
@@ -106,6 +126,7 @@ export function writeNativePlaybooks(input: { db: DatabaseSync; ledger: ImportLe
     counts.expected++;
     countOutcome(counts, outcome);
     if (outcome === 'updated') withdrawApproval(db, playbook.id);
+    if (outcome === 'conflict') reportIfStillLive({ db, report, playbookId: playbook.id, because: 'changed in OpenFleet' });
     const isHoldingTheScapeContent = outcome === 'written' || outcome === 'updated' || outcome === 'alreadyPresent';
     if (isHoldingTheScapeContent) declareSecretsAsMissing({ secretRefs, ledger, playbookId: playbook.id, names: playbook.extra.secretNames });
   }
@@ -113,6 +134,12 @@ export function writeNativePlaybooks(input: { db: DatabaseSync; ledger: ImportLe
   const lostIds = input.scapePlaybookIds.filter((id) => !convertedIds.has(id) && ledger.hashOf('playbook', id) !== undefined);
   for (const playbookId of lostIds) {
     counts.expected++;
-    countOutcome(counts, withdrawLostConversion({ db, ledger, playbookId }));
+    const outcome = withdrawLostConversion({ db, ledger, playbookId });
+    countOutcome(counts, outcome);
+    if (outcome === 'conflict') reportIfStillLive({ db, report, playbookId, because: 'changed in OpenFleet' });
   }
+  // Only a run over every project can tell that a playbook is gone from Scape.
+  if (!input.coversEveryProject) return;
+  const deletedInScapeIds = ledger.idsOf('playbook').filter((id) => !input.scapePlaybookIds.includes(id));
+  for (const playbookId of deletedInScapeIds) reportIfStillLive({ db, report, playbookId, because: 'deleted in Scape' });
 }

@@ -1,5 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { countOutcome, type ImportReport } from './importReport.js';
+import { maskedLiteralCredentials, withoutLiteralCredentials } from './literalCredentials.js';
+import { declaredSecretNamesOf } from './playbookConversion.js';
 import type { ImportLedger } from './scapeLedger.js';
 import { IMPORT_AUTHOR } from './scapeMappers.js';
 import type { ScapePlaybook, ScapeProject } from './scapeSource.js';
@@ -31,14 +33,15 @@ const escapeText = (text: string): string =>
     .replaceAll('@', numericEntity('@'))
     .replace(LINE_START_BLOCK_MARKER, numericEntity)
     .replace(LINE_START_ORDERED_ITEM_DOT, (_, digits: string) => `${digits}${numericEntity('.')}`);
-const textBlock = (text: string): string => `<pre>${escapeText(text)}</pre>`;
+/** Every text of the archive passes here: no literal credential reaches the note. */
+const textBlock = (text: string): string => `<pre>${escapeText(maskedLiteralCredentials(text))}</pre>`;
 
 type LexicalNode = { type?: string; text?: string; kind?: string; label?: string; args?: unknown; children?: LexicalNode[] };
 
 function authoringBlocks(node: LexicalNode): string[] {
   if (node.type === 'playbook-inputs') return [];
   if (node.type === 'playbook-step') {
-    const stepBody = JSON.stringify({ kind: node.kind, label: node.label, args: node.args }, null, 2);
+    const stepBody = JSON.stringify({ kind: node.kind, label: node.label, args: withoutLiteralCredentials(node.args) }, null, 2);
     return [textBlock(stepBody)];
   }
   if (typeof node.text === 'string') return [textBlock(node.text)];
@@ -53,12 +56,6 @@ function documentBlocks(playbook: ScapePlaybook): string[] {
   }
 }
 
-function declaredSecretNames(playbook: ScapePlaybook): string[] {
-  const declarations: unknown = JSON.parse(playbook.secrets);
-  if (!Array.isArray(declarations)) return [];
-  return declarations.filter((name): name is string => typeof name === 'string');
-}
-
 function playbookSection(playbook: ScapePlaybook, project: ScapeProject, nativeIds: ReadonlySet<string>): string[] {
   const marker = nativeIds.has(playbook.id) ? 'Also imported as a native playbook, unapproved.' : '[non converti: playbook]';
   const shimPath = project.name.toLowerCase() === 'openfleet' ? SHIM_PATHS[playbook.name] : undefined;
@@ -69,7 +66,7 @@ function playbookSection(playbook: ScapePlaybook, project: ScapeProject, nativeI
 export function planPlaybookArchive(input: { project: ScapeProject; playbooks: ScapePlaybook[]; secretNames: string[]; nativeIds?: ReadonlySet<string> }): PlannedPlaybookArchive | undefined {
   const nativeIds = input.nativeIds ?? new Set<string>();
   if (input.playbooks.length === 0) return undefined;
-  const secretNames = [...new Set([...input.secretNames, ...input.playbooks.flatMap(declaredSecretNames)])].sort();
+  const secretNames = [...new Set([...input.secretNames, ...input.playbooks.flatMap((playbook) => declaredSecretNamesOf(playbook) ?? [])])].sort();
   const body = [
     '# Playbooks (ex-Scape)', '',
     'Archived authoring text only: this note is never executed. Run outputs, history and secret values are excluded.', '',
