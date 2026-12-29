@@ -341,14 +341,33 @@ describe('ManagerDashboardComponent', () => {
       });
     const isBefore = (first: HTMLElement, second: HTMLElement) => Boolean(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING);
 
-    it('user reads the live dashboard of a live manager above its profile, so it never sits below the edit form', async () => {
+    it('user reads the profile of a live manager first, then its dashboard', async () => {
       const { fixture } = await renderManager(MANAGER_SESSION);
       await fixture.whenStable();
 
       const profile = await screen.findByRole('region', { name: 'Profile' });
-      expect(isBefore(screen.getByTestId('manager-dashboard-live'), profile)).toBe(true);
-      expect(isBefore(screen.getByTestId('manager-dashboard-child-c1'), profile)).toBe(true);
-      expect(screen.getByTestId('manager-dashboard-child-c1')).toBeTruthy();
+      expect(isBefore(profile, screen.getByTestId('manager-dashboard-live'))).toBe(true);
+      expect(isBefore(profile, screen.getByRole('heading', { name: 'Children' }))).toBe(true);
+    });
+
+    it('user reads the governance of a live manager after its children', async () => {
+      const { fixture } = await renderManager(MANAGER_SESSION);
+      await fixture.whenStable();
+
+      expect(isBefore(screen.getByRole('heading', { name: 'Children' }), screen.getByRole('heading', { name: 'Governance' }))).toBe(true);
+    });
+
+    it('user reads how many children need attention', async () => {
+      await render(ManagerDashboardComponent, {
+        providers: [
+          provideRouter([]),
+          { provide: ActivatedRoute, useValue: activatedRouteFor('m1') },
+          { provide: FleetApiService, useValue: { ...governanceApi, ...profileApi } },
+          { provide: FleetEventsService, useValue: fakeEvents({ sessions: [MANAGER_SESSION, { ...CHILD_SESSION, state: 'waiting_input' }, { ...CHILD_SESSION, id: 'c2' }], managers: [MANAGER_VIEW] }) },
+        ],
+      });
+
+      expect(screen.getByText('1 needs attention')).toBeVisible();
     });
 
     it('user sees a closed manager as its profile only: no dashboard controls, no Children card, no journal notice', async () => {

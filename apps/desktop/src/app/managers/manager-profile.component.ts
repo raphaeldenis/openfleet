@@ -88,7 +88,7 @@ const IMPORT_LINE_BY_STATUS: Record<ScapeImportStatus, string | undefined> = {
     }
   `,
   styles: `
-    :host { display: flex; flex-direction: column; gap: 1rem; margin: 0 1.25rem 1.25rem }
+    :host { display: flex; flex-direction: column; gap: 1rem }
     .note { margin: 0; font-size: .75rem; color: var(--mut); display: flex; align-items: center; gap: .5rem }
     .origin { margin-top: .75rem }
     .skeleton { display: flex; flex-direction: column; gap: 1rem }
