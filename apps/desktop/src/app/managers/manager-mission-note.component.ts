@@ -22,6 +22,16 @@ interface MissionNoteView {
 }
 
 const NOT_RESOLVED = 'not resolved';
+const MENTIONS_RESOLVED_AT_ONCE = 6;
+
+type ProjectLists = ReturnType<typeof listsOnDemand>;
+
+/** The tables and playbooks of a project, each asked for at most once and only when a mention needs it. */
+function listsOnDemand(api: FleetApiService, projectId: string) {
+  let stores: ReturnType<FleetApiService['listDataStores']> | undefined;
+  let playbooks: ReturnType<FleetApiService['listPlaybooks']> | undefined;
+  return { stores: () => (stores ??= api.listDataStores(projectId)), playbooks: () => (playbooks ??= api.listPlaybooks(projectId)) };
+}
 
 /** The mission note of a manager: its title, its first paragraph and the items it mentions. */
 @Component({
@@ -81,8 +91,11 @@ export class ManagerMissionNoteComponent {
 
   constructor() {
     effect(() => {
-      this.noteId();
-      untracked(() => this.view.set(undefined));
+      this.noteQuery();
+      untracked(() => {
+        this.view.set(undefined);
+        this.loadError.set(undefined);
+      });
     });
     effect(() => {
       const scope = this.noteQuery();
@@ -97,7 +110,8 @@ export class ManagerMissionNoteComponent {
     const isStale = () => loadNumber !== this.loadCount;
     try {
       const note = await this.api.getNote(projectId, noteId);
-      const mentioned = await Promise.all(mentionsIn(note.bodyMd).map((mention) => this.resolve(mention, projectId)));
+      if (isStale()) return;
+      const mentioned = await this.resolveInBatches(mentionsIn(note.bodyMd), { projectId, isStale });
       if (isStale()) return;
       this.view.set({ title: showBidiControlsAsEscapes(note.title), excerpt: showBidiControlsAsEscapes(firstParagraphOf(note.bodyMd)), mentioned });
       this.loadError.set(undefined);
@@ -107,10 +121,20 @@ export class ManagerMissionNoteComponent {
     }
   }
 
-  private async resolve({ kind, id }: MentionRef, projectId: string): Promise<MentionedItem> {
+  private async resolveInBatches(mentions: MentionRef[], { projectId, isStale }: { projectId: string; isStale: () => boolean }): Promise<MentionedItem[]> {
+    const lists = listsOnDemand(this.api, projectId);
+    const items: MentionedItem[] = [];
+    for (let start = 0; start < mentions.length && !isStale(); start += MENTIONS_RESOLVED_AT_ONCE) {
+      const batch = mentions.slice(start, start + MENTIONS_RESOLVED_AT_ONCE);
+      items.push(...(await Promise.all(batch.map((mention) => this.resolve(mention, { projectId, lists })))));
+    }
+    return items;
+  }
+
+  private async resolve({ kind, id }: MentionRef, scope: { projectId: string; lists: ProjectLists }): Promise<MentionedItem> {
     const unresolved = { kind, name: id, detail: NOT_RESOLVED };
     try {
-      const found = await this.lookUp({ kind, id }, projectId);
+      const found = await this.lookUp({ kind, id }, scope);
       return found ? { kind, name: showBidiControlsAsEscapes(found.name), detail: found.detail } : unresolved;
     } catch {
       return unresolved;
@@ -118,20 +142,20 @@ export class ManagerMissionNoteComponent {
   }
 
   // No route answers for a repo mention: the daemon leaves it unresolved too.
-  private async lookUp({ kind, id }: MentionRef, projectId: string): Promise<{ name: string; detail: string } | undefined> {
+  private async lookUp({ kind, id }: MentionRef, { projectId, lists }: { projectId: string; lists: ProjectLists }): Promise<{ name: string; detail: string } | undefined> {
     switch (kind) {
       case 'note': {
         const note = await this.api.getNote(projectId, id);
         return { name: note.title, detail: '' };
       }
       case 'table': {
-        const store = (await this.api.listDataStores(projectId)).items.find((candidate) => candidate.id === id);
+        const store = (await lists.stores()).items.find((candidate) => candidate.id === id);
         if (!store) return undefined;
         const { total } = await this.api.queryDataStore({ projectId, storeId: id, limit: 1 });
         return { name: store.displayName, detail: `${total} rows` };
       }
       case 'playbook': {
-        const playbook = (await this.api.listPlaybooks(projectId)).find((candidate) => candidate.id === id);
+        const playbook = (await lists.playbooks()).find((candidate) => candidate.id === id);
         return playbook && { name: playbook.name, detail: `${playbook.flow.cells.length} cells` };
       }
       case 'repo':

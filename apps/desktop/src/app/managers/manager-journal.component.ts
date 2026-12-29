@@ -16,6 +16,7 @@ interface JournalView {
   storeName: string;
   entries: { id: string; time: string; text: string }[];
   olderRowCount: number;
+  hasTextColumn: boolean;
 }
 
 const columnNamed = (store: DataStoreDetail, names: string[]): DsColumn | undefined =>
@@ -46,7 +47,9 @@ const entryOf = (row: DsRow, { timeColumn, textColumn }: { timeColumn?: DsColumn
       @if (loadError(); as message) {
         <p class="line" role="alert"><of-error-line [glyph]="false">{{ message }}</of-error-line></p>
       } @else if (view(); as view) {
-        @if (view.entries.length === 0) {
+        @if (!view.hasTextColumn) {
+          <p class="line muted">This table has no “Journal” or “Entry” text column.</p>
+        } @else if (view.entries.length === 0) {
           <p class="line muted">No journal entries yet.</p>
         }
         <ul class="entries">
@@ -92,8 +95,11 @@ export class ManagerJournalComponent {
 
   constructor() {
     effect(() => {
-      this.storeId();
-      untracked(() => this.view.set(undefined));
+      this.tableQuery();
+      untracked(() => {
+        this.view.set(undefined);
+        this.loadError.set(undefined);
+      });
     });
     effect(() => {
       const scope = this.tableQuery();
@@ -110,18 +116,28 @@ export class ManagerJournalComponent {
       const store = await this.api.getDataStore(scope);
       const timeColumn = columnNamed(store, TIME_COLUMN_NAMES);
       const textColumn = columnNamed(store, ENTRY_COLUMN_NAMES);
-      const newestFirst = timeColumn && [{ columnId: timeColumn.id, dir: 'desc' as const }];
-      const page = await this.api.queryDataStore({ ...scope, orderBy: newestFirst, limit: LATEST_ROW_COUNT });
+      const { rows, total } = textColumn ? await this.latestRows(scope, timeColumn) : { rows: [], total: 0 };
       if (isStale()) return;
       this.view.set({
         storeName: showBidiControlsAsEscapes(store.displayName),
-        entries: page.items.map((row) => entryOf(row, { timeColumn, textColumn })),
-        olderRowCount: page.total - page.items.length,
+        entries: rows.map((row) => entryOf(row, { timeColumn, textColumn })),
+        olderRowCount: total - rows.length,
+        hasTextColumn: textColumn !== undefined,
       });
       this.loadError.set(undefined);
     } catch (error) {
       if (isStale()) return;
       this.loadError.set(copyFor(error, { action: 'generic' }).text);
     }
+  }
+
+  // Without a time column the route answers in creation order only: the latest rows are its last page.
+  private async latestRows(scope: { projectId: string; storeId: string }, timeColumn: DsColumn | undefined): Promise<{ rows: DsRow[]; total: number }> {
+    const newestFirst = timeColumn && [{ columnId: timeColumn.id, dir: 'desc' as const }];
+    const page = await this.api.queryDataStore({ ...scope, orderBy: newestFirst, limit: LATEST_ROW_COUNT });
+    if (newestFirst) return { rows: page.items, total: page.total };
+    const lastPageOffset = page.total - LATEST_ROW_COUNT;
+    const lastPage = lastPageOffset > 0 ? await this.api.queryDataStore({ ...scope, limit: LATEST_ROW_COUNT, offset: lastPageOffset }) : page;
+    return { rows: [...lastPage.items].reverse(), total: lastPage.total };
   }
 }
