@@ -31,6 +31,7 @@ const sessions = [
 const pendingGate = { id: 'a1', sessionId: 's1', toolName: 'Bash', toolInput: {}, status: 'pending', createdAt: 't' };
 
 async function openShell({ approvals = [] as unknown[], backgroundFailures = [] as unknown[] } = {}) {
+  const pendingApprovals = signal(approvals);
   TestBed.configureTestingModule({
     providers: [
       provideRouter(routes),
@@ -39,7 +40,7 @@ async function openShell({ approvals = [] as unknown[], backgroundFailures = [] 
         useValue: {
           sessions: signal(sessions),
           managers: signal([]),
-          approvals: signal(approvals),
+          approvals: pendingApprovals,
           connected: signal(true),
           ...silentWorkingStateSignals(),
           daemonIssues: signal([]),
@@ -56,7 +57,7 @@ async function openShell({ approvals = [] as unknown[], backgroundFailures = [] 
   await harness.fixture.whenStable();
   const shell = within(harness.routeNativeElement as HTMLElement);
   const settle = () => harness.fixture.whenStable();
-  return { shell, settle };
+  return { shell, settle, pendingApprovals };
 }
 
 const pressCommandB = () => fireEvent.keyDown(document, { code: 'KeyB', key: 'b', metaKey: true });
@@ -105,6 +106,23 @@ describe('Sidebar collapse', () => {
     const inbox = shell.getByRole('link', { name: /^Inbox, 1 / });
 
     expect(inbox).toHaveTextContent('1');
+  });
+
+  it('user with the rail sees the count follow two gates as they switch session and both get resolved', async () => {
+    const secondGate = { ...pendingGate, id: 'a2', sessionId: 'm1' };
+    const { shell, settle, pendingApprovals } = await openShell({ approvals: [pendingGate, secondGate] });
+    pressCommandB();
+    await settle();
+    expect(shell.getByRole('link', { name: /^Inbox, 2 / })).toBeInTheDocument();
+
+    await userEvent.click(shell.getByRole('button', { name: 'Gimli: generating' }));
+    pendingApprovals.set([secondGate]);
+    await settle();
+    expect(shell.getByRole('link', { name: /^Inbox, 1 / })).toBeInTheDocument();
+
+    pendingApprovals.set([]);
+    await settle();
+    expect(shell.getByRole('link', { name: 'Inbox' })).toHaveTextContent(/^\S$/);
   });
 
   it('user with the rail still sees that the Inbox has issues', async () => {

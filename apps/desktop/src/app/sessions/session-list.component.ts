@@ -90,7 +90,7 @@ const subtreeKeyOf = (sessionId: string) => `session.${sessionId}`;
           </span>
         </button>
         @if (!isExpanded) {
-          @if (hiddenGatedDescendantOf(session.id); as gated) {
+          @for (gated of hiddenGatedDescendantsOf(session.id); track gated.id) {
             <button
               type="button"
               class="hidden-gate"
@@ -191,14 +191,12 @@ export class SessionListComponent {
     return this.toggledSubtrees().get(sessionId) ?? readGroupOpenPreference(subtreeKeyOf(sessionId));
   }
 
-  /** The first descendant waiting for a permission, so a collapsed branch never hides a gate. */
-  protected hiddenGatedDescendantOf(sessionId: string): Session | undefined {
-    for (const child of this.childrenOf(sessionId)) {
-      if (child.state === 'waiting_permission') return child;
-      const gated = this.hiddenGatedDescendantOf(child.id);
-      if (gated) return gated;
-    }
-    return undefined;
+  /** Every descendant waiting for a permission, so a collapsed branch never hides a gate. */
+  protected hiddenGatedDescendantsOf(sessionId: string): Session[] {
+    return this.childrenOf(sessionId).flatMap((child) => {
+      const gatedBelow = this.hiddenGatedDescendantsOf(child.id);
+      return child.state === 'waiting_permission' ? [child, ...gatedBelow] : gatedBelow;
+    });
   }
 
   protected toggleSubtree(sessionId: string): void {

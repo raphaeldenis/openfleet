@@ -49,7 +49,7 @@ describe('Open session tab bar', () => {
     expect(tabBar().getByRole('button', { name: 'Gimli' })).not.toHaveAttribute('aria-current');
   });
 
-  // Where the bar sits on screen is layout, which jsdom cannot show and no e2e covers.
+  // Where the bar sits on screen and how the strip overflows are layout: no unit test covers them, browser QA checks them.
   it('user keeps + outside the strip of tabs that scrolls', async () => {
     const { tabBar } = await openSessionView();
 

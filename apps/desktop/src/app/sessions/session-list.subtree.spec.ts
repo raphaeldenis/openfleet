@@ -1,6 +1,6 @@
 import { render, screen } from '@testing-library/angular/zoneless';
 import userEvent from '@testing-library/user-event';
-import { signal } from '@angular/core';
+import { isSignal, signal, type WritableSignal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -15,7 +15,7 @@ const sessions = [
   { id: 's2', name: 'Solo', emoji: '🦉', state: 'idle' },
 ];
 
-const renderList = (listed: unknown[] = sessions) =>
+const renderList = (listed: unknown[] | WritableSignal<unknown[]> = sessions) =>
   render(SessionListComponent, {
     providers: [
       provideRouter([]),
@@ -23,7 +23,7 @@ const renderList = (listed: unknown[] = sessions) =>
       {
         provide: FleetEventsService,
         useValue: {
-          sessions: signal(listed),
+          sessions: isSignal(listed) ? listed : signal(listed),
           approvals: signal([]),
           managers: signal([]),
           workingStates: signal(new Map()),
@@ -64,6 +64,34 @@ describe('SessionListComponent collapsible subtrees', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Nori needs permission' }));
 
     expect(selected).toHaveBeenCalledWith('g1');
+  });
+
+  it('user reaches each of two gated branches under one collapsed parent, and each signal leaves once resolved', async () => {
+    const listed = signal([
+      { id: 'm1', name: 'Lead', emoji: '🧭', role: 'manager', state: 'idle' },
+      { id: 'a', name: 'Gimli', emoji: '⚔️', parentId: 'm1', state: 'idle' },
+      { id: 'a1', name: 'Nori', emoji: '🪓', parentId: 'a', state: 'waiting_permission' },
+      { id: 'b', name: 'Dori', emoji: '🏹', parentId: 'm1', state: 'waiting_permission' },
+    ]);
+    const resolve = (id: string) => listed.update((all) => all.map((session) => (session.id === id ? { ...session, state: 'idle' } : session)));
+    const selected = vi.fn();
+    const view = await renderList(listed);
+    view.fixture.componentInstance.selected.subscribe(selected);
+    await userEvent.click(screen.getByRole('button', { name: 'Collapse children of Lead' }));
+
+    await userEvent.click(screen.getByRole('button', { name: 'Nori needs permission' }));
+    expect(selected).toHaveBeenLastCalledWith('a1');
+    await userEvent.click(screen.getByRole('button', { name: 'Dori needs permission' }));
+    expect(selected).toHaveBeenLastCalledWith('b');
+
+    resolve('a1');
+    await view.fixture.whenStable();
+    expect(screen.queryByRole('button', { name: 'Nori needs permission' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Dori needs permission' })).toBeInTheDocument();
+
+    resolve('b');
+    await view.fixture.whenStable();
+    expect(screen.queryByRole('button', { name: /needs permission/ })).toBeNull();
   });
 
   it('user finds a chevron only on rows that have children', async () => {
