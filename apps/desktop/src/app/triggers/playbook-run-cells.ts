@@ -13,14 +13,16 @@ export interface CellResult {
 const outputTextOf = (output: unknown): string | undefined => (output === null ? undefined : JSON.stringify(escapedControlsDeep(output), null, 2));
 
 /**
- * The steps of a run in the order it executed them, each named after its cell.
- * A run of the current revision also lists the cells it did not reach; the cells of an older revision are unknown here.
+ * The steps of a run in the order it executed them.
+ * A run of the current revision names each after its cell and also lists the cells it did not reach.
+ * The cells of another revision are unknown here, so its steps are named by their id.
  */
 export function cellResultsOf({ run, playbook }: { run: PlaybookRunView; playbook: PlaybookView }): CellResult[] {
   const labelByCellId = new Map(playbook.flow.cells.map((cell) => [cell.id, cell.label ?? cell.id]));
-  const nameOf = (cellId: string) => escapedControlsOf(labelByCellId.get(cellId) ?? cellId);
+  const isCurrentRevision = run.playbookRev === playbook.contentRev;
+  const nameOf = (cellId: string) => escapedControlsOf((isCurrentRevision ? labelByCellId.get(cellId) : undefined) ?? cellId);
   const executed = run.steps.map((step) => ({ key: `step-${step.seq}`, label: nameOf(step.stepId), status: step.status, errorCode: step.errorCode, output: outputTextOf(step.output) }));
-  if (run.playbookRev !== playbook.contentRev) return executed;
+  if (!isCurrentRevision) return executed;
   const executedCellIds = new Set(run.steps.map((step) => step.stepId));
   const unreached = playbook.flow.cells
     .filter((cell) => !executedCellIds.has(cell.id))

@@ -211,6 +211,7 @@ export class PlaybooksPanelComponent {
   private latestListRequest = 0;
   private latestSelectionRequest = 0;
   private latestVersionRequest = 0;
+  private latestDraft = 0;
 
   constructor() {
     effect(() => {
@@ -224,13 +225,14 @@ export class PlaybooksPanelComponent {
   }
 
   protected startCreating(): void {
+    this.latestDraft += 1;
     this.newName.set('');
     this.creationFailure.set(undefined);
     this.isCreating.set(true);
     this.focusAfterRender(this.nameField);
   }
 
-  /** Creates the playbook, then opens it; a selection or a project chosen meanwhile keeps the screen. */
+  /** Creates the playbook, then opens it; a draft, a selection or a project chosen meanwhile keeps the screen. */
   protected async create(event: Event): Promise<void> {
     event.preventDefault();
     if (this.isCreationInFlight()) return;
@@ -238,19 +240,22 @@ export class PlaybooksPanelComponent {
     const name = this.newName().trim();
     const selectionAtStart = this.latestSelectionRequest;
     const listRequestAtStart = this.latestListRequest;
+    const draftAtStart = this.latestDraft;
+    const isStillOnDraftAtStart = () => projectId === this.projectId() && draftAtStart === this.latestDraft;
     this.isCreationInFlight.set(true);
     this.creationFailure.set(undefined);
     try {
       const { id } = await this.api.createPlaybook({ projectId, ...(name !== '' && { name }) });
       if (projectId !== this.projectId()) return;
-      this.isCreating.set(false);
-      if (selectionAtStart !== this.latestSelectionRequest) {
+      const isDraftReplaced = !isStillOnDraftAtStart();
+      if (!isDraftReplaced) this.isCreating.set(false);
+      if (isDraftReplaced || selectionAtStart !== this.latestSelectionRequest) {
         void this.refreshListWithoutLeavingSelection(listRequestAtStart);
         return;
       }
       await this.showFreshPlaybook(id);
     } catch (error) {
-      if (projectId === this.projectId()) this.creationFailure.set(copyFor(error, { action: 'generic' }).text);
+      if (isStillOnDraftAtStart()) this.creationFailure.set(copyFor(error, { action: 'generic' }).text);
     } finally {
       this.isCreationInFlight.set(false);
     }

@@ -46,6 +46,24 @@ describe('New playbook', () => {
     expect(createPlaybook).toHaveBeenCalledWith({ projectId: 'p1' });
   });
 
+  it('keeps a new draft open when the creation of a cancelled one succeeds', async () => {
+    let answerCreation: (value: PlaybookView) => void = () => {};
+    let stored: PlaybookView[] = [];
+    const createPlaybook = vi.fn(() => new Promise<PlaybookView>((resolve) => { answerCreation = resolve; }));
+    const listPlaybooks = vi.fn(() => Promise.resolve(stored));
+    await renderPlaybooks({ api: { createPlaybook, listPlaybooks } });
+
+    await nameAndCreate('Release');
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await userEvent.click(screen.getByRole('button', { name: 'New playbook' }));
+    await userEvent.type(screen.getByLabelText('Name'), 'Nightly');
+    stored = [created];
+    answerCreation(created);
+
+    expect(await screen.findByRole('button', { name: /Release/ })).toBeInTheDocument();
+    expect(screen.getByLabelText('Name')).toHaveValue('Nightly');
+  });
+
   it('keeps the form and says why when the daemon refuses', async () => {
     const createPlaybook = vi.fn(() => Promise.reject(new ApiError(400, 'bad request', 'validation_failed')));
     await renderPlaybooks({ api: { createPlaybook } });

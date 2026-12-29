@@ -76,6 +76,33 @@ describe('Playbook runs', () => {
     expect(build).toHaveTextContent('"exitCode": 2');
   });
 
+  it('names the steps of an older revision by their id, since a cell can be renamed since', async () => {
+    const older = run({ playbookRev: 2 });
+
+    await openPlaybook({ listPlaybookRuns: vi.fn(() => Promise.resolve([older])), getPlaybookRun: vi.fn(() => Promise.resolve(older)) });
+    await userEvent.click(await screen.findByTestId('run-r1'));
+
+    const [build] = await cellResults();
+    expect(build).toHaveTextContent('build');
+    expect(build).not.toHaveTextContent('Build');
+  });
+
+  it('keeps the run chosen while another one was starting', async () => {
+    const earlier = run({ id: 'earlier', status: 'failed' });
+    const started = run({ id: 'started', status: 'running' });
+    let answerStart: (value: PlaybookRunView) => void = () => {};
+    const runPlaybook = vi.fn(() => new Promise<PlaybookRunView>((resolve) => { answerStart = resolve; }));
+    const listPlaybookRuns = vi.fn().mockResolvedValueOnce([earlier]).mockResolvedValue([earlier, started]);
+
+    await openPlaybook({ runPlaybook, listPlaybookRuns, getPlaybookRun: vi.fn(() => Promise.resolve(earlier)) });
+    await clickRun();
+    await userEvent.click(await screen.findByTestId('run-earlier'));
+    answerStart(started);
+
+    expect(await screen.findByTestId('run-started')).not.toHaveAttribute('aria-current');
+    expect(screen.getByTestId('run-earlier')).toHaveAttribute('aria-current', 'true');
+  });
+
   it('shows the daemon refusal of an unapproved playbook', async () => {
     const runPlaybook = vi.fn(() => Promise.reject(new ApiError(409, 'not approved', 'playbook_unapproved')));
 

@@ -118,12 +118,16 @@ export class PlaybookRunsComponent {
     const playbookId = this.playbookId();
     this.isStarting.set(true);
     this.refusal.set(undefined);
+    const openRequestAtStart = this.latestOpenRequest;
     try {
       const run = await this.api.runPlaybook(playbookId);
       if (playbookId !== this.playbookId()) return;
-      this.latestOpenRequest += 1;
-      this.openedId.set(run.id);
-      this.opened.set({ status: 'loaded', value: run });
+      const isNoRunOpenedSince = openRequestAtStart === this.latestOpenRequest;
+      if (isNoRunOpenedSince) {
+        this.latestOpenRequest += 1;
+        this.openedId.set(run.id);
+        this.opened.set({ status: 'loaded', value: run });
+      }
       await this.loadHistory();
     } catch (error) {
       if (playbookId === this.playbookId()) this.refusal.set(copyFor(error, { action: 'generic' }).text);
