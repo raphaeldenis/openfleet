@@ -1,0 +1,131 @@
+import { Component, signal } from '@angular/core';
+import { TestBed } from '@angular/core/testing';
+import { provideRouter, Router, type Routes } from '@angular/router';
+import { RouterTestingHarness } from '@angular/router/testing';
+import { fireEvent, within } from '@testing-library/angular/zoneless';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { FleetApiService } from '../core/fleet-api.service';
+import { FleetEventsService } from '../core/fleet-events.service';
+import { silentWorkingStateSignals } from '../working-state/working-state-fixtures';
+import { AppShellComponent } from './app-shell.component';
+import { InMemorySessionTodosSource, SESSION_TODOS_SOURCE } from './todos/session-todos-source';
+
+@Component({ selector: 'stub-page', template: 'page' })
+class StubPageComponent {}
+
+const routes: Routes = [
+  {
+    path: '',
+    component: AppShellComponent,
+    children: [{ path: '**', component: StubPageComponent }],
+  },
+];
+
+const sessions = [
+  { id: 's1', name: 'Gimli', emoji: '⛏️', state: 'generating' },
+  { id: 'm1', name: 'Lead', emoji: '🧭', role: 'manager', state: 'idle' },
+  { id: 'x1', name: 'Gone', emoji: '🪦', state: 'closed' },
+];
+
+async function openShell() {
+  TestBed.configureTestingModule({
+    providers: [
+      provideRouter(routes),
+      {
+        provide: FleetEventsService,
+        useValue: {
+          sessions: signal(sessions),
+          managers: signal([]),
+          approvals: signal([]),
+          connected: signal(true),
+          ...silentWorkingStateSignals(),
+          daemonIssues: signal([]),
+          backgroundFailures: signal([]),
+          workingStates: signal(new Map()),
+          workingStatesReported: signal(false),
+        },
+      },
+      { provide: FleetApiService, useValue: { listProjects: () => Promise.resolve({ items: [] }) } },
+      { provide: SESSION_TODOS_SOURCE, useValue: new InMemorySessionTodosSource() },
+    ],
+  });
+  const harness = await RouterTestingHarness.create('');
+  await harness.fixture.whenStable();
+  const shell = within(harness.routeNativeElement as HTMLElement);
+  const settle = () => harness.fixture.whenStable();
+  return { shell, settle };
+}
+
+const pressCommandB = () => fireEvent.keyDown(document, { code: 'KeyB', key: 'b', metaKey: true });
+
+describe('Sidebar collapse', () => {
+  beforeEach(() => localStorage.clear());
+
+  it('user collapses the sidebar to an icon rail and expands it again with the buttons', async () => {
+    const { shell, settle } = await openShell();
+
+    await userEvent.click(shell.getByRole('button', { name: 'Collapse sidebar' }));
+    await settle();
+
+    expect(shell.queryByRole('button', { name: 'Sessions' })).toBeNull();
+    expect(shell.getByRole('button', { name: 'Gimli: generating' })).toBeInTheDocument();
+    expect(shell.queryByRole('button', { name: 'Gone: closed' })).toBeNull();
+    expect(shell.getByRole('link', { name: 'Inbox' })).toBeInTheDocument();
+
+    await userEvent.click(shell.getByRole('button', { name: 'Expand sidebar' }));
+    await settle();
+
+    expect(shell.getByRole('button', { name: 'Sessions' })).toBeInTheDocument();
+  });
+
+  it('user toggles the sidebar with ⌘B, while ⌥⌘B stays with the right panel', async () => {
+    const { shell, settle } = await openShell();
+
+    pressCommandB();
+    await settle();
+    expect(shell.getByRole('button', { name: 'Expand sidebar' })).toBeInTheDocument();
+
+    pressCommandB();
+    await settle();
+    expect(shell.getByRole('button', { name: 'Collapse sidebar' })).toBeInTheDocument();
+
+    fireEvent.keyDown(document, { code: 'KeyB', key: '∫', metaKey: true, altKey: true });
+    await settle();
+    expect(shell.getByRole('button', { name: 'Collapse sidebar' })).toBeInTheDocument();
+  });
+
+  it('user collapsing from the keyboard keeps focus on the toggle', async () => {
+    const { shell, settle } = await openShell();
+    shell.getByRole('button', { name: 'Collapse sidebar' }).focus();
+
+    await userEvent.keyboard('{Enter}');
+    await settle();
+
+    expect(shell.getByRole('button', { name: 'Expand sidebar' })).toHaveFocus();
+  });
+
+  it.each([
+    { tile: 'Gimli: generating', url: '/session/s1' },
+    { tile: 'Lead: idle', url: '/manager/m1' },
+  ])('user opens $url from the rail', async ({ tile, url }) => {
+    const { shell, settle } = await openShell();
+    pressCommandB();
+    await settle();
+
+    await userEvent.click(shell.getByRole('button', { name: tile }));
+    await settle();
+
+    expect(TestBed.inject(Router).url).toBe(url);
+  });
+
+  it('user finds the sidebar still collapsed after a reload', async () => {
+    await openShell();
+    pressCommandB();
+    TestBed.resetTestingModule();
+
+    const { shell } = await openShell();
+
+    expect(shell.getByRole('button', { name: 'Expand sidebar' })).toBeInTheDocument();
+  });
+});
