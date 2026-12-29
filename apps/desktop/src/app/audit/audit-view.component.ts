@@ -183,31 +183,34 @@ const EXPORT_FORMATS: Record<ExportFormat, { mimeType: string; serialize: (rows:
     .filters label { display: flex; align-items: center; gap: .375rem; font-size: .75rem; color: var(--mut); }
     .filters select, .filters input { height: 1.625rem; padding: 0 .5rem; border: 1px solid var(--line); border-radius: .375rem; background: var(--panel); color: var(--fg); font-size: .75rem; }
     .filters input { width: 11rem; }
-    .scope { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; padding: .5rem .75rem; border: 1px solid var(--acc); border-radius: .625rem; background: var(--acc-bg); font-size: .75rem; }
+    .scope { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; padding: .5rem .75rem; border: 1px solid var(--accent); border-radius: .625rem; background: var(--accent-bg); font-size: .75rem; }
     .scope-note { color: var(--mut); }
-    .scope-name { min-width: 0; overflow-wrap: anywhere; padding: 0 .375rem; border-radius: .25rem; background: var(--panel); color: var(--acc); font-weight: 600; }
-    .tagged { display: flex; align-items: baseline; gap: .25rem; }
-    .long-value { width: max-content; max-width: min(16rem, 15vw); white-space: normal; overflow-wrap: anywhere; }
+    .scope-name { min-width: 0; overflow-wrap: anywhere; padding: 0 .375rem; border-radius: .25rem; background: var(--panel); color: var(--accent); font-weight: 600; }
+    .tagged { display: flex; flex-wrap: wrap; align-items: baseline; gap: .25rem; }
+    .long-value { flex: 1 1 4rem; min-width: 0; }
     .scope-clear { margin-left: auto; }
     .loading { height: 12rem; border-radius: .625rem; background: var(--sunk); }
     .empty { padding: 4rem 1rem; display: flex; flex-direction: column; align-items: center; gap: .375rem; color: var(--mut); text-align: center; }
     .empty-title { color: var(--fg); font-weight: 500; }
     .table-scroll { max-width: 100%; overflow-x: auto; border: 1px solid var(--line); border-radius: .625rem; background: var(--panel); }
-    .log { width: 100%; border-collapse: collapse; font-size: .75rem; }
-    th, td { padding: .5rem .75rem; border-bottom: 1px solid var(--line); text-align: left; font-weight: 400; white-space: nowrap; }
+    .log { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: .75rem; }
+    th, td { padding: .5rem; border-bottom: 1px solid var(--line); text-align: left; font-weight: 400; overflow-wrap: anywhere; }
+    thead th:nth-child(1) { width: 5.5rem; }
+    thead th:nth-child(5) { width: 5rem; }
+    thead th:nth-child(6) { width: 9rem; }
     thead th { color: var(--mut); font-size: .6875rem; font-weight: 600; }
     .day th { padding-block: .25rem; color: var(--mut); font-size: .6875rem; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; }
     .time, .action { font-family: var(--mono); }
     .kind, .entity-kind { padding: 0 .25rem; border-radius: .1875rem; background: var(--sunk); color: var(--mut); font-size: .6875rem; }
-    .outcome[data-outcome='denied'], .outcome[data-outcome='error'] { color: var(--s-err); }
-    .detail td { background: var(--sunk); white-space: normal; outline: none; }
-    dl { display: grid; grid-template-columns: max-content 1fr; gap: .25rem 1rem; margin: 0; }
+    .outcome[data-outcome='denied'], .outcome[data-outcome='error'] { color: var(--state-error); }
+    .detail td { background: var(--sunk); outline: none; }
+    dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: .25rem 1rem; margin: 0; }
     dt { color: var(--mut); }
     dd { margin: 0; font-family: var(--mono); overflow-wrap: anywhere; }
     .export { display: flex; align-items: center; gap: .5rem; }
     .export-note { font-size: .75rem; color: var(--mut); }
-    .row-actions { display: flex; align-items: center; gap: .5rem; }
-    .session-link { color: var(--acc); font-size: .6875rem; }
+    .row-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+    .session-link { color: var(--accent); font-size: .6875rem; }
     .more { align-self: center; }
     .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   `,
