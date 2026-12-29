@@ -15,7 +15,7 @@ const sessions = [
   { id: 's2', name: 'Solo', emoji: '🦉', state: 'idle' },
 ];
 
-const renderList = () =>
+const renderList = (listed: unknown[] = sessions) =>
   render(SessionListComponent, {
     providers: [
       provideRouter([]),
@@ -23,7 +23,7 @@ const renderList = () =>
       {
         provide: FleetEventsService,
         useValue: {
-          sessions: signal(sessions),
+          sessions: signal(listed),
           approvals: signal([]),
           managers: signal([]),
           workingStates: signal(new Map()),
@@ -51,6 +51,19 @@ describe('SessionListComponent collapsible subtrees', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Expand children of Lead' }));
 
     expect(screen.getByTestId('session-g1')).toBeInTheDocument();
+  });
+
+  it('user is told by a collapsed ancestor that a hidden descendant needs permission, and opens it from there', async () => {
+    const gated = sessions.map((session) => (session.id === 'g1' ? { ...session, state: 'waiting_permission' } : session));
+    const selected = vi.fn();
+    const view = await renderList(gated);
+    view.fixture.componentInstance.selected.subscribe(selected);
+    expect(screen.queryByRole('button', { name: 'Nori needs permission' })).toBeNull();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Collapse children of Lead' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Nori needs permission' }));
+
+    expect(selected).toHaveBeenCalledWith('g1');
   });
 
   it('user finds a chevron only on rows that have children', async () => {

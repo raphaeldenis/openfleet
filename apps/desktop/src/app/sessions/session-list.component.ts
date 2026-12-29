@@ -89,6 +89,17 @@ const subtreeKeyOf = (sessionId: string) => `session.${sessionId}`;
             </span>
           </span>
         </button>
+        @if (!isExpanded) {
+          @if (hiddenGatedDescendantOf(session.id); as gated) {
+            <button
+              type="button"
+              class="hidden-gate"
+              [attr.aria-label]="visibleNameOf(gated) + ' needs permission'"
+              [title]="visibleNameOf(gated) + ' needs permission'"
+              (click)="onSessionClick(gated)"
+            >!</button>
+          }
+        }
       </li>
       @if (managerOf(session.id); as manager) {
         <li><of-manager-card [manager]="manager" [session]="session" /></li>
@@ -107,6 +118,8 @@ const subtreeKeyOf = (sessionId: string) => `session.${sessionId}`;
     .sessions { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; flex: 1; min-height: 0; overflow-y: auto }
     .children { list-style: none; padding: 0 0 0 1.6rem; margin: 0 0 0 .75rem; border-left: 1px solid var(--line-2); display: flex; flex-direction: column }
     .node { display: flex; align-items: stretch }
+    .hidden-gate { flex: none; align-self: center; width: 1.25rem; height: 1.25rem; margin-right: .375rem; padding: 0; border: none; border-radius: .25rem; background: var(--state-permission-fill); color: var(--on-state); font-weight: 700; cursor: pointer }
+    .hidden-gate:focus-visible { outline: .125rem solid var(--accent); outline-offset: .125rem }
     .caret { flex: none; width: .875rem; padding: 0; border: none; background: none; color: var(--mut); font-size: .6875rem; }
     button.caret { cursor: pointer }
     button.caret:focus-visible { outline: .125rem solid var(--accent); outline-offset: -.125rem }
@@ -176,6 +189,16 @@ export class SessionListComponent {
 
   isSubtreeExpanded(sessionId: string): boolean {
     return this.toggledSubtrees().get(sessionId) ?? readGroupOpenPreference(subtreeKeyOf(sessionId));
+  }
+
+  /** The first descendant waiting for a permission, so a collapsed branch never hides a gate. */
+  protected hiddenGatedDescendantOf(sessionId: string): Session | undefined {
+    for (const child of this.childrenOf(sessionId)) {
+      if (child.state === 'waiting_permission') return child;
+      const gated = this.hiddenGatedDescendantOf(child.id);
+      if (gated) return gated;
+    }
+    return undefined;
   }
 
   protected toggleSubtree(sessionId: string): void {
