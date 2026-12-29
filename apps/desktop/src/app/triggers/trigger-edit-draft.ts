@@ -69,10 +69,10 @@ function problemOfRunDraft(draft: TriggerEditDraft): string | undefined {
   return 'problem' in checked ? checked.problem : undefined;
 }
 
-/** Says what is wrong with the draft in one French sentence, or nothing when it can be saved. */
+/** Says what is wrong with the draft in one sentence, or nothing when it can be saved. */
 export function problemOfDraft(draft: TriggerEditDraft): string | undefined {
-  if (!isWholeNumberFrom(draft.cooldownSeconds, 0)) return 'Le repos doit être un nombre entier de secondes, 0 ou plus.';
-  if (!hasNoDailyCap(draft) && !isWholeNumberFrom(draft.maxFiresPerDay, 1)) return 'Le plafond par jour doit être un nombre entier, 1 ou plus, ou rester vide.';
+  if (!isWholeNumberFrom(draft.cooldownSeconds, 0)) return 'Cooldown must be a whole number of seconds, 0 or more.';
+  if (!hasNoDailyCap(draft) && !isWholeNumberFrom(draft.maxFiresPerDay, 1)) return 'The daily cap must be a whole number, 1 or more, or stay empty.';
   return problemOfWhenDraft(draft) ?? problemOfConditions({ conditions: draft.conditions, source: sourceOfDraft(draft) }) ?? problemOfRunDraft(draft);
 }
 

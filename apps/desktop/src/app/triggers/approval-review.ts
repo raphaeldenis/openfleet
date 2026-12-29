@@ -5,8 +5,8 @@ import { targetTextOf } from './owner-choices';
 /** A text longer than this many characters is cut on screen until the human asks to read it all. */
 export const PREVIEW_MAX_CHARS = 400;
 
-const NOT_SET = 'non défini';
-const EMPTY_TEXT = '(texte vide)';
+const NOT_SET = 'not set';
+const EMPTY_TEXT = '(empty text)';
 
 const WHEN_FIELDS: Readonly<Record<string, readonly string[]>> = {
   session_state: ['source', 'state', 'minutes'],
@@ -81,8 +81,8 @@ function recordReview({ keyPrefix, labelPrefix, record, knownFields, nameById }:
 type TargetNames = ReadonlyMap<string, string> | undefined;
 
 function ownerReview({ ownerManagerId }: TriggerView, nameById: TargetNames): ApprovalReview {
-  const text = ownerManagerId === null ? 'Aucun manager' : targetTextOf({ id: ownerManagerId, nameById });
-  return { fields: [{ key: 'owner', label: 'Propriétaire', text }], unreadable: [] };
+  const text = ownerManagerId === null ? 'No manager' : targetTextOf({ id: ownerManagerId, nameById });
+  return { fields: [{ key: 'owner', label: 'Owner', text }], unreadable: [] };
 }
 
 /** A section whose kind decides which fields it has; a kind this screen does not know is unreadable as a whole. */
@@ -91,7 +91,7 @@ function sectionReview({ keyPrefix, labelPrefix, discriminator, section, fieldsB
 }): ApprovalReview {
   const kind = (section as Record<string, unknown>)[discriminator];
   const knownFields = knownFieldsOf(fieldsByKind, kind);
-  if (knownFields === undefined) return { fields: [], unreadable: [`${labelPrefix} · ${discriminator} « ${escapedControlsOf(String(kind))} »`] };
+  if (knownFields === undefined) return { fields: [], unreadable: [`${labelPrefix} · ${discriminator} "${escapedControlsOf(String(kind))}"`] };
   return recordReview({ keyPrefix, labelPrefix, record: section, knownFields, nameById });
 }
 
@@ -100,13 +100,13 @@ function conditionReview(condition: TriggerView['conditions'][number], position:
   const unknownNames = Object.keys(condition).filter((name) => !(CONDITION_FIELDS as readonly string[]).includes(name));
   const unreadable = unknownNames.map((name) => `${label} · ${escapedControlsOf(name)}`);
   const valueText = condition.rhs === undefined ? '' : ` ${JSON.stringify(escapedControlsDeep(condition.rhs))}`;
-  const ignoresCase = condition.caseInsensitive ? 'oui' : 'non';
-  const text = `${condition.join} · ${escapedControlsOf(condition.lhs)} ${condition.op}${valueText} · casse ignorée : ${ignoresCase} · id ${escapedControlsOf(condition.id)}`;
+  const ignoresCase = condition.caseInsensitive ? 'yes' : 'no';
+  const text = `${condition.join} · ${escapedControlsOf(condition.lhs)} ${condition.op}${valueText} · case ignored: ${ignoresCase} · id ${escapedControlsOf(condition.id)}`;
   return { fields: [{ key: `condition.${position}`, label, text }], unreadable };
 }
 
 function conditionsReview({ conditions }: TriggerView): ApprovalReview {
-  if (conditions.length === 0) return { fields: [{ key: 'conditions', label: 'Conditions', text: 'Aucune' }], unreadable: [] };
+  if (conditions.length === 0) return { fields: [{ key: 'conditions', label: 'Conditions', text: 'None' }], unreadable: [] };
   return mergedReviews(conditions.map(conditionReview));
 }
 
@@ -114,10 +114,10 @@ function conditionsReview({ conditions }: TriggerView): ApprovalReview {
 export function approvalReviewOf(trigger: TriggerView, nameById?: TargetNames): ApprovalReview {
   return mergedReviews([
     ownerReview(trigger, nameById),
-    sectionReview({ keyPrefix: 'when', labelPrefix: 'Quand', discriminator: 'source', section: trigger.when, fieldsByKind: WHEN_FIELDS }),
+    sectionReview({ keyPrefix: 'when', labelPrefix: 'When', discriminator: 'source', section: trigger.when, fieldsByKind: WHEN_FIELDS }),
     conditionsReview(trigger),
-    sectionReview({ keyPrefix: 'run', labelPrefix: 'Alors', discriminator: 'kind', section: trigger.run, fieldsByKind: RUN_FIELDS, nameById }),
-    recordReview({ keyPrefix: 'policy', labelPrefix: 'Politique', record: trigger.policy, knownFields: POLICY_FIELDS }),
+    sectionReview({ keyPrefix: 'run', labelPrefix: 'Then', discriminator: 'kind', section: trigger.run, fieldsByKind: RUN_FIELDS, nameById }),
+    recordReview({ keyPrefix: 'policy', labelPrefix: 'Policy', record: trigger.policy, knownFields: POLICY_FIELDS }),
   ]);
 }
 

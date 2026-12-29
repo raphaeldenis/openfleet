@@ -10,11 +10,11 @@ import { BACKLOG_POLICIES, BATCH_MODES, type TriggerEditDraft } from './trigger-
 import { CRON_CATCH_UPS, INTEGRATION_EVENTS, ROW_COUNT_OPS, SESSION_STATES, STORE_EVENTS, WHEN_SOURCES, type WhenDraft } from './when-draft';
 
 const SOURCE_LABELS: Record<WhenDraft['source'], string> = {
-  session_state: 'État d’une session enfant', silent_run: 'Session enfant silencieuse', data_store_query: 'Table de données', cron: 'Horaire (cron)', integration_records: 'Enregistrements d’une intégration',
+  session_state: 'Child session state', silent_run: 'Silent child session', data_store_query: 'Data table', cron: 'Schedule (cron)', integration_records: 'Integration records',
 };
 
 const RUN_KIND_LABELS: Record<RunKind, string> = {
-  prompt_manager: 'Prompt à un manager', notify: 'Notification', prompt_session: 'Prompt à une session', close_session: 'Fermeture d’une session', run_playbook: 'Lancer un playbook',
+  prompt_manager: 'Prompt a manager', notify: 'Notification', prompt_session: 'Prompt a session', close_session: 'Close a session', run_playbook: 'Run a playbook',
 };
 
 const valueOf = (event: Event) => (event.target as HTMLInputElement).value;
@@ -25,12 +25,12 @@ const valueOf = (event: Event) => (event.target as HTMLInputElement).value;
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [ConditionsEditorComponent],
   template: `
-    <form class="editor" aria-label="Modifier le trigger" data-testid="trigger-editor" (submit)="submitted.emit($event)">
-      <p class="muted">Enregistrer désarme le trigger : il faudra relire la règle et l’armer de nouveau.</p>
-      <label>Titre <input #titleField type="text" [value]="draft().title" (input)="draftChange.emit({ title: valueOf($event) })" /></label>
+    <form class="editor" aria-label="Edit trigger" data-testid="trigger-editor" (submit)="submitted.emit($event)">
+      <p class="muted">Saving disarms the trigger: read the rule again and arm it once more.</p>
+      <label>Title <input #titleField type="text" [value]="draft().title" (input)="draftChange.emit({ title: valueOf($event) })" /></label>
 
       <fieldset>
-        <legend>Quand</legend>
+        <legend>When</legend>
         @if (draft().when; as when) {
           <label>Source
             <select (change)="whenChange.emit({ source: sourceOf($event) })">
@@ -39,7 +39,7 @@ const valueOf = (event: Event) => (event.target as HTMLInputElement).value;
           </label>
           @switch (when.source) {
             @case ('session_state') {
-              <label>État de la session
+              <label>Session state
                 <select (change)="whenChange.emit({ sessionState: sessionStateOf($event) })">
                   @for (state of sessionStates; track state) { <option [value]="state" [selected]="state === when.sessionState">{{ state }}</option> }
                 </select>
@@ -52,43 +52,43 @@ const valueOf = (event: Event) => (event.target as HTMLInputElement).value;
               <label>Minutes <input type="text" inputmode="numeric" [value]="when.minutes" [attr.aria-describedby]="describedBy()" (input)="whenChange.emit({ minutes: valueOf($event) })" /></label>
             }
             @case ('data_store_query') {
-              <label>Identifiant de la table <input type="text" [value]="when.storeId" [attr.aria-describedby]="describedBy()" (input)="whenChange.emit({ storeId: valueOf($event) })" /></label>
-              <label>Événement de la table
+              <label>Table id <input type="text" [value]="when.storeId" [attr.aria-describedby]="describedBy()" (input)="whenChange.emit({ storeId: valueOf($event) })" /></label>
+              <label>Table event
                 <select (change)="whenChange.emit({ storeEvent: storeEventOf($event) })">
                   @for (event of storeEvents; track event) { <option [value]="event" [selected]="event === when.storeEvent">{{ event }}</option> }
                 </select>
               </label>
               @if (when.storeEvent === 'row_count') {
-                <label>Opérateur
+                <label>Operator
                   <select (change)="whenChange.emit({ rowCountOp: rowCountOpOf($event) })">
                     @for (op of rowCountOps; track op) { <option [value]="op" [selected]="op === when.rowCountOp">{{ op }}</option> }
                   </select>
                 </label>
-                <label>Seuil <input type="text" inputmode="numeric" [value]="when.rowCountThreshold" [attr.aria-describedby]="describedBy()" (input)="whenChange.emit({ rowCountThreshold: valueOf($event) })" /></label>
+                <label>Threshold <input type="text" inputmode="numeric" [value]="when.rowCountThreshold" [attr.aria-describedby]="describedBy()" (input)="whenChange.emit({ rowCountThreshold: valueOf($event) })" /></label>
               }
             }
             @case ('cron') {
-              <label>Expression cron <input type="text" [value]="when.expression" [attr.aria-describedby]="describedBy()" (input)="whenChange.emit({ expression: valueOf($event) })" /></label>
-              <label>Fuseau horaire <input type="text" [value]="when.timezone" [attr.aria-describedby]="describedBy()" (input)="whenChange.emit({ timezone: valueOf($event) })" /></label>
-              <label>Rattrapage
+              <label>Cron expression <input type="text" [value]="when.expression" [attr.aria-describedby]="describedBy()" (input)="whenChange.emit({ expression: valueOf($event) })" /></label>
+              <label>Time zone <input type="text" [value]="when.timezone" [attr.aria-describedby]="describedBy()" (input)="whenChange.emit({ timezone: valueOf($event) })" /></label>
+              <label>Catch-up
                 <select (change)="whenChange.emit({ catchUp: catchUpOf($event) })">
                   @for (catchUp of catchUps; track catchUp) { <option [value]="catchUp" [selected]="catchUp === when.catchUp">{{ catchUp }}</option> }
                 </select>
               </label>
             }
             @case ('integration_records') {
-              <label>Identifiant de l'intégration <input type="text" [value]="when.integrationId" [attr.aria-describedby]="describedBy()" (input)="whenChange.emit({ integrationId: valueOf($event) })" /></label>
-              <label>Événement de l'intégration
+              <label>Integration id <input type="text" [value]="when.integrationId" [attr.aria-describedby]="describedBy()" (input)="whenChange.emit({ integrationId: valueOf($event) })" /></label>
+              <label>Integration event
                 <select (change)="whenChange.emit({ integrationEvent: integrationEventOf($event) })">
                   @for (event of integrationEvents; track event) { <option [value]="event" [selected]="event === when.integrationEvent">{{ event }}</option> }
                 </select>
               </label>
-              <label>Clé de projet (facultatif) <input type="text" [value]="when.keyPrefix" [attr.aria-describedby]="describedBy()" (input)="whenChange.emit({ keyPrefix: valueOf($event) })" /></label>
-              <label>Statuts (facultatif, séparés par des virgules) <input type="text" [value]="when.statusesText" [attr.aria-describedby]="describedBy()" (input)="whenChange.emit({ statusesText: valueOf($event) })" /></label>
+              <label>Project key (optional) <input type="text" [value]="when.keyPrefix" [attr.aria-describedby]="describedBy()" (input)="whenChange.emit({ keyPrefix: valueOf($event) })" /></label>
+              <label>Statuses (optional, comma-separated) <input type="text" [value]="when.statusesText" [attr.aria-describedby]="describedBy()" (input)="whenChange.emit({ statusesText: valueOf($event) })" /></label>
             }
           }
         } @else {
-          <p class="muted" data-testid="when-not-editable">Ce déclencheur n’est pas modifiable ici : il reste tel qu’il est enregistré.</p>
+          <p class="muted" data-testid="when-not-editable">This trigger source is not editable here: it stays as stored.</p>
         }
       </fieldset>
 
@@ -98,7 +98,7 @@ const valueOf = (event: Event) => (event.target as HTMLInputElement).value;
       />
 
       <fieldset class="run">
-        <legend>Alors</legend>
+        <legend>Then</legend>
         @if (draft().run; as run) {
           <label>Action
             <select (change)="switchRunKind($event)">
@@ -108,57 +108,57 @@ const valueOf = (event: Event) => (event.target as HTMLInputElement).value;
           @switch (run.kind) {
             @case ('prompt_manager') {
               @if (managerRunOptions(); as managerOptions) {
-                <label>Manager cible (facultatif)
+                <label>Target manager (optional)
                   <select data-focus-target [attr.aria-describedby]="describedBy()" (change)="runChange.emit({ managerId: valueOf($event) })">
-                    <option value="" [selected]="run.managerId === ''">Aucun : le manager de l’événement ou le propriétaire</option>
+                    <option value="" [selected]="run.managerId === ''">None: the event’s manager or the owner</option>
                     @for (choice of managerOptions; track choice.id) { <option [value]="choice.id" [selected]="choice.id === run.managerId">{{ choice.label }}</option> }
                   </select>
                 </label>
               } @else {
-                <label>Identifiant du manager (facultatif) <input data-focus-target type="text" [value]="run.managerId" [attr.aria-describedby]="describedBy()" (input)="runChange.emit({ managerId: valueOf($event) })" /></label>
+                <label>Manager id (optional) <input data-focus-target type="text" [value]="run.managerId" [attr.aria-describedby]="describedBy()" (input)="runChange.emit({ managerId: valueOf($event) })" /></label>
               }
               <label>Prompt <textarea [value]="run.prompt" [attr.aria-describedby]="describedBy()" (input)="runChange.emit({ prompt: valueOf($event) })"></textarea></label>
             }
             @case ('notify') {
-              <label>Titre de la notification <input data-focus-target type="text" [value]="run.title" [attr.aria-describedby]="describedBy()" (input)="runChange.emit({ title: valueOf($event) })" /></label>
+              <label>Notification title <input data-focus-target type="text" [value]="run.title" [attr.aria-describedby]="describedBy()" (input)="runChange.emit({ title: valueOf($event) })" /></label>
               <label>Message <textarea [value]="run.message" [attr.aria-describedby]="describedBy()" (input)="runChange.emit({ message: valueOf($event) })"></textarea></label>
             }
             @case ('prompt_session') {
               @if (sessionRunOptions(); as sessionOptions) {
-                <label>Session cible
+                <label>Target session
                   <select data-focus-target [attr.aria-describedby]="describedBy()" (change)="runChange.emit({ sessionId: valueOf($event) })">
-                    <option value="" [selected]="run.sessionId === ''">Choisir une session</option>
+                    <option value="" [selected]="run.sessionId === ''">Choose a session</option>
                     @for (choice of sessionOptions; track choice.id) { <option [value]="choice.id" [selected]="choice.id === run.sessionId">{{ choice.label }}</option> }
                   </select>
                 </label>
               } @else {
-                <label>Identifiant de la session <input data-focus-target type="text" [value]="run.sessionId" [attr.aria-describedby]="describedBy()" (input)="runChange.emit({ sessionId: valueOf($event) })" /></label>
+                <label>Session id <input data-focus-target type="text" [value]="run.sessionId" [attr.aria-describedby]="describedBy()" (input)="runChange.emit({ sessionId: valueOf($event) })" /></label>
               }
-              <label>Prompt <textarea [value]="run.prompt" [attr.aria-describedby]="describedBy()" (input)="runChange.emit({ prompt: valueOf($event) })"></textarea></label>
+              <label>Prompt<textarea [value]="run.prompt" [attr.aria-describedby]="describedBy()" (input)="runChange.emit({ prompt: valueOf($event) })"></textarea></label>
             }
             @case ('close_session') {
               @if (sessionRunOptions(); as sessionOptions) {
-                <label>Session cible
+                <label>Target session
                   <select data-focus-target [attr.aria-describedby]="describedBy()" (change)="runChange.emit({ sessionId: valueOf($event) })">
-                    <option value="" [selected]="run.sessionId === ''">Choisir une session</option>
+                    <option value="" [selected]="run.sessionId === ''">Choose a session</option>
                     @for (choice of sessionOptions; track choice.id) { <option [value]="choice.id" [selected]="choice.id === run.sessionId">{{ choice.label }}</option> }
                   </select>
                 </label>
               } @else {
-                <label>Identifiant de la session <input data-focus-target type="text" [value]="run.sessionId" [attr.aria-describedby]="describedBy()" (input)="runChange.emit({ sessionId: valueOf($event) })" /></label>
+                <label>Session id <input data-focus-target type="text" [value]="run.sessionId" [attr.aria-describedby]="describedBy()" (input)="runChange.emit({ sessionId: valueOf($event) })" /></label>
               }
             }
             @case ('run_playbook') {
               @switch (playbooks().status) {
-                @case ('loading') { <span class="muted" role="status" aria-label="Chargement des playbooks">Chargement des playbooks…</span> }
+                @case ('loading') { <span class="muted" role="status" aria-label="Loading playbooks">Loading playbooks…</span> }
                 @case ('failed') {
-                  <span class="error" data-testid="playbooks-unavailable">Les playbooks du projet sont indisponibles.</span>
-                  <button type="button" class="of-btn of-btn--compact" (click)="playbooksRetried.emit()">Réessayer les playbooks</button>
+                  <span class="error" data-testid="playbooks-unavailable">The project’s playbooks are unavailable.</span>
+                  <button type="button" class="of-btn of-btn--compact" (click)="playbooksRetried.emit()">Retry playbooks</button>
                 }
                 @case ('loaded') {
                   <label>Playbook
                     <select data-focus-target [attr.aria-describedby]="describedBy()" (change)="runChange.emit({ playbookId: valueOf($event) })">
-                      <option value="" [selected]="run.playbookId === ''">Choisir un playbook</option>
+                      <option value="" [selected]="run.playbookId === ''">Choose a playbook</option>
                       @for (choice of playbookOptions(); track choice.id) { <option [value]="choice.id" [selected]="choice.id === run.playbookId">{{ choice.label }}</option> }
                     </select>
                   </label>
@@ -167,41 +167,41 @@ const valueOf = (event: Event) => (event.target as HTMLInputElement).value;
             }
           }
         } @else {
-          <p class="muted" data-testid="run-not-editable">Cette action n’est pas modifiable ici : elle reste telle qu’elle est enregistrée.</p>
+          <p class="muted" data-testid="run-not-editable">This action is not editable here: it stays as stored.</p>
         }
       </fieldset>
 
-      <label>Propriétaire
+      <label>Owner
         <select [disabled]="!ownerChoices()" (change)="ownerChosen.emit(valueOf($event))">
-          <option value="" [selected]="draft().ownerManagerId === null">Aucun manager</option>
+          <option value="" [selected]="draft().ownerManagerId === null">No manager</option>
           @for (choice of ownerOptions(); track choice.id) { <option [value]="choice.id" [selected]="choice.id === draft().ownerManagerId">{{ choice.label }}</option> }
         </select>
       </label>
       @switch (managers().status) {
-        @case ('loading') { <span class="muted" role="status">Chargement des managers…</span> }
+        @case ('loading') { <span class="muted" role="status">Loading managers…</span> }
         @case ('failed') {
-          <span class="error" data-testid="owner-unavailable">Les managers du projet sont indisponibles : le propriétaire reste tel qu’il est enregistré.</span>
-          <button type="button" class="of-btn of-btn--compact" (click)="managersRetried.emit()">Réessayer les managers</button>
+          <span class="error" data-testid="owner-unavailable">The project’s managers are unavailable: the owner stays as stored.</span>
+          <button type="button" class="of-btn of-btn--compact" (click)="managersRetried.emit()">Retry managers</button>
         }
       }
 
-      <label>Repos (secondes) <input type="text" inputmode="numeric" [value]="draft().cooldownSeconds" [attr.aria-describedby]="describedBy()" (input)="draftChange.emit({ cooldownSeconds: valueOf($event) })" /></label>
-      <label>Plafond de tirs par jour <input type="text" inputmode="numeric" [value]="draft().maxFiresPerDay" [attr.aria-describedby]="describedBy()" (input)="draftChange.emit({ maxFiresPerDay: valueOf($event) })" /></label>
-      <span class="muted">Un plafond vide laisse le trigger sans plafond journalier.</span>
-      <label>Mode de lot
+      <label>Cooldown (seconds) <input type="text" inputmode="numeric" [value]="draft().cooldownSeconds" [attr.aria-describedby]="describedBy()" (input)="draftChange.emit({ cooldownSeconds: valueOf($event) })" /></label>
+      <label>Daily fire cap <input type="text" inputmode="numeric" [value]="draft().maxFiresPerDay" [attr.aria-describedby]="describedBy()" (input)="draftChange.emit({ maxFiresPerDay: valueOf($event) })" /></label>
+      <span class="muted">An empty cap leaves the trigger with no daily cap.</span>
+      <label>Batch mode
         <select (change)="draftChange.emit({ batchMode: batchModeOf($event) })">
           @for (mode of batchModes; track mode) { <option [value]="mode" [selected]="mode === draft().batchMode">{{ mode }}</option> }
         </select>
       </label>
-      <label>Arriéré
+      <label>Backlog
         <select (change)="draftChange.emit({ backlogPolicy: backlogPolicyOf($event) })">
           @for (policy of backlogPolicies; track policy) { <option [value]="policy" [selected]="policy === draft().backlogPolicy">{{ policy }}</option> }
         </select>
       </label>
       @if (problem(); as text) { <p id="editor-problem" class="error" data-testid="editor-problem">{{ text }}</p> }
       <div class="actions">
-        <button type="submit" class="of-btn of-btn--compact" [disabled]="problem() !== undefined || isWriting()">Enregistrer</button>
-        <button type="button" class="of-btn of-btn--compact" (click)="cancelled.emit()">Annuler</button>
+        <button type="submit" class="of-btn of-btn--compact" [disabled]="problem() !== undefined || isWriting()">Save</button>
+        <button type="button" class="of-btn of-btn--compact" (click)="cancelled.emit()">Cancel</button>
       </div>
     </form>
   `,
@@ -257,7 +257,7 @@ export class TriggerEditorComponent {
     const openedOwner = this.draft().openedWithOwnerManagerId;
     const isOpenedOwnerListed = openedOwner === null || choices.some((choice) => choice.id === openedOwner);
     if (isOpenedOwnerListed) return choices;
-    const whyUnlisted = loadedChoices === undefined ? 'propriétaire enregistré' : 'introuvable parmi les managers du projet';
+    const whyUnlisted = loadedChoices === undefined ? 'stored owner' : 'not found among the project’s managers';
     return [...choices, { id: openedOwner, label: `${escapedControlsOf(openedOwner)} — ${whyUnlisted}` }];
   });
 
@@ -276,7 +276,7 @@ export class TriggerEditorComponent {
     const openedPlaybook = openedRun?.kind === 'run_playbook' ? openedRun.playbookId : '';
     const isOpenedPlaybookListed = openedPlaybook === '' || choices.some((choice) => choice.id === openedPlaybook);
     if (isOpenedPlaybookListed) return choices;
-    return [...choices, { id: openedPlaybook, label: `${escapedControlsOf(openedPlaybook)} — introuvable parmi les playbooks du projet` }];
+    return [...choices, { id: openedPlaybook, label: `${escapedControlsOf(openedPlaybook)} — not found among the project’s playbooks` }];
   });
 
   /** The listed targets, then the stored one when the project does not list it, named as such; nothing when no target is listed. */
@@ -285,7 +285,7 @@ export class TriggerEditorComponent {
     if (hasNoListedTarget) return undefined;
     const isStoredIdListed = storedId === undefined || storedId === '' || listed.some((choice) => choice.id === storedId);
     if (isStoredIdListed) return listed;
-    return [...listed, { id: storedId, label: `${escapedControlsOf(storedId)} — introuvable dans le projet` }];
+    return [...listed, { id: storedId, label: `${escapedControlsOf(storedId)} — not found in the project` }];
   }
 
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);

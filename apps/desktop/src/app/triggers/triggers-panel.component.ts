@@ -36,7 +36,7 @@ interface WriteTarget {
 
 type ListRefresh = { confirmed: true } | { confirmed: false; error: unknown };
 
-const PILL_LABELS: Record<PillState, string> = { disarmed: 'Disarmed', armed: 'Armed', lapsed: 'Armement caduc', unknown: 'État inconnu — recharger' };
+const PILL_LABELS: Record<PillState, string> = { disarmed: 'Disarmed', armed: 'Armed', lapsed: 'Arming lapsed', unknown: 'State unknown — reload' };
 
 /** An armed trigger whose digest to review is no longer the approved one is armed on paper only: the engine does not fire it. */
 function armingStateOf(trigger: TriggerView): ArmingState {
@@ -62,23 +62,23 @@ const reviewedRuleHasMoved = () => new ApiError(409, 'the reviewed rule changed 
     <div class="split">
       <nav class="list" aria-label="Triggers">
         @switch (triggers().status) {
-          @case ('loading') { <div class="skeleton" data-testid="triggers-loading" role="status" aria-label="Chargement des triggers"></div> }
+          @case ('loading') { <div class="skeleton" data-testid="triggers-loading" role="status" aria-label="Loading triggers"></div> }
           @case ('failed') {
-            <of-banner data-testid="triggers-error" variant="error" glyph="✕" title="Triggers indisponibles" [description]="failureMessage()">
-              <button type="button" class="of-btn of-btn--compact" (click)="reload()">Réessayer</button>
+            <of-banner data-testid="triggers-error" variant="error" glyph="✕" title="Triggers unavailable" [description]="failureMessage()">
+              <button type="button" class="of-btn of-btn--compact" (click)="reload()">Retry</button>
             </of-banner>
           }
         }
         @if (loadedTriggers(); as items) {
           @if (items.length === 0) {
-            <p class="empty" data-testid="triggers-empty"><span class="empty-title">Aucun trigger</span>Ce projet n’en a pas encore.</p>
+            <p class="empty" data-testid="triggers-empty"><span class="empty-title">No triggers yet.</span>This project has none.</p>
           } @else {
             <ul>
               @for (trigger of items; track trigger.id) {
                 <li>
                   <button type="button" class="row of-focus-ring" [attr.aria-current]="trigger.id === selectedId() ? 'true' : null" (click)="select(trigger.id)">
-                    <span class="row-title">{{ trigger.title || 'Sans titre' }}</span>
-                    <span class="row-meta">{{ rowStateLabelOf(trigger) }} · rév. {{ trigger.contentRev }}</span>
+                    <span class="row-title">{{ trigger.title || 'Untitled' }}</span>
+                    <span class="row-meta">{{ rowStateLabelOf(trigger) }} · rev. {{ trigger.contentRev }}</span>
                   </button>
                 </li>
               }
@@ -90,7 +90,7 @@ const reviewedRuleHasMoved = () => new ApiError(409, 'the reviewed rule changed 
       <section class="detail" aria-live="polite" data-testid="trigger-detail">
         @if (selected(); as trigger) {
           <header>
-            <h2 #triggerHeading tabindex="-1">{{ trigger.title || 'Sans titre' }}</h2>
+            <h2 #triggerHeading tabindex="-1">{{ trigger.title || 'Untitled' }}</h2>
             <p class="meta">
               <span class="pill" data-testid="trigger-arming-pill" [attr.data-state]="pillStateOf(trigger)">{{ pillLabelOf(trigger) }}</span>
               <span data-testid="trigger-arming">{{ armingText(trigger) }}</span>
@@ -98,28 +98,28 @@ const reviewedRuleHasMoved = () => new ApiError(409, 'the reviewed rule changed 
           </header>
 
           @if (unconfirmedState(); as unconfirmed) {
-            <p data-testid="state-unknown">Le démon a accepté l’écriture, mais la relecture a échoué : l’état de ce trigger n’est pas connu. Rechargez avant d’agir.</p>
+            <p data-testid="state-unknown">The daemon accepted the write, but reading it back failed: the state of this trigger is unknown. Reload before acting.</p>
             <div class="actions">
-              <button type="button" class="of-btn of-btn--compact" (click)="recheck()">Recharger</button>
+              <button type="button" class="of-btn of-btn--compact" (click)="recheck()">Reload</button>
               @if (unconfirmed.mayBeArmed) {
-                <button type="button" class="of-btn of-btn--compact" [disabled]="isWriting()" (click)="disarm(trigger)">Désarmer</button>
+                <button type="button" class="of-btn of-btn--compact" [disabled]="isWriting()" (click)="disarm(trigger)">Disarm</button>
               }
             </div>
           } @else {
-            <h3>Règle</h3>
+            <h3>Rule</h3>
             <dl class="rule">
-              <dt>Quand</dt><dd>{{ whenText(trigger.when) }}</dd>
+              <dt>When</dt><dd>{{ whenText(trigger.when) }}</dd>
               <dt>Conditions</dt>
               <dd>
-                @if (trigger.conditions.length === 0) { Aucune } @else {
+                @if (trigger.conditions.length === 0) { None } @else {
                   <ol class="conditions">
                     @for (condition of trigger.conditions; track condition.id; let first = $first) { <li>{{ conditionText(condition, { isFirst: first }) }}</li> }
                   </ol>
                 }
               </dd>
-              <dt>Alors</dt><dd>{{ runText(trigger.run) }}</dd>
-              <dt>Propriétaire</dt><dd>{{ trigger.ownerManagerId ?? 'Aucun manager' }}</dd>
-              <dt>Politique</dt><dd>{{ policyText(trigger) }}</dd>
+              <dt>Runs</dt><dd>{{ runText(trigger.run) }}</dd>
+              <dt>Owner</dt><dd>{{ trigger.ownerManagerId ?? 'No manager' }}</dd>
+              <dt>Policy</dt><dd>{{ policyText(trigger) }}</dd>
             </dl>
           }
 
@@ -136,49 +136,49 @@ const reviewedRuleHasMoved = () => new ApiError(409, 'the reviewed rule changed 
             />
           } @else if (unconfirmedState() === undefined) {
             @if (isSavedNoticeShown()) {
-              <p class="notice" data-testid="edit-saved-notice">Modification enregistrée : le trigger est désarmé, à relire avant de l’armer de nouveau.</p>
+              <p class="notice" data-testid="edit-saved-notice">Edit saved: the trigger is disarmed; read it again before arming it.</p>
             }
-            <h3>Revue avant armement</h3>
-            <p class="muted">Tout ce que couvre l’empreinte, en texte brut : ce qui est écrit dans le trigger n’est jamais interprété.</p>
+            <h3>Review before arming</h3>
+            <p class="muted">Everything the digest covers, as plain text: what is written in the trigger is never interpreted.</p>
             <dl class="review" data-testid="review-fields">
               @for (row of reviewRows(); track row.key) {
                 <dt>{{ row.label }}</dt>
                 <dd>
                   <span class="review-text">{{ row.shownText }}</span>
                   @if (row.hiddenChars > 0) {
-                    <span class="muted"> … {{ row.hiddenChars }} caractères masqués</span>
-                    <button type="button" class="of-btn of-btn--compact" [attr.aria-label]="'Tout lire : ' + row.label" (click)="readAll(row.key)">Tout lire</button>
+                    <span class="muted"> … {{ row.hiddenChars }} characters hidden</span>
+                    <button type="button" class="of-btn of-btn--compact" [attr.aria-label]="'Read all: ' + row.label" (click)="readAll(row.key)">Read all</button>
                   }
                 </dd>
               }
             </dl>
-            <p data-testid="review-digest">Empreinte à approuver, en lecture seule : <code>{{ trigger.reviewDigest ?? 'indisponible' }}</code></p>
+            <p data-testid="review-digest">Digest to approve, read-only: <code>{{ trigger.reviewDigest ?? 'unavailable' }}</code></p>
             @if (armBlockedReason(); as reason) { <p class="error" data-testid="arm-blocked">{{ reason }}</p> }
             <div class="actions">
               @if (armingStateOf(trigger) !== 'armed') {
-                <button type="button" class="of-btn of-btn--compact" [attr.aria-label]="'Armer la révision ' + trigger.contentRev" [disabled]="isWriting() || armBlockedReason() !== undefined" (click)="arm(trigger)">Armer</button>
+                <button type="button" class="of-btn of-btn--compact" [attr.aria-label]="'Arm revision ' + trigger.contentRev" [disabled]="isWriting() || armBlockedReason() !== undefined" (click)="arm(trigger)">Arm</button>
               }
               @if (trigger.armedAt !== null) {
-                <button type="button" class="of-btn of-btn--compact" [disabled]="isWriting()" (click)="disarm(trigger)">Désarmer</button>
+                <button type="button" class="of-btn of-btn--compact" [disabled]="isWriting()" (click)="disarm(trigger)">Disarm</button>
               }
-              <button type="button" class="of-btn of-btn--compact" [disabled]="isWriting()" (click)="startEditing(trigger)">Modifier</button>
+              <button type="button" class="of-btn of-btn--compact" [disabled]="isWriting()" (click)="startEditing(trigger)">Edit</button>
             </div>
           }
 
-          <h3>Historique des tirs</h3>
+          <h3>Recent runs</h3>
           @switch (fires().status) {
-            @case ('loading') { <div class="skeleton" data-testid="fires-loading" role="status" aria-label="Chargement des tirs"></div> }
+            @case ('loading') { <div class="skeleton" data-testid="fires-loading" role="status" aria-label="Loading runs"></div> }
             @case ('failed') {
-              <of-banner data-testid="fires-error" variant="error" glyph="✕" title="Historique indisponible" [description]="firesFailureMessage()">
-                <button type="button" class="of-btn of-btn--compact" (click)="select(trigger.id)">Réessayer</button>
+              <of-banner data-testid="fires-error" variant="error" glyph="✕" title="History unavailable" [description]="firesFailureMessage()">
+                <button type="button" class="of-btn of-btn--compact" (click)="select(trigger.id)">Retry</button>
               </of-banner>
             }
           }
           @if (loadedFires(); as firesOfTrigger) {
             @if (firesOfTrigger.length === 0) {
-              <p class="muted" data-testid="fires-empty">Ce trigger n’a pas encore tiré.</p>
+              <p class="muted" data-testid="fires-empty">This trigger has not fired yet.</p>
             } @else {
-              <ul class="fires" aria-label="Tirs du trigger">
+              <ul class="fires" aria-label="Recent runs of the trigger">
                 @for (fire of firesOfTrigger; track fire.id) {
                   <li [attr.data-testid]="'fire-' + fire.id">
                     <span class="state" [attr.data-state]="fire.ledgerState">{{ ledgerLabel(fire) }}</span>
@@ -190,7 +190,7 @@ const reviewedRuleHasMoved = () => new ApiError(409, 'the reviewed rule changed 
             }
           }
         } @else {
-          <p class="muted" data-testid="trigger-none-selected">Choisissez un trigger pour lire sa règle et l’historique de ses tirs.</p>
+          <p class="muted" data-testid="trigger-none-selected">Choose a trigger to read its rule and its recent runs.</p>
         }
       </section>
     </div>
@@ -282,8 +282,8 @@ export class TriggersPanelComponent {
     const unreadable = this.review().unreadable;
     const cutLabels = this.reviewRows().filter((row) => row.isCutAndUnread).map((row) => row.label);
     const reasons = [
-      unreadable.length > 0 ? `Armement impossible : cet écran ne sait pas afficher ${unreadable.join(', ')}.` : undefined,
-      cutLabels.length > 0 ? `Armer demande de tout lire : ${cutLabels.join(', ')}.` : undefined,
+      unreadable.length > 0 ? `Cannot arm: this screen cannot show ${unreadable.join(', ')}.` : undefined,
+      cutLabels.length > 0 ? `Arming needs everything read: ${cutLabels.join(', ')}.` : undefined,
     ].filter((reason) => reason !== undefined);
     return reasons.length === 0 ? undefined : reasons.join(' ');
   });
@@ -522,7 +522,7 @@ export class TriggersPanelComponent {
   protected pillStateOf(trigger: TriggerView): PillState { return this.isStateUnconfirmed(trigger) ? 'unknown' : armingStateOf(trigger); }
   protected pillLabelOf(trigger: TriggerView): string { return PILL_LABELS[this.pillStateOf(trigger)]; }
   protected rowStateLabelOf(trigger: TriggerView): string {
-    if (this.isStateUnconfirmed(trigger)) return 'État inconnu';
+    if (this.isStateUnconfirmed(trigger)) return 'State unknown';
     return trigger.armedAt === null ? 'Disarmed' : 'Armed';
   }
 
@@ -534,13 +534,13 @@ export class TriggersPanelComponent {
   protected armingText(trigger: TriggerView): string {
     if (this.isStateUnconfirmed(trigger)) return '';
     const isArmed = trigger.armedAt !== null;
-    if (!isArmed) return `Disarmed · révision ${trigger.contentRev}`;
+    if (!isArmed) return `Disarmed · revision ${trigger.contentRev}`;
     return `Armed on ${trigger.armedAt} on revision ${trigger.approvedRev} · approved digest ${trigger.approvedGraphDigest}`;
   }
 
   protected policyText(trigger: TriggerView): string {
     const { cooldownSeconds, maxFiresPerDay, batchMode, backlogPolicy } = trigger.policy;
-    const dailyCap = maxFiresPerDay === undefined ? 'sans plafond journalier' : `${maxFiresPerDay} tirs par jour au plus`;
-    return `repos ${cooldownSeconds} s · ${dailyCap} · ${batchMode} · arriéré ${backlogPolicy}`;
+    const dailyCap = maxFiresPerDay === undefined ? 'no daily cap' : `at most ${maxFiresPerDay} fires a day`;
+    return `cooldown ${cooldownSeconds} s · ${dailyCap} · ${batchMode} · backlog ${backlogPolicy}`;
   }
 }

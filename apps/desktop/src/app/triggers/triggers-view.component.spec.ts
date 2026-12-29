@@ -79,15 +79,15 @@ describe('TriggersViewComponent: playbooks', () => {
   it('says there is no playbook when the project has none', async () => {
     await renderScreen({ listPlaybooks: vi.fn(() => Promise.resolve([])) });
 
-    expect(await screen.findByTestId('playbooks-empty')).toHaveTextContent('Aucun playbook');
+    expect(await screen.findByTestId('playbooks-empty')).toHaveTextContent('No playbooks yet.');
   });
 
-  it('tells the user the playbooks are unavailable in French and reads again on Réessayer', async () => {
+  it('tells the user the playbooks are unavailable and reads again on Retry', async () => {
     let attempts = 0;
     const { api } = await renderScreen({ listPlaybooks: vi.fn(() => (++attempts === 1 ? Promise.reject(new ApiError(500, 'boom')) : Promise.resolve([playbook()]))) });
-    expect(await screen.findByTestId('playbooks-error')).toHaveTextContent('Playbooks indisponibles');
+    expect(await screen.findByTestId('playbooks-error')).toHaveTextContent('Playbooks unavailable');
 
-    await userEvent.click(screen.getByRole('button', { name: 'Réessayer' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
 
     expect(await screen.findByRole('button', { name: /Déployer/ })).toBeInTheDocument();
     expect(api.listPlaybooks).toHaveBeenCalledTimes(2);
@@ -98,10 +98,10 @@ describe('TriggersViewComponent: playbooks', () => {
 
     await userEvent.click(await screen.findByRole('button', { name: /Déployer/ }));
 
-    expect(await screen.findByTestId('secret-JIRA_TOKEN')).toHaveTextContent('Manquant');
-    expect(screen.getByTestId('secret-JIRA_TOKEN')).toHaveTextContent('à saisir dans l’app, pas encore possible ici');
-    expect(screen.getByRole('list', { name: 'Cellules du playbook' })).toHaveTextContent('build');
-    expect(screen.getByRole('button', { name: 'Restaurer la révision 2' })).toBeInTheDocument();
+    expect(await screen.findByTestId('secret-JIRA_TOKEN')).toHaveTextContent('Missing');
+    expect(screen.getByTestId('secret-JIRA_TOKEN')).toHaveTextContent('enter it in the app, not possible here yet');
+    expect(screen.getByRole('list', { name: 'Playbook cells' })).toHaveTextContent('build');
+    expect(screen.getByRole('button', { name: 'Restore revision 2' })).toBeInTheDocument();
   });
 
   it('offers no control to type a secret value', async () => {
@@ -110,14 +110,14 @@ describe('TriggersViewComponent: playbooks', () => {
     await screen.findByTestId('secret-JIRA_TOKEN');
 
     expect(screen.queryByRole('textbox')).toBeNull();
-    expect(screen.queryByRole('button', { name: /saisir/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /enter/i })).toBeNull();
   });
 
   it('reads a version without restoring it', async () => {
     const { api } = await renderScreen();
     await userEvent.click(await screen.findByRole('button', { name: /Déployer/ }));
 
-    await userEvent.click(await screen.findByRole('button', { name: 'Lire la révision 2' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Read revision 2' }));
 
     expect(await screen.findByTestId('opened-version')).toHaveTextContent('old-step');
     expect(api.restorePlaybookVersion).not.toHaveBeenCalled();
@@ -127,7 +127,7 @@ describe('TriggersViewComponent: playbooks', () => {
     const { api } = await renderScreen();
     await userEvent.click(await screen.findByRole('button', { name: /Déployer/ }));
 
-    await userEvent.click(await screen.findByRole('button', { name: 'Restaurer la révision 2' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Restore revision 2' }));
 
     expect(api.restorePlaybookVersion).toHaveBeenCalledWith({ playbookId: 'pb1', rev: 2, expectedRev: 3 });
   });
@@ -135,19 +135,19 @@ describe('TriggersViewComponent: playbooks', () => {
   it('does not offer to restore the current revision', async () => {
     await renderScreen();
     await userEvent.click(await screen.findByRole('button', { name: /Déployer/ }));
-    await screen.findByRole('list', { name: 'Versions du playbook' });
+    await screen.findByRole('list', { name: 'Playbook versions' });
 
-    expect(screen.queryByRole('button', { name: 'Restaurer la révision 3' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Restore revision 3' })).toBeNull();
   });
 
   it('tells the user when the playbook changed since they read it, and keeps the versions', async () => {
     await renderScreen({ restorePlaybookVersion: vi.fn(() => Promise.reject(new ApiError(409, 'conflict', 'playbook_conflict'))) });
     await userEvent.click(await screen.findByRole('button', { name: /Déployer/ }));
 
-    await userEvent.click(await screen.findByRole('button', { name: 'Restaurer la révision 2' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Restore revision 2' }));
 
     expect(await screen.findByTestId('restore-error')).toHaveTextContent('This playbook changed since you opened it');
-    expect(screen.getByRole('button', { name: 'Restaurer la révision 2' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Restore revision 2' })).toBeEnabled();
   });
 
   it('shows the detail of the last playbook chosen when an earlier answer arrives late', async () => {
@@ -156,14 +156,14 @@ describe('TriggersViewComponent: playbooks', () => {
     const { fixture } = await renderScreen({ listPlaybooks: vi.fn(() => Promise.resolve([playbook(), secondPlaybook()])), listPlaybookVersions });
     await userEvent.click(await screen.findByRole('button', { name: /Déployer/ }));
     await userEvent.click(screen.getByRole('button', { name: /Livrer/ }));
-    await screen.findByRole('button', { name: 'Lire la révision 9' });
+    await screen.findByRole('button', { name: 'Read revision 9' });
 
     lateFirst.resolve(versions());
     await letPendingAnswersLand(fixture);
 
     expect(screen.getByRole('heading', { name: 'Livrer' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Lire la révision 9' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Lire la révision 2' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Read revision 9' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Read revision 2' })).toBeNull();
   });
 });
 
@@ -181,18 +181,18 @@ async function renderTwoProjects(overrides: FakeApi = {}) {
 
 async function openFirstPlaybookAndReadItsOldVersion() {
   await userEvent.click(await screen.findByRole('button', { name: /Déployer/ }));
-  await userEvent.click(await screen.findByRole('button', { name: 'Lire la révision 2' }));
+  await userEvent.click(await screen.findByRole('button', { name: 'Read revision 2' }));
 }
 
 async function chooseSecondPlaybook() {
   await userEvent.click(screen.getByRole('button', { name: /Livrer/ }));
-  await screen.findByRole('button', { name: 'Lire la révision 9' });
+  await screen.findByRole('button', { name: 'Read revision 9' });
 }
 
 async function chooseOtherProjectAndItsPlaybook() {
-  await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Projet' }), 'p2');
+  await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Project' }), 'p2');
   await userEvent.click(await screen.findByRole('button', { name: /Publier/ }));
-  await screen.findByRole('button', { name: 'Lire la révision 2' });
+  await screen.findByRole('button', { name: 'Read revision 2' });
 }
 
 describe('TriggersViewComponent: answers that arrive after the user moved on', () => {
@@ -238,7 +238,7 @@ describe('TriggersViewComponent: answers that arrive after the user moved on', (
     async function startRestoringFirstPlaybook(restoreAnswer: ReturnType<typeof deferred<PlaybookView>>) {
       const rendered = await renderTwoProjects({ restorePlaybookVersion: vi.fn(() => restoreAnswer.promise) });
       await userEvent.click(await screen.findByRole('button', { name: /Déployer/ }));
-      await userEvent.click(await screen.findByRole('button', { name: 'Restaurer la révision 2' }));
+      await userEvent.click(await screen.findByRole('button', { name: 'Restore revision 2' }));
       return rendered;
     }
 
@@ -251,7 +251,7 @@ describe('TriggersViewComponent: answers that arrive after the user moved on', (
       await letPendingAnswersLand(fixture);
 
       expect(screen.getByRole('heading', { name: 'Livrer' })).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: 'Lire la révision 9' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Read revision 9' })).toBeInTheDocument();
       expect(api.listPlaybooks).toHaveBeenCalledTimes(2);
     });
 
@@ -271,7 +271,7 @@ describe('TriggersViewComponent: answers that arrive after the user moved on', (
         const restorePlaybookVersion = vi.fn(() => { restorationSent = true; return restoreAnswer.promise; });
         const rendered = await renderTwoProjects({ listPlaybooks, restorePlaybookVersion, ...overrides });
         await userEvent.click(await screen.findByRole('button', { name: /Déployer/ }));
-        await userEvent.click(await screen.findByRole('button', { name: 'Restaurer la révision 2' }));
+        await userEvent.click(await screen.findByRole('button', { name: 'Restore revision 2' }));
         await chooseSecondPlaybook();
         return { ...rendered, restoreAnswer, listAnswerAfterRestore };
       }
@@ -285,9 +285,9 @@ describe('TriggersViewComponent: answers that arrive after the user moved on', (
         listAnswerAfterRestore.resolve(firstPlaybookRestored());
         await letPendingAnswersLand(fixture);
 
-        expect(screen.getByRole('button', { name: /Déployer/ })).toHaveTextContent('rév. 4');
+        expect(screen.getByRole('button', { name: /Déployer/ })).toHaveTextContent('rev. 4');
         expect(screen.getByRole('heading', { name: 'Livrer' })).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: 'Lire la révision 9' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Read revision 9' })).toBeInTheDocument();
       });
 
       it('keeps the detail of the playbook chosen meanwhile on screen while the list is read again', async () => {
@@ -297,7 +297,7 @@ describe('TriggersViewComponent: answers that arrive after the user moved on', (
         await letPendingAnswersLand(fixture);
 
         expect(screen.getByRole('heading', { name: 'Livrer' })).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: 'Lire la révision 9' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Read revision 9' })).toBeInTheDocument();
       });
 
       it('leaves the list of the project chosen meanwhile alone when the list of the previous project arrives late', async () => {
@@ -321,7 +321,7 @@ describe('TriggersViewComponent: answers that arrive after the user moved on', (
         await letPendingAnswersLand(fixture);
 
         expect(screen.queryByTestId('playbooks-error')).toBeNull();
-        expect(screen.getByRole('button', { name: /Déployer/ })).toHaveTextContent('rév. 3');
+        expect(screen.getByRole('button', { name: /Déployer/ })).toHaveTextContent('rev. 3');
         expect(screen.getByRole('heading', { name: 'Livrer' })).toBeInTheDocument();
       });
     });
@@ -360,10 +360,10 @@ describe('TriggersViewComponent: answers that arrive after the user moved on', (
         listPlaybookVersions: vi.fn(() => Promise.resolve(restored ? afterRestore : versions())),
       });
       await userEvent.click(await screen.findByRole('button', { name: /Déployer/ }));
-      await userEvent.click(await screen.findByRole('button', { name: 'Restaurer la révision 2' }));
+      await userEvent.click(await screen.findByRole('button', { name: 'Restore revision 2' }));
 
       restoreAnswer.resolve(playbook({ contentRev: 4 }));
-      await screen.findByRole('button', { name: 'Lire la révision 4' });
+      await screen.findByRole('button', { name: 'Read revision 4' });
       await fixture.whenStable();
 
       expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Déployer' }));
@@ -372,7 +372,7 @@ describe('TriggersViewComponent: answers that arrive after the user moved on', (
     it('lands on the announced error when the restoration fails', async () => {
       const { fixture } = await renderScreen({ restorePlaybookVersion: vi.fn(() => Promise.reject(new ApiError(409, 'conflict', 'playbook_conflict'))) });
       await userEvent.click(await screen.findByRole('button', { name: /Déployer/ }));
-      await userEvent.click(await screen.findByRole('button', { name: 'Restaurer la révision 2' }));
+      await userEvent.click(await screen.findByRole('button', { name: 'Restore revision 2' }));
 
       const announcedError = await screen.findByTestId('restore-error');
       await fixture.whenStable();
@@ -394,19 +394,19 @@ describe('TriggersViewComponent: answers that arrive after the user moved on', (
         listPlaybookVersions: vi.fn(() => Promise.resolve(editedElsewhere ? versionsOnceEditedElsewhere() : versions())),
       });
       await userEvent.click(await screen.findByRole('button', { name: /Déployer/ }));
-      await userEvent.click(await screen.findByRole('button', { name: 'Restaurer la révision 2' }));
+      await userEvent.click(await screen.findByRole('button', { name: 'Restore revision 2' }));
       await screen.findByTestId('restore-error');
       return rendered;
     }
 
-    it('reads the playbook and its versions again on Recharger and shows the current revision', async () => {
+    it('reads the playbook and its versions again on Reload and shows the current revision', async () => {
       const { api } = await failToRestoreBecauseEditedElsewhere();
 
-      await userEvent.click(screen.getByRole('button', { name: 'Recharger' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Reload' }));
 
-      expect(await screen.findByRole('button', { name: 'Lire la révision 4' })).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: /Déployer/ })).toHaveTextContent('rév. 4');
-      expect(screen.getByRole('button', { name: 'Restaurer la révision 3' })).toBeEnabled();
+      expect(await screen.findByRole('button', { name: 'Read revision 4' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /Déployer/ })).toHaveTextContent('rev. 4');
+      expect(screen.getByRole('button', { name: 'Restore revision 3' })).toBeEnabled();
       expect(screen.queryByTestId('restore-error')).toBeNull();
       expect(api.listPlaybookVersions).toHaveBeenCalledTimes(2);
     });
@@ -414,21 +414,21 @@ describe('TriggersViewComponent: answers that arrive after the user moved on', (
     it('puts the keyboard focus back on the heading of the playbook once reloaded', async () => {
       const { fixture } = await failToRestoreBecauseEditedElsewhere();
 
-      await userEvent.click(screen.getByRole('button', { name: 'Recharger' }));
-      await screen.findByRole('button', { name: 'Lire la révision 4' });
+      await userEvent.click(screen.getByRole('button', { name: 'Reload' }));
+      await screen.findByRole('button', { name: 'Read revision 4' });
       await fixture.whenStable();
 
       expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Déployer' }));
     });
 
-    it('does not offer Recharger for a failure that reloading would not fix', async () => {
+    it('does not offer Reload for a failure that reloading would not fix', async () => {
       await renderScreen({ restorePlaybookVersion: vi.fn(() => Promise.reject(new ApiError(500, 'boom'))) });
       await userEvent.click(await screen.findByRole('button', { name: /Déployer/ }));
 
-      await userEvent.click(await screen.findByRole('button', { name: 'Restaurer la révision 2' }));
+      await userEvent.click(await screen.findByRole('button', { name: 'Restore revision 2' }));
 
       expect(await screen.findByTestId('restore-error')).toBeInTheDocument();
-      expect(screen.queryByRole('button', { name: 'Recharger' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Reload' })).toBeNull();
     });
 
     it('does not bring back the playbook of the previous project when the project changes during the reload', async () => {
@@ -441,9 +441,9 @@ describe('TriggersViewComponent: answers that arrive after the user moved on', (
       });
       const { api, fixture } = await renderTwoProjects({ listPlaybooks, restorePlaybookVersion: vi.fn(() => Promise.reject(conflict())) });
       await userEvent.click(await screen.findByRole('button', { name: /Déployer/ }));
-      await userEvent.click(await screen.findByRole('button', { name: 'Restaurer la révision 2' }));
-      await userEvent.click(await screen.findByRole('button', { name: 'Recharger' }));
-      await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Projet' }), 'p2');
+      await userEvent.click(await screen.findByRole('button', { name: 'Restore revision 2' }));
+      await userEvent.click(await screen.findByRole('button', { name: 'Reload' }));
+      await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Project' }), 'p2');
       await screen.findByRole('button', { name: /Publier/ });
 
       listAnswerOfReload.resolve([playbook(), secondPlaybook()]);
@@ -465,13 +465,13 @@ describe('TriggersViewComponent: triggers', () => {
   it('shows a loading state, then says there is no trigger', async () => {
     await openTriggers({ listTriggers: vi.fn(() => Promise.resolve([])) });
 
-    expect(await screen.findByTestId('triggers-empty')).toHaveTextContent('Aucun trigger');
+    expect(await screen.findByTestId('triggers-empty')).toHaveTextContent('No triggers yet.');
   });
 
   it('tells the user the triggers are unavailable', async () => {
     await openTriggers({ listTriggers: vi.fn(() => Promise.reject(new ApiError(500, 'boom'))) });
 
-    expect(await screen.findByTestId('triggers-error')).toHaveTextContent('Triggers indisponibles');
+    expect(await screen.findByTestId('triggers-error')).toHaveTextContent('Triggers unavailable');
   });
 
   it('reads the rule of a disarmed trigger and says it is disarmed', async () => {
@@ -480,7 +480,7 @@ describe('TriggersViewComponent: triggers', () => {
     await userEvent.click(await screen.findByRole('button', { name: /Réveiller Capitaine/ }));
 
     expect(screen.getByTestId('trigger-arming')).toHaveTextContent('Disarmed');
-    expect(screen.getByTestId('trigger-detail')).toHaveTextContent('Une session enfant est inactive depuis 10 min');
+    expect(screen.getByTestId('trigger-detail')).toHaveTextContent('A child session is idle for 10 min');
   });
 
   it('shows the approved digest of an armed trigger', async () => {
@@ -504,9 +504,9 @@ describe('TriggersViewComponent: triggers', () => {
 
     await userEvent.click(await screen.findByRole('button', { name: /Réveiller Capitaine/ }));
 
-    expect(await screen.findByTestId('fire-f2')).toHaveTextContent('Annulé');
-    expect(screen.getByTestId('fire-f2')).toHaveTextContent('délai de repos');
-    expect(screen.getByTestId('fire-f1')).toHaveTextContent('Terminé');
+    expect(await screen.findByTestId('fire-f2')).toHaveTextContent('Cancelled');
+    expect(screen.getByTestId('fire-f2')).toHaveTextContent('cooldown');
+    expect(screen.getByTestId('fire-f1')).toHaveTextContent('Completed');
   });
 
   it('says the trigger has not fired yet', async () => {
@@ -514,7 +514,7 @@ describe('TriggersViewComponent: triggers', () => {
 
     await userEvent.click(await screen.findByRole('button', { name: /Réveiller Capitaine/ }));
 
-    expect(await screen.findByTestId('fires-empty')).toHaveTextContent('pas encore tiré');
+    expect(await screen.findByTestId('fires-empty')).toHaveTextContent('has not fired yet');
   });
 
   it('tells the user the fire history is unavailable and keeps the rule', async () => {
@@ -522,8 +522,8 @@ describe('TriggersViewComponent: triggers', () => {
 
     await userEvent.click(await screen.findByRole('button', { name: /Réveiller Capitaine/ }));
 
-    expect(await screen.findByTestId('fires-error')).toHaveTextContent('Historique indisponible');
-    expect(screen.getByTestId('trigger-detail')).toHaveTextContent('Une session enfant est inactive');
+    expect(await screen.findByTestId('fires-error')).toHaveTextContent('History unavailable');
+    expect(screen.getByTestId('trigger-detail')).toHaveTextContent('A child session is idle');
   });
 
   it('offers no run control in this version', async () => {
@@ -531,7 +531,7 @@ describe('TriggersViewComponent: triggers', () => {
     await userEvent.click(await screen.findByRole('button', { name: /Réveiller Capitaine/ }));
     await screen.findByTestId('fire-f1');
 
-    expect(screen.queryByRole('button', { name: /lancer|exécuter/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^run/i })).toBeNull();
   });
 });
 
@@ -539,13 +539,13 @@ describe('TriggersViewComponent: screen', () => {
   it('says there is no project when the daemon lists none', async () => {
     await renderScreen({ listProjects: vi.fn(() => Promise.resolve({ items: [], total: 0, limit: 200, offset: 0 })) });
 
-    expect(await screen.findByTestId('triggers-no-project')).toHaveTextContent('Aucun projet');
+    expect(await screen.findByTestId('triggers-no-project')).toHaveTextContent('No project');
   });
 
   it('tells the user the projects are unavailable', async () => {
     await renderScreen({ listProjects: vi.fn(() => Promise.reject(new ApiError(500, 'boom'))) });
 
-    expect(await screen.findByTestId('triggers-projects-error')).toHaveTextContent('Projets indisponibles');
+    expect(await screen.findByTestId('triggers-projects-error')).toHaveTextContent('Projects unavailable');
   });
 
   it('moves between the tabs with the arrow keys', async () => {
@@ -564,7 +564,7 @@ describe('TriggersViewComponent: screen', () => {
     const { api } = await renderScreen({ listProjects: vi.fn(() => Promise.resolve({ items: [PROJECT, other], total: 2, limit: 200, offset: 0 })) });
     await screen.findByRole('button', { name: /Déployer/ });
 
-    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Projet' }), 'p2');
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Project' }), 'p2');
 
     expect(api.listPlaybooks).toHaveBeenLastCalledWith('p2');
   });

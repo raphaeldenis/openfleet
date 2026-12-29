@@ -23,7 +23,7 @@ const TRIGGERS_TABS: ReadonlyArray<{ key: TriggersTab; label: string }> = [
     <section class="triggers" data-testid="triggers-view">
       <header class="head">
         <h1>Triggers &amp; Playbooks</h1>
-        <div class="tabs" role="tablist" aria-label="Sections de Triggers et Playbooks" (keydown)="onTabKeydown($event)">
+        <div class="tabs" role="tablist" aria-label="Sections of Triggers and Playbooks" (keydown)="onTabKeydown($event)">
           @for (tab of tabs; track tab.key) {
             <button
               type="button"
@@ -38,7 +38,7 @@ const TRIGGERS_TABS: ReadonlyArray<{ key: TriggersTab; label: string }> = [
           }
         </div>
         @if (projects().length > 1) {
-          <select class="scope of-focus-ring" aria-label="Projet" data-testid="triggers-project-scope" (change)="chooseProject($any($event.target).value)">
+          <select class="scope of-focus-ring" aria-label="Project" data-testid="triggers-project-scope" (change)="chooseProject($any($event.target).value)">
             @for (project of projects(); track project.id) {
               <option [value]="project.id" [selected]="project.id === activeProjectId()">{{ project.name }}</option>
             }
@@ -48,15 +48,15 @@ const TRIGGERS_TABS: ReadonlyArray<{ key: TriggersTab; label: string }> = [
 
       <div class="panel" role="tabpanel" [id]="tabPanelId" [attr.aria-labelledby]="'triggers-tab-' + activeTab()">
         @switch (projectsLoad().status) {
-          @case ('loading') { <div class="loading" data-testid="triggers-projects-loading" role="status" aria-label="Chargement des projets"></div> }
+          @case ('loading') { <div class="loading" data-testid="triggers-projects-loading" role="status" aria-label="Loading projects"></div> }
           @case ('failed') {
-            <of-banner data-testid="triggers-projects-error" variant="error" glyph="✕" title="Projets indisponibles" description="Le démon n’a pas pu lister les projets.">
-              <button type="button" class="of-btn of-btn--compact" (click)="loadProjects()">Réessayer</button>
+            <of-banner data-testid="triggers-projects-error" variant="error" glyph="✕" title="Projects unavailable" description="The daemon could not list the projects.">
+              <button type="button" class="of-btn of-btn--compact" (click)="loadProjects()">Retry</button>
             </of-banner>
           }
         }
         @if (hasNoProject()) {
-          <p class="empty" data-testid="triggers-no-project"><span class="empty-title">Aucun projet</span>Créez d’abord un projet : les playbooks et les triggers vivent dedans.</p>
+          <p class="empty" data-testid="triggers-no-project"><span class="empty-title">No project</span>Create a project first: playbooks and triggers live inside it.</p>
         }
         @if (activeProjectId(); as projectId) {
           @if (activeTab() === 'playbooks') { <of-playbooks-panel [projectId]="projectId" /> } @else { <of-triggers-panel [projectId]="projectId" /> }

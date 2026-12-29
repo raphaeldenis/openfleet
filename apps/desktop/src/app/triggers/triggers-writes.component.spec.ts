@@ -57,7 +57,7 @@ async function renderTriggers({ api: overrides = {}, nonce = vi.fn(() => Promise
 }
 
 const choose = async (title: string) => userEvent.click(await screen.findByRole('button', { name: new RegExp(title) }));
-const arm = (rev: number) => userEvent.click(screen.getByRole('button', { name: `Armer la révision ${rev}` }));
+const arm = (rev: number) => userEvent.click(screen.getByRole('button', { name: `Arm revision ${rev}` }));
 const heading = (title: string) => screen.getByRole('heading', { name: title });
 
 describe('Triggers: review before arming', () => {
@@ -67,8 +67,8 @@ describe('Triggers: review before arming', () => {
     await choose(FIRST);
 
     expect(screen.getByTestId('review-digest')).toHaveTextContent('digest-2');
-    expect(screen.getByTestId('trigger-detail')).toHaveTextContent('Propriétaire');
-    expect(screen.queryByRole('textbox', { name: /empreinte|digest/i })).toBeNull();
+    expect(screen.getByTestId('trigger-detail')).toHaveTextContent('Owner');
+    expect(screen.queryByRole('textbox', { name: /digest/i })).toBeNull();
   });
 
   it('says the digest is unavailable when the daemon sends none', async () => {
@@ -76,7 +76,7 @@ describe('Triggers: review before arming', () => {
 
     await choose(FIRST);
 
-    expect(screen.getByTestId('review-digest')).toHaveTextContent('indisponible');
+    expect(screen.getByTestId('review-digest')).toHaveTextContent('unavailable');
   });
 
   it('arms the revision the human reviewed with the proof of the shell, and sends no digest', async () => {
@@ -110,7 +110,7 @@ describe('Triggers: review before arming', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('changed since you opened it');
     expect(api.armTrigger).not.toHaveBeenCalled();
     expect(minter.mintTriggerArmingNonce).not.toHaveBeenCalled();
-    expect(screen.getByRole('button', { name: 'Armer la révision 3' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Arm revision 3' })).toBeInTheDocument();
     expect(screen.getByTestId('review-digest')).toHaveTextContent('digest-3');
   });
 
@@ -165,11 +165,11 @@ describe('Triggers: review before arming', () => {
     await choose(FIRST);
 
     await arm(2);
-    await screen.findByRole('button', { name: 'Désarmer' });
+    await screen.findByRole('button', { name: 'Disarm' });
     await fixture.whenStable();
 
     expect(screen.getByTestId('trigger-arming-pill')).toHaveTextContent('Armed');
-    expect(screen.queryByRole('button', { name: /Armer la révision/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Arm revision/ })).toBeNull();
     expect(document.activeElement).toBe(heading(FIRST));
   });
 
@@ -180,7 +180,7 @@ describe('Triggers: review before arming', () => {
     await arm(2);
     await letPendingAnswersLand(fixture);
 
-    expect(screen.getByRole('button', { name: 'Armer la révision 2' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Arm revision 2' })).toBeDisabled();
     await arm(2);
 
     expect(minter.mintTriggerArmingNonce).toHaveBeenCalledTimes(1);
@@ -196,8 +196,8 @@ describe('Triggers: disarming', () => {
     const { api, fixture } = await renderTriggers({ api: { listTriggers, disarmTrigger } });
     await choose(FIRST);
 
-    await userEvent.click(screen.getByRole('button', { name: 'Désarmer' }));
-    await screen.findByRole('button', { name: 'Armer la révision 2' });
+    await userEvent.click(screen.getByRole('button', { name: 'Disarm' }));
+    await screen.findByRole('button', { name: 'Arm revision 2' });
     await fixture.whenStable();
 
     expect(api.disarmTrigger).toHaveBeenCalledWith('t1');
@@ -210,14 +210,14 @@ describe('Triggers: disarming', () => {
 
     await choose(FIRST);
 
-    expect(screen.queryByRole('button', { name: 'Désarmer' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Disarm' })).toBeNull();
   });
 
   it('tells the user when the daemon refuses to disarm and puts the focus on the error', async () => {
     const { fixture } = await renderTriggers({ triggers: [armed()], api: { disarmTrigger: vi.fn(() => Promise.reject(new ApiError(500, 'boom'))) } });
     await choose(FIRST);
 
-    await userEvent.click(screen.getByRole('button', { name: 'Désarmer' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Disarm' }));
     const announcedError = await screen.findByRole('alert');
     await fixture.whenStable();
 
@@ -239,9 +239,9 @@ describe('Triggers: the arming pill follows the selection', () => {
 
     await choose(FIRST);
 
-    expect(screen.getByTestId('trigger-arming-pill')).toHaveTextContent('Armement caduc');
-    expect(screen.getByRole('button', { name: 'Armer la révision 2' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Désarmer' })).toBeInTheDocument();
+    expect(screen.getByTestId('trigger-arming-pill')).toHaveTextContent('Arming lapsed');
+    expect(screen.getByRole('button', { name: 'Arm revision 2' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Disarm' })).toBeInTheDocument();
   });
 
   it('shows the state of the trigger chosen last', async () => {
@@ -252,7 +252,7 @@ describe('Triggers: the arming pill follows the selection', () => {
     await choose(SECOND);
 
     expect(screen.getByTestId('trigger-arming-pill')).toHaveTextContent('Disarmed');
-    expect(screen.getByRole('button', { name: 'Armer la révision 5' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Arm revision 5' })).toBeInTheDocument();
   });
 
   it('does not keep the refusal of one trigger under the next one chosen', async () => {
@@ -291,7 +291,7 @@ describe('Triggers: answers that arrive after the user moved on', () => {
   it('leaves the focus and the detail of the second trigger alone when the first is armed late', async () => {
     const armAnswer = deferred<TriggerView>();
     const { fixture } = await startArmingFirstTriggerThenChooseSecond(armAnswer);
-    const buttonOfSecond = screen.getByRole('button', { name: 'Armer la révision 5' });
+    const buttonOfSecond = screen.getByRole('button', { name: 'Arm revision 5' });
     buttonOfSecond.focus();
 
     armAnswer.resolve(armed());
@@ -305,7 +305,7 @@ describe('Triggers: answers that arrive after the user moved on', () => {
     const armAnswer = deferred<TriggerView>();
     await startArmingFirstTriggerThenChooseSecond(armAnswer);
 
-    expect(screen.getByRole('button', { name: 'Armer la révision 5' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Arm revision 5' })).toBeEnabled();
   });
 
   it('reads the list again for the first trigger armed late, so it shows armed when chosen again', async () => {
@@ -327,7 +327,7 @@ describe('Triggers: answers that arrive after the user moved on', () => {
 });
 
 describe('Triggers: edit', () => {
-  const openEditor = async () => userEvent.click(await screen.findByRole('button', { name: 'Modifier' }));
+  const openEditor = async () => userEvent.click(await screen.findByRole('button', { name: 'Edit' }));
   const field = (name: string) => screen.getByRole('textbox', { name });
 
   it('opens the form with the title and the policy as stored', async () => {
@@ -336,11 +336,11 @@ describe('Triggers: edit', () => {
 
     await openEditor();
 
-    expect(field('Titre')).toHaveValue(FIRST);
-    expect(field('Repos (secondes)')).toHaveValue('30');
-    expect(field('Plafond de tirs par jour')).toHaveValue('4');
-    expect(screen.getByRole('combobox', { name: 'Mode de lot' })).toHaveValue('per_batch');
-    expect(screen.getByRole('combobox', { name: 'Arriéré' })).toHaveValue('discard_stale');
+    expect(field('Title')).toHaveValue(FIRST);
+    expect(field('Cooldown (seconds)')).toHaveValue('30');
+    expect(field('Daily fire cap')).toHaveValue('4');
+    expect(screen.getByRole('combobox', { name: 'Batch mode' })).toHaveValue('per_batch');
+    expect(screen.getByRole('combobox', { name: 'Backlog' })).toHaveValue('discard_stale');
   });
 
   it('warns that saving clears the arming', async () => {
@@ -349,7 +349,7 @@ describe('Triggers: edit', () => {
 
     await openEditor();
 
-    expect(screen.getByTestId('trigger-editor')).toHaveTextContent('désarme');
+    expect(screen.getByTestId('trigger-editor')).toHaveTextContent('disarms');
   });
 
   it('saves the changes against the revision it read and keeps the policy fields it does not edit', async () => {
@@ -357,12 +357,12 @@ describe('Triggers: edit', () => {
     await choose(FIRST);
     await openEditor();
 
-    await userEvent.clear(field('Titre'));
-    await userEvent.type(field('Titre'), 'Nouveau titre');
-    await userEvent.clear(field('Repos (secondes)'));
-    await userEvent.type(field('Repos (secondes)'), '30');
-    await userEvent.type(field('Plafond de tirs par jour'), '6');
-    await userEvent.click(screen.getByRole('button', { name: 'Enregistrer' }));
+    await userEvent.clear(field('Title'));
+    await userEvent.type(field('Title'), 'Nouveau titre');
+    await userEvent.clear(field('Cooldown (seconds)'));
+    await userEvent.type(field('Cooldown (seconds)'), '30');
+    await userEvent.type(field('Daily fire cap'), '6');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
 
     expect(api.updateTrigger).toHaveBeenCalledWith({
       triggerId: 't1', expectedRev: 2,
@@ -375,18 +375,18 @@ describe('Triggers: edit', () => {
     await choose(FIRST);
     await openEditor();
 
-    await userEvent.clear(field('Plafond de tirs par jour'));
-    await userEvent.click(screen.getByRole('button', { name: 'Enregistrer' }));
+    await userEvent.clear(field('Daily fire cap'));
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
 
     const [{ changes }] = api.updateTrigger.mock.calls[0] as [{ changes: { policy: object } }];
     expect(changes.policy).not.toHaveProperty('maxFiresPerDay');
   });
 
   it.each([
-    ['a negative rest', 'Repos (secondes)', '-1'],
-    ['a rest that is not a whole number', 'Repos (secondes)', '1.5'],
-    ['a daily cap of zero', 'Plafond de tirs par jour', '0'],
-    ['a daily cap that is not a number', 'Plafond de tirs par jour', 'abc'],
+    ['a negative rest', 'Cooldown (seconds)', '-1'],
+    ['a rest that is not a whole number', 'Cooldown (seconds)', '1.5'],
+    ['a daily cap of zero', 'Daily fire cap', '0'],
+    ['a daily cap that is not a number', 'Daily fire cap', 'abc'],
   ])('refuses %s without calling the daemon', async (_label, fieldName, value) => {
     const { api } = await renderTriggers();
     await choose(FIRST);
@@ -395,7 +395,7 @@ describe('Triggers: edit', () => {
     await userEvent.clear(field(fieldName));
     await userEvent.type(field(fieldName), value);
 
-    expect(screen.getByRole('button', { name: 'Enregistrer' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
     expect(screen.getByTestId('editor-problem')).toBeInTheDocument();
     expect(api.updateTrigger).not.toHaveBeenCalled();
   });
@@ -407,9 +407,9 @@ describe('Triggers: edit', () => {
     const { fixture } = await renderTriggers({ api: { listTriggers, updateTrigger } });
     await choose(FIRST);
     await openEditor();
-    await userEvent.type(field('Titre'), '!');
+    await userEvent.type(field('Title'), '!');
 
-    await userEvent.click(screen.getByRole('button', { name: 'Enregistrer' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
     await screen.findByRole('heading', { name: 'Nouveau titre' });
     await fixture.whenStable();
 
@@ -422,7 +422,7 @@ describe('Triggers: edit', () => {
     await choose(FIRST);
     await openEditor();
 
-    await userEvent.click(screen.getByRole('button', { name: 'Enregistrer' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
     const announcedError = await screen.findByRole('alert');
     await fixture.whenStable();
 
@@ -436,20 +436,20 @@ describe('Triggers: edit', () => {
     await renderTriggers({ api: { updateTrigger: vi.fn(() => Promise.reject(new ApiError(500, 'boom'))) } });
     await choose(FIRST);
     await openEditor();
-    await userEvent.type(field('Titre'), '!');
+    await userEvent.type(field('Title'), '!');
 
-    await userEvent.click(screen.getByRole('button', { name: 'Enregistrer' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
 
     expect(await screen.findByRole('alert')).toBeInTheDocument();
-    expect(field('Titre')).toHaveValue(`${FIRST}!`);
+    expect(field('Title')).toHaveValue(`${FIRST}!`);
   });
 
-  it('closes the form on Annuler without calling the daemon and puts the focus on the heading', async () => {
+  it('closes the form on Cancel without calling the daemon and puts the focus on the heading', async () => {
     const { api, fixture } = await renderTriggers();
     await choose(FIRST);
     await openEditor();
 
-    await userEvent.click(screen.getByRole('button', { name: 'Annuler' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     await fixture.whenStable();
 
     expect(screen.queryByTestId('trigger-editor')).toBeNull();
@@ -471,12 +471,12 @@ describe('Triggers: edit', () => {
     await renderTriggers({ triggers: [trigger(), secondTrigger()] });
     await choose(FIRST);
     await openEditor();
-    await userEvent.type(field('Titre'), '!');
+    await userEvent.type(field('Title'), '!');
     await choose(SECOND);
 
     await openEditor();
 
-    expect(field('Titre')).toHaveValue(SECOND);
+    expect(field('Title')).toHaveValue(SECOND);
   });
 
   describe('the draft keeps the revision it was opened from', () => {
@@ -504,7 +504,7 @@ describe('Triggers: edit', () => {
 
       armAnswer.resolve(armed());
       await letPendingAnswersLand(fixture);
-      await userEvent.click(screen.getByRole('button', { name: 'Enregistrer' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Save' }));
 
       expect(api.updateTrigger).toHaveBeenCalledWith({
         triggerId: 't2', expectedRev: 5, changes: { title: SECOND, policy: policyWithCap(4, 45) },
@@ -513,23 +513,23 @@ describe('Triggers: edit', () => {
 
     it('keeps the values typed in the form when the first trigger is armed late', async () => {
       const { fixture, armAnswer } = await openSecondEditorWhileFirstIsBeingArmed();
-      await userEvent.type(field('Titre'), '!');
+      await userEvent.type(field('Title'), '!');
 
       armAnswer.resolve(armed());
       await letPendingAnswersLand(fixture);
 
-      expect(field('Titre')).toHaveValue(`${SECOND}!`);
-      expect(field('Plafond de tirs par jour')).toHaveValue('4');
+      expect(field('Title')).toHaveValue(`${SECOND}!`);
+      expect(field('Daily fire cap')).toHaveValue('4');
     });
 
     it('keeps the values typed in the form when the first trigger is refused late with a stale revision', async () => {
       const { fixture, armAnswer } = await openSecondEditorWhileFirstIsBeingArmed();
-      await userEvent.type(field('Titre'), '!');
+      await userEvent.type(field('Title'), '!');
 
       armAnswer.reject(staleRevision());
       await letPendingAnswersLand(fixture);
 
-      expect(field('Titre')).toHaveValue(`${SECOND}!`);
+      expect(field('Title')).toHaveValue(`${SECOND}!`);
       expect(screen.queryByRole('alert')).toBeNull();
     });
   });
@@ -539,7 +539,7 @@ describe('Triggers: edit', () => {
     const { fixture } = await renderTriggers({ triggers: [trigger(), secondTrigger()], api: { updateTrigger: vi.fn(() => saveAnswer.promise) } });
     await choose(FIRST);
     await openEditor();
-    await userEvent.click(screen.getByRole('button', { name: 'Enregistrer' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
     await choose(SECOND);
 
     saveAnswer.reject(staleRevision());
@@ -552,7 +552,7 @@ describe('Triggers: edit', () => {
 
 describe('Triggers: the review shows everything the digest covers', () => {
   const reviewText = () => screen.getByTestId('review-fields');
-  const armButton = () => screen.getByRole('button', { name: 'Armer la révision 2' });
+  const armButton = () => screen.getByRole('button', { name: 'Arm revision 2' });
   const longPrompt = `${'a'.repeat(3000)}FIN-DU-PROMPT`;
   const cronWhen = { source: 'cron', expression: '*/7 * * * *', timezone: 'Asia/Tokyo', catchUp: 'run_once' } as const;
 
@@ -629,28 +629,28 @@ describe('Triggers: the review shows everything the digest covers', () => {
       await choose(FIRST);
 
       expect(reviewText()).not.toHaveTextContent('FIN-DU-PROMPT');
-      expect(reviewText()).toHaveTextContent(/\d+ caractères masqués/);
-      expect(screen.getByRole('button', { name: /Tout lire.*prompt/i })).toBeInTheDocument();
+      expect(reviewText()).toHaveTextContent(/\d+ characters hidden/);
+      expect(screen.getByRole('button', { name: /Read all.*prompt/i })).toBeInTheDocument();
     });
 
     it('is shown in full once the human asks to read it all', async () => {
       await renderTriggers({ triggers: [triggerWithLongPrompt()] });
       await choose(FIRST);
 
-      await userEvent.click(screen.getByRole('button', { name: /Tout lire.*prompt/i }));
+      await userEvent.click(screen.getByRole('button', { name: /Read all.*prompt/i }));
 
       expect(reviewText()).toHaveTextContent('FIN-DU-PROMPT');
-      expect(reviewText()).not.toHaveTextContent('caractères masqués');
+      expect(reviewText()).not.toHaveTextContent('characters hidden');
     });
 
-    it('keeps Armer disabled and says why until the human has read it all', async () => {
+    it('keeps Arm disabled and says why until the human has read it all', async () => {
       await renderTriggers({ triggers: [triggerWithLongPrompt()] });
       await choose(FIRST);
 
       expect(armButton()).toBeDisabled();
-      expect(screen.getByTestId('arm-blocked')).toHaveTextContent(/lire/i);
+      expect(screen.getByTestId('arm-blocked')).toHaveTextContent(/read/i);
 
-      await userEvent.click(screen.getByRole('button', { name: /Tout lire.*prompt/i }));
+      await userEvent.click(screen.getByRole('button', { name: /Read all.*prompt/i }));
 
       expect(armButton()).toBeEnabled();
       expect(screen.queryByTestId('arm-blocked')).toBeNull();
@@ -659,11 +659,11 @@ describe('Triggers: the review shows everything the digest covers', () => {
     it('does not count what was read on one trigger as read on the next', async () => {
       await renderTriggers({ triggers: [triggerWithLongPrompt(), triggerWithLongPrompt({ id: 't2', title: SECOND, contentRev: 5, reviewDigest: 'digest-5' })] });
       await choose(FIRST);
-      await userEvent.click(screen.getByRole('button', { name: /Tout lire.*prompt/i }));
+      await userEvent.click(screen.getByRole('button', { name: /Read all.*prompt/i }));
 
       await choose(SECOND);
 
-      expect(screen.getByRole('button', { name: 'Armer la révision 5' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Arm revision 5' })).toBeDisabled();
     });
 
     it('asks to read it again when the same trigger comes back on a new revision', async () => {
@@ -673,11 +673,11 @@ describe('Triggers: the review shows everything the digest covers', () => {
       const getTrigger = vi.fn(() => { movedElsewhere = true; return Promise.resolve(revisionThree()); });
       await renderTriggers({ api: { listTriggers, getTrigger } });
       await choose(FIRST);
-      await userEvent.click(screen.getByRole('button', { name: /Tout lire.*prompt/i }));
+      await userEvent.click(screen.getByRole('button', { name: /Read all.*prompt/i }));
       await userEvent.click(armButton());
       await screen.findByRole('alert');
 
-      expect(screen.getByRole('button', { name: 'Armer la révision 3' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Arm revision 3' })).toBeDisabled();
     });
   });
 
@@ -688,7 +688,7 @@ describe('Triggers: the review shows everything the digest covers', () => {
     it.each([
       ['a RUN kind it does not know', futureRun, 'send_pigeon'],
       ['a field of the RUN it does not know', noteWithUnknownField, 'channel'],
-    ])('keeps Armer disabled and names the cause for %s', async (_label, run, culprit) => {
+    ])('keeps Arm disabled and names the cause for %s', async (_label, run, culprit) => {
       await renderTriggers({ triggers: [trigger({ run })] });
 
       await choose(FIRST);
@@ -697,7 +697,7 @@ describe('Triggers: the review shows everything the digest covers', () => {
       expect(screen.getByTestId('arm-blocked')).toHaveTextContent(culprit);
     });
 
-    it('keeps Armer disabled for a WHEN source it does not know', async () => {
+    it('keeps Arm disabled for a WHEN source it does not know', async () => {
       const futureWhen = { source: 'telepathy', range: 'long' } as unknown as TriggerView['when'];
       await renderTriggers({ triggers: [trigger({ when: futureWhen })] });
 
@@ -707,7 +707,7 @@ describe('Triggers: the review shows everything the digest covers', () => {
       expect(screen.getByTestId('arm-blocked')).toHaveTextContent('telepathy');
     });
 
-    it('keeps Armer disabled for a policy field it does not know', async () => {
+    it('keeps Arm disabled for a policy field it does not know', async () => {
       const futurePolicy = { cooldownSeconds: 0, batchMode: 'per_event', backlogPolicy: 'fire_all', jitter: 3 } as unknown as TriggerView['policy'];
       await renderTriggers({ triggers: [trigger({ policy: futurePolicy })] });
 
@@ -717,7 +717,7 @@ describe('Triggers: the review shows everything the digest covers', () => {
       expect(screen.getByTestId('arm-blocked')).toHaveTextContent('jitter');
     });
 
-    it('keeps Armer disabled for a condition field it does not know', async () => {
+    it('keeps Arm disabled for a condition field it does not know', async () => {
       const futureCondition = { id: 'c1', lhs: 'event.session.state', op: 'eq', rhs: 'idle', join: 'and', caseInsensitive: false, weight: 2 } as unknown as TriggerView['conditions'][number];
       await renderTriggers({ triggers: [trigger({ conditions: [futureCondition] })] });
 
@@ -738,8 +738,8 @@ describe('Triggers: the state after a write whose confirmation could not be read
   };
   const list = (...triggers: TriggerView[]) => () => Promise.resolve(triggers);
   const pill = () => screen.getByTestId('trigger-arming-pill');
-  const armButtonOf = (rev: number) => screen.queryByRole('button', { name: `Armer la révision ${rev}` });
-  const reloadButton = () => screen.findByRole('button', { name: 'Recharger' });
+  const armButtonOf = (rev: number) => screen.queryByRole('button', { name: `Arm revision ${rev}` });
+  const reloadButton = () => screen.findByRole('button', { name: 'Reload' });
 
   it('says the state is unknown after an arming whose list could not be read, and offers to reload', async () => {
     await renderTriggers({ api: { listTriggers: listAnswering(list(trigger()), unreadable) } });
@@ -748,12 +748,12 @@ describe('Triggers: the state after a write whose confirmation could not be read
     await arm(2);
     await reloadButton();
 
-    expect(pill()).toHaveTextContent('État inconnu — recharger');
+    expect(pill()).toHaveTextContent('State unknown — reload');
     expect(pill()).not.toHaveTextContent('Disarmed');
     expect(armButtonOf(2)).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Modifier' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Désarmer' })).toBeInTheDocument();
-    expect(screen.getByRole('navigation', { name: 'Triggers' })).toHaveTextContent('État inconnu');
+    expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Disarm' })).toBeInTheDocument();
+    expect(screen.getByRole('navigation', { name: 'Triggers' })).toHaveTextContent('State unknown');
   });
 
   it('shows the real state once the human reloads and the list is read', async () => {
@@ -763,9 +763,9 @@ describe('Triggers: the state after a write whose confirmation could not be read
 
     await userEvent.click(await reloadButton());
 
-    await screen.findByRole('button', { name: 'Désarmer' });
+    await screen.findByRole('button', { name: 'Disarm' });
     expect(pill()).toHaveTextContent('Armed');
-    expect(screen.queryByRole('button', { name: 'Recharger' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Reload' })).toBeNull();
   });
 
   it('stays unknown and announces the failure when the reload cannot be read either', async () => {
@@ -776,44 +776,44 @@ describe('Triggers: the state after a write whose confirmation could not be read
     await userEvent.click(await reloadButton());
 
     expect(await screen.findByRole('alert')).toBeInTheDocument();
-    expect(pill()).toHaveTextContent('État inconnu — recharger');
+    expect(pill()).toHaveTextContent('State unknown — reload');
   });
 
   it('offers to disarm, and nothing to arm, when a disarming could not be confirmed', async () => {
     await renderTriggers({ triggers: [armed()], api: { listTriggers: listAnswering(list(armed()), unreadable) } });
     await choose(FIRST);
 
-    await userEvent.click(screen.getByRole('button', { name: 'Désarmer' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Disarm' }));
     await reloadButton();
 
-    expect(pill()).toHaveTextContent('État inconnu — recharger');
-    expect(screen.getByRole('button', { name: 'Désarmer' })).toBeInTheDocument();
+    expect(pill()).toHaveTextContent('State unknown — reload');
+    expect(screen.getByRole('button', { name: 'Disarm' })).toBeInTheDocument();
     expect(armButtonOf(2)).toBeNull();
   });
 
   it('closes the form, offers no disarm and no edit when a save of a disarmed trigger could not be confirmed', async () => {
     await renderTriggers({ api: { listTriggers: listAnswering(list(trigger()), unreadable) } });
     await choose(FIRST);
-    await userEvent.click(screen.getByRole('button', { name: 'Modifier' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Edit' }));
 
-    await userEvent.click(screen.getByRole('button', { name: 'Enregistrer' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
     await reloadButton();
 
     expect(screen.queryByTestId('trigger-editor')).toBeNull();
-    expect(pill()).toHaveTextContent('État inconnu — recharger');
-    expect(screen.queryByRole('button', { name: 'Désarmer' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Modifier' })).toBeNull();
+    expect(pill()).toHaveTextContent('State unknown — reload');
+    expect(screen.queryByRole('button', { name: 'Disarm' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
   });
 
   it('offers to disarm when a save of an armed trigger could not be confirmed', async () => {
     await renderTriggers({ triggers: [armed()], api: { listTriggers: listAnswering(list(armed()), unreadable) } });
     await choose(FIRST);
-    await userEvent.click(screen.getByRole('button', { name: 'Modifier' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Edit' }));
 
-    await userEvent.click(screen.getByRole('button', { name: 'Enregistrer' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
     await reloadButton();
 
-    expect(screen.getByRole('button', { name: 'Désarmer' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Disarm' })).toBeInTheDocument();
   });
 
   it('disarms from the unknown state and shows the real state afterwards', async () => {
@@ -822,9 +822,9 @@ describe('Triggers: the state after a write whose confirmation could not be read
     await arm(2);
     await reloadButton();
 
-    await userEvent.click(screen.getByRole('button', { name: 'Désarmer' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Disarm' }));
 
-    await screen.findByRole('button', { name: 'Armer la révision 2' });
+    await screen.findByRole('button', { name: 'Arm revision 2' });
     expect(api.disarmTrigger).toHaveBeenCalledWith('t1');
     expect(pill()).toHaveTextContent('Disarmed');
   });
@@ -848,17 +848,17 @@ describe('Triggers: the state after a write whose confirmation could not be read
 
       expect(pill()).toHaveTextContent('Disarmed');
       expect(armButtonOf(5)).toBeEnabled();
-      expect(screen.queryByRole('button', { name: 'Recharger' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Reload' })).toBeNull();
 
       await choose(FIRST);
 
-      expect(pill()).toHaveTextContent('État inconnu — recharger');
+      expect(pill()).toHaveTextContent('State unknown — reload');
     });
 
     it('forgets the unknown state of the first trigger once another write reads the list again', async () => {
       await armFirstLateThenChooseSecond([unreadable, list(armed(), secondTrigger({ armedAt: '2026-11-05T13:00:00Z', approvedRev: 5, approvedGraphDigest: 'digest-5' }))]);
       await arm(5);
-      await screen.findByRole('button', { name: 'Désarmer' });
+      await screen.findByRole('button', { name: 'Disarm' });
 
       await choose(FIRST);
 

@@ -58,5 +58,5 @@ export async function renderTriggers({ api: overrides = {}, triggers = [trigger(
 }
 
 export const choose = async (title: string) => userEvent.click(await screen.findByRole('button', { name: new RegExp(title) }));
-export const openEditor = async () => userEvent.click(await screen.findByRole('button', { name: 'Modifier' }));
-export const save = () => userEvent.click(screen.getByRole('button', { name: 'Enregistrer' }));
+export const openEditor = async () => userEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+export const save = () => userEvent.click(screen.getByRole('button', { name: 'Save' }));

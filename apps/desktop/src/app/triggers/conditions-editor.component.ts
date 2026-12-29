@@ -5,8 +5,8 @@ import {
   type ConditionChange, type ConditionDraft, type EditableConditionDraft, type ValueKind,
 } from './conditions-draft';
 
-const VALUE_KIND_LABELS: Record<ValueKind, string> = { text: 'Texte', number: 'Nombre', boolean: 'Booléen' };
-const JOIN_LABELS: Record<(typeof CONDITION_JOINS)[number], string> = { and: 'et', or: 'ou' };
+const VALUE_KIND_LABELS: Record<ValueKind, string> = { text: 'Text', number: 'Number', boolean: 'Boolean' };
+const JOIN_LABELS: Record<(typeof CONDITION_JOINS)[number], string> = { and: 'and', or: 'or' };
 
 const valueOf = (event: Event) => (event.target as HTMLInputElement).value;
 const FOCUS_TARGET = '[data-focus-target]';
@@ -23,47 +23,47 @@ const FOCUS_TARGET = '[data-focus-target]';
         @for (condition of conditions(); track condition.key; let position = $index; let isFirst = $first) {
           <li class="condition" tabindex="-1" role="group" [attr.aria-label]="'Condition ' + (position + 1)">
             @if (condition.kind === 'opaque') {
-              <span class="muted" data-testid="condition-not-editable">Cette condition n’est pas modifiable ici : elle reste telle qu’elle est enregistrée. {{ plainTextOf(condition.stored) }}</span>
+              <span class="muted" data-testid="condition-not-editable">This condition is not editable here: it stays as stored. {{ plainTextOf(condition.stored) }}</span>
             } @else {
               @if (!isFirst) {
-                <label>Jointure
-                  <select [attr.aria-label]="'Jointure de la condition ' + (position + 1)" (change)="conditionChange.emit({ key: condition.key, change: { join: joinOf($event) } })">
+                <label>Join
+                  <select [attr.aria-label]="'Join of condition ' + (position + 1)" (change)="conditionChange.emit({ key: condition.key, change: { join: joinOf($event) } })">
                     @for (join of joins; track join) { <option [value]="join" [selected]="join === condition.join">{{ joinLabels[join] }}</option> }
                   </select>
                 </label>
               }
               @if (namespacesOfSource().length > 1) {
-                <select [attr.aria-label]="'Espace de la condition ' + (position + 1)" (change)="conditionChange.emit({ key: condition.key, change: { namespace: valueOf($event) } })">
+                <select [attr.aria-label]="'Namespace of condition ' + (position + 1)" (change)="conditionChange.emit({ key: condition.key, change: { namespace: valueOf($event) } })">
                   @for (namespace of namespacesOfSource(); track namespace) { <option [value]="namespace" [selected]="namespace === namespaceOf(condition)">{{ namespace }}</option> }
                 </select>
               } @else {
                 <span class="namespace" [attr.data-testid]="'condition-namespace-' + (position + 1)">{{ namespaceOf(condition) }}</span>
               }
-              <input data-focus-target type="text" [attr.aria-label]="'Chemin de la condition ' + (position + 1)" [value]="condition.path" (input)="conditionChange.emit({ key: condition.key, change: { path: valueOf($event) } })" />
-              <select [attr.aria-label]="'Opérateur de la condition ' + (position + 1)" (change)="conditionChange.emit({ key: condition.key, change: { op: operatorOf($event) } })">
+              <input data-focus-target type="text" [attr.aria-label]="'Path of condition ' + (position + 1)" [value]="condition.path" (input)="conditionChange.emit({ key: condition.key, change: { path: valueOf($event) } })" />
+              <select [attr.aria-label]="'Operator of condition ' + (position + 1)" (change)="conditionChange.emit({ key: condition.key, change: { op: operatorOf($event) } })">
                 @for (op of operators; track op) { <option [value]="op" [selected]="op === condition.op">{{ op }}</option> }
               </select>
               @if (needsValue(condition.op)) {
-                <select [attr.aria-label]="'Type de la valeur de la condition ' + (position + 1)" (change)="conditionChange.emit({ key: condition.key, change: { valueKind: valueKindOf($event) } })">
+                <select [attr.aria-label]="'Value type of condition ' + (position + 1)" (change)="conditionChange.emit({ key: condition.key, change: { valueKind: valueKindOf($event) } })">
                   @for (kind of valueKinds; track kind) { <option [value]="kind" [selected]="kind === condition.valueKind">{{ valueKindLabels[kind] }}</option> }
                 </select>
                 @if (condition.valueKind === 'boolean') {
-                  <select [attr.aria-label]="'Valeur de la condition ' + (position + 1)" (change)="conditionChange.emit({ key: condition.key, change: { valueText: valueOf($event) } })">
-                    <option value="true" [selected]="condition.valueText === 'true'">vrai</option>
-                    <option value="false" [selected]="condition.valueText !== 'true'">faux</option>
+                  <select [attr.aria-label]="'Value of condition ' + (position + 1)" (change)="conditionChange.emit({ key: condition.key, change: { valueText: valueOf($event) } })">
+                    <option value="true" [selected]="condition.valueText === 'true'">true</option>
+                    <option value="false" [selected]="condition.valueText !== 'true'">false</option>
                   </select>
                 } @else {
-                  <input type="text" [attr.aria-label]="'Valeur de la condition ' + (position + 1)" [value]="condition.valueText" (input)="conditionChange.emit({ key: condition.key, change: { valueText: valueOf($event) } })" />
+                  <input type="text" [attr.aria-label]="'Value of condition ' + (position + 1)" [value]="condition.valueText" (input)="conditionChange.emit({ key: condition.key, change: { valueText: valueOf($event) } })" />
                 }
               }
-              <label class="check"><input type="checkbox" [attr.aria-label]="'Ignorer la casse de la condition ' + (position + 1)" [checked]="condition.caseInsensitive" (change)="conditionChange.emit({ key: condition.key, change: { caseInsensitive: checkedOf($event) } })" /> Ignorer la casse</label>
-              <button type="button" class="of-btn of-btn--compact" [attr.aria-label]="'Supprimer la condition ' + (position + 1)" (click)="remove({ key: condition.key, position })">Supprimer</button>
+              <label class="check"><input type="checkbox" [attr.aria-label]="'Ignore case in condition ' + (position + 1)" [checked]="condition.caseInsensitive" (change)="conditionChange.emit({ key: condition.key, change: { caseInsensitive: checkedOf($event) } })" /> Ignore case</label>
+              <button type="button" class="of-btn of-btn--compact" [attr.aria-label]="'Remove condition ' + (position + 1)" (click)="remove({ key: condition.key, position })">Remove</button>
             }
           </li>
         }
       </ol>
-      <button #addButton type="button" class="of-btn of-btn--compact" [disabled]="!canAdd()" (click)="add()">Ajouter une condition</button>
-      @if (isFull()) { <span class="muted" data-testid="conditions-full">{{ limit }} conditions au plus.</span> }
+      <button #addButton type="button" class="of-btn of-btn--compact" [disabled]="!canAdd()" (click)="add()">Add condition</button>
+      @if (isFull()) { <span class="muted" data-testid="conditions-full">{{ limit }} conditions at most.</span> }
     </fieldset>
   `,
   styles: `
