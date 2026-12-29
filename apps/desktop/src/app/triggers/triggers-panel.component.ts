@@ -1,3 +1,4 @@
+import { NgTemplateOutlet } from '@angular/common';
 import { ChangeDetectionStrategy, Component, ElementRef, Injector, afterNextRender, computed, effect, inject, input, signal, untracked, viewChild, type Signal } from '@angular/core';
 import type { TriggerFireView } from '@openfleet/shared';
 import { withConditionAdded, withConditionChanged, withConditionRemoved, type ConditionChange } from './conditions-draft';
@@ -14,7 +15,7 @@ import { BannerComponent } from '../design/banner.component';
 import { approvalReviewOf, previewOf } from './approval-review';
 import { LOADING, failedLoadOf, loadedValueOf, mapLoad, type Load } from './load-state';
 import { FIRE_REASON_LABELS, LEDGER_STATE_LABELS, conditionText, runText, whenText } from './rule-text';
-import { changesOf, draftOf, problemOfDraft, type TriggerEditDraft } from './trigger-edit-draft';
+import { changesOf, draftOf, newTriggerDraft, problemOfDraft,type TriggerEditDraft } from './trigger-edit-draft';
 import { STATE_FILTERS, listStateOf, type StateFilter, type TriggerListState } from './trigger-list-state';
 
 type ArmingState = 'disarmed' | 'armed' | 'lapsed';
@@ -60,10 +61,11 @@ const reviewedRuleHasMoved = () => new ApiError(409, 'the reviewed rule changed 
 @Component({
   selector: 'of-triggers-panel',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [BannerComponent, TriggerEditorComponent],
+  imports: [BannerComponent, NgTemplateOutlet, TriggerEditorComponent],
   template: `
     <div class="split">
       <nav class="list" aria-label="Triggers">
+        <button type="button" class="of-btn of-btn--compact create" (click)="startCreating()">New trigger</button>
         @switch (triggers().status) {
           @case ('loading') { <div class="skeleton" data-testid="triggers-loading" role="status" aria-label="Loading triggers"></div> }
           @case ('failed') {
@@ -102,7 +104,11 @@ const reviewedRuleHasMoved = () => new ApiError(409, 'the reviewed rule changed 
       </nav>
 
       <section class="detail" aria-live="polite" data-testid="trigger-detail">
-        @if (selected(); as trigger) {
+        @if (isCreating()) {
+          <h2>New trigger</h2>
+          <ng-container [ngTemplateOutlet]="writeAlertLine" />
+          <ng-container [ngTemplateOutlet]="editorForm" />
+        } @else if (selected(); as trigger) {
           <header>
             <h2 #triggerHeading tabindex="-1">{{ trigger.title || 'Untitled' }}</h2>
             <p class="meta">
@@ -137,17 +143,10 @@ const reviewedRuleHasMoved = () => new ApiError(409, 'the reviewed rule changed 
             </dl>
           }
 
-          @if (writeFailure(); as failure) {
-            <p #writeAlert tabindex="-1" class="error" role="alert" data-testid="write-error">{{ failure.message }}</p>
-          }
+          <ng-container [ngTemplateOutlet]="writeAlertLine" />
 
-          @if (draft(); as editing) {
-            <of-trigger-editor
-              [draft]="editing" [problem]="draftProblem()" [managers]="managers()" [sessions]="sessionChoices()" [playbooks]="playbooks()" [isWriting]="isWriting()"
-              (draftChange)="editDraft($event)" (whenChange)="editWhen($event)" (runChange)="editRun($event)"
-              (conditionAdded)="addCondition()" (conditionRemoved)="removeCondition($event)" (conditionChange)="changeCondition($event)" (ownerChosen)="chooseOwner($event)" (managersRetried)="loadManagers()" (playbooksRetried)="loadPlaybooks()"
-              (submitted)="submitEdit($event, trigger)" (cancelled)="cancelEdit()"
-            />
+          @if (draft()) {
+            <ng-container [ngTemplateOutlet]="editorForm" />
           } @else if (unconfirmedState() === undefined) {
             @if (isSavedNoticeShown()) {
               <p class="notice" data-testid="edit-saved-notice">Edit saved: the trigger is disarmed; read it again before arming it.</p>
@@ -208,6 +207,23 @@ const reviewedRuleHasMoved = () => new ApiError(409, 'the reviewed rule changed 
         }
       </section>
     </div>
+
+    <ng-template #writeAlertLine>
+      @if (writeFailure(); as failure) {
+        <p #writeAlert tabindex="-1" class="error" role="alert" data-testid="write-error">{{ failure.message }}</p>
+      }
+    </ng-template>
+
+    <ng-template #editorForm>
+      @if (draft(); as editing) {
+        <of-trigger-editor
+          [draft]="editing" [problem]="draftProblem()" [managers]="managers()" [sessions]="sessionChoices()" [playbooks]="playbooks()" [isWriting]="isWriting()" [isNew]="isCreating()"
+          (draftChange)="editDraft($event)" (whenChange)="editWhen($event)" (runChange)="editRun($event)"
+          (conditionAdded)="addCondition()" (conditionRemoved)="removeCondition($event)" (conditionChange)="changeCondition($event)" (ownerChosen)="chooseOwner($event)" (managersRetried)="loadManagers()" (playbooksRetried)="loadPlaybooks()"
+          (submitted)="submitDraft($event)" (cancelled)="cancelEdit()"
+        />
+      }
+    </ng-template>
   `,
   styles: `
     :host { display: flex; flex: 1 1 0%; min-height: 0; min-width: 0; }
@@ -222,6 +238,7 @@ const reviewedRuleHasMoved = () => new ApiError(409, 'the reviewed rule changed 
     .row-state[data-state='needs arming'] { color: var(--state-waiting-permission); }
     .row-state[data-state='armed'] { color: var(--state-idle); }
     .row-state[data-state='error'] { color: var(--state-error); }
+    .create { margin-bottom: .5rem; }
     .filters { display: flex; flex-wrap: wrap; gap: .25rem; padding-bottom: .5rem; }
     .chip { height: 1.375rem; padding: 0 .4375rem; border: 1px solid var(--line); border-radius: .6875rem; background: var(--panel); color: var(--fg); font: inherit; font-size: .6875rem; cursor: pointer; }
     .chip[aria-pressed='true'] { background: var(--sunk); }
@@ -264,7 +281,9 @@ export class TriggersPanelComponent {
   protected readonly managers = computed<Load<OwnerChoice[]>>(() => mapLoad(this.projectTargets(), (targets) => targets.managers));
   protected readonly sessionChoices = computed<Load<OwnerChoice[]>>(() => mapLoad(this.projectTargets(), (targets) => targets.sessions));
   protected readonly playbooks = signal<Load<PlaybookChoice[]>>(LOADING);
-  private readonly savedTriggerId = signal<string | undefined>(undefined);
+  protected readonly isCreating = signal(false);
+  private readonly isCreationInFlight = signal(false);
+  private readonly savedTriggerId =signal<string | undefined>(undefined);
   protected readonly writeFailure = signal<WriteFailure | undefined>(undefined);
   private readonly triggerIdsBeingWritten = signal<readonly string[]>([]);
   private readonly unconfirmedStates = signal<readonly UnconfirmedState[]>([]);
@@ -288,7 +307,7 @@ export class TriggersPanelComponent {
     return filter === 'all' ? triggers : triggers.filter((trigger) => this.rowStateOf(trigger) === filter);
   });
 
-  protected readonly isWriting = computed(() => this.triggerIdsBeingWritten().includes(this.selectedId() ?? ''));
+  protected readonly isWriting = computed(() => (this.isCreating() ? this.isCreationInFlight() : this.triggerIdsBeingWritten().includes(this.selectedId() ?? '')));
   protected readonly draftProblem = computed(() => { const draft = this.draft(); return draft === undefined ? undefined : problemOfDraft(draft); });
 
   protected readonly unconfirmedState = computed(() => this.unconfirmedStates().find((state) => state.triggerId === this.selectedId()));
@@ -430,6 +449,7 @@ export class TriggersPanelComponent {
     this.latestManagersRequest += 1;
     this.latestPlaybooksRequest += 1;
     this.draft.set(undefined);
+    this.isCreating.set(false);
   }
 
   protected async loadManagers(): Promise<void> {
@@ -495,6 +515,15 @@ export class TriggersPanelComponent {
     if (editing.run?.kind === 'run_playbook') void this.loadPlaybooks();
   }
 
+  protected startCreating(): void {
+    this.latestFiresRequest += 1;
+    this.selectedId.set(undefined);
+    this.forgetWriteState();
+    this.isCreating.set(true);
+    this.draft.set(newTriggerDraft());
+    void this.loadManagers();
+  }
+
   protected cancelEdit(): void {
     this.closeDraft();
     this.focusAfterRender(this.triggerHeading);
@@ -537,11 +566,45 @@ export class TriggersPanelComponent {
     });
   }
 
-  protected submitEdit(event: Event, trigger: TriggerView): Promise<void> {
+  protected submitDraft(event: Event): Promise<void> {
     event.preventDefault();
     const draft = this.draft();
     const hasNothingToSave = draft === undefined || problemOfDraft(draft) !== undefined;
     if (hasNothingToSave) return Promise.resolve();
+    if (this.isCreating()) return this.createFrom(draft);
+    const trigger = this.selected();
+    return trigger === undefined ? Promise.resolve() : this.saveEdit({ trigger, draft });
+  }
+
+  /** Creates the trigger, then reads the list so the new one is shown as the daemon holds it, with its digest to review. */
+  private async createFrom(draft: TriggerEditDraft): Promise<void> {
+    if (this.isCreationInFlight()) return;
+    const selectionAtStart = this.latestFiresRequest;
+    const isStillOnCreationForm = () => selectionAtStart === this.latestFiresRequest;
+    this.isCreationInFlight.set(true);
+    this.writeFailure.set(undefined);
+    try {
+      const { id } = await this.api.createTrigger({ projectId: this.projectId(), ownerManagerId: draft.ownerManagerId, ...changesOf(draft) });
+      const refresh = await this.refreshTriggers();
+      if (!isStillOnCreationForm()) return;
+      if (!refresh.confirmed) {
+        this.closeDraft();
+        this.triggers.set(failedLoadOf(refresh.error));
+        return;
+      }
+      this.stateFilter.set('all');
+      void this.select(id);
+      this.focusAfterRender(this.triggerHeading);
+    } catch (error) {
+      if (!isStillOnCreationForm()) return;
+      this.writeFailure.set({ message: copyFor(error, { action: 'generic' }).text });
+      this.focusAfterRender(this.writeAlert);
+    } finally {
+      this.isCreationInFlight.set(false);
+    }
+  }
+
+  private saveEdit({ trigger, draft }: { trigger: TriggerView; draft: TriggerEditDraft }): Promise<void> {
     const target = { triggerId: trigger.id, mayBeArmedAfterwards: trigger.armedAt !== null };
     return this.performWrite(target, async () => {
       await this.api.updateTrigger({ triggerId: trigger.id, expectedRev: draft.openedAtRev, changes: changesOf(draft) });

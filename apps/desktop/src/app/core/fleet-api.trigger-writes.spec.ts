@@ -33,6 +33,24 @@ describe('FleetApiService: trigger writes', () => {
     expect(lastRequest().headers['authorization']).toMatch(/^Bearer /);
   });
 
+  it('creates a trigger with a POST that names its owner, even none', async () => {
+    await TestBed.inject(FleetApiService).createTrigger({ projectId: 'p1', ownerManagerId: null, title: 'Nightly' });
+
+    const { url, init, body } = lastRequest();
+    expect(url).toMatch(/\/api\/triggers$/);
+    expect(init.method).toBe('POST');
+    expect(body).toEqual({ projectId: 'p1', ownerManagerId: null, title: 'Nightly' });
+  });
+
+  it('creates a playbook with a POST', async () => {
+    await TestBed.inject(FleetApiService).createPlaybook({ projectId: 'p1' });
+
+    const { url, init, body } = lastRequest();
+    expect(url).toMatch(/\/api\/playbooks$/);
+    expect(init.method).toBe('POST');
+    expect(body).toEqual({ projectId: 'p1' });
+  });
+
   it('disarms with a POST and no proof', async () => {
     await TestBed.inject(FleetApiService).disarmTrigger('t1');
 

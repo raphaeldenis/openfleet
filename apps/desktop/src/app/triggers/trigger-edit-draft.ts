@@ -1,8 +1,8 @@
 import { TRIGGER_BACKLOG_POLICIES, TRIGGER_BATCH_MODES, type TriggerPolicy, type TriggerRun, type TriggerWhen } from '@openfleet/shared';
 import type { TriggerView } from '../core/playbook-trigger-views';
 import { changedConditionsOf, conditionDraftsOf, problemOfConditions, type ConditionDraft } from './conditions-draft';
-import { isSameRunDraft, runDraftOf, runOrProblemOf, type RunDraft } from './run-draft';
-import { isSameWhenDraft, whenDraftOf, whenOrProblemOf, type WhenDraft } from './when-draft';
+import { blankRunDraft, isSameRunDraft, runDraftOf, runOrProblemOf, type RunDraft } from './run-draft';
+import { blankWhenDraft, isSameWhenDraft, whenDraftOf, whenOrProblemOf, type WhenDraft } from './when-draft';
 
 /**
  * What the form holds while the human types: the numbers stay text until they are checked.
@@ -55,7 +55,17 @@ export function draftOf(trigger: TriggerView): TriggerEditDraft {
   };
 }
 
-const sourceOfDraft = (draft: TriggerEditDraft) => draft.when?.source;
+/** The form of a trigger that does not exist yet. Nothing was opened, so a save sends every part of it. */
+export function newTriggerDraft(): TriggerEditDraft {
+  const policy: TriggerPolicy = { cooldownSeconds: 0, batchMode: 'per_event', backlogPolicy: 'fire_all' };
+  return {
+    title: '', cooldownSeconds: '0', maxFiresPerDay: '', batchMode: policy.batchMode, backlogPolicy: policy.backlogPolicy,
+    when: blankWhenDraft(), conditions: [], run: blankRunDraft(), ownerManagerId: null,
+    openedAtRev: 0, openedWithPolicy: policy, openedWithWhen: undefined, openedWithConditions: [], openedWithRun: undefined, openedWithOwnerManagerId: null,
+  };
+}
+
+const sourceOfDraft =(draft: TriggerEditDraft) => draft.when?.source;
 
 function problemOfWhenDraft(draft: TriggerEditDraft): string | undefined {
   if (draft.when === undefined) return undefined;

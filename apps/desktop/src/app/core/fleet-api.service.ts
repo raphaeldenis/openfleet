@@ -334,6 +334,12 @@ export class FleetApiService {
     return this.call<SecretStatusAnswer>(`/api/secrets/playbook/${encodeURIComponent(playbookId)}/${encodeURIComponent(name)}`);
   }
   listTriggers(projectId: string) { return this.call<TriggerView[]>(`/api/triggers${queryString({ projectId })}`); }
+  /** A playbook with no cells; the daemon names it when no name is given. */
+  createPlaybook(body: { projectId: string; name?: string }) { return this.post<PlaybookView>('/api/playbooks', body); }
+  /** A new trigger is never armed. The answer carries no `reviewDigest`: read the list again before showing it. */
+  createTrigger(body: { projectId: string; ownerManagerId: string | null; title?: string; when?: TriggerWhen; conditions?: Record<string, unknown>[]; run?: TriggerRun; policy?: TriggerPolicy }) {
+    return this.post<TriggerView>('/api/triggers', body);
+  }
   /** Replaces the title, the policy and, when given, the WHEN, the conditions, the RUN and the owner of a trigger the screen read at `expectedRev`; the daemon clears the arming. */
   updateTrigger({ triggerId, expectedRev, changes }: {
     triggerId: string; expectedRev: number;
