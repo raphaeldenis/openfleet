@@ -13,6 +13,7 @@ import { governanceQueueFor } from '../governance/governanceQueueFor.testkit.js'
 import { BINARY_HEALTH_CACHE_MS, BinaryHealthCheck, type VersionProbeResult } from '../harness/binaryHealth.js';
 import { FakeHarness } from '../harness/fakeHarness.js';
 import { newId } from '../ids.js';
+import type { BaseNotReadEnforcement } from '../managers/baseReadGuard.js';
 import type { ManagerBase } from '../managers/managerBase.js';
 import { ManagerRepository } from '../managers/managerRepository.js';
 import { ManagerService } from '../managers/managerService.js';
@@ -64,7 +65,7 @@ afterEach(async () => {
   for (const cleanup of cleanups.splice(0)) await cleanup();
 });
 
-async function bootWorld({ noteNotReadEnforcement = 'refuse' }: { noteNotReadEnforcement?: NoteNotReadEnforcement } = {}) {
+async function bootWorld({ noteNotReadEnforcement = 'refuse', baseNotReadEnforcement }: { noteNotReadEnforcement?: NoteNotReadEnforcement; baseNotReadEnforcement?: BaseNotReadEnforcement } = {}) {
   const denialJournal = { record: vi.fn() };
   vi.spyOn(console, 'warn').mockImplementation(() => {});
   vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -92,7 +93,7 @@ async function bootWorld({ noteNotReadEnforcement = 'refuse' }: { noteNotReadEnf
   const notes = new NoteService({ repo: noteRepo, db, expandMentions, clock: () => new Date().toISOString(), newId });
   const docs = new DocsFolderService({ notes, noteRepo, projects, fs: nodeDocsFolderFs, clock: () => new Date().toISOString() });
   const workingStates = new WorkingStateService({ db, clock: () => new Date().toISOString(), stateRoot: join(root, 'state'), maxBytes: 6144 });
-  const mcp = createMcpHandler({ knowledgeSearch: knowledgeSearchFor(db), governanceQueue: governanceQueueFor(db), sessions, approvals, managers, pulseScheduler, modelTable, stores, storeRepo, notes, noteRepo, docs, projects, workingStates, worktreesRoot, managerBase: BASE as ManagerBase, noteNotReadEnforcement, denialJournal: denialJournal as never });
+  const mcp = createMcpHandler({ knowledgeSearch: knowledgeSearchFor(db), governanceQueue: governanceQueueFor(db), sessions, approvals, managers, pulseScheduler, modelTable, stores, storeRepo, notes, noteRepo, docs, projects, workingStates, worktreesRoot, managerBase: BASE as ManagerBase, noteNotReadEnforcement, baseNotReadEnforcement, denialJournal: denialJournal as never });
   const server = await startServer({ host: '127.0.0.1', port: 0, adminToken: 'admin', sessions, approvals, managers, pulseScheduler, bus, modelTable, modelConfigPath: join(root, 'config.json'), mcp });
   cleanups.push(async () => {
     await server.close();
@@ -416,17 +417,35 @@ describe('create_session: two concurrent calls of the same caller', () => {
     expect(world.liveChildrenOf(manager)).toHaveLength(1);
   });
 
-  it('journals and logs the note_not_read warning of the winning call alone', async () => {
-    const world = await bootWorld({ noteNotReadEnforcement: 'warn_only' });
-    const manager = await world.createManager({ hasUnreadMissionNote: true });
+  const warnedOnly = { noteNotReadEnforcement: 'warn_only', baseNotReadEnforcement: 'warn_only' } as const;
+  const unreadManager = { hasReadBase: false, hasUnreadMissionNote: true };
+  const warningLinesAbout = (subject: string) => vi.mocked(console.warn).mock.calls.filter(([line]) => String(line).includes(subject));
+
+  it('journals and logs the warnings of the winning call alone', async () => {
+    const world = await bootWorld(warnedOnly);
+    const manager = await world.createManager(unreadManager);
     world.harness.binary = '/fake/bin/agent';
 
     const outcomes = await spawnTwiceAcrossAProbe(world, manager, ['Builder', 'Reviewer']);
 
-    const warningLines = vi.mocked(console.warn).mock.calls.filter(([line]) => String(line).includes('mission note in full'));
     expect(outcomes).toEqual(['created', 'error children_cap']);
     expect(world.denialJournal.record).toHaveBeenCalledTimes(1);
-    expect(warningLines).toHaveLength(1);
+    expect(warningLinesAbout('mission note in full')).toHaveLength(1);
+    expect(warningLinesAbout('current manager base')).toHaveLength(1);
+  });
+
+  it('records the warnings of a sub-manager that runs although its registration fails', async () => {
+    const world = await bootWorld(warnedOnly);
+    const manager = await world.createManager(unreadManager);
+    vi.spyOn(ManagerRepository.prototype, 'insert').mockImplementation(() => { throw new Error('insert failed'); });
+
+    const result = await world.spawn(manager, { manager: MANAGER_SPEC });
+
+    expect(result.isError).toBe(true);
+    expect(world.liveChildrenOf(manager)).toHaveLength(1);
+    expect(world.denialJournal.record).toHaveBeenCalledTimes(1);
+    expect(warningLinesAbout('mission note in full')).toHaveLength(1);
+    expect(warningLinesAbout('current manager base')).toHaveLength(1);
   });
 
   it('refuses the second sub-manager on the children cap when the cached binary answer expires during the checks', async () => {
