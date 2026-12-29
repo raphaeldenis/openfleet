@@ -20,8 +20,23 @@ pr_field() {
   gh pr view "$pr_number" --json "$1" --jq "${2:-.$1}"
 }
 
-fetch_origin_main() {
-  git fetch --quiet origin +refs/heads/main:refs/remotes/origin/main || fail "cannot fetch origin/main"
+# The repository the PR merges into, read over HTTPS: the origin remote may need an SSH key that is not available.
+base_repository_url() {
+  url=$(pr_field url) || fail "cannot read the URL of PR $pr_number"
+  case $url in
+    *@* | *'?'* | *'#'*) ;;
+    https://github.com/*/*/pull/"$pr_number")
+      echo "${url%/pull/*}.git"
+      return
+      ;;
+  esac
+  fail "the URL gh gives for PR $pr_number is not a https://github.com/ pull request without credentials"
+}
+
+# Usage: fetch_main <failure message prefix>
+fetch_main() {
+  GIT_TERMINAL_PROMPT=0 git fetch --quiet "$main_url" +refs/heads/main:refs/remotes/origin/main ||
+    fail "$1cannot fetch main from $main_url"
 }
 
 pr_number=$1
@@ -54,7 +69,8 @@ head_tree=$(git rev-parse --verify -q "$head_sha^{tree}") || fail "commit $head_
 grep -qx "sha: $head_sha" "$proof_file" && grep -qx "tree: $head_tree" "$proof_file" ||
   fail "the proof $proof_file does not record $head_sha and its tree"
 
-fetch_origin_main
+main_url=$(base_repository_url) || exit 1
+fetch_main ""
 git merge-base --is-ancestor refs/remotes/origin/main "$head_sha" ||
   fail "origin/main is not in $head_sha: merge main into the branch and push again"
 
@@ -76,7 +92,7 @@ gh pr merge "$pr_number" --squash --match-head-commit "$head_sha" || fail "gh di
 
 merged_unverified="PR $pr_number is MERGED, but"
 merge_commit=$(pr_field mergeCommit .mergeCommit.oid) || fail "$merged_unverified its squash commit cannot be read"
-fetch_origin_main
+fetch_main "$merged_unverified "
 merged_tree=$(git rev-parse --verify -q "$merge_commit^{tree}") || fail "$merged_unverified its squash commit is not in origin/main"
 [ "$merged_tree" = "$head_tree" ] ||
   fail "$merged_unverified the squash commit $merge_commit holds tree $merged_tree, not the proven tree $head_tree"
