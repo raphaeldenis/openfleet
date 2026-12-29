@@ -491,7 +491,41 @@ describe('pre-push gate', () => {
       expect(existsSync(proofPath(sha))).toBe(false);
     });
 
-    it('that cannot be removed aborts the push', () => {
+    const callByHandFromATerminal = () => {
+      const runWithTerminalStdin = 'import os, subprocess, sys; _, terminal = os.openpty(); sys.exit(subprocess.call(sys.argv[1:], stdin=terminal))';
+      return spawnSync('python3', ['-I', '-c', runWithTerminalStdin, '/bin/sh', ...MANUAL_CALL], { cwd: repo, encoding: 'utf8', env: cleanEnv({ PATH: `${fakeBin}:/usr/bin:/bin`, HOME: fakeBin, OPENFLEET_FORBIDDEN_NAMES_FILE: join(fakeBin, 'no-list') }) });
+    };
+
+    it.each([
+      { outcome: 'green', pnpm: 'exit 0', status: 0 },
+      { outcome: 'red', pnpm: 'exit 1', status: 1 },
+    ])('survives a $outcome call by hand from a terminal', ({ pnpm, status }) => {
+      installHook({ e2eSetting: '' });
+      gitPush();
+      const proofOfThePush = readProof();
+      installFakeTool('pnpm', pnpm);
+
+      const result = callByHandFromATerminal();
+
+      expect(result.status).toBe(status);
+      expect(readProof()).toBe(proofOfThePush);
+    });
+
+    it('missing after a dirty-tree push comes with a new commit pushed from a clean tree', () => {
+      installHook({ e2eSetting: '' });
+      gitPush({ beforeRun: () => void writeRepoFile('notes.txt', 'x\n') });
+      unlinkSync(join(repo, 'notes.txt'));
+      const upToDatePush = spawnSync('/bin/sh', CALL_BY_GIT_PUSH, { cwd: repo, input: '', encoding: 'utf8', env: cleanEnv({ PATH: `${fakeBin}:/usr/bin:/bin`, HOME: fakeBin, OPENFLEET_FORBIDDEN_NAMES_FILE: join(fakeBin, 'no-list') }) });
+      expect(upToDatePush.status).toBe(0);
+      expect(hasProofForHead()).toBe(false);
+      git('commit', '-q', '--allow-empty', '-m', 'chore: prove the head commit');
+
+      pushAgain(git('rev-parse', 'HEAD'));
+
+      expect(hasProofForHead()).toBe(true);
+    });
+
+    it.skipIf(process.getuid?.() === 0)('that cannot be removed aborts the push', () => {
       installHook({ e2eSetting: '' });
       gitPush();
       const sha = git('rev-parse', 'HEAD');

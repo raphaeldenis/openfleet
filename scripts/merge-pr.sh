@@ -47,7 +47,9 @@ head_sha=$(pr_field headRefOid) || fail "cannot read the head of PR $pr_number"
 [ -n "$head_sha" ] || fail "PR $pr_number has no head commit"
 
 proof_file=$(git rev-parse --git-common-dir)/openfleet-proofs/$head_sha
-[ -f "$proof_file" ] || fail "no proof for $head_sha: push that commit so the pre-push hook proves it"
+[ -f "$proof_file" ] || fail "no proof for $head_sha. Pushing it again runs no proof once it is on the remote: on that branch, with a clean tree (git status), run
+  git commit --allow-empty -m 'chore: prove the head commit'
+  git push"
 head_tree=$(git rev-parse --verify -q "$head_sha^{tree}") || fail "commit $head_sha is not in this clone"
 grep -qx "sha: $head_sha" "$proof_file" && grep -qx "tree: $head_tree" "$proof_file" ||
   fail "the proof $proof_file does not record $head_sha and its tree"

@@ -147,6 +147,16 @@ describe('merge-pr', () => {
     expect(hasAskedToMerge()).toBe(false);
   });
 
+  it('names a recovery that runs the hook on a new commit when the proof is missing', () => {
+    publishPrHead('docs/a.md');
+
+    const { output } = mergePr();
+
+    expect(output).toContain('git commit --allow-empty');
+    expect(output).toContain('git push');
+    expect(output).toContain('clean');
+  });
+
   it('refuses a head that does not contain the fetched origin/main', () => {
     writeProof(publishPrHead('docs/a.md'));
     advanceOriginMain();

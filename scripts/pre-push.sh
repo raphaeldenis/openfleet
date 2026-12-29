@@ -156,7 +156,7 @@ fi
 # The proof of a green run, read by scripts/merge-pr.sh; shared by every worktree of the clone.
 proof_dir=$(git rev-parse --git-common-dir)/openfleet-proofs
 # Before any step that can fail: a commit refused now keeps no earlier proof.
-[ "$is_dry_run" = yes ] || remove_proofs_of_pushed_commits
+[ "$is_dry_run" = yes ] || [ "$is_manual_call" = yes ] || remove_proofs_of_pushed_commits
 
 assert_pinned_node "$PINNED_NODE_VERSION_FILE" || exit 1
 command -v pnpm >/dev/null 2>&1 || fail "pnpm not found in PATH"
