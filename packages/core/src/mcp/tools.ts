@@ -370,19 +370,12 @@ export function registerTools(server: McpServer, deps: RegisterToolsDeps): void 
       const record = managers.get(caller.id);
       const baseReadVerdict = record && managerBase ? baseReadVerdictOf({ record, currentBase: managerBase, enforcement: deps.baseNotReadEnforcement }): 'allow';
       if (baseReadVerdict === 'refuse') return refuse('base_not_read', BASE_NOT_READ_MESSAGE, BASE_NOT_READ_HINT);
-      if (baseReadVerdict === 'warn') {
-        log('warn', `manager ${caller.id} spawns a session without having read the current manager base`, undefined, { code: 'base_not_read', sessionId: caller.id });
-        warnings.push(baseNotReadWarning);
-      }
+      if (baseReadVerdict === 'warn') warnings.push(baseNotReadWarning);
 
       const currentNoteRev = record?.missionNoteId === undefined ? undefined : deps.noteRepo?.get(record.missionNoteId)?.rev;
       const noteReadVerdict = record ? noteReadVerdictOf({ record, currentNoteRev, enforcement: deps.noteNotReadEnforcement }) : 'allow';
       if (noteReadVerdict === 'refuse') return refuse('note_not_read', NOTE_NOT_READ_MESSAGE, NOTE_NOT_READ_HINT);
-      if (noteReadVerdict === 'warn') {
-        log('warn', `manager ${caller.id} spawns a session without having read its mission note in full`, undefined, { code: 'note_not_read', sessionId: caller.id });
-        journalNoteNotReadWarning(deps.denialJournal, caller);
-        warnings.push(noteNotReadWarning);
-      }
+      if (noteReadVerdict === 'warn') warnings.push(noteNotReadWarning);
     }
 
     const resolvedModel = input.model ? resolveModel(modelTable, input.model) : undefined;
@@ -407,6 +400,14 @@ export function registerTools(server: McpServer, deps: RegisterToolsDeps): void 
     } catch (error) {
       if (error instanceof SessionInsertRefusedError && insertRefusal) return insertRefusal;
       throw error;
+    }
+    // Recorded only for a child that exists: a refused or failed spawn leaves no trace of its warnings.
+    if (warnings.includes(baseNotReadWarning)) {
+      log('warn', `manager ${caller.id} spawns a session without having read the current manager base`, undefined, { code: 'base_not_read', sessionId: caller.id });
+    }
+    if (warnings.includes(noteNotReadWarning)) {
+      log('warn', `manager ${caller.id} spawns a session without having read its mission note in full`, undefined, { code: 'note_not_read', sessionId: caller.id });
+      journalNoteNotReadWarning(deps.denialJournal, caller);
     }
     const hasWarnings = warnings.length > 0;
     return ok(hasWarnings ? { ...sessionView(child), warnings } : sessionView(child));

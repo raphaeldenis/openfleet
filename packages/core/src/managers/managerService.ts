@@ -54,12 +54,15 @@ export class ManagerService {
     this.deps = deps;
   }
 
+  /** With a repository, the session runs in a new worktree and takes no insert guard: a refusal at the insert would leave that worktree behind. */
+  createManagerSession(spec: SessionSpec & { manager: ManagerSpec; repoPath?: string; branchName?: string }): Promise<Session>;
+  createManagerSession(spec: SessionSpec & { manager: ManagerSpec; repoPath?: never; branchName?: never }, options: Pick<CreateSessionOptions, 'assertCanInsert'>): Promise<Session>;
   async createManagerSession(spec: SessionSpec & { manager: ManagerSpec; repoPath?: string; branchName?: string }, options?: Pick<CreateSessionOptions, 'assertCanInsert'>): Promise<Session> {
     this.requireMissionWritable({ mission: spec.manager.mission });
     const managerSpec = { ...spec, role: MANAGER_ROLE, seededPrompt: spec.seededPrompt ?? managerFirstPromptOf(spec.manager.mission) };
     const hasRepo = spec.repoPath !== undefined && spec.branchName !== undefined;
     const session = hasRepo
-      ? await this.deps.sessions.createInWorktree({ ...managerSpec, repoPath: spec.repoPath!, branchName: spec.branchName! }, options)
+      ? await this.deps.sessions.createInWorktree({ ...managerSpec, repoPath: spec.repoPath!, branchName: spec.branchName! })
       : await this.deps.sessions.create(managerSpec, options);
     const record: ManagerRecord = {
       sessionId: session.id,
