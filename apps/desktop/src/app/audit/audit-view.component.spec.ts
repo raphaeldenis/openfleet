@@ -380,6 +380,30 @@ describe('AuditViewComponent', () => {
       expect(screen.queryByTestId('audit-scope')).toBeNull();
       expect(screen.getByRole('combobox', { name: 'Session' })).toHaveDisplayValue('All sessions');
     });
+
+    it('hands the focus to the Session filter once Clear scope is pressed from the keyboard', async () => {
+      await renderAudit(() => Promise.resolve({ items: [] }));
+      await screen.findByTestId('audit-empty');
+      await scopeTo('⛏️ Gimli');
+      screen.getByRole('button', { name: 'Clear scope' }).focus();
+
+      await userEvent.keyboard('{Enter}');
+
+      expect(screen.getByRole('combobox', { name: 'Session' })).toHaveFocus();
+    });
+  });
+
+  describe('long values', () => {
+    it('keeps an unbroken 500-character entity label, actor and action whole in the row', async () => {
+      const [entityLabel, actorLabel, action] = ['e'.repeat(500), 'a'.repeat(500), 'c'.repeat(500)];
+      await renderAudit(() => Promise.resolve({ items: [row({ entityKind: 'note', entityLabel, actorLabel, action })] }));
+
+      const line = await screen.findByTestId('audit-row-7');
+
+      for (const shown of [entityLabel, actorLabel, action]) {
+        expect(within(line).getByText(shown)).toBeVisible();
+      }
+    });
   });
 
   describe('session link', () => {

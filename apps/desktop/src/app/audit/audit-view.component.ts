@@ -90,7 +90,7 @@ const EXPORT_FORMATS: Record<ExportFormat, { mimeType: string; serialize: (rows:
           @if (load() === 'loaded') {
             <span class="scope-note">· {{ actionCount() }}</span>
           }
-          <button type="button" class="of-btn of-btn--compact scope-clear" (click)="clearScope()">Clear scope</button>
+          <button type="button" class="of-btn of-btn--compact scope-clear" (click)="clearScope(); scope.focus()">Clear scope</button>
         </div>
       }
 
@@ -134,9 +134,9 @@ const EXPORT_FORMATS: Record<ExportFormat, { mimeType: string; serialize: (rows:
                   @for (row of group.rows; track row.id) {
                     <tr class="entry" [attr.data-testid]="'audit-row-' + row.id" (keydown.escape)="closeDetail(row, detailsButton)">
                       <td class="time">{{ time(row) }}</td>
-                      <td><span class="kind" [attr.data-kind]="row.actorKind">{{ row.actorKind }}</span> {{ text(row.actorLabel) }}</td>
-                      <td class="action">{{ text(row.action) }}</td>
-                      <td>@if (row.entityKind) {<span class="entity-kind">{{ text(row.entityKind) }}</span> }{{ entityName(row) }}</td>
+                      <td><div class="tagged"><span class="kind" [attr.data-kind]="row.actorKind">{{ row.actorKind }}</span><span class="long-value">{{ text(row.actorLabel) }}</span></div></td>
+                      <td class="action"><div class="long-value">{{ text(row.action) }}</div></td>
+                      <td><div class="tagged">@if (row.entityKind) {<span class="entity-kind">{{ text(row.entityKind) }}</span>}<span class="long-value">{{ entityName(row) }}</span></div></td>
                       <td class="outcome" [attr.data-outcome]="row.outcome">{{ row.outcome }}</td>
                       <td class="row-actions">
                         @if (sessionIdOf(row); as sessionId) {
@@ -183,9 +183,11 @@ const EXPORT_FORMATS: Record<ExportFormat, { mimeType: string; serialize: (rows:
     .filters label { display: flex; align-items: center; gap: .375rem; font-size: .75rem; color: var(--mut); }
     .filters select, .filters input { height: 1.625rem; padding: 0 .5rem; border: 1px solid var(--line); border-radius: .375rem; background: var(--panel); color: var(--fg); font-size: .75rem; }
     .filters input { width: 11rem; }
-    .scope { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; padding: .4375rem 0; border-bottom: 1px solid var(--line); font-size: .75rem; }
+    .scope { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; padding: .5rem .75rem; border: 1px solid var(--acc); border-radius: .625rem; background: var(--acc-bg); font-size: .75rem; }
     .scope-note { color: var(--mut); }
-    .scope-name { padding: 0 .375rem; border-radius: .25rem; background: var(--acc-bg); color: var(--acc); }
+    .scope-name { min-width: 0; overflow-wrap: anywhere; padding: 0 .375rem; border-radius: .25rem; background: var(--panel); color: var(--acc); font-weight: 600; }
+    .tagged { display: flex; align-items: baseline; gap: .25rem; }
+    .long-value { width: max-content; max-width: min(16rem, 15vw); white-space: normal; overflow-wrap: anywhere; }
     .scope-clear { margin-left: auto; }
     .loading { height: 12rem; border-radius: .625rem; background: var(--sunk); }
     .empty { padding: 4rem 1rem; display: flex; flex-direction: column; align-items: center; gap: .375rem; color: var(--mut); text-align: center; }
