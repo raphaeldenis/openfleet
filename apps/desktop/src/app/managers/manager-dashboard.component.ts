@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, Injector, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
+import { NgTemplateOutlet } from '@angular/common';
 import { ActivatedRoute, Router } from '@angular/router';
 import { map } from 'rxjs';
 import { MANAGER_ROLE, type ManagerView, type Project, type ReopenMode, type Session } from '@openfleet/shared';
@@ -15,6 +16,8 @@ import { HandoffPreviewHostComponent } from '../sessions/handoff/handoff-preview
 import { OverdueChipComponent } from '../working-state/overdue-chip.component';
 import { countdownLabel, countdownSecondsUntil } from './manager-countdown';
 import { ManagerGovernanceComponent } from './manager-governance.component';
+import { ManagerJournalComponent } from './manager-journal.component';
+import { ManagerMissionNoteComponent } from './manager-mission-note.component';
 import { ManagerLinksComponent } from './manager-links.component';
 import { ManagerProfileComponent } from './manager-profile.component';
 import { ManagerReopenAction } from './manager-reopen';
@@ -24,11 +27,12 @@ import { PAUSED_COUNTDOWN_PLACEHOLDER, PAUSED_WAKE_LINE, PULSES_PAUSED_HEADER, P
 const REOPEN_EXPLANATION =
   'Reopen starts a fresh conversation seeded with the mission; Resume continues the previous one. Reopening replaces the saved conversation id, so Resume only resumes the latest.';
 const HANDOFF_TARGET_AVAILABLE_HINT = 'Saved handoffs appear in Notes › handoffs and in the New-session picker.';
+const STATES_NEEDING_ATTENTION: readonly Session['state'][] = ['waiting_permission', 'waiting_input'];
 
 @Component({
   selector: 'of-manager-dashboard',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [StateChipComponent, PulseRingComponent, OverdueChipComponent, HandoffPreviewHostComponent, ErrorLineComponent, ManagerGovernanceComponent, ManagerLinksComponent, ManagerProfileComponent],
+  imports: [NgTemplateOutlet, ManagerJournalComponent, ManagerMissionNoteComponent, StateChipComponent,PulseRingComponent, OverdueChipComponent, HandoffPreviewHostComponent, ErrorLineComponent, ManagerGovernanceComponent, ManagerLinksComponent, ManagerProfileComponent],
   template: `
     @if (!hasSnapshot()) {
       <div class="skeleton" role="status" aria-label="Loading the manager" aria-busy="true" data-testid="manager-dashboard-loading">
@@ -37,6 +41,18 @@ const HANDOFF_TARGET_AVAILABLE_HINT = 'Saved handoffs appear in Notes › handof
       </div>
     } @else if (session(); as session) {
       @if (session.role === managerRole) {
+        <ng-template #handoffToggle>
+          <button
+            #handoffButton
+            type="button"
+            class="of-btn of-btn--secondary"
+            data-testid="manager-dashboard-write-handoff"
+            [attr.aria-expanded]="isHandoffOpen()"
+            [attr.aria-controls]="handoffPanelId"
+            (click)="toggleHandoff()"
+          >Write handoff</button>
+        </ng-template>
+        <div class="profile-screen">
         <header class="header" data-testid="manager-dashboard">
           <span class="emoji">{{ session.emoji }}</span>
           <div class="identity">
@@ -64,15 +80,9 @@ const HANDOFF_TARGET_AVAILABLE_HINT = 'Saved handoffs appear in Notes › handof
             }
           </div>
           <div class="actions">
-            <button
-              #handoffButton
-              type="button"
-              class="of-btn of-btn--secondary"
-              data-testid="manager-dashboard-write-handoff"
-              [attr.aria-expanded]="isHandoffOpen()"
-              [attr.aria-controls]="handoffPanelId"
-              (click)="toggleHandoff()"
-            >Write handoff</button>
+            @if (isSessionClosed()) {
+              <ng-container [ngTemplateOutlet]="handoffToggle" />
+            }
             <button
               type="button"
               class="of-btn of-btn--primary"
@@ -100,14 +110,15 @@ const HANDOFF_TARGET_AVAILABLE_HINT = 'Saved handoffs appear in Notes › handof
             <of-error-line role="alert" data-testid="manager-dashboard-reopen-error">{{ errorText }}</of-error-line>
           }
         </div>
-        @if (isHandoffOpen()) {
-          <div [id]="handoffPanelId" data-testid="manager-dashboard-handoff-panel">
-            <of-handoff-preview [sessionId]="session.id" density="roomy" subject="manager" [targetAvailableHint]="handoffTargetAvailableHint" (dismissed)="closeHandoff()" />
-          </div>
-        }
+        <of-manager-profile [session]="session" />
+        </div>
 
         @if (!isSessionClosed()) {
           <div class="live-controls" data-testid="manager-dashboard-live">
+            <span class="emoji" aria-hidden="true">{{ session.emoji }}</span>
+            <span class="role-badge">manager</span>
+            <of-state-chip [state]="session.state" />
+            <span class="spacer"></span>
             @if (manager(); as manager) {
               <div class="cap" title="Children cap headroom">
                 <span>Children</span>
@@ -133,13 +144,6 @@ const HANDOFF_TARGET_AVAILABLE_HINT = 'Saved handoffs appear in Notes › handof
             }
             <button
               type="button"
-              class="of-btn of-btn--primary"
-              data-testid="manager-dashboard-pulse"
-              [disabled]="pulse.pending() || isPaused()"
-              (click)="pulseNow()"
-            >Pulse now</button>
-            <button
-              type="button"
               class="of-btn of-btn--secondary"
               [class.of-btn--paused]="isPaused()"
               [attr.aria-label]="pauseButtonName()"
@@ -150,10 +154,18 @@ const HANDOFF_TARGET_AVAILABLE_HINT = 'Saved handoffs appear in Notes › handof
             ><span aria-hidden="true">{{ pauseGlyph() }}</span> {{ pauseButtonLabel() }}</button>
             <button
               type="button"
+              class="of-btn of-btn--primary"
+              data-testid="manager-dashboard-pulse"
+              [disabled]="pulse.pending() || isPaused()"
+              (click)="pulseNow()"
+            >Pulse now</button>
+            <button
+              type="button"
               class="of-btn of-btn--secondary"
               data-testid="manager-dashboard-terminal"
               (click)="openTerminal()"
             >Terminal</button>
+            <ng-container [ngTemplateOutlet]="handoffToggle" />
             @if (pulse.message() ?? pauseAction.message(); as message) {
               <span
                 data-testid="manager-dashboard-pulse-message"
@@ -161,34 +173,57 @@ const HANDOFF_TARGET_AVAILABLE_HINT = 'Saved handoffs appear in Notes › handof
               >{{ message.text }}</span>
             }
           </div>
+        }
+        @if (isHandoffOpen()) {
+          <div [id]="handoffPanelId" data-testid="manager-dashboard-handoff-panel">
+            <of-handoff-preview [sessionId]="session.id" density="roomy" subject="manager" [targetAvailableHint]="handoffTargetAvailableHint" (dismissed)="closeHandoff()" />
+          </div>
+        }
 
-          <section class="children">
-            <div class="section-head">
-              <span class="title">Children</span>
-            </div>
-            @if (children().length > 0) {
-              <div class="table">
-                <div class="row head">
-                  <span class="col-name">Name</span>
-                  <span class="col-state">State</span>
-                  <span class="col-cost">Cost</span>
+        <div class="columns">
+          @if (!isSessionClosed()) {
+            <div class="main-column">
+              <section class="children">
+                <div class="section-head">
+                  <h2 class="title">Children</h2>
+                  @if (attentionNote(); as note) {
+                    <span class="attention-note">{{ note }}</span>
+                  }
                 </div>
-                @for (child of children(); track child.id) {
-                  <div class="row" [attr.data-testid]="'manager-dashboard-child-' + child.id">
-                    <span class="col-name">{{ child.emoji }} {{ visibleNameOf(child) }}</span>
-                    <span class="col-state"><of-state-chip [state]="child.state" /></span>
-                    <span class="col-cost mono" title="Cost tracking is not implemented yet">—</span>
+                @if (children().length > 0) {
+                  <div class="table">
+                    <div class="row head">
+                      <span class="col-name">Name</span>
+                      <span class="col-state">State</span>
+                      <span class="col-cost">Cost</span>
+                    </div>
+                    @for (child of children(); track child.id) {
+                      <div class="row" [attr.data-testid]="'manager-dashboard-child-' + child.id">
+                        <span class="col-name">{{ child.emoji }} {{ visibleNameOf(child) }}</span>
+                        <span class="col-state"><of-state-chip [state]="child.state" /></span>
+                        <span class="col-cost mono" title="Cost tracking is not implemented yet">—</span>
+                      </div>
+                    }
+                  </div>
+                } @else {
+                  <div class="empty">
+                    <span class="empty-headline">No children yet</span>
+                    <span>The manager spawns workers on its next pulse, following the mission note.</span>
                   </div>
                 }
-              </div>
-            } @else {
-              <p class="empty">No children yet — the manager spawns workers on its next pulse.</p>
+              </section>
+              @if (journalScope(); as journal) {
+                <of-manager-journal [projectId]="journal.projectId" [storeId]="journal.storeId" [refreshKey]="manager()?.nextPulseAt ?? ''" />
+              }
+            </div>
+          }
+          <div class="side-column" [class.side-column--beside]="!isSessionClosed()">
+            @if (!isSessionClosed() && missionNoteScope(); as mission) {
+              <of-manager-mission-note [projectId]="mission.projectId" [noteId]="mission.noteId" />
             }
-          </section>
-
-        }
-        <of-manager-profile [session]="session" />
-        <of-manager-governance [managerId]="session.id" [projectId]="session.projectId" />
+            <of-manager-governance [managerId]="session.id" [projectId]="session.projectId" />
+          </div>
+        </div>
       } @else {
         <div class="state-block" data-testid="manager-dashboard-not-manager">
           <span class="state-headline">This session is not a manager</span>
@@ -205,12 +240,19 @@ const HANDOFF_TARGET_AVAILABLE_HINT = 'Saved handoffs appear in Notes › handof
     }
   `,
   styles: `
-    .header { display: flex; align-items: center; flex-wrap: wrap; gap: .625rem .75rem; padding: .875rem 1.25rem .5rem; background: var(--panel) }
+    .profile-screen { display: flex; flex-direction: column; gap: 1rem; width: 100%; max-width: 52rem; margin: 0 auto; padding: 1.5rem 1.5rem 1rem; box-sizing: border-box }
+    .header { display: flex; align-items: center; flex-wrap: wrap; gap: .75rem }
     .actions { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; margin-left: auto }
-    .reopen-notes { display: flex; flex-direction: column; gap: .5rem; padding: 0 1.25rem .875rem; border-bottom: 1px solid var(--line); background: var(--panel); margin-bottom: 1.25rem }
+    .reopen-notes { display: flex; flex-direction: column; gap: .5rem }
     .reopen-notes p { margin: 0 }
     .reopen-explanation { font-size: .75rem; color: var(--mut) }
-    .live-controls { display: flex; align-items: center; flex-wrap: wrap; gap: .625rem .75rem; margin: 0 1.25rem }
+    .live-controls { display: flex; align-items: center; flex-wrap: wrap; gap: .625rem .75rem; padding: .875rem 1.25rem; border-block: 1px solid var(--line); background: var(--panel) }
+    .spacer { flex: 1 }
+    .role-badge { padding: 0 .375rem; border: 1px solid var(--line); border-radius: .25rem; font-size: .6875rem; color: var(--mut) }
+    .columns { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 1rem; padding: 1.25rem }
+    .main-column { flex: 1.3 1 24rem; min-width: 0; display: flex; flex-direction: column; gap: 1rem }
+    .side-column { flex: 1 1 15rem; min-width: 0; display: flex; flex-direction: column; gap: 1rem }
+    .side-column--beside { max-width: 20rem }
     .emoji { width: 2.5rem; height: 2.5rem; border-radius: .5rem; border: 1px solid var(--line); background: var(--sunk); display: flex; align-items: center; justify-content: center; font-size: 1.25rem }
     .identity { display: flex; flex-direction: column; min-width: 0 }
     .name-row { display: flex; align-items: center; gap: .5rem; min-width: 0 }
@@ -227,16 +269,18 @@ const HANDOFF_TARGET_AVAILABLE_HINT = 'Saved handoffs appear in Notes › handof
     .pulse-header { color: var(--mut) }
     .paused-wake { color: var(--state-waiting-permission) }
     .mono { font-family: var(--mono) }
-    .children { margin: 1.25rem; border: 1px solid var(--line); border-radius: .625rem; background: var(--panel) }
+    .children { border: 1px solid var(--line); border-radius: .625rem; background: var(--panel) }
     .section-head { display: flex; align-items: center; padding: .625rem .875rem; border-bottom: 1px solid var(--line) }
-    .title { font-weight: 600; flex: 1 }
+    .title { margin: 0; font-size: .8125rem; font-weight: 600; flex: 1 }
+    .attention-note { font-size: .75rem; color: var(--mut) }
     .table { display: flex; flex-direction: column }
     .row { display: flex; align-items: center; gap: .5rem; padding: .5rem .875rem; border-bottom: 1px solid var(--line); font-size: .75rem }
     .row.head { color: var(--mut); font-size: .6875rem }
     .col-name { flex: 1.5; display: flex; align-items: center; gap: .375rem; font-weight: 500 }
     .col-state { flex: 1 }
     .col-cost { width: 4rem; text-align: right }
-    .empty { padding: 2rem; text-align: center; color: var(--mut) }
+    .empty { display: flex; flex-direction: column; align-items: center; gap: .5rem; padding: 2rem; text-align: center; color: var(--mut) }
+    .empty-headline { color: var(--fg); font-weight: 500 }
     .skeleton { display: flex; flex-direction: column; gap: 1.25rem }
     .skeleton-header { height: 4.5rem; background: var(--sunk); border-bottom: 1px solid var(--line) }
     .skeleton-body { height: 14rem; margin: 0 1.25rem; border-radius: .625rem; background: var(--sunk) }
@@ -313,6 +357,24 @@ export class ManagerDashboardComponent {
   protected readonly children = computed<Session[]>(() =>
     this.events.sessions().filter((s) => s.parentId === this.managerId()),
   );
+
+  protected readonly attentionNote = computed(() => {
+    const count = this.children().filter((child) => STATES_NEEDING_ATTENTION.includes(child.state)).length;
+    if (count === 0) return '';
+    return count === 1 ? '1 needs attention' : `${count} need attention`;
+  });
+
+  protected readonly journalScope = computed(() => {
+    const projectId = this.session()?.projectId;
+    const storeId = this.manager()?.logStoreId;
+    return projectId !== undefined && storeId !== undefined ? { projectId, storeId } : undefined;
+  });
+
+  protected readonly missionNoteScope = computed(() => {
+    const projectId = this.session()?.projectId;
+    const noteId = this.manager()?.missionNoteId;
+    return projectId !== undefined && noteId !== undefined ? { projectId, noteId } : undefined;
+  });
 
   protected visibleNameOf(session: Session): string {
     return showInvisibleControlsAsEscapes(session.name);

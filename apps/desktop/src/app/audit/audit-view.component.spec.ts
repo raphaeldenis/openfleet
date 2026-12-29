@@ -1,3 +1,4 @@
+import { signal } from '@angular/core';
 import { render, screen, within } from '@testing-library/angular/zoneless';
 import userEvent from '@testing-library/user-event';
 import type { ActivityPage, ActivityRow } from '@openfleet/shared';
@@ -6,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FILE_DOWNLOAD, type TextFile } from '../core/file-download';
 import type { ActivityQueryParams } from '../core/fleet-api.service';
 import { FleetApiService } from '../core/fleet-api.service';
+import { FleetEventsService } from '../core/fleet-events.service';
 import { AuditViewComponent } from './audit-view.component';
 
 const NOW = new Date('2026-11-01T15:00:00.000Z');
@@ -25,6 +27,12 @@ type ListActivity = (query: ActivityQueryParams) => Promise<ActivityPage>;
 
 const downloads: TextFile[] = [];
 
+const SESSIONS = [
+  { id: 'argus-id', name: 'Argus', emoji: '🦉' },
+  { id: 'gimli-id', name: 'Gimli', emoji: '⛏️' },
+];
+const MANAGERS = [{ sessionId: 'argus-id' }];
+
 async function renderAudit(listActivity: ListActivity) {
   downloads.length = 0;
   const api = { listActivity: vi.fn(listActivity) };
@@ -32,6 +40,7 @@ async function renderAudit(listActivity: ListActivity) {
     providers: [
       provideRouter([]),
       { provide: FleetApiService, useValue: api },
+      { provide: FleetEventsService, useValue: { sessions: signal(SESSIONS), managers: signal(MANAGERS) } },
       { provide: FILE_DOWNLOAD, useValue: (file: TextFile) => downloads.push(file) },
     ],
   });
@@ -65,7 +74,8 @@ describe('AuditViewComponent', () => {
       await renderAudit(() => Promise.resolve({ items: [row({ entityKind: 'note', entityLabel: 'house-rules', outcome: 'denied' })] }));
 
       const line = await screen.findByTestId('audit-row-7');
-      expect(line).toHaveTextContent('2026-11-01 14:10:03');
+      expect(line).toHaveTextContent('14:10');
+      expect(line).not.toHaveTextContent('2026-11-01');
       expect(line).toHaveTextContent('agent');
       expect(line).toHaveTextContent('gimli');
       expect(line).toHaveTextContent('create_note');
@@ -95,6 +105,63 @@ describe('AuditViewComponent', () => {
       expect(line).toHaveTextContent('<img src=x onerror=alert(1)>');
       expect(line.querySelector('img')).toBeNull();
       expect(line).toHaveTextContent('a<U+202E>b');
+    });
+  });
+
+  describe('day separators', () => {
+    const daysOfTheTable = () => screen.getAllByRole('rowheader').map((heading) => heading.textContent?.trim());
+
+    it('heads each UTC day once: Today, Yesterday, then the date', async () => {
+      await renderAudit(() => Promise.resolve({ items: [
+        row({ id: 4, at: '2026-11-01T14:10:03.000Z' }),
+        row({ id: 3, at: '2026-11-01T00:00:00.000Z' }),
+        row({ id: 2, at: '2026-10-31T23:59:59.000Z' }),
+        row({ id: 1, at: '2026-10-28T09:00:00.000Z' }),
+      ] }));
+      await screen.findByTestId('audit-row-4');
+
+      expect(daysOfTheTable()).toEqual(['Today', 'Yesterday', '2026-10-28']);
+    });
+
+    it('does not head a day again when the next page continues it', async () => {
+      await renderAudit((query) => Promise.resolve(query.cursor ? { items: [row({ id: 3 })] } : { items: [row({ id: 5 })], nextCursor: '5' }));
+
+      await userEvent.click(await screen.findByRole('button', { name: 'Load more' }));
+      await screen.findByTestId('audit-row-3');
+
+      expect(daysOfTheTable()).toEqual(['Today']);
+    });
+  });
+
+  describe('day groups', () => {
+    const rowsByDayGroup = () => screen.getAllByRole('rowheader').map((heading) => [
+      heading.textContent?.trim(),
+      within(heading.closest('tbody')!).getAllByTestId(/^audit-row-/).map((line) => line.dataset['testid']),
+    ]);
+
+    it('keeps the rows of each day in their own row group, across midnight and pagination', async () => {
+      await renderAudit((query) => Promise.resolve(query.cursor
+        ? { items: [row({ id: 2, at: '2026-10-31T08:00:00.000Z' }), row({ id: 1, at: '2026-10-28T09:00:00.000Z' })] }
+        : { items: [row({ id: 4, at: '2026-11-01T00:00:00.000Z' }), row({ id: 3, at: '2026-10-31T23:59:59.000Z' })], nextCursor: '3' }));
+      await userEvent.click(await screen.findByRole('button', { name: 'Load more' }));
+      await screen.findByTestId('audit-row-1');
+
+      expect(rowsByDayGroup()).toEqual([
+        ['Today', ['audit-row-4']],
+        ['Yesterday', ['audit-row-3', 'audit-row-2']],
+        ['2026-10-28', ['audit-row-1']],
+      ]);
+    });
+
+    it('renames Today and Yesterday once midnight UTC passes, without reading the log again', async () => {
+      vi.useFakeTimers({ now: NOW, shouldAdvanceTime: true });
+      const api = await renderAudit(() => Promise.resolve({ items: [row({ id: 2, at: '2026-11-01T14:10:00.000Z' }), row({ id: 1, at: '2026-10-31T10:00:00.000Z' })] }));
+      await screen.findByTestId('audit-row-2');
+
+      await vi.advanceTimersByTimeAsync(9 * 3_600_000 + 60_000);
+
+      expect(rowsByDayGroup()).toEqual([['Yesterday', ['audit-row-2']], ['2026-10-31', ['audit-row-1']]]);
+      expect(api.listActivity).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -136,6 +203,19 @@ describe('AuditViewComponent', () => {
       await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Period' }), 'last7Days');
 
       expect(lastQuery(api).since).toBe('2026-10-25T15:00:00.000Z');
+    });
+
+    it.each([
+      ['session', 'session'],
+      ['gate', 'approval'],
+      ['playbook run', 'playbook_run'],
+    ])('narrows the log to the %s entities', async (label, kind) => {
+      const api = await renderAudit(() => Promise.resolve({ items: [] }));
+      await screen.findByTestId('audit-empty');
+
+      await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Entity' }), label);
+
+      expect(lastQuery(api)).toMatchObject({ entity: kind });
     });
 
     it('starts again from the newest rows when a filter changes', async () => {
@@ -220,6 +300,109 @@ describe('AuditViewComponent', () => {
 
       expect(await screen.findByTestId('audit-row-7')).toBeInTheDocument();
       expect(api.listActivity).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  describe('session and lineage scope', () => {
+    const none = () => Promise.resolve({ items: [] });
+
+    it('offers each session, and a manager also with its lineage', async () => {
+      await renderAudit(none);
+      await screen.findByTestId('audit-empty');
+
+      const offered = within(screen.getByRole('combobox', { name: 'Session' })).getAllByRole('option').map((option) => option.textContent?.trim());
+
+      expect(offered).toEqual(['All sessions', '🦉 Argus', '🦉 Argus and its lineage', '⛏️ Gimli']);
+    });
+
+    it.each([
+      ['⛏️ Gimli', { session: 'gimli-id' }],
+      ['🦉 Argus and its lineage', { manager: 'argus-id' }],
+    ])('narrows the log to %s', async (label, expected) => {
+      const api = await renderAudit(none);
+      await screen.findByTestId('audit-empty');
+
+      await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Session' }), label);
+
+      expect(lastQuery(api)).toEqual({ since: '2026-10-31T15:00:00.000Z', limit: 50, ...expected });
+    });
+  });
+
+  describe('scope banner', () => {
+    const scopeTo = (label: string) => userEvent.selectOptions(screen.getByRole('combobox', { name: 'Session' }), label);
+
+    it('shows no banner while the log is not scoped', async () => {
+      await renderAudit(() => Promise.resolve({ items: [row()] }));
+      await screen.findByTestId('audit-row-7');
+
+      expect(screen.queryByTestId('audit-scope')).toBeNull();
+    });
+
+    it.each([
+      ['one action', { items: [row()] }, '1 action'],
+      ['several actions', { items: [row({ id: 1 }), row({ id: 2 })] }, '2 actions'],
+      ['more pages to read', { items: [row({ id: 1 }), row({ id: 2 })], nextCursor: '1' }, '2+ actions'],
+    ])('names the scope and counts %s', async (_label, page, count) => {
+      await renderAudit(() => Promise.resolve(page));
+      await screen.findByRole('button', { name: 'Export CSV' });
+
+      await scopeTo('🦉 Argus and its lineage');
+
+      const banner = await screen.findByTestId('audit-scope');
+      expect(within(banner).getByText('Scoped to')).toBeInTheDocument();
+      expect(within(banner).getByText('🦉 Argus and its lineage')).toBeInTheDocument();
+      expect(banner).toHaveTextContent(`· ${count}`);
+    });
+
+    it('shows the rows and count of the last scope picked when an older scope answers last', async () => {
+      const answerOf = new Map<string, (page: ActivityPage) => void>();
+      await renderAudit((query) => new Promise((resolve) => answerOf.set(query.session ?? query.manager ?? 'all', resolve)));
+      await scopeTo('🦉 Argus');
+      await scopeTo('⛏️ Gimli');
+
+      answerOf.get('gimli-id')!({ items: [row({ id: 3 })] });
+      answerOf.get('argus-id')!({ items: [row({ id: 1 }), row({ id: 2 })] });
+
+      expect(await screen.findByTestId('audit-row-3')).toBeInTheDocument();
+      expect(screen.queryByTestId('audit-row-1')).toBeNull();
+      expect(screen.getByTestId('audit-scope')).toHaveTextContent('· 1 action');
+    });
+
+    it('reads the whole log again on Clear scope, keeping the other filters', async () => {
+      const api = await renderAudit(() => Promise.resolve({ items: [] }));
+      await screen.findByTestId('audit-empty');
+      await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Actor' }), 'agent');
+      await scopeTo('⛏️ Gimli');
+
+      await userEvent.click(screen.getByRole('button', { name: 'Clear scope' }));
+
+      expect(lastQuery(api)).toEqual({ since: '2026-10-31T15:00:00.000Z', limit: 50, actor: 'agent' });
+      expect(screen.queryByTestId('audit-scope')).toBeNull();
+      expect(screen.getByRole('combobox', { name: 'Session' })).toHaveDisplayValue('All sessions');
+    });
+
+    it('hands the focus to the Session filter once Clear scope is pressed from the keyboard', async () => {
+      await renderAudit(() => Promise.resolve({ items: [] }));
+      await screen.findByTestId('audit-empty');
+      await scopeTo('⛏️ Gimli');
+      screen.getByRole('button', { name: 'Clear scope' }).focus();
+
+      await userEvent.keyboard('{Enter}');
+
+      expect(screen.getByRole('combobox', { name: 'Session' })).toHaveFocus();
+    });
+  });
+
+  describe('long values', () => {
+    it('keeps an unbroken 500-character entity label, actor and action whole in the row', async () => {
+      const [entityLabel, actorLabel, action] = ['e'.repeat(500), 'a'.repeat(500), 'c'.repeat(500)];
+      await renderAudit(() => Promise.resolve({ items: [row({ entityKind: 'note', entityLabel, actorLabel, action })] }));
+
+      const line = await screen.findByTestId('audit-row-7');
+
+      for (const shown of [entityLabel, actorLabel, action]) {
+        expect(within(line).getByText(shown)).toBeVisible();
+      }
     });
   });
 
@@ -309,6 +492,19 @@ describe('AuditViewComponent', () => {
 
       expect(await screen.findByTestId('audit-export-error')).toHaveTextContent('Export failed');
       expect(downloads).toHaveLength(0);
+    });
+
+    it('keeps the failed export of a previous scope away from the new one', async () => {
+      let failExport: (error: Error) => void = () => undefined;
+      await renderAudit((query) => (query.cursor ? new Promise((_resolve, reject) => (failExport = reject)) : twoPages(query)));
+      await screen.findByTestId('audit-row-5');
+      await userEvent.click(screen.getByRole('button', { name: 'Export CSV' }));
+      await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Session' }), '⛏️ Gimli');
+
+      failExport(new Error('boom'));
+
+      await vi.waitFor(() => expect(screen.getByRole('button', { name: 'Export CSV' })).toBeEnabled());
+      expect(screen.queryByTestId('audit-export-error')).toBeNull();
     });
 
     it('offers no export while there is nothing to export', async () => {
