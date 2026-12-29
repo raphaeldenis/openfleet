@@ -69,12 +69,14 @@ function makeEveryHandlerThrow(error: unknown) {
 
 const callRoute = async ({ method, path }: { method: string; path: string }) => {
   try {
-    return await fetch(`${server.url}${concretePath(path)}`, {
+    const response = await fetch(`${server.url}${concretePath(path)}`, {
       method,
       headers: { authorization: `Bearer ${ADMIN_TOKEN}`, 'content-type': 'application/json' },
       body: method === 'GET' ? undefined : '{}',
       signal: AbortSignal.timeout(ANSWER_DEADLINE_MS),
     });
+    // fetch resolves at the headers: the body is read here so that a stalled one is named too.
+    return new Response(await response.text(), response);
   } catch (cause) {
     throw new Error(`no answer to ${method} ${path} (deadline ${ANSWER_DEADLINE_MS} ms)`, { cause });
   }

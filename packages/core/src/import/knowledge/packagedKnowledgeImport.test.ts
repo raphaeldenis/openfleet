@@ -16,6 +16,8 @@ const sourceRow = (id: string) => ({ id, repo: 'source', area: 'architecture', f
 // Each import is a real child process: a loaded machine stretches its start several times over.
 const CHILD_DEADLINE_MS = 60_000;
 const SPEC_DEADLINE_MS = 120_000;
+// Left to the spec after its last child, so a hung child fails by name before the spec times out.
+const NAMED_FAILURE_MARGIN_MS = 5_000;
 
 describe('packaged knowledge import', { timeout: SPEC_DEADLINE_MS }, () => {
   const directories = createTempDirTracker();
@@ -36,7 +38,10 @@ describe('packaged knowledge import', { timeout: SPEC_DEADLINE_MS }, () => {
     await build({ entryPoints: [fileURLToPath(new URL('../../main.ts', import.meta.url))], outfile: bundlePath, bundle: true, platform: 'node', format: 'esm', external: ['node-pty'], banner: { js: "import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);" } });
   });
 
-  beforeEach(() => {
+  let specEndsAt: number;
+
+  beforeEach(({ task }) => {
+    specEndsAt = Date.now() + task.timeout;
     workDir = realpathSync.native(directories.make('knowledge-fixture-'));
     home = join(workDir, 'home');
     file = join(workDir, 'snapshot.json');
@@ -62,8 +67,10 @@ describe('packaged knowledge import', { timeout: SPEC_DEADLINE_MS }, () => {
   };
   const run = (flags: string[] = [], input: { preloadPath?: string } = {}) => {
     const preloadArgs = input.preloadPath === undefined ? [] : ['--import', input.preloadPath];
-    const result = spawnSync(process.execPath, [...preloadArgs, bundlePath, 'import', 'knowledge', '--file', file, '--mapping', mappingFile, '--home', home, ...flags], { encoding: 'utf8', timeout: CHILD_DEADLINE_MS, env: { ...process.env, OPENFLEET_HOME: join(workDir, 'unexpected'), OPENFLEET_PORT: 'invalid' } });
-    if (result.error) throw new Error(`import knowledge ${flags.join(' ')} gave no exit status (deadline ${CHILD_DEADLINE_MS} ms): ${result.error.message}`);
+    // spawnSync reads a timeout of 0 as none, hence the floor of 1 ms.
+    const deadlineMs = Math.max(1, Math.min(CHILD_DEADLINE_MS, specEndsAt - Date.now() - NAMED_FAILURE_MARGIN_MS));
+    const result = spawnSync(process.execPath, [...preloadArgs, bundlePath, 'import', 'knowledge', '--file', file, '--mapping', mappingFile, '--home', home, ...flags], { encoding: 'utf8', timeout: deadlineMs, killSignal: 'SIGKILL', env: { ...process.env, OPENFLEET_HOME: join(workDir, 'unexpected'), OPENFLEET_PORT: 'invalid' } });
+    if (result.error) throw new Error(`import knowledge ${flags.join(' ')} gave no exit status (deadline ${deadlineMs} ms): ${result.error.message}`);
     return { ...result, report: () => JSON.parse(result.stdout) as Record<string, unknown> };
   };
   const inspect = <T>(read: (db: DatabaseSync) => T): T => {
