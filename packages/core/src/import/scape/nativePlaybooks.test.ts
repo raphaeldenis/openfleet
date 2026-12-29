@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { renderImportReport } from './importReport.js';
 import { importScape } from './importScape.js';
+import { maskedLiteralCredentials } from './literalCredentials.js';
 import { addPlaybook, addTrigger, aManualStep, anInputsNode, aStep,buildPlaybookFixture, withTarget } from './nativePlaybooks.testkit.js';
 import { BACKLOG_STORE_ID, CCM_PROJECT_ID, TITLE_COLUMN_ID, editScapeNotes } from './scapeFixture.testkit.js';
 
@@ -127,6 +128,50 @@ describe('native playbook import: writing', () => {
 
     expect(archivedBodies(options.home)).toHaveLength(2);
     expect(archivedBodies(options.home).join('\n')).not.toContain(LITERAL);
+  });
+
+  it.each([
+    ['an object under the auth type', { auth: { type: { request: { HeAdErS: { 'X-Private': LITERAL } } } } }],
+    ['an object under a safe header', { headers: { Accept: { nested: LITERAL } } }],
+    ['an array under a safe header in mixed case', { HEADERS: { aCcEpT: [LITERAL] } }],
+    ['a safe header name inside the auth type', { Auth: { type: [{ headers: { accept: LITERAL } }] } }],
+    ['an object under a basic username', { auth: { type: 'basic', username: { value: LITERAL }, password: '{{secret:TRACKER_PASSWORD}}' } }],
+    ['a list of header maps', { requests: [{ Headers: [{ Accept: { value: LITERAL } }] }] }],
+  ])('masks a literal in %s in the note and in its version', (_name, args) => {
+    const { fixture, options } = buildPlaybookFixture();
+    addPlaybook(fixture, { id: 'pb-nested', nodes: [aStep('webhook', args)] });
+
+    importScape(options);
+
+    expect(archivedBodies(options.home)).toHaveLength(2);
+    expect(archivedBodies(options.home).join('\n')).not.toContain(LITERAL);
+  });
+
+  const archiveOfACommandCalling = (query: string) => {
+    const { fixture, options } = buildPlaybookFixture();
+    addPlaybook(fixture, { id: 'pb-query', nodes: [aStep('bash', { command: `curl 'https://tracker.example.test/issues?${query}'` })] });
+    importScape(options);
+    return archivedBodies(options.home).join('\n');
+  };
+
+  it.each(['auth', 'sig', 'signature', 'token', 'key', 'secret', 'password', 'access_token', 'accessToken', 'api_key', 'apikey', 'x-amz-signature', 'AWSAccessKeyId', 'clientsecret', 'code', 'appkey', 'authcode', 'PHPSESSID', 'sign', 'masterkey'])(
+    'masks a URL with a literal in the %s parameter',
+    (parameter) => {
+      expect(archiveOfACommandCalling(`${parameter}=${LITERAL}`)).not.toContain(LITERAL);
+    },
+  );
+
+  it.each(['author', 'design', 'assignee', 'monkey', 'passenger','country_code'])('keeps a URL with a %s parameter readable', (parameter) => {
+    expect(archiveOfACommandCalling(`${parameter}=alice`)).toContain(`${parameter}=alice`);
+  });
+
+  it('reads a very long word without a URL in linear time', () => {
+    const word = 'QUJD'.repeat(25_000);
+    const startedAt = performance.now();
+
+    expect(maskedLiteralCredentials(word)).toBe(word);
+
+    expect(performance.now() - startedAt).toBeLessThan(1_000);
   });
 
   it('keeps safe headers, secret references and ordinary parameters readable in the archive', () => {
