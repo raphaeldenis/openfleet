@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""PreToolUse(Bash) guard: refuses git commands that rewrite history, discard work or force a push.
+"""PreToolUse(Bash) guard: refuses git commands that rewrite history, discard work or force a push,
+and gh commands that merge a pull request or a branch: scripts/merge-pr.sh is the only merge gesture.
 
 Exit 2 with a one-line reason on stderr refuses the command; exit 0 lets it through.
-The guard fails closed: an unreadable payload or a git command it cannot parse is refused.
+The guard fails closed: an unreadable payload or a git or gh command it cannot parse is refused.
 """
 import json
 import os
@@ -20,6 +21,12 @@ GIT_GLOBAL_OPTIONS_WITH_VALUE = {"-C", "-c", "--git-dir", "--work-tree", "--name
 HOOK_DISABLING_VARIABLE = re.compile(r"HUSKY|^GIT_(CONFIG|DIR|WORK_TREE)", re.IGNORECASE)
 SHELL_INLINE_SCRIPT_FLAGS = {"-c", "-lc", "-ic", "-ec"}
 SHORTEST_NO_VERIFY_ABBREVIATION = "--no-veri"
+GUARDED_PROGRAM_MENTION = re.compile(r"git|\bgh\b")
+GH_REPOSITORY_OPTIONS = {"-R", "--repo"}
+GH_PULL_MERGE_ENDPOINT = re.compile(r"pulls/[^/]+/merge/?(\?.*)?$")
+GH_BRANCH_MERGE_ENDPOINT = re.compile(r"repos/[^/]+/[^/]+/merges/?$")
+GH_GRAPHQL_MERGE_MUTATION = re.compile(r"mergePullRequest|enablePullRequestAutoMerge|mergeBranch")
+GH_API_PUT_METHOD = re.compile(r"(^| )(-[a-z]*X[ =]?|--method[ =])PUT( |$)", re.IGNORECASE)
 
 # A required value may be the next argument; an optional one is only ever attached to its option.
 COMMIT_SHORT_OPTIONS_REQUIRING_VALUE = set("cCFmtU")
@@ -482,6 +489,33 @@ GIT_SUBCOMMAND_CHECKS = {
 }
 
 
+def gh_command_words(arguments):
+    """Returns the arguments of a gh call that are neither an option nor the value of -R/--repo."""
+    words = []
+    remaining = iter(arguments)
+    for argument in remaining:
+        if argument in GH_REPOSITORY_OPTIONS:
+            next(remaining, None)
+        elif not argument.startswith("-"):
+            words.append(argument)
+    return words
+
+
+def is_direct_merge_api_call(arguments):
+    puts_a_pull_merge = GH_API_PUT_METHOD.search(" ".join(arguments)) and any(GH_PULL_MERGE_ENDPOINT.search(a) for a in arguments)
+    merges_a_branch = any(GH_BRANCH_MERGE_ENDPOINT.search(a) for a in arguments)
+    runs_a_merge_mutation = any(GH_GRAPHQL_MERGE_MUTATION.search(a) for a in arguments)
+    return puts_a_pull_merge or merges_a_branch or runs_a_merge_mutation
+
+
+def check_gh(arguments):
+    words = gh_command_words(arguments)
+    is_pr_merge = words[:2] == ["pr", "merge"]
+    is_api_merge = words[:1] == ["api"] and is_direct_merge_api_call(arguments)
+    if is_pr_merge or is_api_merge:
+        refuse("direct-merge", "merge with sh scripts/merge-pr.sh <number>, which checks the pre-push proof.")
+
+
 def inline_shell_script(tokens):
     """Returns the script given to `sh -c '...'`, or None when the tokens are not an inline shell."""
     if program_name(tokens[0]) not in SHELL_PROGRAMS:
@@ -526,7 +560,7 @@ def check_unparsable_segment(segment, shell_state):
     first_program = program_name(tokens[0]) if tokens else ""
     if first_program in ("cd", "pushd"):
         shell_state.working_directory = None
-    leads_to_git = first_program == "git" or first_program in SHELL_PROGRAMS
+    leads_to_git = first_program in ("git", "gh") or first_program in SHELL_PROGRAMS
     if leads_to_git:
         refuse("unparsable", "this git command cannot be analysed, simplify the quoting.")
 
@@ -551,6 +585,9 @@ def check_segment(segment, shell_state):
         return
     if program_name(tokens[0]) in ("cd", "pushd"):
         change_directory(tokens, shell_state)
+        return
+    if program_name(tokens[0]) == "gh":
+        check_gh(tokens[1:])
         return
     if program_name(tokens[0]) != "git":
         return
@@ -578,7 +615,7 @@ def main():
         payload = json.load(sys.stdin)
         command = (payload.get("tool_input") or {}).get("command") or ""
         working_directory = payload.get("cwd") or os.getcwd()
-        if "git" not in command:
+        if not GUARDED_PROGRAM_MENTION.search(command):
             return 0
         check_command(command, ShellState(working_directory))
     except Refusal as refusal:
