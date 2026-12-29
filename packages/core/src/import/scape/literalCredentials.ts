@@ -38,8 +38,12 @@ const hasUrlUserinfo = (url: string): boolean => {
 
 const decodedName = (name: string): string => new URLSearchParams(`${name}=`).keys().next().value ?? '';
 
+/** Each segment as written and as split at camelCase boundaries: `SiG` is one segment, `accessToken` is two. */
+const nameSegments = (name: string): string[] =>
+  [name, name.replace(CAMEL_CASE_BOUNDARY, '$1$2 ')].flatMap((spelling) => spelling.split(SEGMENT_SEPARATOR));
+
 const isCredentialName = (name: string): boolean =>
-  CREDENTIAL_WHOLE_NAME.test(name) || name.replace(CAMEL_CASE_BOUNDARY, '$1$2 ').split(SEGMENT_SEPARATOR).some((segment) => CREDENTIAL_SEGMENT.test(segment));
+  CREDENTIAL_WHOLE_NAME.test(name) || nameSegments(name).some((segment) => CREDENTIAL_SEGMENT.test(segment));
 
 const hasLiteralCredentialParameter =(url: string): boolean => {
   const withoutTokens = url.replace(TEMPLATE_TOKEN, '').replace(/[\t\r\n]/g, '');
