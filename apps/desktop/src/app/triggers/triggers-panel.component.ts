@@ -15,6 +15,7 @@ import { approvalReviewOf, previewOf } from './approval-review';
 import { LOADING, failedLoadOf, loadedValueOf, mapLoad, type Load } from './load-state';
 import { FIRE_REASON_LABELS, LEDGER_STATE_LABELS, conditionText, runText, whenText } from './rule-text';
 import { changesOf, draftOf, problemOfDraft, type TriggerEditDraft } from './trigger-edit-draft';
+import { STATE_FILTERS, listStateOf, type StateFilter, type TriggerListState } from './trigger-list-state';
 
 type ArmingState = 'disarmed' | 'armed' | 'lapsed';
 type PillState = ArmingState | 'unknown';
@@ -73,12 +74,23 @@ const reviewedRuleHasMoved = () => new ApiError(409, 'the reviewed rule changed 
           @if (items.length === 0) {
             <p class="empty" data-testid="triggers-empty"><span class="empty-title">No triggers yet.</span>This project has none.</p>
           } @else {
+            <div class="filters" role="group" aria-label="Filter by state">
+              @for (chip of filterChips(); track chip.filter) {
+                <button type="button" class="chip of-focus-ring" [attr.aria-pressed]="chip.filter === stateFilter()" (click)="stateFilter.set(chip.filter)">{{ chip.filter }} {{ chip.count }}</button>
+              }
+            </div>
+            @if (listedTriggers().length === 0) {
+              <p class="empty" data-testid="triggers-none-in-state">No {{ stateFilter() }} trigger.</p>
+            }
             <ul>
-              @for (trigger of items; track trigger.id) {
+              @for (trigger of listedTriggers(); track trigger.id) {
                 <li>
                   <button type="button" class="row of-focus-ring" [attr.aria-current]="trigger.id === selectedId() ? 'true' : null" (click)="select(trigger.id)">
-                    <span class="row-title">{{ trigger.title || 'Untitled' }}</span>
-                    <span class="row-meta">{{ rowStateLabelOf(trigger) }} · rev. {{ trigger.contentRev }}</span>
+                    <span class="row-head">
+                      <span class="row-title">{{ trigger.title || 'Untitled' }}</span>
+                      <span class="row-state" [attr.data-state]="rowStateOf(trigger)">{{ rowStateOf(trigger) }}</span>
+                    </span>
+                    <span class="row-meta">rev. {{ trigger.contentRev }}</span>
                   </button>
                 </li>
               }
@@ -202,7 +214,15 @@ const reviewedRuleHasMoved = () => new ApiError(409, 'the reviewed rule changed 
     ul { list-style: none; margin: 0; padding: 0; }
     .row { width: 100%; display: flex; flex-direction: column; align-items: flex-start; gap: .125rem; padding: .5rem .625rem; border: 0; border-radius: .5rem; background: transparent; color: var(--fg); font: inherit; text-align: left; cursor: pointer; }
     .row[aria-current='true'] { background: var(--sunk); }
-    .row-title { font-weight: 500; }
+    .row-head { align-self: stretch; display: flex; align-items: center; gap: .375rem; }
+    .row-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+    .row-state { flex: none; padding: 0 .3125rem; border-radius: .1875rem; background: var(--sunk); font-family: var(--mono); font-size: .6875rem; white-space: nowrap; }
+    .row-state[data-state='needs arming'] { color: var(--state-waiting-permission); }
+    .row-state[data-state='armed'] { color: var(--state-idle); }
+    .row-state[data-state='error'] { color: var(--state-error); }
+    .filters { display: flex; flex-wrap: wrap; gap: .25rem; padding-bottom: .5rem; }
+    .chip { height: 1.375rem; padding: 0 .4375rem; border: 1px solid var(--line); border-radius: .6875rem; background: var(--panel); color: var(--fg); font: inherit; font-size: .6875rem; cursor: pointer; }
+    .chip[aria-pressed='true'] { background: var(--sunk); }
     .row-meta, .muted, .meta { color: var(--mut); font-size: .8125rem; }
     .detail { flex: 1; min-width: 0; overflow: auto; padding: 1rem; display: flex; flex-direction: column; gap: .5rem; }
     h2 { margin: 0; font-size: 1rem; } h3 { margin: .75rem 0 0; font-size: .875rem; }
@@ -235,6 +255,8 @@ export class TriggersPanelComponent {
   protected readonly triggers = signal<Load<TriggerView[]>>(LOADING);
   protected readonly selectedId = signal<string | undefined>(undefined);
   protected readonly fires = signal<Load<TriggerFireView[]>>(LOADING);
+  protected readonly stateFilter = signal<StateFilter>('all');
+  private readonly lastFireById = signal<ReadonlyMap<string, TriggerFireView>>(new Map());
   protected readonly draft = signal<TriggerEditDraft | undefined>(undefined);
   private readonly projectTargets = signal<Load<ProjectTargets>>(LOADING);
   protected readonly managers = computed<Load<OwnerChoice[]>>(() => mapLoad(this.projectTargets(), (targets) => targets.managers));
@@ -253,6 +275,16 @@ export class TriggersPanelComponent {
   protected readonly selected = computed(() => this.loadedTriggers()?.find((trigger) => trigger.id === this.selectedId()));
   protected readonly failureMessage = computed(() => { const load = this.triggers(); return load.status === 'failed' ? load.message : ''; });
   protected readonly firesFailureMessage = computed(() => { const load = this.fires(); return load.status === 'failed' ? load.message : ''; });
+
+  protected readonly filterChips = computed(() => {
+    const states = (this.loadedTriggers() ?? []).map((trigger) => this.rowStateOf(trigger));
+    return STATE_FILTERS.map((filter) => ({ filter, count: filter === 'all' ? states.length : states.filter((state) => state === filter).length }));
+  });
+  protected readonly listedTriggers = computed(() => {
+    const filter = this.stateFilter();
+    const triggers = this.loadedTriggers() ?? [];
+    return filter === 'all' ? triggers : triggers.filter((trigger) => this.rowStateOf(trigger) === filter);
+  });
 
   protected readonly isWriting = computed(() => this.triggerIdsBeingWritten().includes(this.selectedId() ?? ''));
   protected readonly draftProblem = computed(() => { const draft = this.draft(); return draft === undefined ? undefined : problemOfDraft(draft); });
@@ -304,6 +336,7 @@ export class TriggersPanelComponent {
       untracked(() => {
         this.latestFiresRequest += 1;
         this.selectedId.set(undefined);
+        this.stateFilter.set('all');
         this.unconfirmedStates.set([]);
         this.forgetWriteState();
         void this.reload();
@@ -326,6 +359,16 @@ export class TriggersPanelComponent {
   private showList(items: TriggerView[]): void {
     this.triggers.set({ status: 'loaded', value: items });
     this.unconfirmedStates.set([]);
+    void this.loadLastFires(items);
+  }
+
+  /** The newest fire of each listed trigger says whether it is in error; a history that cannot be read leaves the trigger to its arming. */
+  private async loadLastFires(items: TriggerView[]): Promise<void> {
+    const request = this.latestListRequest;
+    const histories = await Promise.all(items.map((trigger) => this.api.listTriggerFires(trigger.id).catch(() => [])));
+    if (request !== this.latestListRequest) return;
+    const newestFires = histories.flatMap((history) => history.slice(0, 1));
+    this.lastFireById.set(new Map(newestFires.map((fire) => [fire.triggerId, fire])));
   }
 
   protected async select(triggerId: string): Promise<void> {
@@ -521,9 +564,9 @@ export class TriggersPanelComponent {
 
   protected pillStateOf(trigger: TriggerView): PillState { return this.isStateUnconfirmed(trigger) ? 'unknown' : armingStateOf(trigger); }
   protected pillLabelOf(trigger: TriggerView): string { return PILL_LABELS[this.pillStateOf(trigger)]; }
-  protected rowStateLabelOf(trigger: TriggerView): string {
+  protected rowStateOf(trigger: TriggerView): TriggerListState | 'State unknown' {
     if (this.isStateUnconfirmed(trigger)) return 'State unknown';
-    return trigger.armedAt === null ? 'Disarmed' : 'Armed';
+    return listStateOf({ isArmed: armingStateOf(trigger) === 'armed', lastFire: this.lastFireById().get(trigger.id) });
   }
 
   private isStateUnconfirmed(trigger: TriggerView): boolean { return this.unconfirmedStates().some((state) => state.triggerId === trigger.id); }
