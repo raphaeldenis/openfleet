@@ -17,6 +17,10 @@ playbook changed in Scape and left alone in OpenFleet is updated, loses its
 approval and disarms the triggers that run it; one edited in OpenFleet is a
 conflict and is kept.
 
+A playbook already imported that no longer converts keeps its last imported
+content, loses its approval and disarms the triggers that run it. Approving it
+again holds until the next import, which withdraws the approval again.
+
 | Scape cell | Native import |
 | --- | --- |
 | `http`, `manual`, `waitFor` | converted |
@@ -28,7 +32,13 @@ conflict and is kept.
 
 The conversion is strict: an unknown field or shape, an invalid input, a flow
 the save checks refuse, or a value that looks like a literal credential keeps
-the whole playbook archived only. The dry run counts every cell by kind and
+the whole playbook archived only. In an `http` cell, a literal value is stored
+only for the headers `Accept`, `Accept-Language`, `Cache-Control`,
+`Content-Type`, `User-Agent` and `X-GitHub-Api-Version`. Every other header, a
+bearer token and a basic password may hold secret references only; a URL with
+userinfo, or a literal value in a credential-named query parameter, keeps the
+playbook archived. A request body is checked for well-known credential formats
+only. The dry run counts every cell by kind and
 every archived playbook by reason, so run it first:
 
 ```
@@ -43,7 +53,8 @@ Scape and OpenFleet.
 
 Declared and referenced secret names are recorded as `missing` for the
 playbook. No value is read, copied or logged; enter each one again in
-OpenFleet.
+OpenFleet. A later import removes only the missing declarations the import made
+itself.
 
 ### Triggers
 

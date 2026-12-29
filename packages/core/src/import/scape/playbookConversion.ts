@@ -6,7 +6,7 @@ import { ZodError } from 'zod';
 import { parsePlaybookCell } from '../../playbooks/cellParsing.js';
 import { SECRET_NAME } from '../../playbooks/kernel/secretName.js';
 import { assertPlaybookIsSound } from '../../playbooks/playbookRules.js';
-import { maskedSecrets } from '../../redact.js';
+import { holdsALiteralCredential } from './literalCredentials.js';
 import type { ScapePlaybook } from './scapeSource.js';
 
 /** The columns of each imported table of one project, by table id. */
@@ -32,7 +32,6 @@ const INPUTS_NODE_FIELDS: ReadonlySet<string> = new Set(['type', 'version', 'inp
 /** The fields of a cell that its arguments may not set; a waitFor alone carries its timeout in its arguments. */
 const FIELDS_ARGS_MAY_NOT_SET = ['kind', 'id', 'label', 'next', 'retry', 'outputs'];
 const PRINTABLE_IDENTIFIER = /^[A-Za-z_-]{1,32}$/;
-const SECRET_REFERENCE = /\{\{\s*secret:[A-Za-z_][A-Za-z0-9_]*\s*\}\}/g;
 
 class Unconvertible extends Error {}
 
@@ -61,8 +60,8 @@ function assertOnlyKnownFields(node: DocumentNode, known: ReadonlySet<string>, n
 }
 
 function cellOf(step: DocumentNode, position: number): PlaybookCell {
-  const kind = String(step.kind);
-  if (!CONVERTIBLE_KINDS.has(kind)) throw new Unconvertible(`unsupported cell kind ${printable(step.kind)}`);
+  const { kind } = step;
+  if (typeof kind !== 'string' || !CONVERTIBLE_KINDS.has(kind)) throw new Unconvertible(`unsupported cell kind ${printable(step.kind)}`);
   assertOnlyKnownFields(step, STEP_NODE_FIELDS, 'playbook step');
   if (!isRecord(step.args)) throw new Unconvertible('step without arguments');
   const forbiddenInArgs = kind === 'waitFor' ? FIELDS_ARGS_MAY_NOT_SET : [...FIELDS_ARGS_MAY_NOT_SET, 'timeoutSeconds'];
@@ -77,12 +76,6 @@ function cellOf(step: DocumentNode, position: number): PlaybookCell {
     throw error;
   }
 }
-
-/** A `{{secret:NAME}}` token is a reference, not a credential: it is taken out before looking for literal ones. */
-const holdsALiteralCredential = (document: string): boolean => {
-  const withoutSecretReferences = document.replace(SECRET_REFERENCE, '');
-  return maskedSecrets(withoutSecretReferences) !== withoutSecretReferences;
-};
 
 function inputsOf(inputsNodes: DocumentNode[]): PlaybookInputDeclaration[] {
   const declarations = inputsNodes.flatMap((node) => {
@@ -114,9 +107,15 @@ function assertStoreCellsReachImportedTables(cells: PlaybookCell[], tables: Impo
   }
 }
 
+const isUnknownNode = ({ type }: DocumentNode): boolean => {
+  if (type === undefined) return false;
+  if (typeof type !== 'string') return true;
+  return type.startsWith('playbook-') && type !== 'playbook-step' && type !== 'playbook-inputs';
+};
+
 function nativePlaybookOf(playbook: ScapePlaybook, nodes: DocumentNode[], tables: ImportedTables): NativePlaybook {
   if (nodes.length === 0) throw new Unconvertible('unreadable document');
-  const unknownNode = nodes.find((node) => String(node.type).startsWith('playbook-') && node.type !== 'playbook-step' && node.type !== 'playbook-inputs');
+  const unknownNode = nodes.find(isUnknownNode);
   if (unknownNode !== undefined) throw new Unconvertible(`unknown node ${printable(unknownNode.type)}`);
   const steps = nodes.filter((node) => node.type === 'playbook-step');
   if (steps.length === 0) throw new Unconvertible('no step');
@@ -125,7 +124,7 @@ function nativePlaybookOf(playbook: ScapePlaybook, nodes: DocumentNode[], tables
   const document = JSON.stringify({ inputs, flow });
   const isMissingStepIds = steps.some((step) => step.id === undefined);
   if (isMissingStepIds && document.includes('steps.')) throw new Unconvertible('step reference without step ids');
-  if (holdsALiteralCredential(document)) throw new Unconvertible('literal credential');
+  if (holdsALiteralCredential({ document, cells: flow.cells })) throw new Unconvertible('literal credential');
   assertStoreCellsReachImportedTables(flow.cells, tables);
   const referencedSecretNames = soundSecretNamesOf({ inputs, flow });
   const secretNames = [...new Set([...declaredSecretNamesOf(playbook), ...referencedSecretNames])].sort();

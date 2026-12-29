@@ -4,9 +4,9 @@ import { SecretRefRepository } from '../../secrets/secretRefRepository.js';
 import { TriggerRepository } from '../../triggers/triggerRepository.js';
 import { countOutcome, type ImportReport, type PlaybookImportTally } from './importReport.js';
 import { convertPlaybook, type ImportedTables, type NativePlaybook } from './playbookConversion.js';
-import type { ImportLedger } from './scapeLedger.js';
+import { hashOfValues, type ImportLedger } from './scapeLedger.js';
 import type { ScapePlaybook, ScapeProject } from './scapeSource.js';
-import { upsertRecord, type RecordValues } from './scapeTarget.js';
+import { upsertRecord, type RecordValues, type UpsertOutcome } from './scapeTarget.js';
 import { scapeNotesDateToIso } from './scapeTime.js';
 
 export interface PlannedNativePlaybook { id: string; record: RecordValues; extra: { secretNames: string[] } }
@@ -14,6 +14,9 @@ export interface PlannedNativePlaybook { id: string; record: RecordValues; extra
 const oneMore = (tally: Record<string, number>, key: string): void => {
   tally[key] = (tally[key] ?? 0) + 1;
 };
+
+/** The columns `recordOf` writes: what the ledger hash of a playbook covers. */
+const RECORD_COLUMNS = ['project_id', 'name', 'inputs_json', 'flow_json', 'policy_json', 'origin', 'created_at', 'updated_at'];
 
 function recordOf(input: { project: ScapeProject; playbook: ScapePlaybook; native: NativePlaybook }): RecordValues {
   const { project, playbook, native } = input;
@@ -58,14 +61,43 @@ function withdrawApproval(db: DatabaseSync, playbookId: string): void {
   new TriggerRepository(db).disarmThoseRunningPlaybook(playbookId);
 }
 
-function declareSecretsAsMissing(secretRefs: SecretRefRepository, playbookId: string, names: string[]): void {
+/** A declaration the import did not make belongs to whoever made it: only the ledger-owned ones are removed. */
+function declareSecretsAsMissing(input: { secretRefs: SecretRefRepository; ledger: ImportLedger; playbookId: string; names: string[] }): void {
+  const { secretRefs, ledger, playbookId, names } = input;
   const scope = { kind: 'playbook', id: playbookId } as const;
-  for (const name of names) secretRefs.declare(scope, name);
-  const noLongerDeclared = secretRefs.listOf(scope).filter((ref) => !names.includes(ref.name));
-  for (const ref of noLongerDeclared) secretRefs.undeclareWhenMissing(scope, ref.name);
+  const ownershipIdOf = (name: string) => `${playbookId}/${name}`;
+  for (const name of names) {
+    const isAlreadyDeclared = secretRefs.find(scope, name) !== undefined;
+    if (isAlreadyDeclared) continue;
+    secretRefs.declare(scope, name);
+    ledger.remember({ kind: 'playbook_secret', id: ownershipIdOf(name), hash: hashOfValues({ name }) });
+  }
+  for (const { name } of secretRefs.listOf(scope)) {
+    const isOwnedByTheImport = ledger.hashOf('playbook_secret', ownershipIdOf(name)) !== undefined;
+    if (isOwnedByTheImport && !names.includes(name)) secretRefs.undeclareWhenMissing(scope, name);
+  }
 }
 
-export function writeNativePlaybooks(input: { db: DatabaseSync; ledger: ImportLedger; playbooks: PlannedNativePlaybook[]; report: ImportReport }): void {
+const isApprovedOrArmed = (db: DatabaseSync, playbookId: string): boolean =>
+  db.prepare(`SELECT 1 FROM playbooks WHERE id = @id AND approved_digest IS NOT NULL
+    UNION ALL SELECT 1 FROM triggers WHERE armed_at IS NOT NULL AND json_extract(run_json, '$.playbookId') = @id`).get({ id: playbookId }) !== undefined;
+
+/**
+ * A playbook still in Scape that no longer converts keeps its last imported content here, but nothing may run it: the approval of that content is withdrawn.
+ * A content edited in OpenFleet is left as it is and reported as a conflict.
+ */
+function withdrawLostConversion(input: { db: DatabaseSync; ledger: ImportLedger; playbookId: string }): UpsertOutcome {
+  const { db, ledger, playbookId } = input;
+  const stored = db.prepare(`SELECT ${RECORD_COLUMNS.join(', ')} FROM playbooks WHERE id = ?`).get(playbookId) as RecordValues | undefined;
+  if (stored === undefined) return 'deletedInOpenFleet';
+  const isEditedInOpenFleet = hashOfValues(stored) !== ledger.hashOf('playbook', playbookId);
+  if (isEditedInOpenFleet) return 'conflict';
+  if (!isApprovedOrArmed(db, playbookId)) return 'alreadyPresent';
+  withdrawApproval(db, playbookId);
+  return 'updated';
+}
+
+export function writeNativePlaybooks(input: { db: DatabaseSync; ledger: ImportLedger; playbooks: PlannedNativePlaybook[]; scapePlaybookIds: string[]; report: ImportReport }): void {
   const { db, ledger, report } = input;
   const secretRefs = new SecretRefRepository(db);
   const counts = report.counts.nativePlaybooks;
@@ -75,6 +107,12 @@ export function writeNativePlaybooks(input: { db: DatabaseSync; ledger: ImportLe
     countOutcome(counts, outcome);
     if (outcome === 'updated') withdrawApproval(db, playbook.id);
     const isHoldingTheScapeContent = outcome === 'written' || outcome === 'updated' || outcome === 'alreadyPresent';
-    if (isHoldingTheScapeContent) declareSecretsAsMissing(secretRefs, playbook.id, playbook.extra.secretNames);
+    if (isHoldingTheScapeContent) declareSecretsAsMissing({ secretRefs, ledger, playbookId: playbook.id, names: playbook.extra.secretNames });
+  }
+  const convertedIds = new Set(input.playbooks.map((playbook) => playbook.id));
+  const lostIds = input.scapePlaybookIds.filter((id) => !convertedIds.has(id) && ledger.hashOf('playbook', id) !== undefined);
+  for (const playbookId of lostIds) {
+    counts.expected++;
+    countOutcome(counts, withdrawLostConversion({ db, ledger, playbookId }));
   }
 }

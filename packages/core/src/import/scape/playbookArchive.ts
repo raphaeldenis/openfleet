@@ -45,6 +45,14 @@ function authoringBlocks(node: LexicalNode): string[] {
   return (node.children ?? []).flatMap(authoringBlocks);
 }
 
+function documentBlocks(playbook: ScapePlaybook): string[] {
+  try {
+    return authoringBlocks((JSON.parse(playbook.lexicalContent) as { root: LexicalNode }).root);
+  } catch {
+    return [textBlock('Unreadable document.')];
+  }
+}
+
 function declaredSecretNames(playbook: ScapePlaybook): string[] {
   const declarations: unknown = JSON.parse(playbook.secrets);
   if (!Array.isArray(declarations)) return [];
@@ -53,10 +61,9 @@ function declaredSecretNames(playbook: ScapePlaybook): string[] {
 
 function playbookSection(playbook: ScapePlaybook, project: ScapeProject, nativeIds: ReadonlySet<string>): string[] {
   const marker = nativeIds.has(playbook.id) ? 'Also imported as a native playbook, unapproved.' : '[non converti: playbook]';
-  const document = JSON.parse(playbook.lexicalContent) as { root: LexicalNode };
   const shimPath = project.name.toLowerCase() === 'openfleet' ? SHIM_PATHS[playbook.name] : undefined;
   const replacement = shimPath === undefined ? 'Replacement: follow-up required (no shim configured).' : `Replacement: ${shimPath}`;
-  return [textBlock(playbook.name), replacement, marker, ...authoringBlocks(document.root), ''];
+  return [textBlock(playbook.name), replacement, marker, ...documentBlocks(playbook), ''];
 }
 
 export function planPlaybookArchive(input: { project: ScapeProject; playbooks: ScapePlaybook[]; secretNames: string[]; nativeIds?: ReadonlySet<string> }): PlannedPlaybookArchive | undefined {

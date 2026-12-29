@@ -212,7 +212,7 @@ export function writePlan(db: DatabaseSync, plan: ImportPlan, report: ImportRepo
     inTransaction(db, 'importScapeProjects', () => writeProjects({ db, ledger, plan, report }));
     inTransaction(db, 'importScapeNotes', () => writeNotes({ db, ledger, plan, report }));
     inTransaction(db, 'importScapePlaybooks', () => writePlaybookArchives({ db, ledger, archives: plan.playbookArchives, report }));
-    inTransaction(db, 'importScapeNativePlaybooks', () => writeNativePlaybooks({ db, ledger, playbooks: plan.nativePlaybooks, report }));
+    inTransaction(db, 'importScapeNativePlaybooks', () => writeNativePlaybooks({ db, ledger, playbooks: plan.nativePlaybooks, scapePlaybookIds: plan.scapePlaybookIds, report }));
     const blockedStores = inTransaction(db, 'importScapeDataStores', () => writeDataStoreDefinitions({ db, ledger, plan, report }));
     const rowOutcomes = inTransaction(db, 'importScapeRows', () => writeRows({ db, ledger, plan, report, blockedStores }));
     inTransaction(db, 'importScapeHistory', () => writeHistory({ db, ledger, plan, report, blockedStores, rowOutcomes }));
