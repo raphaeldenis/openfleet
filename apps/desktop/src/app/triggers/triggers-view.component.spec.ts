@@ -59,6 +59,7 @@ async function renderScreen(overrides: FakeApi = {}) {
     listPlaybooks: vi.fn(() => Promise.resolve([playbook()])),
     listPlaybookVersions: vi.fn(() => Promise.resolve(versions())),
     getPlaybookVersion: vi.fn(() => Promise.resolve(versionContent())),
+    listPlaybookRuns: vi.fn(() => Promise.resolve([])),
     restorePlaybookVersion: vi.fn(() => Promise.resolve(playbook())),
     getPlaybookSecretStatus: vi.fn((_id: string, name: string) => Promise.resolve({ scopeKind: 'playbook', scopeId: 'pb1', name, status: 'missing' })),
     listTriggers: vi.fn(() => Promise.resolve([trigger()])),

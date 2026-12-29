@@ -14,7 +14,7 @@ const TRIGGERS_TABS: ReadonlyArray<{ key: TriggersTab; label: string }> = [
   { key: 'triggers', label: 'Triggers' },
 ];
 
-/** Triggers & Playbooks: what a project automates and what fired. Execution, run log and approval of a playbook have no place here yet. */
+/** Triggers & Playbooks: what a project automates and what fired. Approval of a playbook has no place here yet. */
 @Component({
   selector: 'of-triggers-view',
   changeDetection: ChangeDetectionStrategy.OnPush,

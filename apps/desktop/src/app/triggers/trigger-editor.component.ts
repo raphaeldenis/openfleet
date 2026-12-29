@@ -19,14 +19,14 @@ const RUN_KIND_LABELS: Record<RunKind, string> = {
 
 const valueOf = (event: Event) => (event.target as HTMLInputElement).value;
 
-/** The form that edits a trigger: title, WHEN, owner and policy. It holds nothing: the draft comes in, every change goes out, and the panel owns the state. */
+/** The form that writes a new trigger or edits one: title, WHEN, owner and policy. It holds nothing: the draft comes in, every change goes out, and the panel owns the state. */
 @Component({
   selector: 'of-trigger-editor',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [ConditionsEditorComponent],
   template: `
-    <form class="editor" aria-label="Edit trigger" data-testid="trigger-editor" (submit)="submitted.emit($event)">
-      <p class="muted">Saving disarms the trigger: read the rule again and arm it once more.</p>
+    <form class="editor" [attr.aria-label]="isNew() ? 'New trigger' : 'Edit trigger'" data-testid="trigger-editor" (submit)="submitted.emit($event)">
+      <p class="muted">{{ isNew() ? 'A new trigger is not armed: review it, then arm it.' : 'Saving disarms the trigger: read the rule again and arm it once more.' }}</p>
       <label>Title <input #titleField type="text" [value]="draft().title" (input)="draftChange.emit({ title: valueOf($event) })" /></label>
 
       <fieldset>
@@ -200,7 +200,7 @@ const valueOf = (event: Event) => (event.target as HTMLInputElement).value;
       </label>
       @if (problem(); as text) { <p id="editor-problem" class="error" data-testid="editor-problem">{{ text }}</p> }
       <div class="actions">
-        <button type="submit" class="of-btn of-btn--compact" [disabled]="problem() !== undefined || isWriting()">Save</button>
+        <button type="submit" class="of-btn of-btn--compact" [disabled]="problem() !== undefined || isWriting()">{{ isNew() ? 'Create' : 'Save' }}</button>
         <button type="button" class="of-btn of-btn--compact" (click)="cancelled.emit()">Cancel</button>
       </div>
     </form>
@@ -221,6 +221,7 @@ export class TriggerEditorComponent {
   readonly sessions = input.required<Load<OwnerChoice[]>>();
   readonly playbooks = input.required<Load<PlaybookChoice[]>>();
   readonly isWriting = input(false);
+  readonly isNew = input(false);
 
   readonly draftChange = output<Partial<TriggerEditDraft>>();
   readonly whenChange = output<Partial<WhenDraft>>();

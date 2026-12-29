@@ -26,7 +26,10 @@ export interface RunDraft {
 
 const EMPTY_RUN_DRAFT: RunDraft = { kind: 'notify', managerId: '', prompt: '', title: '', message: '', sessionId: '', playbookId: '' };
 
-const fieldsOfKind = (kind: unknown): readonly string[] | undefined =>
+/** The form of a RUN nothing is stored for yet: a notification with every field empty. */
+export const blankRunDraft = (): RunDraft => ({ ...EMPTY_RUN_DRAFT });
+
+const fieldsOfKind =(kind: unknown): readonly string[] | undefined =>
   (typeof kind === 'string' && Object.hasOwn(RUN_FIELDS, kind) ? RUN_FIELDS[kind as RunKind] : undefined);
 
 /** The form of a stored RUN, or nothing when this screen cannot rebuild it without losing a field. */

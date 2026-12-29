@@ -7,7 +7,7 @@ import type {
 } from '@openfleet/shared';
 import type { SecretStatusAnswer, TriggerFireView, TriggerPolicy, TriggerRun, TriggerWhen } from '@openfleet/shared';
 import { environment } from '../../environments/environment';
-import type { PlaybookVersionContent, PlaybookVersionList, PlaybookView, TriggerView } from './playbook-trigger-views';
+import type { PlaybookRunView, PlaybookVersionContent, PlaybookVersionList, PlaybookView, TriggerView } from './playbook-trigger-views';
 import { parseActivityPage } from './activity-page-parser';
 import { parseCloseHandoffResult, parseHandoffPreview, parseHandoffTarget } from './handoff-response-parser';
 import { parseManagerProfile } from './manager-profile-parser';
@@ -334,11 +334,22 @@ export class FleetApiService {
   restorePlaybookVersion({ playbookId, rev, expectedRev }: { playbookId: string; rev: number; expectedRev: number }) {
     return this.post<PlaybookView>(`${playbookPath(playbookId)}/versions/${rev}/restore`, { expectedRev });
   }
+  /** Starts a run with no inputs; the daemon refuses an unapproved playbook and answers 202 while the run goes on. */
+  runPlaybook(playbookId: string) { return this.post<PlaybookRunView>(`${playbookPath(playbookId)}/run`, {}); }
+  /** The runs of a playbook, oldest first. */
+  listPlaybookRuns(playbookId: string) { return this.call<PlaybookRunView[]>(`/api/playbook-runs${queryString({ playbookId })}`); }
+  getPlaybookRun(runId: string) { return this.call<PlaybookRunView>(`/api/playbook-runs/${encodeURIComponent(runId)}`); }
   /** Whether this device holds the value of a declared secret; the value itself never travels. */
   getPlaybookSecretStatus(playbookId: string, name: string) {
     return this.call<SecretStatusAnswer>(`/api/secrets/playbook/${encodeURIComponent(playbookId)}/${encodeURIComponent(name)}`);
   }
   listTriggers(projectId: string) { return this.call<TriggerView[]>(`/api/triggers${queryString({ projectId })}`); }
+  /** A playbook with no cells; the daemon names it when no name is given. */
+  createPlaybook(body: { projectId: string; name?: string }) { return this.post<PlaybookView>('/api/playbooks', body); }
+  /** A new trigger is never armed. The answer carries no `reviewDigest`: read the list again before showing it. */
+  createTrigger(body: { projectId: string; ownerManagerId: string | null; title?: string; when?: TriggerWhen; conditions?: Record<string, unknown>[]; run?: TriggerRun; policy?: TriggerPolicy }) {
+    return this.post<TriggerView>('/api/triggers', body);
+  }
   /** Replaces the title, the policy and, when given, the WHEN, the conditions, the RUN and the owner of a trigger the screen read at `expectedRev`; the daemon clears the arming. */
   updateTrigger({ triggerId, expectedRev, changes }: {
     triggerId: string; expectedRev: number;
