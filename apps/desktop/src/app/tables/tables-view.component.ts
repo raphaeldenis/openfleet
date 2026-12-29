@@ -1,5 +1,5 @@
 import { afterNextRender, ChangeDetectionStrategy, Component, computed, effect, ElementRef, inject, Injector, input, linkedSignal, signal, untracked, viewChild } from '@angular/core';
-import { MAX_ROW_BATCH, orderedKanbanOptions, type DataStore, type DsColumn, type DsRow, type DsRowHistoryEntry, type DsView, type Project } from '@openfleet/shared';
+import { MAX_ROW_BATCH, orderedKanbanOptions, type DataStore, type DsColumn, type DsRow, type DsRowHistoryEntry, type DsView, type Project, type WhereClause } from '@openfleet/shared';
 import { copyFor, isStaleRowError } from '../core/error-copy';
 import { ApiError, FleetApiService, type StoreScope } from '../core/fleet-api.service';
 import { ErrorLineComponent } from '../design/error-line.component';
@@ -18,6 +18,7 @@ type LoadFailures = Partial<Record<LoadTarget, string>>;
 interface TableLoadOptions { keepsSelection?: boolean }
 type ViewMode = 'grid' | 'kanban';
 interface Mismatch { rowId: string; column: DsColumn }
+interface RowFilter { key: string; label: string; where: WhereClause[] }
 interface CellEditing extends CellEditRequest, StoreScope { value: unknown; rev: number; rowTitle: string; tableRequest: number }
 
 const LOAD_TARGETS_BY_PRIORITY: LoadTarget[] = ['projects', 'stores', 'table'];
@@ -67,6 +68,14 @@ const describeCellFailure = (error: unknown): string => {
         <button type="button" class="of-focus-ring" data-testid="tables-toggle-grid" [class.on]="viewMode() === 'grid'" [attr.aria-pressed]="viewMode() === 'grid'" (click)="viewMode.set('grid')">▦ Grid</button>
         <button type="button" class="of-focus-ring" data-testid="tables-toggle-kanban" [class.on]="viewMode() === 'kanban'" [attr.aria-pressed]="viewMode() === 'kanban'" (click)="viewMode.set('kanban')">▥ Kanban</button>
       </div>
+      @if (filterChoices().length > 0) {
+        <select class="scope of-focus-ring" aria-label="Filter rows" (change)="chooseFilter($any($event.target).value)">
+          <option value="" [selected]="activeFilter() === null">Filter</option>
+          @for (choice of filterChoices(); track choice.key) {
+            <option [value]="choice.key" [selected]="choice.key === activeFilter()?.key">{{ choice.label }}</option>
+          }
+        </select>
+      }
       <button type="button" class="of-btn of-btn--primary" data-testid="tables-add-row" [disabled]="!activeStoreId() || isClearingMismatches()" (click)="addRow()">+ Row</button>
     </div>
 
@@ -122,6 +131,11 @@ const describeCellFailure = (error: unknown): string => {
               <button type="button" class="of-btn of-btn--secondary" data-testid="tables-clear-mismatches" [disabled]="isClearingMismatches()" (click)="clearMismatchedValues()">Clear those values</button>
               <button type="button" class="of-btn of-btn--secondary" data-testid="tables-view-rows" (click)="viewRowsAnyway()">View rows</button>
             </div>
+          </div>
+        } @else if (rows().length === 0 && activeFilter()) {
+          <div class="message">
+            <span class="message-title">No row matches the filter</span>
+            <button type="button" class="of-btn of-btn--secondary" (click)="chooseFilter('')">Clear filter</button>
           </div>
         } @else if (rows().length === 0) {
           <div class="message" data-testid="tables-empty">
@@ -319,6 +333,18 @@ export class TablesViewComponent {
     const showsUngrouped = config?.showUngrouped !== false;
     return showsUngrouped && rowsWithoutKnownOption.length > 0 ? [...groups, noValueGroup] : groups;
   });
+  protected readonly filterChoices = computed<RowFilter[]>(() =>
+    selectColumnsWithOptions(this.columns()).flatMap((column) =>
+      (column.options ?? []).map((option) => ({
+        key: `${column.id}:${option.id}`,
+        label: `Filter · ${column.displayName} ≠ ${option.label}`,
+        where: [{ columnId: column.id, op: 'neq' as const, value: option.id }],
+      })),
+    ),
+  );
+  /** Belongs to the open table: it goes back to none when another table opens. */
+  protected readonly activeFilter = linkedSignal<string | null, RowFilter | null>({ source: this.activeStoreId, computation: () => null });
+
   protected readonly selectedRowTitle = computed(() => {
     const selectedRow = this.rows().find((row) => row.id === this.selectedRowId());
     return selectedRow ? titleOf(this.columns(), selectedRow) || null : null;
@@ -359,6 +385,13 @@ export class TablesViewComponent {
     if (!projectId) return;
     this.actionError.set(null);
     void this.loadTable({ projectId, storeId });
+  }
+
+  protected chooseFilter(key: string): void {
+    this.closeEditor();
+    this.activeFilter.set(this.filterChoices().find((choice) => choice.key === key) ?? null);
+    const scope = this.currentScope();
+    if (scope) void this.loadTable(scope);
   }
 
   protected retry(): void {
@@ -420,7 +453,7 @@ export class TablesViewComponent {
     if (!scope) return;
     const request = this.latestTableRequest;
     await this.runAction('load-more', async () => {
-      const rowPage = await this.api.queryDataStore({ ...scope, limit: ROWS_PAGE_LIMIT, offset: this.rows().length });
+      const rowPage = await this.api.queryDataStore({ ...scope, where: this.activeFilter()?.where, limit: ROWS_PAGE_LIMIT, offset: this.rows().length });
       if (request !== this.latestTableRequest) return;
       this.rows.update((loadedRows) => {
         const loadedIds = new Set(loadedRows.map((loadedRow) => loadedRow.id));
@@ -680,7 +713,7 @@ export class TablesViewComponent {
     try {
       const [detail, rowPage, viewList] = await Promise.all([
         this.api.getDataStore({ projectId, storeId }),
-        this.api.queryDataStore({ projectId, storeId, limit: ROWS_PAGE_LIMIT }),
+        this.api.queryDataStore({ projectId, storeId, where: this.activeFilter()?.where, limit: ROWS_PAGE_LIMIT }),
         this.api.listViews({ projectId, storeId }),
       ]);
       if (request !== this.latestTableRequest) return;

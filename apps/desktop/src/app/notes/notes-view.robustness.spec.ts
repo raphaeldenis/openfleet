@@ -47,6 +47,7 @@ function fakeApi(overrides: Record<string, unknown> = {}) {
     updateNote: vi.fn().mockResolvedValue(aNoteView({ id: 'n1', rev: 6, bodyMd: 'updated' })),
     listNoteVersions: vi.fn().mockResolvedValue(page([aNoteVersion({ id: 'v1', rev: 1 }), aNoteVersion({ id: 'v2', rev: 2 })])),
     restoreNoteVersion: vi.fn().mockResolvedValue(aNoteView({ id: 'n1', rev: 4, bodyMd: 'Restored body' })),
+    noteRevisionAuthor: vi.fn().mockResolvedValue(''),
     ...overrides,
   };
 }

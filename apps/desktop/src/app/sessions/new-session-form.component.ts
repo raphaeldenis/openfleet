@@ -123,6 +123,13 @@ function creationModeFrom(queryParams: ParamMap | undefined): CreationMode {
 
       @if (!isManagerMode()) {
         <of-handoff-picker [project]="selectedProject()" [file]="handoffFile()" [isLocked]="pending()" (fileChange)="handoffFile.set($event)" />
+        @if (!isEmbedded) {
+          <label class="of-field">
+            <span class="of-label">Seeded prompt <span class="optional">· optional</span></span>
+            <textarea class="of-input prompt-input" data-testid="new-session-prompt" name="seededPrompt" rows="5" [readonly]="pending()" [ngModel]="typedPrompt()" (ngModelChange)="typedPrompt.set($event)"></textarea>
+            <span class="optional">Sent to the agent as its first message.</span>
+          </label>
+        }
       }
 
       @if (isManagerMode()) {
@@ -168,6 +175,8 @@ function creationModeFrom(queryParams: ParamMap | undefined): CreationMode {
     .of-row { display: flex; gap: 1rem }
     .of-row .of-field { flex: 1 }
     .of-row .of-field--emoji { flex: none; width: 3.5rem }
+    .prompt-input { height: auto; min-height: 7.5rem; padding: .625rem .75rem; resize: vertical; line-height: 1.6 }
+    .optional { font-weight: 400; font-size: .6875rem; color: var(--mut) }
     .actions { display: flex; justify-content: flex-end; align-items: center; gap: .5rem }
     .creating { flex: 1; font-size: .75rem; color: var(--mut) }
     .actions a { display: inline-flex; align-items: center; text-decoration: none }
@@ -233,6 +242,7 @@ export class NewSessionFormComponent {
   protected readonly mission = signal('');
   protected readonly isMissionTouched = signal(false);
   protected readonly isAttended = signal(false);
+  protected readonly typedPrompt = signal('');
 
   protected readonly hasSubmitted = signal(false);
   private readonly serverFailure = signal<ServerFailure | undefined>(undefined);
@@ -248,7 +258,7 @@ export class NewSessionFormComponent {
       ...(chosenMode === INHERITED_MODE ? {} : { permissionMode: chosenMode }),
       ...(chosenProjectId === NO_PROJECT_ID ? {} : { projectId: chosenProjectId }),
     };
-    const seededPrompt = this.embeddedSessionSeed?.prompt().trim();
+    const seededPrompt = (this.embeddedSessionSeed?.prompt() ?? this.typedPrompt()).trim();
     const handoffFile = this.handoffFile();
     if (!this.isManagerMode()) return { kind: 'session' as const, fields: { ...sharedSpec, ...(seededPrompt ? { seededPrompt } : {}), ...(handoffFile ? { handoffFile } : {}) } };
     const pulseSeconds = this.pulseSeconds();

@@ -4,6 +4,7 @@ import { copyFor, retryOfError } from '../core/error-copy';
 import type { PlaybookSecretStatus, PlaybookVersionContent, PlaybookVersionList, PlaybookView } from '../core/playbook-trigger-views';
 import { BannerComponent } from '../design/banner.component';
 import { LOADING, failedLoadOf, loadedValueOf, type Load } from './load-state';
+import { PlaybookRunsComponent } from './playbook-runs.component';
 
 interface PlaybookDetail {
   versions: PlaybookVersionList;
@@ -20,12 +21,12 @@ const SOURCE_LABELS = { edit: 'Edit', restore: 'Restore' } as const;
 
 /**
  * The playbooks of a project: the list, then for the chosen one its cells, the status of its secrets and its versions.
- * Restoring a version is the only write of this screen; it always sends `expectedRev`, the current revision the screen read.
+ * It also creates a playbook, hands its runs to `of-playbook-runs` and restores a version, always sending `expectedRev`, the current revision the screen read.
  */
 @Component({
   selector: 'of-playbooks-panel',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [BannerComponent],
+  imports: [BannerComponent, PlaybookRunsComponent],
   template: `
     <div class="split">
       <nav class="list" aria-label="Playbooks">
@@ -36,6 +37,18 @@ const SOURCE_LABELS = { edit: 'Edit', restore: 'Restore' } as const;
               <button type="button" class="of-btn of-btn--compact" (click)="reload()">Retry</button>
             </of-banner>
           }
+        }
+        @if (isCreating()) {
+          <form class="new-playbook" aria-label="New playbook" (submit)="create($event)">
+            <label>Name <input #nameField type="text" placeholder="Untitled Playbook" [value]="newName()" (input)="newName.set($any($event.target).value)" /></label>
+            @if (creationFailure(); as message) { <p class="error" role="alert" data-testid="create-playbook-error">{{ message }}</p> }
+            <div class="actions">
+              <button type="submit" class="of-btn of-btn--compact" [disabled]="isCreationInFlight()">Create</button>
+              <button type="button" class="of-btn of-btn--compact" (click)="isCreating.set(false)">Cancel</button>
+            </div>
+          </form>
+        } @else {
+          <button type="button" class="of-btn of-btn--compact create" (click)="startCreating()">New playbook</button>
         }
         @if (loadedPlaybooks(); as items) {
           @if (items.length === 0) {
@@ -76,6 +89,8 @@ const SOURCE_LABELS = { edit: 'Edit', restore: 'Restore' } as const;
               }
             </ol>
           }
+
+          <of-playbook-runs [playbook]="playbook" />
 
           @switch (detail().status) {
             @case ('loading') { <div class="skeleton" data-testid="playbook-detail-loading" role="status" aria-label="Loading details"></div> }
@@ -149,6 +164,10 @@ const SOURCE_LABELS = { edit: 'Edit', restore: 'Restore' } as const;
     .row { width: 100%; display: flex; flex-direction: column; align-items: flex-start; gap: .125rem; padding: .5rem .625rem; border: 0; border-radius: .5rem; background: transparent; color: var(--fg); font: inherit; text-align: left; cursor: pointer; }
     .row[aria-current='true'] { background: var(--sunk); }
     .row-title { font-weight: 500; }
+    .create { margin-bottom: .5rem; }
+    .new-playbook { display: flex; flex-direction: column; gap: .375rem; padding-bottom: .5rem; font-size: .8125rem; }
+    .new-playbook label { display: flex; flex-direction: column; gap: .125rem; }
+    .actions { display: flex; gap: .5rem; }
     .row-meta, .muted, .meta { color: var(--mut); font-size: .8125rem; }
     .detail { flex: 1; min-width: 0; overflow: auto; padding: 1rem; display: flex; flex-direction: column; gap: .5rem; }
     h2 { margin: 0; font-size: 1rem; } h3 { margin: .75rem 0 0; font-size: .875rem; } h4 { margin: 0 0 .25rem; font-size: .8125rem; }
@@ -175,6 +194,11 @@ export class PlaybooksPanelComponent {
   protected readonly openedVersion = signal<Load<PlaybookVersionContent> | { status: 'closed' }>({ status: 'closed' });
   protected readonly restoreFailure = signal<RestoreFailure | undefined>(undefined);
   protected readonly isRestoring = signal(false);
+  protected readonly isCreating = signal(false);
+  protected readonly isCreationInFlight = signal(false);
+  protected readonly newName = signal('');
+  protected readonly creationFailure = signal<string | undefined>(undefined);
+  private readonly nameField = viewChild<ElementRef<HTMLElement>>('nameField');
 
   protected readonly loadedPlaybooks = computed(() => loadedValueOf(this.playbooks()));
   protected readonly loadedDetail = computed(() => loadedValueOf(this.detail()));
@@ -187,15 +211,54 @@ export class PlaybooksPanelComponent {
   private latestListRequest = 0;
   private latestSelectionRequest = 0;
   private latestVersionRequest = 0;
+  private latestDraft = 0;
 
   constructor() {
     effect(() => {
       this.projectId();
       untracked(() => {
+        this.isCreating.set(false);
         this.forgetSelection();
         void this.reload();
       });
     });
+  }
+
+  protected startCreating(): void {
+    this.latestDraft += 1;
+    this.newName.set('');
+    this.creationFailure.set(undefined);
+    this.isCreating.set(true);
+    this.focusAfterRender(this.nameField);
+  }
+
+  /** Creates the playbook, then opens it; a draft, a selection or a project chosen meanwhile keeps the screen. */
+  protected async create(event: Event): Promise<void> {
+    event.preventDefault();
+    if (this.isCreationInFlight()) return;
+    const projectId = this.projectId();
+    const name = this.newName().trim();
+    const selectionAtStart = this.latestSelectionRequest;
+    const listRequestAtStart = this.latestListRequest;
+    const draftAtStart = this.latestDraft;
+    const isStillOnDraftAtStart = () => projectId === this.projectId() && draftAtStart === this.latestDraft;
+    this.isCreationInFlight.set(true);
+    this.creationFailure.set(undefined);
+    try {
+      const { id } = await this.api.createPlaybook({ projectId, ...(name !== '' && { name }) });
+      if (projectId !== this.projectId()) return;
+      const isDraftReplaced = !isStillOnDraftAtStart();
+      if (!isDraftReplaced) this.isCreating.set(false);
+      if (isDraftReplaced || selectionAtStart !== this.latestSelectionRequest) {
+        void this.refreshListWithoutLeavingSelection(listRequestAtStart);
+        return;
+      }
+      await this.showFreshPlaybook(id);
+    } catch (error) {
+      if (isStillOnDraftAtStart()) this.creationFailure.set(copyFor(error, { action: 'generic' }).text);
+    } finally {
+      this.isCreationInFlight.set(false);
+    }
   }
 
   private forgetSelection(): void {

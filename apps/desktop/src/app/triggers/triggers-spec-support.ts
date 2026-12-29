@@ -42,6 +42,7 @@ export async function renderTriggers({ api: overrides = {}, triggers = [trigger(
   const api = {
     listProjects: vi.fn(() => Promise.resolve({ items: [PROJECT], total: 1, limit: 200, offset: 0 })),
     listPlaybooks: vi.fn(() => Promise.resolve([])),
+    listPlaybookRuns: vi.fn(() => Promise.resolve([])),
     listTriggers: vi.fn(() => Promise.resolve(triggers)),
     listTriggerFires: vi.fn(() => Promise.resolve([] as TriggerFireView[])),
     listSessions: vi.fn(() => Promise.resolve(sessions)),

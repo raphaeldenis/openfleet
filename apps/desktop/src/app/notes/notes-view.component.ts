@@ -41,10 +41,18 @@ interface WriteAttempt {
   failedWrite: FailedWrite;
 }
 
+interface KnownChange {
+  noteId: string;
+  rev: number;
+  author: string;
+}
+
 type WriteOutcome = 'written' | 'conflicted' | 'failed' | 'abandoned';
 
 const NEW_NOTE_TITLE = 'Untitled note';
 const CONCURRENT_EDITOR = 'Another editor';
+/** The author the daemon records on a revision read from a file changed outside the app. */
+const DISK_AUTHOR = 'disk';
 const PAGE_LIMIT = 200;
 const RESTORE_FAILURE_TITLE = 'Couldn’t restore the version';
 const QUIET_PERIOD_BEFORE_REFRESH_MS = 300;
@@ -129,10 +137,14 @@ async function fetchAllPages<T>(fetchPage: (request: PageRequest) => Promise<Pag
           (openInFinder)="openSelectedFolder()"
         />
       } @else if (note(); as openNote) {
-        <of-note-editor [note]="openNote" [historyOpen]="historyOpen()" (historyToggle)="toggleHistory()">
+        <of-note-editor [note]="openNote" [historyOpen]="historyOpen()" (historyToggle)="toggleHistory()" [lastChangeAuthor]="lastChangeAuthor()" [canRevealFile]="canOpenSelectedFolder()" (revealFile)="openSelectedFolder()">
           @if (isUpdateNoticeShown()) {
             <div class="note-updated" role="status" data-testid="note-updated-notice">
-              <span class="note-updated-title"><span class="note-updated-icon" aria-hidden="true">↻</span> This note was updated</span>
+              <span class="note-updated-title"><span class="note-updated-icon" aria-hidden="true">↻</span> {{ isUpdatedFromDisk() ? 'Updated from disk' : 'This note was updated' }}</span>
+              @if (isUpdatedFromDisk()) {
+                <span class="note-updated-reason">The file changed outside the app. A new revision was added to History.</span>
+                <button type="button" class="of-btn of-btn--secondary of-btn--compact" (click)="showInHistory()">Show in History</button>
+              }
             </div>
           }
           @for (conflict of conflicts(); track conflict.id) {
@@ -170,6 +182,7 @@ async function fetchAllPages<T>(fetchPage: (request: PageRequest) => Promise<Pag
     .note-updated { flex: none; display: flex; align-items: center; gap: .75rem; padding: .5rem 1.25rem; background: var(--sunk); border-bottom: 1px solid var(--line); font-size: .75rem }
     .note-updated-title { color: var(--fg); font-weight: 600 }
     .note-updated-icon { color: var(--state-generating) }
+    .note-updated-reason { flex: 1; min-width: 0; color: var(--fg) }
     .no-project { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .5rem; color: var(--mut) }
     .no-project-headline { color: var(--fg); font-weight: 500 }
   `,
@@ -238,6 +251,15 @@ export class NotesViewComponent {
   private readonly isUpdateNoticeVisible = signal(false);
   protected readonly isUpdateNoticeShown = this.isUpdateNoticeVisible.asReadonly();
 
+  private readonly latestKnownChange = signal<KnownChange | null>(null);
+  protected readonly lastChangeAuthor = computed(() => {
+    const change = this.latestKnownChange();
+    const note = this.note();
+    const isOfRevisionOnScreen = change?.noteId === note?.id && change?.rev === note?.rev;
+    return isOfRevisionOnScreen ? (change?.author ?? '') : '';
+  });
+  protected readonly isUpdatedFromDisk = computed(() => this.lastChangeAuthor() === DISK_AUTHOR);
+
   private latestNotesRequest = 0;
   private latestVersionsRequest = 0;
   private noteSession = 0;
@@ -262,6 +284,20 @@ export class NotesViewComponent {
       const requestedNoteId = this.requestedNoteId();
       untracked(() => this.openRequestedNote(requestedNoteId));
     });
+    effect(() => {
+      const shownNote = this.note();
+      if (shownNote) untracked(() => void this.loadLastChangeAuthor(shownNote));
+    });
+  }
+
+  private async loadLastChangeAuthor({ projectId, id: noteId, rev }: NoteView): Promise<void> {
+    try {
+      const author = await this.api.noteRevisionAuthor(projectId, noteId, rev);
+      const isStillOnScreen = this.note()?.id === noteId && this.note()?.rev === rev;
+      if (isStillOnScreen) this.latestKnownChange.set({ noteId, rev, author });
+    } catch {
+      // the header names no author
+    }
   }
 
   async loadProjects({ focusAfterLoad = false } = {}): Promise<void> {
@@ -376,6 +412,10 @@ export class NotesViewComponent {
     const willOpen = !this.historyOpen();
     this.historyOpen.set(willOpen);
     if (willOpen) await this.loadVersions();
+  }
+
+  protected showInHistory(): void {
+    if (!this.historyOpen()) void this.toggleHistory();
   }
 
   protected closeHistory(): void {

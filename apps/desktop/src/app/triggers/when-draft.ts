@@ -49,7 +49,10 @@ const EMPTY_WHEN_DRAFT: WhenDraft = {
   expression: '', timezone: DEFAULT_CRON_TIME_ZONE, catchUp: 'skip', integrationId: '', integrationEvent: 'new_or_changed_record', keyPrefix: '', statusesText: '',
 };
 
-const textOf = (value: number | undefined) => (value === undefined ? '' : String(value));
+/** The form of a WHEN nothing is stored for yet: an idle session with no delay typed. */
+export const blankWhenDraft = (): WhenDraft => ({ ...EMPTY_WHEN_DRAFT });
+
+const textOf =(value: number | undefined) => (value === undefined ? '' : String(value));
 
 function draftFieldsOf(when: TriggerWhen): Partial<WhenDraft> {
   switch (when.source) {

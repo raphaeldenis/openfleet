@@ -1,4 +1,4 @@
-import type { PlaybookFlow, PlaybookInputDeclaration, PlaybookOrigin, PlaybookPolicy, PlaybookVersionSource, SecretStatus, TriggerCondition, TriggerPolicy, TriggerRun, TriggerWhen } from '@openfleet/shared';
+import type { PlaybookFlow, PlaybookInputDeclaration, PlaybookOrigin, PlaybookPolicy, PlaybookRunStatus, PlaybookVersionSource,SecretStatus, TriggerCondition, TriggerPolicy, TriggerRun, TriggerWhen } from '@openfleet/shared';
 
 /** A playbook as GET /api/playbooks answers: the record, the secret names its cells reference and the declared names no cell references any more. */
 export interface PlaybookView {
@@ -41,6 +41,30 @@ export interface PlaybookVersionContent extends PlaybookVersionSummary {
 export interface PlaybookSecretStatus {
   name: string;
   status: SecretStatus;
+}
+
+/** A step of a run: `stepId` is the id of the cell it executed; a cell iterated by forEach has one step per element. */
+export interface PlaybookRunStepView {
+  seq: number;
+  stepId: string;
+  status: PlaybookRunStatus;
+  /** What the step produced, with every secret value already masked by the daemon. */
+  output: unknown;
+  errorCode: string | null;
+  startedAt: string;
+  endedAt: string | null;
+}
+
+/** A run as the playbook-runs routes answer it; only what the screen reads is listed. */
+export interface PlaybookRunView {
+  id: string;
+  playbookId: string;
+  playbookRev: number;
+  status: PlaybookRunStatus;
+  errorCode: string | null;
+  startedAt: string;
+  endedAt: string | null;
+  steps: PlaybookRunStepView[];
 }
 
 export interface TriggerView {
