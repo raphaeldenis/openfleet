@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -34,10 +34,14 @@ function createDatabaseOneMigrationBehind(at: string = dbPath): DatabaseSync {
   return db;
 }
 
-function bootOneMigrationBehindDatabase(): void {
-  createDatabaseOneMigrationBehind().close();
+function bootThenDiscardDatabase(): void {
   openDatabase(dbPath).close();
   for (const suffix of ['', '-wal', '-shm']) if (existsSync(`${dbPath}${suffix}`)) unlinkSync(`${dbPath}${suffix}`);
+}
+
+function bootOneMigrationBehindDatabase(): void {
+  createDatabaseOneMigrationBehind().close();
+  bootThenDiscardDatabase();
 }
 
 const modeOf = (path: string) => statSync(path).mode & 0o777;
@@ -59,7 +63,14 @@ describe('pre-migration backup retention order', () => {
   it('keeps the newest one when more than nine backups of a schema version share one millisecond', () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-05-05T05:05:05.005Z'));
-    for (let boot = 0; boot < 11; boot++) bootOneMigrationBehindDatabase();
+    // Copied for each boot: replaying every earlier migration on disk each time costs far more than the boot under test.
+    const oneMigrationBehind = join(home, 'one-migration-behind.db');
+    createDatabaseOneMigrationBehind(oneMigrationBehind).close();
+
+    for (let boot = 0; boot < 11; boot++) {
+      copyFileSync(oneMigrationBehind, dbPath);
+      bootThenDiscardDatabase();
+    }
 
     const counterOf = (name: string) => Number(name.match(/Z(?:-(\d+))?\.db$/)![1] ?? 1);
     expect(databaseBackups().map(counterOf)).toEqual([11]);

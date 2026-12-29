@@ -109,7 +109,7 @@ const COLLAPSED_ENTRY_COUNT = 5;
     </section>
   `,
   styles: `
-    :host { display: block; margin: 0 1.25rem 1.25rem; }
+    :host { display: block; }
     .governance { display: flex; flex-direction: column; gap: .5rem; padding: .875rem 1rem; border: 1px solid var(--line); border-radius: .625rem; background: var(--panel); }
     .title { margin: 0; font-size: 1rem; font-weight: 600; }
     .subtitle { margin: 0 0 .25rem; font-size: .75rem; font-weight: 600; color: var(--mut); }
