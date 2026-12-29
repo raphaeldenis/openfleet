@@ -2,14 +2,25 @@ import type { ActivityRow } from '@openfleet/shared';
 
 const MS_PER_DAY = 86_400_000;
 
-const utcDayOf = (instant: string): string => instant.slice(0, 10);
+export interface DayGroup {
+  readonly heading: string;
+  readonly rows: readonly ActivityRow[];
+}
 
-/** The heading of each row that opens a UTC day, by row id, for rows ordered newest first: "Today", "Yesterday", else the date. */
-export function dayHeadingsOf({ rows, now }: { rows: readonly ActivityRow[]; now: Date }): ReadonlyMap<number, string> {
+export const utcDayOf = (instant: Date): string => instant.toISOString().slice(0, 10);
+
+/** Splits rows ordered newest first into one group per UTC day, headed "Today", "Yesterday", else the date. */
+export function dayGroupsOf({ rows, now }: { rows: readonly ActivityRow[]; now: Date }): DayGroup[] {
   const relativeNames = new Map([
-    [utcDayOf(now.toISOString()), 'Today'],
-    [utcDayOf(new Date(now.getTime() - MS_PER_DAY).toISOString()), 'Yesterday'],
+    [utcDayOf(now), 'Today'],
+    [utcDayOf(new Date(now.getTime() - MS_PER_DAY)), 'Yesterday'],
   ]);
-  const openingRows = rows.filter((row, index) => index === 0 || utcDayOf(rows[index - 1]!.at) !== utcDayOf(row.at));
-  return new Map(openingRows.map((row) => [row.id, relativeNames.get(utcDayOf(row.at)) ?? utcDayOf(row.at)]));
+  const groups: Array<{ day: string; rows: ActivityRow[] }> = [];
+  for (const row of rows) {
+    const day = row.at.slice(0, 10);
+    const currentGroup = groups.at(-1);
+    if (currentGroup?.day === day) currentGroup.rows.push(row);
+    else groups.push({ day, rows: [row] });
+  }
+  return groups.map((group) => ({ heading: relativeNames.get(group.day) ?? group.day, rows: group.rows }));
 }

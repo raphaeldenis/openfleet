@@ -133,6 +133,38 @@ describe('AuditViewComponent', () => {
     });
   });
 
+  describe('day groups', () => {
+    const rowsByDayGroup = () => screen.getAllByRole('rowheader').map((heading) => [
+      heading.textContent?.trim(),
+      within(heading.closest('tbody')!).getAllByTestId(/^audit-row-/).map((line) => line.dataset['testid']),
+    ]);
+
+    it('keeps the rows of each day in their own row group, across midnight and pagination', async () => {
+      await renderAudit((query) => Promise.resolve(query.cursor
+        ? { items: [row({ id: 2, at: '2026-10-31T08:00:00.000Z' }), row({ id: 1, at: '2026-10-28T09:00:00.000Z' })] }
+        : { items: [row({ id: 4, at: '2026-11-01T00:00:00.000Z' }), row({ id: 3, at: '2026-10-31T23:59:59.000Z' })], nextCursor: '3' }));
+      await userEvent.click(await screen.findByRole('button', { name: 'Load more' }));
+      await screen.findByTestId('audit-row-1');
+
+      expect(rowsByDayGroup()).toEqual([
+        ['Today', ['audit-row-4']],
+        ['Yesterday', ['audit-row-3', 'audit-row-2']],
+        ['2026-10-28', ['audit-row-1']],
+      ]);
+    });
+
+    it('renames Today and Yesterday once midnight UTC passes, without reading the log again', async () => {
+      vi.useFakeTimers({ now: NOW, shouldAdvanceTime: true });
+      const api = await renderAudit(() => Promise.resolve({ items: [row({ id: 2, at: '2026-11-01T14:10:00.000Z' }), row({ id: 1, at: '2026-10-31T10:00:00.000Z' })] }));
+      await screen.findByTestId('audit-row-2');
+
+      await vi.advanceTimersByTimeAsync(9 * 3_600_000 + 60_000);
+
+      expect(rowsByDayGroup()).toEqual([['Yesterday', ['audit-row-2']], ['2026-10-31', ['audit-row-1']]]);
+      expect(api.listActivity).toHaveBeenCalledTimes(1);
+    });
+  });
+
   describe('filters', () => {
     it.each([
       ['Actor', 'human', { actor: 'human' }],
@@ -322,6 +354,20 @@ describe('AuditViewComponent', () => {
       expect(banner).toHaveTextContent(`· ${count}`);
     });
 
+    it('shows the rows and count of the last scope picked when an older scope answers last', async () => {
+      const answerOf = new Map<string, (page: ActivityPage) => void>();
+      await renderAudit((query) => new Promise((resolve) => answerOf.set(query.session ?? query.manager ?? 'all', resolve)));
+      await scopeTo('🦉 Argus');
+      await scopeTo('⛏️ Gimli');
+
+      answerOf.get('gimli-id')!({ items: [row({ id: 3 })] });
+      answerOf.get('argus-id')!({ items: [row({ id: 1 }), row({ id: 2 })] });
+
+      expect(await screen.findByTestId('audit-row-3')).toBeInTheDocument();
+      expect(screen.queryByTestId('audit-row-1')).toBeNull();
+      expect(screen.getByTestId('audit-scope')).toHaveTextContent('· 1 action');
+    });
+
     it('reads the whole log again on Clear scope, keeping the other filters', async () => {
       const api = await renderAudit(() => Promise.resolve({ items: [] }));
       await screen.findByTestId('audit-empty');
@@ -422,6 +468,19 @@ describe('AuditViewComponent', () => {
 
       expect(await screen.findByTestId('audit-export-error')).toHaveTextContent('Export failed');
       expect(downloads).toHaveLength(0);
+    });
+
+    it('keeps the failed export of a previous scope away from the new one', async () => {
+      let failExport: (error: Error) => void = () => undefined;
+      await renderAudit((query) => (query.cursor ? new Promise((_resolve, reject) => (failExport = reject)) : twoPages(query)));
+      await screen.findByTestId('audit-row-5');
+      await userEvent.click(screen.getByRole('button', { name: 'Export CSV' }));
+      await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Session' }), '⛏️ Gimli');
+
+      failExport(new Error('boom'));
+
+      await vi.waitFor(() => expect(screen.getByRole('button', { name: 'Export CSV' })).toBeEnabled());
+      expect(screen.queryByTestId('audit-export-error')).toBeNull();
     });
 
     it('offers no export while there is nothing to export', async () => {

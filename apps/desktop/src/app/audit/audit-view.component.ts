@@ -1,11 +1,11 @@
-import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, signal } from '@angular/core';
 import type { ActivityRow } from '@openfleet/shared';
 import { RouterLink } from '@angular/router';
 import { FILE_DOWNLOAD } from '../core/file-download';
 import { FleetApiService } from '../core/fleet-api.service';
 import { FleetEventsService } from '../core/fleet-events.service';
 import { BannerComponent } from '../design/banner.component';
-import { dayHeadingsOf } from './audit-days';
+import { dayGroupsOf, utcDayOf } from './audit-days';
 import { activityAsCsv, activityAsJson } from './audit-export';
 import {
   AUDIT_ACTORS, AUDIT_ENTITIES, AUDIT_ENTITY_KINDS, AUDIT_OUTCOMES, AUDIT_PERIODS, DEFAULT_AUDIT_FILTERS, activityQueryOf, choiceOf, hasNonDefaultFilter, periodOf, type AuditFilters,
@@ -19,6 +19,7 @@ type ExportLoad = 'idle' | 'running' | 'failed';
 type ExportFormat = 'csv' | 'json';
 
 const MAX_EXPORTED_ROWS = 10_000;
+const MS_BETWEEN_DAY_CHECKS = 60_000;
 
 const EXPORT_FORMATS: Record<ExportFormat, { mimeType: string; serialize: (rows: readonly ActivityRow[]) => string }> = {
   csv: { mimeType: 'text/csv', serialize: activityAsCsv },
@@ -127,11 +128,10 @@ const EXPORT_FORMATS: Record<ExportFormat, { mimeType: string; serialize: (rows:
                 <thead>
                   <tr><th scope="col">Time (UTC)</th><th scope="col">Actor</th><th scope="col">Action</th><th scope="col">Entity</th><th scope="col">Outcome</th><th scope="col"><span class="visually-hidden">Details</span></th></tr>
                 </thead>
+                @for (group of dayGroups(); track group.rows[0]!.id) {
                 <tbody>
-                  @for (row of rows(); track row.id) {
-                    @if (dayHeadings().get(row.id); as day) {
-                      <tr class="day"><th scope="rowgroup" colspan="6">{{ day }}</th></tr>
-                    }
+                  <tr class="day"><th scope="rowgroup" colspan="6">{{ group.heading }}</th></tr>
+                  @for (row of group.rows; track row.id) {
                     <tr class="entry" [attr.data-testid]="'audit-row-' + row.id" (keydown.escape)="closeDetail(row, detailsButton)">
                       <td class="time">{{ time(row) }}</td>
                       <td><span class="kind" [attr.data-kind]="row.actorKind">{{ row.actorKind }}</span> {{ text(row.actorLabel) }}</td>
@@ -158,6 +158,7 @@ const EXPORT_FORMATS: Record<ExportFormat, { mimeType: string; serialize: (rows:
                     }
                   }
                 </tbody>
+                }
               </table>
             </div>
 
@@ -224,7 +225,11 @@ export class AuditViewComponent {
     const isExactlyOne = count === 1 && this.nextCursor() === undefined;
     return `${count}${this.nextCursor() === undefined ? '' : '+'} ${isExactlyOne ? 'action' : 'actions'}`;
   });
-  protected readonly dayHeadings = computed(() => dayHeadingsOf({ rows: this.rows(), now: new Date() }));
+  private readonly today = signal(utcDayOf(new Date()));
+  protected readonly dayGroups = computed(() => {
+    this.today();
+    return dayGroupsOf({ rows: this.rows(), now: new Date() });
+  });
   protected readonly outcomes = AUDIT_OUTCOMES;
   protected readonly periods = AUDIT_PERIODS;
   protected readonly filters = signal<AuditFilters>(DEFAULT_AUDIT_FILTERS);
@@ -243,6 +248,9 @@ export class AuditViewComponent {
   private latestRequest = 0;
 
   constructor() {
+    // An interval, not one timeout to midnight: it still catches up after the machine sleeps.
+    const dayWatch = setInterval(() => this.today.set(utcDayOf(new Date())), MS_BETWEEN_DAY_CHECKS);
+    inject(DestroyRef).onDestroy(() => clearInterval(dayWatch));
     void this.reload();
   }
 
@@ -332,7 +340,7 @@ export class AuditViewComponent {
       this.saveFile({ filename: `openfleet-audit-${now.toISOString().slice(0, 10)}.${format}`, mimeType, content: serialize(exported) });
       this.exportLoad.set('idle');
     } catch {
-      this.exportLoad.set('failed');
+      this.exportLoad.set(request === this.latestRequest ? 'failed' : 'idle');
     }
   }
 
