@@ -81,6 +81,22 @@ The previous home (OLD) is not the rehearsal: it held 7 managers imported on
 OLD). Counts move as Scape keeps running; the report of the run on the day is the
 oracle, not this table.
 
+The rehearsal predates the native playbook import (`docs/playbook-shims.md`).
+How many of the 48 playbooks convert is **UNVERIFIED**: no dry run has read the
+real Scape home with it. The owner's dry run of step 6 gives the oracle:
+
+| Report line | Expected on the day |
+| --- | --- |
+| `playbooks` | `expected` = every Scape playbook (48 in the rehearsal) |
+| `nativePlaybooks` | `expected` = N, as printed by the step 6 dry run; `written` = N on the real import, `already present` = N on the re-import |
+| `playbooks`, `not converted` | `expected` minus N |
+| Native playbooks section | cells by kind and archive reasons identical between steps 6, 7 and 13 |
+| Scape triggers not imported | as printed (1 in the cutover plan); recreated by hand, disarmed |
+
+After step 12, `SELECT count(*) FROM playbooks WHERE origin = 'imported'` is N,
+and `SELECT count(*) FROM playbooks WHERE approved_digest IS NOT NULL` and
+`SELECT count(*) FROM triggers WHERE armed_at IS NOT NULL` are both 0.
+
 ### Gaps found by the rehearsal
 
 | Finding (REH) | Ticket | State |
@@ -162,7 +178,7 @@ Rules from the rehearsal:
 | B2 | Lexical notes convert to markdown. | Report lists no unconverted lexical type (REP2); 6 note versions are still counted not converted; human reading of the missions is **OWNER** |
 | B3 | Managers imported with alias model and approved laws. | 7 managers and 39 laws **VERIFIED** (REH 4, REP2); 2 managers were not converted before PR #381; pulse and cap **UNVERIFIED** |
 | B4 | Tables imported with columns, views, history. | **VERIFIED** for counts (REH 4); 6 view sorts dropped |
-| B5 | Playbook shims. | **PLANNED**: 48 playbooks archived as inert notes (REH 4); shims in `docs/playbook-shims.md` |
+| B5 | Playbook shims and native import. | **PLANNED**: 48 playbooks archived as inert notes (REH 4); shims and native import in `docs/playbook-shims.md`; the native count is **UNVERIFIED** until the step 6 dry run |
 | B6 | Working state seeded from state files. | 6 written plus 1 after the accent workaround (REH 4, 6); in the re-import report 5 of 7 working states are "not converted" (REP2); fixed by PR #381, **UNVERIFIED** on a rerun |
 | B7 | The daemon boots on the imported home. | **VERIFIED** for the daemon from sources at `875fc1e0`, migrations 001 to 060 (REH 5); `main` expects 061, **UNVERIFIED**. The plan states B7 on the packaged dmg: that part is **UNVERIFIED** and the packaged app is unusable on this home today (REH 7) |
 | B8 | Dual run: three backlog tasks on OpenFleet. | **UNVERIFIED**, never played |

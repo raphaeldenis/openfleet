@@ -1,7 +1,7 @@
 import type { ManagerMissionReport } from './managerMissionReport.js';
 import { emptyLawsReport, type LawsReport } from './scapeLaws.js';
 
-export const ENTITY_NAMES = ['projects', 'notes', 'noteVersions', 'playbooks', 'dataStores', 'columns', 'views', 'rows', 'history', 'managers', 'workingStates', 'memories', 'laws'] as const;
+export const ENTITY_NAMES = ['projects', 'notes', 'noteVersions', 'playbooks', 'nativePlaybooks', 'dataStores', 'columns', 'views', 'rows', 'history', 'managers', 'workingStates', 'memories', 'laws'] as const;
 export type EntityName = (typeof ENTITY_NAMES)[number];
 
 export interface EntityCounts {
@@ -35,8 +35,20 @@ export const emptySourceLosses = (): SourceLosses => ({
   orphanDatastoreFiles: [], storesWithoutTables: [], unconvertedColumns: [], droppedColumnFormats: [], droppedViewFields: [], droppedColumnMetadata: [], droppedOptionColors: [],
 });
 
+/** What the Scape playbooks and triggers come to: counts, cell kinds and reasons only, never a document text. */
+export interface PlaybookImportTally {
+  /** Every cell of every playbook by kind, converted or not. */
+  cellKinds: Record<string, number>;
+  /** The playbooks with no native form, by the first reason met. */
+  archivedBecause: Record<string, number>;
+  triggersNotImported: number;
+}
+
+export const emptyPlaybookImportTally = (): PlaybookImportTally => ({ cellKinds: {}, archivedBecause: {}, triggersNotImported: 0 });
+
 export interface ImportReport extends SourceLosses {
   dryRun: boolean;
+  playbookImport: PlaybookImportTally;
   counts: Record<EntityName, EntityCounts>;
   projectsWithoutDocsFolder: string[];
   unconvertedNodeTypes: Record<string, number>;
@@ -81,6 +93,7 @@ export function countOutcome(counts: EntityCounts, outcome: RecordOutcome, amoun
 export const emptyReport = (input: { dryRun: boolean }): ImportReport => ({
   ...emptySourceLosses(),
   dryRun: input.dryRun,
+  playbookImport: emptyPlaybookImportTally(),
   counts: Object.fromEntries(ENTITY_NAMES.map((name) => [name, emptyCounts()])) as Record<EntityName, EntityCounts>,
   projectsWithoutDocsFolder: [],
   unconvertedNodeTypes: {},
@@ -127,6 +140,23 @@ function lawsSection({ laws }: ImportReport): string[] {
   ];
 }
 
+function nativePlaybooksSection({ playbookImport }: ImportReport): string[] {
+  const countLines = (tally: Record<string, number>) => bulletList(Object.entries(tally).sort(([a], [b]) => a.localeCompare(b)).map(([key, count]) => `${key}: ${count}`));
+  return [
+    '## Native playbooks',
+    'A playbook is converted when every cell has a native form, and is imported unapproved: nothing runs before a human approves it. Declared secret names are imported as missing; no value is read.',
+    '',
+    'Cells by kind, over all the playbooks:',
+    ...countLines(playbookImport.cellKinds),
+    '',
+    'Playbooks archived as inert text only, by reason:',
+    ...countLines(playbookImport.archivedBecause),
+    '',
+    `${playbookImport.triggersNotImported} Scape trigger(s) not imported: recreate each by hand and leave it disarmed until reviewed.`,
+    '',
+  ];
+}
+
 function managerMissionsSection(missions: ManagerMissionReport[]): string[] {
   const rows = missions.map((mission) => `| ${inlineMarkdownText(mission.name)} | ${mission.bytes} | ${yesOrNo(mission.isLegacyMission)} |`);
   return [
@@ -164,7 +194,7 @@ export function renderImportReport(report: ImportReport): string {
     '',
     'Removed in Scape: the last import wrote the record and the Scape source no longer holds it; it stays in OpenFleet. Not counted by a run limited to one project.',
     '',
-    'Not converted: notes and versions holding at least one lexical node without a markdown form; playbooks archived as inert text in one note per project (playbook counts follow the archive write outcome); columns whose display format, a setting or an option color is dropped; views whose settings are dropped or that cannot be mapped; rows holding a select value that is not one of the column options; log entries that changed nothing; managers whose mission note is outside the import or whose mission is unusable, whose model is not a known alias, or whose granted note or table is not imported.',
+    'Not converted: notes and versions holding at least one lexical node without a markdown form; playbooks with no native form, kept only as inert text in one note per project (playbook counts follow the archive write outcome; native playbooks are counted apart); columns whose display format, a setting or an option color is dropped; views whose settings are dropped or that cannot be mapped; rows holding a select value that is not one of the column options; log entries that changed nothing; managers whose mission note is outside the import or whose mission is unusable, whose model is not a known alias, or whose granted note or table is not imported.',
     '',
     '## Orphan datastore files — ignored',
     'These files have no project in the Scape project catalog. Their tables are not read or imported.',
@@ -201,6 +231,7 @@ export function renderImportReport(report: ImportReport): string {
     'Each version below keeps its text; a node without a markdown form is replaced by a "[non converti: type]" marker followed by its text or children. `text-format:N` is a text run carrying a style bit with no markdown form (8 underline, 32 subscript, 64 superscript, 128 highlight); the text stays, the style is lost.',
     ...bulletList(unconvertedNoteVersions),
     '',
+    ...nativePlaybooksSection(report),
     '## Playbook mentions — MIG-05 archives and native resolution',
     `${report.pendingPlaybookMentions} playbook mention(s) in manager missions have no native playbook resource to resolve. MIG-05 archives their authoring text as notes; native playbook mentions remain "not resolved".`,
     '',

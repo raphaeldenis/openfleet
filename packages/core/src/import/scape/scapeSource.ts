@@ -107,6 +107,12 @@ export class ScapeSource {
       FROM playbooks b JOIN project_items i ON i.id = b.id WHERE i.kind = 'playbook' AND i.projectID = ? ORDER BY i.displayName, b.id`, projectId) as unknown as ScapePlaybook[];
   }
 
+  /** Counts the triggers only: their storage has no known shape, so none of them is read. */
+  triggerCountOf(projectId: string): number {
+    const [counted] = this.query("SELECT count(*) AS triggers FROM project_items WHERE kind = 'trigger' AND projectID = ?", projectId);
+    return Number(counted!.triggers);
+  }
+
   playbookSecretNames(): string[] {
     const hasCatalog = this.query("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'trigger_secret_catalog'").length > 0;
     if (!hasCatalog) return [];

@@ -10,6 +10,7 @@ import { writeWorkingStates } from './scapeWorkingStatesWriter.js';
 import { ImportLedger, type LedgerKind } from './scapeLedger.js';
 import { reportRemovedInScape } from './scapeRemovals.js';
 import { isLeftAlone, upsertRecord, type RecordValues, type UpsertOutcome, type WritePolicy } from './scapeTarget.js';
+import { writeNativePlaybooks } from './nativePlaybooks.js';
 import { writePlaybookArchives } from './playbookArchive.js';
 
 interface FamilyInput<Extra> {
@@ -211,6 +212,7 @@ export function writePlan(db: DatabaseSync, plan: ImportPlan, report: ImportRepo
     inTransaction(db, 'importScapeProjects', () => writeProjects({ db, ledger, plan, report }));
     inTransaction(db, 'importScapeNotes', () => writeNotes({ db, ledger, plan, report }));
     inTransaction(db, 'importScapePlaybooks', () => writePlaybookArchives({ db, ledger, archives: plan.playbookArchives, report }));
+    inTransaction(db, 'importScapeNativePlaybooks', () => writeNativePlaybooks({ db, ledger, playbooks: plan.nativePlaybooks, report }));
     const blockedStores = inTransaction(db, 'importScapeDataStores', () => writeDataStoreDefinitions({ db, ledger, plan, report }));
     const rowOutcomes = inTransaction(db, 'importScapeRows', () => writeRows({ db, ledger, plan, report, blockedStores }));
     inTransaction(db, 'importScapeHistory', () => writeHistory({ db, ledger, plan, report, blockedStores, rowOutcomes }));

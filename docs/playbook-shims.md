@@ -2,17 +2,69 @@
 
 The Scape importer archives each project's playbooks in one note named
 **Playbooks (ex-Scape)**. Descriptions and step authoring bodies are escaped
-text marked `[non converti: playbook]`. The archive never runs a step and
+text, marked `[non converti: playbook]` when the playbook has no native form
+(see below). The archive never runs a step and
 excludes run caches, run history and secret values. Declared secret names
-are listed with **to set as environment variables**. Native playbooks remain
-a later migration step.
+are listed with **to set as environment variables**. The archive holds every
+source playbook, including those also imported natively.
+
+## Native import
+
+A playbook becomes a native OpenFleet playbook only when every cell of it has a
+native form. It keeps its Scape id, has origin `imported` and is **unapproved**:
+nothing runs before a human approves it. A second import writes nothing. A
+playbook changed in Scape and left alone in OpenFleet is updated, loses its
+approval and disarms the triggers that run it; one edited in OpenFleet is a
+conflict and is kept.
+
+| Scape cell | Native import |
+| --- | --- |
+| `http`, `manual`, `waitFor` | converted |
+| `readFromStore`, `writeToStore` | converted when the table and every named column are imported for the same project |
+| `subPlaybook` | converted when the called playbook is converted too |
+| `bash` | archived: a command string is never executed; rewrite it as a `script` cell |
+| `scapeTool` | archived: `tool` cells do not run yet |
+| `claudePrompt`, `claudeSession`, `customTool`, `calendarEvent` | archived: no runner |
+
+The conversion is strict: an unknown field or shape, an invalid input, a flow
+the save checks refuse, or a value that looks like a literal credential keeps
+the whole playbook archived only. The dry run counts every cell by kind and
+every archived playbook by reason, so run it first:
+
+```
+pnpm --filter @openfleet/core import:scape --home <home> --dry-run --state-dir <state-dir> --claude-dir <claude-dir>
+```
+
+Read its **Native playbooks** section. The storage shape of a Scape playbook
+step is inferred, not confirmed: a reason such as `unknown playbook step field
+<name>` on many playbooks means the importer must learn that field. Review each
+imported playbook before approving it: step output names can differ between
+Scape and OpenFleet.
+
+Declared and referenced secret names are recorded as `missing` for the
+playbook. No value is read, copied or logged; enter each one again in
+OpenFleet.
+
+### Triggers
+
+No Scape trigger is imported, because its storage shape is not known. The dry
+run reports how many Scape holds. Recreate each one by hand and leave it
+disarmed until reviewed.
+
+Follow-up: a human can dump the schema alone (no rows), so a later import can
+read triggers: `sqlite3 ~/.scape/notes.sqlite ".tables"`, then
+`sqlite3 ~/.scape/notes.sqlite ".schema <trigger table>"`. An agent does not run
+these commands.
+
+## Report counts
 
 The `playbooks` report row counts individual source playbooks. Its write,
 already present and conflict counts follow the outcome of their shared
 project archive. An existing archive with different content is a conflict;
 the importer preserves it for manual review. Repeating an unchanged import
 writes zero records. Dry runs use disposable snapshots and write nothing
-to either home.
+to either home. Its `not converted` column counts the playbooks without a
+native form. The `nativePlaybooks` row counts the converted ones.
 
 ## OpenFleet mapping
 

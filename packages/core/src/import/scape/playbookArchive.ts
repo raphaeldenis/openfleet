@@ -8,7 +8,7 @@ import { scapeNotesDateToIso } from './scapeTime.js';
 
 export const playbookArchiveVersionIdOf = (archiveId: string) => `${archiveId}@rev1`;
 
-export interface PlannedPlaybookArchive { id: string; record: RecordValues; extra: { playbookCount: number } }
+export interface PlannedPlaybookArchive { id: string; record: RecordValues; extra: { playbookCount: number; nativeCount: number } }
 
 const SHIM_PATHS: Readonly<Record<string, string>> = {
   verify: 'scripts/verify.sh',
@@ -51,22 +51,24 @@ function declaredSecretNames(playbook: ScapePlaybook): string[] {
   return declarations.filter((name): name is string => typeof name === 'string');
 }
 
-function playbookSection(playbook: ScapePlaybook, project: ScapeProject): string[] {
+function playbookSection(playbook: ScapePlaybook, project: ScapeProject, nativeIds: ReadonlySet<string>): string[] {
+  const marker = nativeIds.has(playbook.id) ? 'Also imported as a native playbook, unapproved.' : '[non converti: playbook]';
   const document = JSON.parse(playbook.lexicalContent) as { root: LexicalNode };
   const shimPath = project.name.toLowerCase() === 'openfleet' ? SHIM_PATHS[playbook.name] : undefined;
   const replacement = shimPath === undefined ? 'Replacement: follow-up required (no shim configured).' : `Replacement: ${shimPath}`;
-  return [textBlock(playbook.name), replacement, '[non converti: playbook]', ...authoringBlocks(document.root), ''];
+  return [textBlock(playbook.name), replacement, marker, ...authoringBlocks(document.root), ''];
 }
 
-export function planPlaybookArchive(input: { project: ScapeProject; playbooks: ScapePlaybook[]; secretNames: string[] }): PlannedPlaybookArchive | undefined {
+export function planPlaybookArchive(input: { project: ScapeProject; playbooks: ScapePlaybook[]; secretNames: string[]; nativeIds?: ReadonlySet<string> }): PlannedPlaybookArchive | undefined {
+  const nativeIds = input.nativeIds ?? new Set<string>();
   if (input.playbooks.length === 0) return undefined;
   const secretNames = [...new Set([...input.secretNames, ...input.playbooks.flatMap(declaredSecretNames)])].sort();
   const body = [
     '# Playbooks (ex-Scape)', '',
-    'Archived authoring text only. Steps are not converted or executed. Run outputs, history and secret values are excluded.', '',
+    'Archived authoring text only: this note is never executed. Run outputs, history and secret values are excluded.', '',
     '## Secrets — to set as environment variables',
     ...secretNames.map(textBlock), '',
-    ...input.playbooks.flatMap((playbook) => playbookSection(playbook, input.project)),
+    ...input.playbooks.flatMap((playbook) => playbookSection(playbook, input.project, nativeIds)),
   ].join('\n');
   const dates = input.playbooks.map((playbook) => ({ created: scapeNotesDateToIso(playbook.createdAt), updated: scapeNotesDateToIso(playbook.updatedAt) }));
   const createdAt = dates.map((date) => date.created).sort()[0]!;
@@ -74,7 +76,7 @@ export function planPlaybookArchive(input: { project: ScapeProject; playbooks: S
   return {
     id: `${input.project.id}@scape-playbooks`,
     record: { project_id: input.project.id, title: 'Playbooks (ex-Scape)', body_md: body, folder: null, rev: 1, shared: 0, created_at: createdAt, updated_at: updatedAt },
-    extra: { playbookCount: input.playbooks.length },
+    extra: { playbookCount: input.playbooks.length, nativeCount: nativeIds.size },
   };
 }
 
@@ -84,7 +86,7 @@ export function writePlaybookArchives(input: { db: DatabaseSync; ledger: ImportL
     const outcome = upsertRecord(db, { table: 'notes', kind: 'playbook_archive', id: archive.id, record: archive.record, ledger });
     const counts = report.counts.playbooks;
     counts.expected += archive.extra.playbookCount;
-    counts.notConverted += archive.extra.playbookCount;
+    counts.notConverted += archive.extra.playbookCount - archive.extra.nativeCount;
     countOutcome(counts, outcome, archive.extra.playbookCount);
     if (isLeftAlone(outcome)) continue;
     const versionRecord = {

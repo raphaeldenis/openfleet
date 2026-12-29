@@ -10,7 +10,9 @@ import { scapeNotesDateToIso } from './scapeTime.js';
 import { planPlaybookArchive, type PlannedPlaybookArchive } from './playbookArchive.js';
 import { planMemories, type MemorySource, type PlannedMemory } from './scapeMemories.js';
 import { planWorkingStates, type PlannedWorkingState } from './scapeWorkingStates.js';
-import { emptySourceLosses, type SourceLosses } from './importReport.js';
+import { emptyPlaybookImportTally, emptySourceLosses, type PlaybookImportTally, type SourceLosses } from './importReport.js';
+import { planNativePlaybooks, type PlannedNativePlaybook } from './nativePlaybooks.js';
+import type { ImportedTables } from './playbookConversion.js';
 import { emptyLawsReport, planLaws, type LawsReport, type PlannedLaw } from './scapeLaws.js';
 
 export interface PlannedRecord<Extra = object> { id: string; record: RecordValues; extra: Extra }
@@ -19,6 +21,10 @@ export interface PlannedRecord<Extra = object> { id: string; record: RecordValue
 export interface ImportPlan {
   sourceLosses: SourceLosses;
   playbookArchives: PlannedPlaybookArchive[];
+  nativePlaybooks: PlannedNativePlaybook[];
+  /** Every playbook Scape holds, converted or not. */
+  scapePlaybookIds: string[];
+  playbookImport: PlaybookImportTally;
   projects: PlannedRecord<{ projectName: string; hasDocsFolder: boolean }>[];
   notes: PlannedRecord<{ unconvertedTypes: string[]; currentVersionId: string }>[];
   noteVersions: PlannedRecord<{ unconvertedTypes: string[] }>[];
@@ -60,7 +66,7 @@ function selectProjects(source: ScapeSource, projectName: string | undefined): S
   return selected;
 }
 
-const emptyPlan = (): ImportPlan => ({ sourceLosses: emptySourceLosses(), playbookArchives: [], projects: [], notes: [], noteVersions: [], dataStores: [], columns: [], views: [], skippedViewCount: 0, rows: [], history: [], skippedHistoryCount: 0, managers: [], skippedManagerCount: 0, workingStates: [], laws: [], lawsReport: emptyLawsReport(), memories: undefined });
+const emptyPlan = (): ImportPlan => ({ sourceLosses: emptySourceLosses(), playbookArchives: [], nativePlaybooks: [], scapePlaybookIds: [], playbookImport: emptyPlaybookImportTally(), projects: [], notes: [], noteVersions: [], dataStores: [], columns: [], views: [], skippedViewCount: 0, rows: [], history: [], skippedHistoryCount: 0, managers: [], skippedManagerCount: 0, workingStates: [], laws: [], lawsReport: emptyLawsReport(), memories: undefined });
 
 function planNotes(plan: ImportPlan, source: ScapeSource, project: ScapeProject): void {
   for (const note of source.notesOf(project.id)) {
@@ -141,6 +147,21 @@ function planStores(plan: ImportPlan, source: ScapeSource, project: ScapeProject
   }
 }
 
+function importedTablesOf(plan: ImportPlan, projectId: string): ImportedTables {
+  const storesOfProject = plan.dataStores.filter((store) => store.record.project_id === projectId);
+  return new Map(storesOfProject.map((store) => [store.id, new Set(plan.columns.filter((column) => column.record.store_id === store.id).map((column) => column.id))]));
+}
+
+function planPlaybooks(plan: ImportPlan, source: ScapeSource, project: ScapeProject): void {
+  const playbooks = source.playbooksOf(project.id);
+  const native = planNativePlaybooks({ project, playbooks, tables: importedTablesOf(plan, project.id), tally: plan.playbookImport });
+  plan.nativePlaybooks.push(...native);
+  plan.scapePlaybookIds.push(...playbooks.map((playbook) => playbook.id));
+  plan.playbookImport.triggersNotImported += source.triggerCountOf(project.id);
+  const archive = planPlaybookArchive({ project, playbooks, secretNames: source.playbookSecretNames(), nativeIds: new Set(native.map((playbook) => playbook.id)) });
+  if (archive !== undefined) plan.playbookArchives.push(archive);
+}
+
 export function buildImportPlan(source: ScapeSource, options: PlanOptions): ImportPlan {
   const plan = emptyPlan();
   plan.sourceLosses.orphanDatastoreFiles = source.orphanDatastoreFiles();
@@ -152,9 +173,8 @@ export function buildImportPlan(source: ScapeSource, options: PlanOptions): Impo
       extra: { projectName: project.name, hasDocsFolder: docsFolder !== undefined },
     });
     planNotes(plan, source, project);
-    const archive = planPlaybookArchive({ project, playbooks: source.playbooksOf(project.id), secretNames: source.playbookSecretNames() });
-    if (archive !== undefined) plan.playbookArchives.push(archive);
     planStores(plan, source, project);
+    planPlaybooks(plan, source, project);
   }
   const availableResources = { noteIds: new Set(plan.notes.map((note) => note.id)), tableIds: new Set(plan.dataStores.map((store) => store.id)) };
   const arguses = source.arguses();
