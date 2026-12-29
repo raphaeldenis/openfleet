@@ -13,14 +13,25 @@ export const SCAPE_TOOL_RENAMES: Readonly<Record<string, string>> = Object.fromE
 ].map((toolName) => [toolName, toolName]));
 
 const PLAYBOOK_ARCHIVE_POINTER = `the "Playbooks (ex-Scape)" note (see ${PLAYBOOK_SHIMS_DOC})`;
-const PLAYBOOK_TOOL_POINTERS: Readonly<Record<string, string>> = {
-  run_playbook: `a playbook shim script (see ${PLAYBOOK_SHIMS_DOC})`,
-  get_playbook_run: `the exit status and output of the playbook shim script (see ${PLAYBOOK_SHIMS_DOC})`,
-  get_playbook: PLAYBOOK_ARCHIVE_POINTER,
-  list_playbooks: PLAYBOOK_ARCHIVE_POINTER,
-};
+const PLAYBOOK_IN_SCAPE_POINTER = `the playbook in Scape, where it stays (see ${PLAYBOOK_SHIMS_DOC})`;
 
-const PLAYBOOK_TOOL_REFERENCE = new RegExp(`${NOT_PART_OF_AN_IDENTIFIER}(?:${SCAPE_TOOL_PREFIX})?(${Object.keys(PLAYBOOK_TOOL_POINTERS).join('|')})(?![A-Za-z0-9_])`, 'g');
+export interface PlaybookPointerOptions {
+  /** Whether the import writes the archive note a playbook reading tool can be pointed at. */
+  isArchivingPlaybooks: boolean;
+}
+
+function playbookToolPointersFor({ isArchivingPlaybooks }: PlaybookPointerOptions): Readonly<Record<string, string>> {
+  const readingPointer = isArchivingPlaybooks ? PLAYBOOK_ARCHIVE_POINTER : PLAYBOOK_IN_SCAPE_POINTER;
+  return {
+    run_playbook: `a playbook shim script (see ${PLAYBOOK_SHIMS_DOC})`,
+    get_playbook_run: `the exit status and output of the playbook shim script (see ${PLAYBOOK_SHIMS_DOC})`,
+    get_playbook: readingPointer,
+    list_playbooks: readingPointer,
+  };
+}
+
+const PLAYBOOK_TOOL_NAMES = Object.keys(playbookToolPointersFor({ isArchivingPlaybooks: false }));
+const PLAYBOOK_TOOL_REFERENCE = new RegExp(`${NOT_PART_OF_AN_IDENTIFIER}(?:${SCAPE_TOOL_PREFIX})?(${PLAYBOOK_TOOL_NAMES.join('|')})(?![A-Za-z0-9_])`, 'g');
 const SCAPE_TOOL_REFERENCE = new RegExp(`${NOT_PART_OF_AN_IDENTIFIER}${SCAPE_TOOL_PREFIX}([A-Za-z0-9_]+)`, 'g');
 
 const OPENFLEET_MISSION_TOOL = 'get_manager_mission';
@@ -79,11 +90,12 @@ export interface RewrittenToolReferences {
 }
 
 /** Rewrites the Scape tool references of a text to what an OpenFleet agent can call: renamed tools, playbook tools pointed at the shims, the rest left and listed. It does not point mission reads at get_manager_mission. */
-export function renameScapeToolReferences(text: string): RewrittenToolReferences {
+export function renameScapeToolReferences(text: string, options: PlaybookPointerOptions): RewrittenToolReferences {
+  const playbookToolPointers = playbookToolPointersFor(options);
   let playbookPointerCount = 0;
   const withPlaybookPointers = text.replace(PLAYBOOK_TOOL_REFERENCE, (_reference, toolName: string) => {
     playbookPointerCount++;
-    return PLAYBOOK_TOOL_POINTERS[toolName]!;
+    return playbookToolPointers[toolName]!;
   });
 
   let renamedCount = 0;
@@ -102,6 +114,6 @@ export function renameScapeToolReferences(text: string): RewrittenToolReferences
 }
 
 /** Rewrites the Scape tool references of a mission as `renameScapeToolReferences` does, after pointing its mission reads at get_manager_mission. */
-export function rewriteScapeToolReferences(missionText: string): RewrittenToolReferences {
-  return renameScapeToolReferences(pointMissionReadsAtMissionTool(missionText));
+export function rewriteScapeToolReferences(missionText: string, options: PlaybookPointerOptions = { isArchivingPlaybooks: false }): RewrittenToolReferences {
+  return renameScapeToolReferences(pointMissionReadsAtMissionTool(missionText), options);
 }

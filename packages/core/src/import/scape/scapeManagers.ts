@@ -106,6 +106,7 @@ export interface PlanManagersInput {
   notes: { id: string; record: RecordValues }[];
   availableResources: AvailableResources;
   managersRoot: string;
+  isArchivingPlaybooks: boolean;
 }
 
 /** Plans one manager per Scape Argus whose mission note is part of the plan; the mission body is the markdown the note import writes. */
@@ -123,7 +124,7 @@ export function planManagers(input: PlanManagersInput): ManagersPlan {
     const harness = harnessOf(argus);
     assertPulseAndCapWithinBounds(argus);
     const { model, isRecognized: isModelRecognized, isDefaulted: isModelDefaulted, finding: modelFinding } = modelOf(argus.model);
-    const mission = composeMission({ noteBody: String(missionNote.body_md), governanceRequests: argus.governanceRequests, resourceGrants: argus.resourceGrants, availabilityOf });
+    const mission = composeMission({ noteBody: String(missionNote.body_md), governanceRequests: argus.governanceRequests, resourceGrants: argus.resourceGrants, availabilityOf, isArchivingPlaybooks: input.isArchivingPlaybooks });
     if (!isUsableMission(mission.text)) { skippedCount++; continue; }
 
     managers.push({

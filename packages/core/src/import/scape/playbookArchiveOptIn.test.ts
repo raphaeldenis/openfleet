@@ -1,8 +1,10 @@
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { renderImportReport } from './importReport.js';
 import { importScape } from './importScape.js';
 import { addPlaybook, aManualStep, aStep, buildPlaybookFixture, withTarget } from './nativePlaybooks.testkit.js';
-import { editScapeNotes } from './scapeFixture.testkit.js';
+import { anArgus, LEAD_ARGUS_ID, writeArguses } from './scapeArguses.testkit.js';
+import { editScapeNotes, MARKDOWN_NOTE_ID } from './scapeFixture.testkit.js';
 
 const ARCHIVE_WARNING = 'The archive note is readable by any session of the project and may contain a value that is not recognised as a credential.';
 const LITERAL = 'syntheticValue123';
@@ -72,6 +74,29 @@ describe('playbook archive: not asked for', () => {
     expect(archiveRows(options.home)).toEqual(earlierRows);
     expect(report.counts.playbooks).toMatchObject({ updated: 0, removedInScape: 0 });
     expect(report.counts.noteVersions.removedInScape).toBe(0);
+  });
+});
+
+describe('playbook mentions of a manager mission', () => {
+  const missionAfterImporting = (input: { archivePlaybooks: boolean }) => {
+    const { fixture, options } = fixtureWithAnUnconvertiblePlaybook();
+    editScapeNotes(fixture, (db) => db.prepare("UPDATE notes SET content = 'Read list_playbooks first.' WHERE id = ?").run(MARKDOWN_NOTE_ID));
+    writeArguses(fixture, [anArgus()]);
+    importScape({ ...options, ...input, managersRoot: join(fixture.workDir, 'managers') });
+    return withTarget(options.home, (db) => (db.prepare('SELECT mission_text FROM managers WHERE session_id = ?').get(LEAD_ARGUS_ID) as { mission_text: string }).mission_text);
+  };
+
+  it('says the playbook stays in Scape and names no archive note by default', () => {
+    const mission = missionAfterImporting({ archivePlaybooks: false });
+
+    expect(mission).toContain('Read the playbook in Scape, where it stays');
+    expect(mission).not.toContain('Playbooks (ex-Scape)');
+  });
+
+  it('points at the archive note when the archive is asked for', () => {
+    const mission = missionAfterImporting({ archivePlaybooks: true });
+
+    expect(mission).toContain('Read the "Playbooks (ex-Scape)" note');
   });
 });
 

@@ -25,6 +25,11 @@ command, http body or path stays.
 
 A run without the flag leaves the archives of earlier runs exactly as they are.
 
+A manager mission that names a playbook reading tool (`get_playbook`,
+`list_playbooks`) points at the archive note with the flag, and says the
+playbook stays in Scape without it. A re-import with the other choice rewrites
+that wording in a mission left alone in OpenFleet, reported as `updated`.
+
 ### Removing an archive already written
 
 Only the human does this. An archive lives in two places:
@@ -35,8 +40,18 @@ Only the human does this. An archive lives in two places:
   migration or before an import that changes an existing database. A copy taken
   after the archive was written holds it.
 
-Stop the daemon and the app first. Then remove the notes and scrub the freed
-pages:
+**What gets deleted:** every note whose id ends in `@scape-playbooks` (one
+**Playbooks (ex-Scape)** note per project), all its versions and its search
+index entries. No other note is touched.
+
+1. Stop the daemon and the app.
+2. Make a copy of the database, outside `<home>/backups/`:
+
+```
+sqlite3 <home>/openfleet.db "VACUUM INTO '<home>/openfleet-before-removal.db'"
+```
+
+3. Remove the notes and scrub the freed pages:
 
 ```
 sqlite3 <home>/openfleet.db "PRAGMA secure_delete=ON; PRAGMA foreign_keys=ON;
@@ -45,9 +60,13 @@ sqlite3 <home>/openfleet.db "PRAGMA secure_delete=ON; PRAGMA foreign_keys=ON;
   VACUUM; PRAGMA wal_checkpoint(TRUNCATE);"
 ```
 
-`foreign_keys=ON` removes the note versions with their note. Then delete by hand
-each backup file that holds the archive; a deleted backup is no longer a restore
-point. A later `--archive-playbooks` run does not write a deleted note again.
+`foreign_keys=ON` removes the note versions with their note.
+
+4. Start the app and check the result. Then delete the copy of step 2 and, by
+   hand, each backup file that holds the archive: both still contain it. A
+   deleted backup is no longer a restore point.
+
+A later `--archive-playbooks` run does not write a deleted note again.
 
 ## Native import
 

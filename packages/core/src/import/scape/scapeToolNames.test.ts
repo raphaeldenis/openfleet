@@ -132,7 +132,7 @@ describe('rewriteScapeToolReferences', () => {
 
   describe('renameScapeToolReferences, which rebuilds what an earlier import wrote for a law', () => {
     it('only renames the prefix of the status tool on a law that speaks of the mission', () => {
-      const { text } = renameScapeToolReferences('Relis ta mission avec mcp__scape__get_argus_status.');
+      const { text } = renameScapeToolReferences('Relis ta mission avec mcp__scape__get_argus_status.', { isArchivingPlaybooks: true });
 
       expect(text).toBe('Relis ta mission avec mcp__openfleet__get_argus_status.');
     });
@@ -162,13 +162,20 @@ describe('rewriteScapeToolReferences', () => {
     ['mcp__scape__get_playbook', 'the "Playbooks (ex-Scape)" note'],
     ['list_playbooks', 'the "Playbooks (ex-Scape)" note'],
   ])('points %s at the playbook shims', (reference, expectedWording) => {
-    const { text, playbookPointerCount, unmappedToolNames } = rewriteScapeToolReferences(`Use ${reference} for CI.`);
+    const { text, playbookPointerCount, unmappedToolNames } = rewriteScapeToolReferences(`Use ${reference} for CI.`, { isArchivingPlaybooks: true });
 
     expect(text).toContain(expectedWording);
     expect(text).toContain('docs/playbook-shims.md');
     expect(text).not.toContain('playbook_run');
     expect(playbookPointerCount).toBe(1);
     expect(unmappedToolNames).toEqual([]);
+  });
+
+  it.each(['mcp__scape__get_playbook', 'list_playbooks'])('says the playbook stays in Scape for %s when no archive note is written', (reference) => {
+    const { text, playbookPointerCount } = rewriteScapeToolReferences(`Use ${reference} for CI.`);
+
+    expect(text).toBe('Use the playbook in Scape, where it stays (see docs/playbook-shims.md) for CI.');
+    expect(playbookPointerCount).toBe(1);
   });
 
   it('does not take a longer identifier for a playbook tool', () => {

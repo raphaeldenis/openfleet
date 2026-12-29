@@ -45,7 +45,7 @@ export interface ImportPlan {
   memories: PlannedMemory[] | undefined;
 }
 
-export interface PlanOptions { projectName: string | undefined; superpowersRoot: string; managersRoot: string; stateDir: string | undefined; stateRoot: string | undefined; memorySource?: MemorySource }
+export interface PlanOptions { projectName: string | undefined; superpowersRoot: string; managersRoot: string; stateDir: string | undefined; stateRoot: string | undefined; memorySource?: MemorySource; isArchivingPlaybooks: boolean }
 
 const directoryNamesIn = (root: string): string[] =>
   existsSync(root) ? readdirSync(root, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name) : [];
@@ -178,7 +178,7 @@ export function buildImportPlan(source: ScapeSource, options: PlanOptions): Impo
   }
   const availableResources = { noteIds: new Set(plan.notes.map((note) => note.id)), tableIds: new Set(plan.dataStores.map((store) => store.id)) };
   const arguses = source.arguses();
-  const managersPlan = planManagers({ arguses, notes: plan.notes, availableResources, managersRoot: options.managersRoot });
+  const managersPlan = planManagers({ arguses, notes: plan.notes, availableResources, managersRoot: options.managersRoot, isArchivingPlaybooks: options.isArchivingPlaybooks });
   plan.managers = managersPlan.managers;
   plan.skippedManagerCount = managersPlan.skippedCount;
   const lawsPlan = planLaws({ arguses, managers: plan.managers });
