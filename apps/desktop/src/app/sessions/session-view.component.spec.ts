@@ -66,13 +66,6 @@ describe('SessionViewComponent chrome', () => {
     expect(screen.queryByTestId('state-panel-toggle')).toBeNull();
   });
 
-  it('user finds the terminal tab bar above the terminal', async () => {
-    await renderViewOf();
-
-    const tabBar = screen.getByTestId('terminal-tab-bar');
-    expect(tabBar.compareDocumentPosition(screen.getByTestId('terminal')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  });
-
   it('user finds Interrupt in the terminal tab bar while the session is generating', async () => {
     await renderViewOf({ state: 'generating' });
 

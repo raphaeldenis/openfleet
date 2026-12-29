@@ -54,6 +54,21 @@ describe('SessionActionsComponent', () => {
     expect(screen.getByTestId('session-interrupt')).toBeTruthy();
   });
 
+  it.each([
+    { state: 'generating' as const, isWarned: true },
+    { state: 'idle' as const, isWarned: false },
+  ])('user closing a $state session is told about a running turn: $isWarned', async ({ state, isWarned }) => {
+    await render(SessionActionsComponent, {
+      bindings: bindingsFor(state),
+      providers: [{ provide: FleetApiService, useValue: { closeSession: vi.fn(), getHandoffTarget: vi.fn().mockResolvedValue({ available: false }) } }],
+    });
+
+    await userEvent.click(screen.getByTestId('session-close'));
+
+    const dialog = screen.getByRole('dialog');
+    expect(dialog.textContent?.includes('A turn is running. Closing interrupts it.')).toBe(isWarned);
+  });
+
   describe('the Interrupt look', () => {
     const renderGeneratingWith = (isCompact: boolean) =>
       render(SessionActionsComponent, {

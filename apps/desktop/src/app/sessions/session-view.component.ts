@@ -12,6 +12,8 @@ import { type LifecycleStrip, closedSessionPresentationFor } from './closed-sess
 import { SessionActionsComponent } from './session-actions.component';
 import { TerminalComponent } from './terminal.component';
 import { RightPanelSessionToggleComponent } from './right-panel-session-toggle.component';
+import { OpenTabs } from './open-tabs';
+import { SessionTabBarComponent } from './session-tab-bar.component';
 
 const FRESH_CONFIRM_QUESTION = 'Start a new conversation? The previous one is not resumed.';
 const FRESH_REPLAYS_MISSION = 'Its mission is sent again as the first prompt.';
@@ -22,7 +24,7 @@ type LifecycleBanner = { kind: 'resuming'; isFresh: boolean } | { kind: 'strip';
 @Component({
   selector: 'of-session-view',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [SessionActionsComponent, TerminalComponent, PermissionGateCardComponent, RightPanelSessionToggleComponent, CopyDetailsButtonComponent],
+  imports: [SessionActionsComponent, TerminalComponent, PermissionGateCardComponent, RightPanelSessionToggleComponent, CopyDetailsButtonComponent, SessionTabBarComponent],
   template: `
     @if (session(); as s) {
       <div class="session-view" data-testid="session-view">
@@ -57,20 +59,12 @@ type LifecycleBanner = { kind: 'resuming'; isFresh: boolean } | { kind: 'strip';
           }
         }
         <div #terminalArea class="terminal-area" tabindex="-1" data-testid="terminal-area">
-          <div class="terminal-overlay-controls" data-testid="terminal-tab-bar">
-            <of-session-actions
-              [sessionId]="s.id"
-              [state]="s.state"
-              [stateSince]="s.stateSince"
-              [sessionName]="s.name"
-              [closeVisible]="false"
-              [isCompact]="true"
-            />
+          <div class="terminal-overlay-controls">
             <of-right-panel-session-toggle />
           </div>
           <of-terminal [sessionId]="s.id" />
           @if (pendingApproval(); as approval) {
-            <of-permission-gate-card [approval]="approval" />
+            <of-permission-gate-card [approval]="approval" [directory]="s.directory" />
           }
         </div>
         @if (closedPresentation(); as closed) {
@@ -100,6 +94,16 @@ type LifecycleBanner = { kind: 'resuming'; isFresh: boolean } | { kind: 'strip';
             </div>
           </div>
         }
+        <of-session-tab-bar [shownSessionId]="s.id" data-testid="terminal-tab-bar">
+          <of-session-actions
+            [sessionId]="s.id"
+            [state]="s.state"
+            [stateSince]="s.stateSince"
+            [sessionName]="s.name"
+            [closeVisible]="false"
+            [isCompact]="true"
+          />
+        </of-session-tab-bar>
       </div>
     } @else {
       <p data-testid="session-view-not-found">Session not found.</p>
@@ -227,7 +231,15 @@ export class SessionViewComponent {
     return this.events.approvals().find((a) => a.sessionId === session.id && a.status === 'pending');
   });
 
+  private readonly openTabs = inject(OpenTabs);
+  // Changes with the session shown, never with a patch to it, so a tab just closed stays closed.
+  private readonly shownSessionId = computed(() => this.session()?.id);
+
   constructor() {
+    effect(() => {
+      const sessionId = this.shownSessionId();
+      if (sessionId) untracked(() => this.openTabs.open(sessionId));
+    });
     effect(() => {
       const session = this.session();
       if (!session) return this.watchedOpenSessionId.set(undefined);
