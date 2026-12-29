@@ -7,7 +7,7 @@ import type {
 } from '@openfleet/shared';
 import type { SecretStatusAnswer, TriggerFireView, TriggerPolicy, TriggerRun, TriggerWhen } from '@openfleet/shared';
 import { environment } from '../../environments/environment';
-import type { PlaybookVersionContent, PlaybookVersionList, PlaybookView, TriggerView } from './playbook-trigger-views';
+import type { PlaybookRunView, PlaybookVersionContent, PlaybookVersionList, PlaybookView, TriggerView } from './playbook-trigger-views';
 import { parseActivityPage } from './activity-page-parser';
 import { parseCloseHandoffResult, parseHandoffPreview, parseHandoffTarget } from './handoff-response-parser';
 import { parseManagerProfile } from './manager-profile-parser';
@@ -329,6 +329,11 @@ export class FleetApiService {
   restorePlaybookVersion({ playbookId, rev, expectedRev }: { playbookId: string; rev: number; expectedRev: number }) {
     return this.post<PlaybookView>(`${playbookPath(playbookId)}/versions/${rev}/restore`, { expectedRev });
   }
+  /** Starts a run with no inputs; the daemon refuses an unapproved playbook and answers 202 while the run goes on. */
+  runPlaybook(playbookId: string) { return this.post<PlaybookRunView>(`${playbookPath(playbookId)}/run`, {}); }
+  /** The runs of a playbook, oldest first. */
+  listPlaybookRuns(playbookId: string) { return this.call<PlaybookRunView[]>(`/api/playbook-runs${queryString({ playbookId })}`); }
+  getPlaybookRun(runId: string) { return this.call<PlaybookRunView>(`/api/playbook-runs/${encodeURIComponent(runId)}`); }
   /** Whether this device holds the value of a declared secret; the value itself never travels. */
   getPlaybookSecretStatus(playbookId: string, name: string) {
     return this.call<SecretStatusAnswer>(`/api/secrets/playbook/${encodeURIComponent(playbookId)}/${encodeURIComponent(name)}`);

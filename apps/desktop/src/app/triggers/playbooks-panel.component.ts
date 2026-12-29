@@ -4,6 +4,7 @@ import { copyFor, retryOfError } from '../core/error-copy';
 import type { PlaybookSecretStatus, PlaybookVersionContent, PlaybookVersionList, PlaybookView } from '../core/playbook-trigger-views';
 import { BannerComponent } from '../design/banner.component';
 import { LOADING, failedLoadOf, loadedValueOf, type Load } from './load-state';
+import { PlaybookRunsComponent } from './playbook-runs.component';
 
 interface PlaybookDetail {
   versions: PlaybookVersionList;
@@ -20,12 +21,12 @@ const SOURCE_LABELS = { edit: 'Edit', restore: 'Restore' } as const;
 
 /**
  * The playbooks of a project: the list, then for the chosen one its cells, the status of its secrets and its versions.
- * Restoring a version is the only write of this screen; it always sends `expectedRev`, the current revision the screen read.
+ * It also creates a playbook, hands its runs to `of-playbook-runs` and restores a version, always sending `expectedRev`, the current revision the screen read.
  */
 @Component({
   selector: 'of-playbooks-panel',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [BannerComponent],
+  imports: [BannerComponent, PlaybookRunsComponent],
   template: `
     <div class="split">
       <nav class="list" aria-label="Playbooks">
@@ -88,6 +89,8 @@ const SOURCE_LABELS = { edit: 'Edit', restore: 'Restore' } as const;
               }
             </ol>
           }
+
+          <of-playbook-runs [playbook]="playbook" />
 
           @switch (detail().status) {
             @case ('loading') { <div class="skeleton" data-testid="playbook-detail-loading" role="status" aria-label="Loading details"></div> }
