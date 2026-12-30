@@ -45,8 +45,16 @@ export class ClaudeCliHarness implements Harness {
     return findExecutable(CLAUDE_COMMAND, pathDirectoriesOf(this.env));
   }
 
+  // Resolved on the PATH the pty gets. The envelope carries no PATH: the log line names the directories searched.
+  assertInstalled(): void {
+    const searchedDirectories = pathDirectoriesOf(this.env);
+    if (findExecutable(CLAUDE_COMMAND, searchedDirectories) !== undefined) return;
+    log('warn', 'claude is not executable in any PATH directory of the daemon', undefined, { code: 'claude_not_found', searchedDirectories });
+    throw new OpenFleetError('claude_not_found', 'the claude CLI is not on the daemon PATH.', { hint: 'Install Claude Code or start the daemon from a shell where claude runs.' });
+  }
+
   start(launch: HarnessLaunch): HarnessHandle {
-    this.assertClaudeIsOnThePath();
+    this.assertInstalled();
     // Every session runs in a directory this daemon itself created (a worktree
     // under OPENFLEET_HOME, or one the operator pointed the daemon at) — Claude
     // Code's first-run folder-trust dialog would otherwise block the PTY
@@ -99,14 +107,6 @@ export class ClaudeCliHarness implements Harness {
     if (this.cargoTargetRoot === undefined) return {};
     const target = sharedCargoTargetFor({ directory, cargoTargetRoot: this.cargoTargetRoot, parentEnv: this.env });
     return target === undefined ? {} : { CARGO_TARGET_DIR: target };
-  }
-
-  // Resolved on the PATH the pty gets. The envelope carries no PATH: the log line names the directories searched.
-  private assertClaudeIsOnThePath(): void {
-    const searchedDirectories = pathDirectoriesOf(this.env);
-    if (findExecutable(CLAUDE_COMMAND, searchedDirectories) !== undefined) return;
-    log('warn', 'claude is not executable in any PATH directory of the daemon', undefined, { code: 'claude_not_found', searchedDirectories });
-    throw new OpenFleetError('claude_not_found', 'the claude CLI is not on the daemon PATH.', { hint: 'Install Claude Code or start the daemon from a shell where claude runs.' });
   }
 }
 

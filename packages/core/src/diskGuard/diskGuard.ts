@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { OpenFleetError } from '@openfleet/shared';
 import { log } from '../logger.js';
 
@@ -16,6 +17,14 @@ export interface DiskLowAlert {
   minGiB: number;
 }
 
+/** An alert that was raised: the id tells one crossing under the threshold from the next. */
+export type RaisedDiskAlert = DiskLowAlert & { alertId: string };
+
+export interface RefusalContext {
+  /** True when the refused caller writes its own log line for the refusal. */
+  isLoggedByCaller: boolean;
+}
+
 /** Returns the free bytes of the filesystem holding `path`; throws when it cannot measure. */
 export type FreeBytesProbe = (path: string) => number;
 
@@ -25,7 +34,7 @@ export interface DiskGuardDeps {
   /** The paths whose filesystems are measured: the data home and the worktrees root. */
   watchedPaths: readonly string[];
   /** Called once per crossing under the threshold, until the free space reaches the rearm level. */
-  onLow: (alert: DiskLowAlert) => void;
+  onLow: (alert: DiskLowAlert, context: RefusalContext & { alertId: string }) => void;
 }
 
 /** The text of the alert: digits only, no path, no project, no user. */
@@ -37,27 +46,35 @@ const roundedDownToTenth = (gib: number): number => Math.floor(gib * TENTHS_PER_
 
 /** Refuses the calls that put more data on a disk running out of space; a probe that fails never blocks. */
 export class DiskGuard {
-  private isAlertArmed = true;
+  private raisedAlert: RaisedDiskAlert | undefined;
 
   constructor(private readonly deps: DiskGuardDeps) {}
 
   /** Throws `disk_space_low` when the fullest watched filesystem is under the threshold. Allows when the free space cannot be measured or a measurement is not a finite number of bytes, zero or more. */
-  assertEnoughDiskSpace(): void {
+  assertEnoughDiskSpace({ isLoggedByCaller }: RefusalContext = { isLoggedByCaller: false }): void {
     const freeBytes = this.fullestFreeBytes();
     if (freeBytes === undefined) return;
     const freeGiB = freeBytes / GIB;
     const { minFreeGiB, rearmFreeGiB } = this.deps.thresholds;
-    if (freeGiB >= rearmFreeGiB) this.isAlertArmed = true;
+    if (freeGiB >= rearmFreeGiB) this.raisedAlert = undefined;
     if (freeGiB >= minFreeGiB) return;
     const alert = { freeGiB: roundedDownToTenth(freeGiB), minGiB: minFreeGiB };
-    if (this.isAlertArmed) {
-      this.isAlertArmed = false;
-      this.deps.onLow(alert);
+    if (!this.raisedAlert) {
+      this.raisedAlert = { ...alert, alertId: randomUUID() };
+      this.deps.onLow(alert, { alertId: this.raisedAlert.alertId, isLoggedByCaller });
     }
     throw new OpenFleetError('disk_space_low', diskLowAlertText(alert), {
       hint: 'free disk space (remove worktrees you no longer need), then retry',
       detail: alert,
     });
+  }
+
+  /** The raised alert while the free space stays under the threshold or cannot be measured. Reads only: the rearm level stays as it is. */
+  activeAlert(): RaisedDiskAlert | undefined {
+    if (!this.raisedAlert) return undefined;
+    const freeBytes = this.fullestFreeBytes();
+    const hasRecovered = freeBytes !== undefined && freeBytes / GIB >= this.deps.thresholds.minFreeGiB;
+    return hasRecovered ? undefined : this.raisedAlert;
   }
 
   /** The free bytes of the fullest watched filesystem; undefined when it cannot be measured. */

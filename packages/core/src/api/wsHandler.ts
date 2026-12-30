@@ -4,6 +4,8 @@ import { OpenFleetError, type ServerEvent } from '@openfleet/shared';
 import { z } from 'zod';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { ALLOWED_ORIGINS } from './allowedOrigins.js';
+import type { RaisedDiskAlert } from '../diskGuard/diskGuard.js';
+import { diskLowEventOf } from '../diskGuard/diskLowAnnouncer.js';
 import { describeError } from '../errors/describeError.js';
 import type { ApprovalService } from '../governance/approvalService.js';
 import type { GovernanceQueueService } from '../governance/governanceQueueService.js';
@@ -96,7 +98,7 @@ export interface WsHandler {
 const DEFAULT_WS_CLOSE_GRACE_MS = 250;
 const NO_CLIENT_ISSUE_EXPIRY_MS = 5 * 60_000;
 
-export function createWsHandler(deps: { bus: EventBus; sessions: SessionService; approvals: ApprovalService; managers: ManagerService; governanceQueue?: GovernanceQueueService; escalations?: EscalationService; wsTickets: WsTicketStore; wsCloseGraceMs?: number; workingStates?: WorkingStateService; workingStateMaxAgeMinutes?: number; degraded?: DegradedRegistry; todos?: TodoTracker; silentBlocks?: SilentBlockDetector; clock?: () => number }): WsHandler {
+export function createWsHandler(deps: { bus: EventBus; sessions: SessionService; approvals: ApprovalService; managers: ManagerService; governanceQueue?: GovernanceQueueService; escalations?: EscalationService; wsTickets: WsTicketStore; wsCloseGraceMs?: number; workingStates?: WorkingStateService; workingStateMaxAgeMinutes?: number; degraded?: DegradedRegistry; todos?: TodoTracker; silentBlocks?: SilentBlockDetector; activeDiskAlert?: () => RaisedDiskAlert | undefined; clock?: () => number }): WsHandler {
   const wss = new WebSocketServer({ noServer: true });
   const clock = deps.clock ?? Date.now;
   const isBroadcastIssueOlderThanExpiry = () => {
@@ -166,6 +168,9 @@ export function createWsHandler(deps: { bus: EventBus; sessions: SessionService;
       ...(deps.todos ? { todoSummaries: deps.todos.summaries() } : {}),
       ...(deps.silentBlocks && { silentBlocks: deps.silentBlocks.list() }),
     });
+    // Said again to each new client: the alert may have been raised while no client was connected.
+    const diskAlert = deps.activeDiskAlert?.();
+    if (diskAlert) send(socket, diskLowEventOf(diskAlert));
     socket.on('message', (raw) => {
       let frame: unknown;
       try {

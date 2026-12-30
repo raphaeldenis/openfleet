@@ -72,6 +72,7 @@ export class NotificationDispatcher {
   private readonly pendingByCategory = new Map<TriggerCategory, SessionNotification[]>();
   private readonly announcedFireIds = new Set<string>();
   private readonly announcedPromptKeys = new Set<string>();
+  private readonly announcedDiskAlertIds = new Set<string>();
 
   /** True once the system refused to show banners for this app. */
   readonly isPermissionDenied = this.refusedByTheSystem.asReadonly();
@@ -111,7 +112,8 @@ export class NotificationDispatcher {
   /** The banner is fixed text around two numbers: the daemon sends nothing else. It follows the master and mute switches. */
   private async announceDiskLow(notice: DiskLowNotice): Promise<void> {
     const { enabled, muted } = this.prefs.prefs();
-    if (!enabled || muted) return;
+    if (!enabled || muted || this.announcedDiskAlertIds.has(notice.alertId)) return;
+    this.announcedDiskAlertIds.add(notice.alertId);
     await this.show({ title: DISK_LOW_BANNER_TITLE, body: diskLowBannerBodyOf(notice), route: INBOX_ROUTE });
   }
 

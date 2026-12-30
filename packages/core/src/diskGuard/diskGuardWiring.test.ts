@@ -28,7 +28,7 @@ describe('a refusal of the session service, wired the way the daemon wires the d
     const systemActivity = new SystemActivity({ record: (draft) => { rows.push(draft); return true; } });
     const diskGuard = new DiskGuard({
       probe: () => 12.34 * GIB, thresholds: { minFreeGiB: 20, rearmFreeGiB: 25 }, watchedPaths: ['/home'],
-      onLow: (alert) => announceDiskLow({ bus, activity: systemActivity, alert }),
+      onLow: (alert, refusal) => announceDiskLow({ bus, activity: systemActivity, alert, ...refusal }),
     });
     const service = new SessionService({ db: openDatabase(':memory:'), bus, harnesses: [new FakeHarness()], baseUrl: 'http://127.0.0.1:0', worktreesRoot: '/tmp/of-wt', diskGuard });
 
@@ -36,7 +36,7 @@ describe('a refusal of the session service, wired the way the daemon wires the d
       await expect(service.create({ directory: '/tmp', name: 'worker', emoji: '🤖', harness: 'fake' })).rejects.toMatchObject({ code: 'disk_space_low' });
     }
 
-    expect(frames).toEqual([{ type: 'notification.trigger', category: 'diskLow', freeGiB: 12.3, minGiB: 20 }]);
+    expect(frames).toEqual([{ type: 'notification.trigger', category: 'diskLow', freeGiB: 12.3, minGiB: 20, alertId: expect.any(String) }]);
     expect(rows.map((row) => row.action)).toEqual(['disk.low']);
   });
 });

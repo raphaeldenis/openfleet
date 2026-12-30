@@ -15,7 +15,7 @@ import { canEditCell, type CellEditRequest } from './table-cell-editor-values';
 type LoadTarget = 'projects' | 'stores' | 'table';
 interface LoadFailure { target: LoadTarget; reason: string }
 type LoadFailures = Partial<Record<LoadTarget, string>>;
-interface TableLoadOptions { keepsSelection?: boolean }
+interface TableLoadOptions { reloadsOpenTable?: boolean }
 type ViewMode = 'grid' | 'kanban';
 interface Mismatch { rowId: string; rev: number; column: DsColumn }
 interface RowFilter { key: string; label: string; where: WhereClause[] }
@@ -441,14 +441,29 @@ export class TablesViewComponent {
         const isRowChangedMeanwhile = isStaleRowError(failure);
         const hasSavedNothing = failure !== null && clearedValues === 0;
         if (hasSavedNothing && !isRowChangedMeanwhile) throw failure;
-        await this.loadTable(scope, { keepsSelection: true });
+        await this.loadTable(scope, { reloadsOpenTable: true });
         const progress = `Cleared ${clearedValues} of ${totalValues} values`;
         if (isRowChangedMeanwhile) this.actionError.set(`A row changed since the table loaded, so it was kept. ${progress}. Check the table, then clear what remains`);
         else if (failure !== null) this.actionError.set(`${progress}; the rest could not be saved. Retry to clear the remaining ones`);
       } finally {
         this.isClearingMismatches.set(false);
+        this.restoreFocusAfterClearing();
       }
     });
+  }
+
+  /** Clearing disables or removes the clear button, which drops focus: focuses that button, else the first row. */
+  private restoreFocusAfterClearing(): void {
+    afterNextRender(() => {
+      const view = this.host.nativeElement;
+      const clearButton = view.querySelector<HTMLElement>('[data-testid="tables-clear-mismatches"]');
+      const focused = view.ownerDocument.activeElement;
+      const hasMovedElsewhere = focused !== view.ownerDocument.body && focused !== clearButton;
+      if (hasMovedElsewhere) return;
+      const firstRow = view.querySelector<HTMLElement>('[data-row-id]');
+      const addRowButton = view.querySelector<HTMLElement>('[data-testid="tables-add-row"]');
+      (clearButton ?? firstRow ?? addRowButton)?.focus();
+    }, { injector: this.injector });
   }
 
   protected async addRow(): Promise<void> {
@@ -552,7 +567,7 @@ export class TablesViewComponent {
     this.editing.set(null);
     this.cellError.set(null);
     this.isCellRowStale.set(false);
-    await this.loadTable(edit, { keepsSelection: true });
+    await this.loadTable(edit, { reloadsOpenTable: true });
     await new Promise<void>((editorIsGone) => afterNextRender(() => editorIsGone(), { injector: this.injector }));
     this.startEditing(edit);
   }
@@ -639,7 +654,7 @@ export class TablesViewComponent {
         throw error;
       }
       if (this.hasLeft(scope)) return;
-      await this.loadTable(scope, { keepsSelection: true });
+      await this.loadTable(scope, { reloadsOpenTable: true });
     });
   }
 
@@ -708,15 +723,17 @@ export class TablesViewComponent {
     }
   }
 
-  private async loadTable({ projectId, storeId }: StoreScope, { keepsSelection = false }: TableLoadOptions = {}): Promise<void> {
+  private async loadTable({ projectId, storeId }: StoreScope, { reloadsOpenTable = false }: TableLoadOptions = {}): Promise<void> {
     this.closeEditor();
     this.latestHistoryRequest++;
     const request = ++this.latestTableRequest;
     this.activeStoreId.set(storeId);
     this.isLoadingTable.set(true);
     this.clearFailureOf('table');
-    this.ignoresMismatches.set(false);
-    if (!keepsSelection) this.selectedRowId.set(null);
+    if (!reloadsOpenTable) {
+      this.ignoresMismatches.set(false);
+      this.selectedRowId.set(null);
+    }
     try {
       const [detail, rowPage, viewList] = await Promise.all([
         this.api.getDataStore({ projectId, storeId }),
