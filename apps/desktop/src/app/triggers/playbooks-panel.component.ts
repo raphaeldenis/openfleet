@@ -41,7 +41,7 @@ const SOURCE_LABELS = { edit: 'Edit', restore: 'Restore' } as const;
         }
         @if (isCreating()) {
           <form class="new-playbook" aria-label="New playbook" (submit)="create($event)" (keydown.escape)="cancelCreation()">
-            <label>Name <input #nameField class="of-input" type="text"placeholder="Untitled Playbook" [value]="newName()" (input)="newName.set($any($event.target).value)" /></label>
+            <label>Name <input #nameField class="of-input" type="text" placeholder="Untitled Playbook" [value]="newName()" (input)="newName.set($any($event.target).value)" /></label>
             @if (creationFailure(); as message) { <p class="error" role="alert" data-testid="create-playbook-error"><of-error-line>{{ message }}</of-error-line></p> }
             <div class="actions">
               <button type="submit" class="of-btn of-btn--primary of-btn--compact" [disabled]="isCreationInFlight()">Create</button>
