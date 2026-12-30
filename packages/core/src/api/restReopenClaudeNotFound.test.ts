@@ -51,12 +51,12 @@ afterEach(async () => {
   server = undefined;
 });
 
-function bootDaemon(db: ReturnType<typeof openDatabase>, env: NodeJS.ProcessEnv) {
+function bootDaemon(db: ReturnType<typeof openDatabase>, env: NodeJS.ProcessEnv, { hasHarness = true } = {}) {
   const bus = new EventBus();
   const events: Array<Record<string, unknown>> = [];
   bus.subscribe((event) => events.push(event as unknown as Record<string, unknown>));
   const sessions = new SessionService({
-    db, bus, harnesses: [new ClaudeCliHarness(join(scratch, 'sessions'), env)],
+    db, bus, harnesses: hasHarness ? [new ClaudeCliHarness(join(scratch, 'sessions'), env)] : [],
     baseUrl: 'http://127.0.0.1:0', worktreesRoot: join(scratch, 'worktrees'), describeError,
   });
   return { sessions, bus, events };
@@ -152,6 +152,29 @@ describe('reopening a closed claude-cli session when claude is not on the daemon
 
     expect(res.status).toBe(500);
     expect(await res.json()).toMatchObject({ error: 'launch_failed', kind: 'internal' });
+  });
+});
+
+describe('reopening a closed session whose harness the daemon no longer has', () => {
+  it.each([
+    { closedBy: 'the user', close: (sessions: SessionService, id: string) => sessions.close(id) },
+    { closedBy: 'the daemon shutdown', close: (sessions: SessionService) => sessions.closeAll() },
+  ])('announces the failed launch of a session closed by $closedBy', async ({ close }) => {
+    const db = openDatabase(':memory:');
+    const firstDaemon = bootDaemon(db, { PATH: binWithClaude });
+    const session = await createSession(firstDaemon);
+    await close(firstDaemon.sessions, session.id);
+    const daemonWithoutHarness = bootDaemon(db, { PATH: binWithClaude }, { hasHarness: false });
+    await serve(daemonWithoutHarness);
+
+    const res = await reopenOverRest(session.id);
+
+    expect(res.status).toBe(500);
+    expect(await res.json()).toMatchObject({ error: 'launch_failed', kind: 'internal' });
+    expect(failureEventsAfter(daemonWithoutHarness.events, 0)).toEqual([
+      { type: 'session.closed', sessionId: session.id, reason: 'launch_failed' },
+      { type: 'error', sessionId: session.id, scope: 'broadcast', error: expect.objectContaining({ error: 'launch_failed' }) },
+    ]);
   });
 });
 
