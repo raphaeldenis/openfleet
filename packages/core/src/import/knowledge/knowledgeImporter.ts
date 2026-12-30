@@ -21,6 +21,7 @@ export interface KnowledgeImportOptions {
   dryRun: boolean;
   final: boolean;
   mem02Acceptance?: string;
+  onGitDeadline?(): void;
 }
 
 function assertExistingProjects(input: { home: string; mappings: KnowledgeMapping[] }): boolean {
@@ -182,6 +183,7 @@ export async function runKnowledgeOperation(input: { options: KnowledgeImportOpt
       persistKnowledgeReport({ path: options.reportFile!, report: { ...report, schema_upgraded: schemaUpgraded }, protectedPaths: protectedReportPaths(options) });
     }
   } catch (error) {
+    if (error instanceof KnowledgeImportError && error.gitDeadlinePassed) options.onGitDeadline?.();
     report = reportAfterFailure({ report, reason: refusalReason(error), dryRun: options.dryRun });
   } finally {
     try { target?.dispose(); }

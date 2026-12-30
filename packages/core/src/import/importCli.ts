@@ -9,7 +9,7 @@ const EXIT_OK = 0;
 const EXIT_IMPORT_FAILED = 1;
 const EXIT_INVALID_ARGUMENTS = 2;
 
-export interface CliResult { exitCode: number; output: string }
+export interface CliResult { exitCode: number; output: string; errorOutput?: string }
 export interface CliEnvironment { homeDirectory: string; env: NodeJS.ProcessEnv }
 
 const FLAGS = {

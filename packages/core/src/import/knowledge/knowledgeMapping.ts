@@ -17,6 +17,16 @@ const mappingSchema = z.strictObject({ version: z.literal(1), repos: z.array(z.s
 
 export interface KnowledgeMapping extends KnowledgeRepositoryScope { source_repo: string }
 
+export const GIT_DEADLINE_MS = 5000;
+
+/** `execFileSync` names a passed deadline ETIMEDOUT; `execFile` reports a kill, which an oversized output also causes. */
+function repositoryUnavailable(error: unknown): KnowledgeImportError {
+  const { code, killed } = error as { code?: unknown; killed?: boolean };
+  const isKilledForOversizedOutput = code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER';
+  const gitDeadlinePassed = code === 'ETIMEDOUT' || (killed === true && !isKilledForOversizedOutput);
+  return new KnowledgeImportError('REPOSITORY_UNAVAILABLE', { gitDeadlinePassed });
+}
+
 export async function resolveKnowledgeMapping(input: { mapping: unknown; sourceRepos: string[] }): Promise<KnowledgeMapping[]> {
   const parsed = mappingSchema.safeParse(input.mapping);
   if (!parsed.success) throw new KnowledgeImportError('INVALID_MAPPING');
@@ -44,11 +54,11 @@ async function canonicalRepository(path: string): Promise<Pick<KnowledgeMapping,
   try {
     const canonicalPath = realpathSync.native(path);
     if (!statSync(canonicalPath).isDirectory()) throw new KnowledgeImportError('REPOSITORY_UNAVAILABLE');
-    const options = { cwd: canonicalPath, timeoutMs: 5000, maxBufferBytes: 8192 };
+    const options = { cwd: canonicalPath, timeoutMs: GIT_DEADLINE_MS, maxBufferBytes: 8192 };
     const root = await run(['rev-parse', '--show-toplevel'], options);
     const common = await run(['rev-parse', '--git-common-dir'], options);
     return { canonical_root: realpathSync.native(root.stdout.trim()), git_common_dir: realpathSync.native(resolve(canonicalPath, common.stdout.trim())) };
-  } catch { throw new KnowledgeImportError('REPOSITORY_UNAVAILABLE'); }
+  } catch (error) { throw repositoryUnavailable(error); }
 }
 
 export function assertMappingProjects(input: { db: DatabaseSync; mappings: KnowledgeMapping[] }): void {
@@ -62,11 +72,11 @@ export function assertMappingRepositories(mappings: KnowledgeMapping[]): void {
   for (const mapping of mappings) {
     try {
       const root = realpathSync.native(mapping.canonical_root);
-      const common = execFileSync('git', ['rev-parse', '--git-common-dir'], { cwd: root, encoding: 'utf8', env: childEnvironmentForGit(process.env), timeout: 5000, maxBuffer: 8192, stdio: ['ignore', 'pipe', 'pipe'] });
+      const common = execFileSync('git', ['rev-parse', '--git-common-dir'], { cwd: root, encoding: 'utf8', env: childEnvironmentForGit(process.env), timeout: GIT_DEADLINE_MS, maxBuffer: 8192, stdio: ['ignore', 'pipe', 'pipe'] });
       const commonDirectory = realpathSync.native(resolve(root, common.trim()));
       const mappingStillMatches = root === mapping.canonical_root && commonDirectory === mapping.git_common_dir;
       if (!mappingStillMatches) throw new KnowledgeImportError('REPOSITORY_UNAVAILABLE');
-    } catch { throw new KnowledgeImportError('REPOSITORY_UNAVAILABLE'); }
+    } catch (error) { throw repositoryUnavailable(error); }
   }
 }
 
