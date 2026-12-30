@@ -59,11 +59,15 @@ type LifecycleBanner = { kind: 'resuming'; isFresh: boolean } | { kind: 'strip';
             </div>
           }
         }
-        <div #terminalArea class="terminal-area" tabindex="-1" role="group" aria-label="Terminal" data-testid="terminal-area">
+        <div class="terminal-area">
           <div class="terminal-overlay-controls">
             <of-right-panel-session-toggle />
           </div>
-          <of-terminal [sessionId]="s.id" [isSessionClosed]="s.state === 'closed'" />
+          <div #terminalArea class="terminal-group" tabindex="-1" role="group" aria-label="Terminal" data-testid="terminal-area"
+            [class.terminal-group--closed]="s.state === 'closed'" [class.terminal-group--clicked]="isTerminalClicked()"
+            (pointerdown)="isTerminalClicked.set(true)" (keyup)="isTerminalClicked.set(false)">
+            <of-terminal [sessionId]="s.id" [isSessionClosed]="s.state === 'closed'" />
+          </div>
           @if (pendingApproval(); as approval) {
             <of-permission-gate-card [approval]="approval" [directory]="s.directory" />
           }
@@ -114,7 +118,13 @@ type LifecycleBanner = { kind: 'resuming'; isFresh: boolean } | { kind: 'strip';
     :host { display: flex; flex: 1; min-width: 0; min-height: 0; }
     .session-view { flex: 1; min-width: 0; display: flex; flex-direction: column; height: 100%; min-height: 0; }
     .terminal-area { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; gap: .625rem; padding: 0 .5rem; }
-    .terminal-area:focus { outline: none; }
+    .terminal-group { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+    .terminal-group:focus { outline: none; }
+    /* The ring is an overlay because the terminal paints over an inset outline. xterm's textarea matches :focus-visible
+       even on a click, so a closed terminal tells a click apart itself. */
+    .terminal-group:focus-visible::after, .terminal-group--closed:not(.terminal-group--clicked):focus-within::after {
+      content: ''; position: absolute; inset: 0; z-index: 1; pointer-events: none; border: .125rem solid var(--accent);
+    }
     .terminal-overlay-controls {
       position: absolute; top: .5rem; right: 1rem; z-index: 2; display: flex; align-items: center; gap: .5rem;
       color: var(--term-fg); opacity: .35; pointer-events: none;
@@ -177,6 +187,8 @@ export class SessionViewComponent {
   private readonly reopenFreshButton = viewChild<ElementRef<HTMLButtonElement>>('reopenFreshButton');
   private readonly cancelFreshButton = viewChild<ElementRef<HTMLButtonElement>>('cancelFreshButton');
   private readonly terminalArea = viewChild<ElementRef<HTMLElement>>('terminalArea');
+
+  protected readonly isTerminalClicked = signal(false);
 
   protected readonly isConfirmingFresh = computed(() => this.confirmingFreshOfSessionId() === this.sessionId());
 

@@ -95,6 +95,32 @@ describe('TerminalComponent', () => {
     expect(pressIsLeftToBrowser()).toBe(false);
   });
 
+  it('sends what is typed only while the session is not closed', async () => {
+    // Arrange
+    const isSessionClosed = signal(true);
+    const fake = fakeEventsService();
+    const { fixture } = await render(TerminalComponent, {
+      bindings: [inputBinding('sessionId', () => 's1'), inputBinding('isSessionClosed', isSessionClosed)],
+      providers: [{ provide: FleetEventsService, useValue: fake }],
+    });
+    const pressArrowUp = () => fireEvent.keyDown(screen.getByRole('textbox', { name: 'Terminal input' }), { key: 'ArrowUp', keyCode: 38 });
+
+    // Act
+    pressArrowUp();
+    fixture.componentInstance.terminal!.input('typed while closed');
+
+    // Assert
+    expect(fake.sendInput).not.toHaveBeenCalled();
+
+    // Act
+    isSessionClosed.set(false);
+    await fixture.whenStable();
+    pressArrowUp();
+
+    // Assert
+    expect(fake.sendInput).toHaveBeenCalledWith('s1', '\x1b[A');
+  });
+
   it('clears the terminal and re-attaches to the current session on reconnect', async () => {
     const fake = fakeEventsService();
     const { fixture } = await render(TerminalComponent, {

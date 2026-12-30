@@ -1,0 +1,125 @@
+import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
+import { adminHeaders, api, exitFakeCli, sessionStateLabel, signInAsAdmin, uniqueName, useFakeSessions } from './support/daemon';
+
+const fakeSessions = useFakeSessions();
+
+const OUTPUT_LINES = Array.from({ length: 200 }, (_, index) => `line ${String(index + 1).padStart(3, '0')}\r\n`).join('');
+
+const terminalArea = (page: Page) => page.getByRole('group', { name: 'Terminal' });
+const terminalInput = (page: Page) => page.getByRole('textbox', { name: 'Terminal input' });
+const terminalScreen = (page: Page) => page.getByTestId('terminal');
+const panelToggle = (page: Page) => page.getByTestId('right-panel-session-toggle');
+
+/** Records every input frame the page sends to the agent. */
+function recordAgentInput(page: Page): string[] {
+  const inputs: string[] = [];
+  page.on('websocket', (socket) => socket.on('framesent', ({ payload }) => {
+    const frame = JSON.parse(String(payload)) as { type: string; data?: string };
+    if (frame.type === 'input') inputs.push(frame.data!);
+  }));
+  return inputs;
+}
+
+async function openClosedSession(page: Page, request: APIRequestContext, { theme }: { theme?: 'light' | 'dark' } = {}): Promise<void> {
+  const session = await fakeSessions.create(request, { name: uniqueName('Read only') });
+  await signInAsAdmin(page, { rightPanel: 'open', ...(theme && { theme }) });
+  await session.hooks.announceIdle();
+  await page.goto(`/session/${session.id}`);
+  await expect(sessionStateLabel(page)).toHaveText('idle');
+  await request.post(`${api}/api/sessions/${session.id}/fake-output`, { headers: adminHeaders, data: { data: OUTPUT_LINES } });
+  await expect(terminalScreen(page)).toContainText('line 200');
+  const liveScreen = await terminalScreen(page).innerText();
+  await exitFakeCli(request, session.id, { code: 0 });
+  await expect(sessionStateLabel(page)).toHaveText('closed · exit 0');
+  // The closed card takes rows from the terminal; keys pressed before it has shrunk scroll by the old page.
+  await expect.poll(() => terminalScreen(page).innerText()).not.toBe(liveScreen);
+}
+
+/** The top edge of the terminal area as it is painted: where a focus ring shows, and no text or cursor does. */
+async function topEdgeOf(area: Locator): Promise<Buffer> {
+  await area.page().mouse.move(0, 0);
+  const box = (await area.boundingBox())!;
+  return area.page().screenshot({ clip: { x: box.x, y: box.y, width: box.width / 2, height: 2 } });
+}
+
+async function tabIntoTheTerminal(page: Page): Promise<void> {
+  await panelToggle(page).focus();
+  await page.keyboard.press('Tab');
+  await expect(terminalInput(page)).toBeFocused();
+}
+
+async function scrollUpWithTheWheel(page: Page): Promise<void> {
+  await terminalScreen(page).hover();
+  await page.mouse.wheel(0, -600);
+  await expect(terminalScreen(page)).not.toContainText('line 200');
+}
+
+for (const theme of ['light', 'dark'] as const) {
+  test(`${theme}: a keyboard user sees the focus on a closed terminal, at the bottom and scrolled up`, async ({ page, request }) => {
+    await openClosedSession(page, request, { theme });
+    const unfocused = await topEdgeOf(terminalArea(page));
+
+    await tabIntoTheTerminal(page);
+    expect((await topEdgeOf(terminalArea(page))).equals(unfocused)).toBe(false);
+
+    await page.keyboard.press('Shift+PageUp');
+    await expect(terminalScreen(page)).not.toContainText('line 200');
+    expect((await topEdgeOf(terminalArea(page))).equals(unfocused)).toBe(false);
+  });
+
+  test(`${theme}: a click in a closed terminal draws no focus ring`, async ({ page, request }) => {
+    await openClosedSession(page, request, { theme });
+    await scrollUpWithTheWheel(page);
+    const unfocused = await topEdgeOf(terminalArea(page));
+
+    await terminalScreen(page).click();
+
+    await expect(terminalInput(page)).toBeFocused();
+    expect((await topEdgeOf(terminalArea(page))).equals(unfocused)).toBe(true);
+  });
+}
+
+test('the terminal area shows the focus it receives after a resume by keyboard', async ({ page, request }) => {
+  await openClosedSession(page, request);
+  await page.getByTestId('resume-session').press('Enter');
+  await expect(page.getByTestId('session-closed-footer')).toHaveCount(0);
+  await expect(terminalArea(page)).toBeFocused();
+  const focused = await topEdgeOf(terminalArea(page));
+
+  await terminalArea(page).blur();
+
+  expect((await topEdgeOf(terminalArea(page))).equals(focused)).toBe(false);
+});
+
+test('keys and paste in a closed terminal send nothing and only scroll the scrollback', async ({ page, request }) => {
+  const agentInput = recordAgentInput(page);
+  await openClosedSession(page, request);
+  await tabIntoTheTerminal(page);
+  agentInput.length = 0;
+
+  await page.keyboard.press('PageUp');
+  await expect(terminalScreen(page)).not.toContainText('line 200');
+  const scrolledUp = await terminalScreen(page).innerText();
+  for (const key of ['Escape', 'Enter', 'a', 'Space', 'Control+c']) await page.keyboard.press(key);
+  await terminalInput(page).evaluate((textarea) => {
+    const clipboardData = new DataTransfer();
+    clipboardData.setData('text/plain', 'pasted');
+    textarea.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+  });
+  expect(await terminalScreen(page).innerText()).toBe(scrolledUp);
+
+  await page.keyboard.press('ArrowUp');
+  await expect.poll(() => terminalScreen(page).innerText()).not.toBe(scrolledUp);
+  await page.keyboard.press('ArrowDown');
+  await expect.poll(() => terminalScreen(page).innerText()).toBe(scrolledUp);
+  await page.keyboard.press('PageDown');
+  await expect(terminalScreen(page)).toContainText('line 200');
+  expect(agentInput).toEqual([]);
+});
+
+test('the group named Terminal holds the terminal alone', async ({ page, request }) => {
+  await openClosedSession(page, request);
+
+  await expect(terminalArea(page).getByRole('textbox', { name: 'Terminal input' })).toHaveCount(1);
+  await expect(terminalArea(page).getByRole('button')).toHaveCount(0);
+});
