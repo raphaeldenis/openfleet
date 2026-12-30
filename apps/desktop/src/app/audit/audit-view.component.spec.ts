@@ -84,7 +84,15 @@ describe('AuditViewComponent', () => {
       expect(line).toHaveTextContent('denied');
     });
 
-    it('falls back on the entity id when the entity has no label', async () => {
+    it('writes the detail of an action under its entity, with invisible controls spelled out', async () => {
+    await renderAudit(() => Promise.resolve({ items: [row({ entityLabel: 'house-rules', detail: 'status doing\u202E review' })] }));
+
+    const line = await screen.findByTestId('audit-row-7');
+
+    expect(within(line).getByRole('cell', { name: /house-rules/ })).toHaveTextContent('status doing<U+202E> review');
+  });
+
+  it('falls back on the entity id when the entity has no label', async () => {
       await renderAudit(() => Promise.resolve({ items: [row({ entityKind: 'session', entityId: '3f2a9c1e-0000-4000-8000-000000000001' })] }));
 
       expect(await screen.findByTestId('audit-row-7')).toHaveTextContent('3f2a9c1e-0000-4000-8000-000000000001');
@@ -575,7 +583,7 @@ describe('AuditViewComponent', () => {
       await renderAudit(() => Promise.resolve({ items: [detailed] }));
       const toggle = await screen.findByRole('button', { name: 'Details of create_note' });
       await userEvent.click(toggle);
-      await userEvent.click(screen.getByText('ValidationError'));
+      await userEvent.click(within(screen.getByTestId('audit-detail-7')).getByText('ValidationError'));
 
       await userEvent.keyboard('{Escape}');
 

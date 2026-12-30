@@ -133,10 +133,10 @@ const EXPORT_FORMATS: Record<ExportFormat, { mimeType: string; serialize: (rows:
                   <tr class="day"><th scope="rowgroup" colspan="6">{{ group.heading }}</th></tr>
                   @for (row of group.rows; track row.id) {
                     <tr class="entry" [attr.data-testid]="'audit-row-' + row.id" (keydown.escape)="closeDetail(row, detailsButton)">
-                      <td class="time">{{ time(row) }}</td>
+                      <td class="time" [class.troubled]="row.outcome !== 'ok'">{{ time(row) }}</td>
                       <td><div class="tagged"><span class="kind" [attr.data-kind]="row.actorKind">{{ row.actorKind }}</span><span class="long-value">{{ text(row.actorLabel) }}</span></div></td>
                       <td class="action"><div class="long-value">{{ text(row.action) }}</div></td>
-                      <td><div class="tagged">@if (row.entityKind) {<span class="entity-kind">{{ text(row.entityKind) }}</span>}<span class="long-value">{{ entityName(row) }}</span></div></td>
+                      <td><div class="tagged">@if (row.entityKind) {<span class="entity-kind">{{ text(row.entityKind) }}</span>}<span class="long-value">{{ entityName(row) }}</span></div>@if (row.detail) {<div class="entity-detail">{{ text(row.detail) }}</div>}</td>
                       <td><span class="outcome" [attr.data-outcome]="row.outcome">{{ row.outcome }}</span></td>
                       <td class="row-actions">
                         @if (sessionIdOf(row); as sessionId) {
@@ -201,6 +201,8 @@ const EXPORT_FORMATS: Record<ExportFormat, { mimeType: string; serialize: (rows:
     thead th { color: var(--mut); font-size: .6875rem; font-weight: 600; }
     .day th { padding-block: .25rem; color: var(--mut); font-size: .6875rem; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; }
     .time, .action { font-family: var(--mono); }
+    .troubled { border-left: 2px solid transparent; border-left-color: var(--state-error); }
+    .entity-detail { overflow: hidden; color: var(--mut); font-size: .6875rem; white-space: nowrap; text-overflow: ellipsis; }
     .kind, .entity-kind { padding: 0 .25rem; border-radius: .1875rem; background: var(--sunk); color: var(--mut); font-size: .6875rem; }
     .outcome[data-outcome='denied'], .outcome[data-outcome='error'] { padding: 0 .25rem; border-radius: .1875rem; color: var(--fg); box-shadow: inset 0 0 0 1px var(--state-error); }
     .detail td { background: var(--sunk); outline: none; }
