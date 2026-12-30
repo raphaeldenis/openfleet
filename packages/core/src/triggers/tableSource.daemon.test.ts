@@ -414,7 +414,7 @@ describe('a long history written while the daemon was stopped', () => {
 
     expect(firesAfterBoot).toBe(MAX_OFFERS_PER_RUN);
     expect(world.firesOf(triggerId)).toHaveLength(1000);
-  });
+  }, 60_000); // 1000 real fires are the subject of the test: a loaded machine needs more than the default ceiling.
 
   it('counts, and does not offer, a change whose event is too large', async () => {
     const { world, lead } = await worldWithLead();

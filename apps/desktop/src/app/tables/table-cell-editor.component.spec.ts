@@ -138,6 +138,14 @@ describe('rich cell editor', () => {
     expect(submitted).toHaveBeenLastCalledWith('');
   });
 
+  it('writes its refusal in the error state colour', async () => {
+    await openEditor('longText', 'Original');
+
+    const refusal = screen.getByRole('alert');
+
+    expect(getComputedStyle(refusal).color).toBe('var(--state-error)');
+  });
+
   it('draws its actions with the shared button system, Save being the primary one', async () => {
     await openEditor('longText', 'Original');
     const save = screen.getByRole('button', { name: 'Save' });
