@@ -11,6 +11,7 @@ import { PermissionModePickerComponent } from './permission-mode-picker.componen
 import { SessionTokenUsageComponent } from './session-token-usage.component';
 import { SessionActionsComponent } from './session-actions.component';
 import { restoreFocusWhenFree } from './handoff/handoff-focus';
+import { KeyboardResume } from './keyboard-resume';
 import { HandoffPreviewHostComponent } from './handoff/handoff-preview-host.component';
 import { closeStatusFor } from './session-close-status';
 import { tickingNowWhile } from '../design/shared-clock';
@@ -110,7 +111,7 @@ const SUPERVISED_TEXT = 'No - supervised: its questions go through the escalatio
           Write handoff
         </button>
         @if (isResumeOffered()) {
-          <button #resumeButton type="button" class="of-btn of-btn--primary" data-testid="session-details-resume" [attr.title]="resumeTitle()" [disabled]="isResuming()" (click)="resume()">
+          <button #resumeButton type="button" class="of-btn of-btn--primary" data-testid="session-details-resume" [attr.title]="resumeTitle()" [disabled]="isResuming()" (click)="resume($event)">
             ↻ Resume
           </button>
         }
@@ -164,6 +165,7 @@ export class SessionDetailsComponent {
   readonly session = input.required<Session>();
   private readonly api = inject(FleetApiService);
   private readonly requests = inject(SessionRequestsService);
+  private readonly keyboardResume = inject(KeyboardResume);
   // A name edit and an emoji edit are independent requests, so one in flight must not guard-block the other.
   protected readonly renameError = computed(() => {
     const sessionId = this.session().id;
@@ -215,12 +217,15 @@ export class SessionDetailsComponent {
     });
   }
 
-  protected async resume(): Promise<void> {
+  protected async resume(press: MouseEvent): Promise<void> {
     const sessionId = this.sessionId();
+    this.keyboardResume.press({ sessionId, press });
     const resumeErrorFor = (error: unknown) => copyFor(error, { action: 'resume' }).text;
     await this.requests.run({ sessionId, kind: 'resume', message: resumeErrorFor, action: () => this.api.reopenSession(sessionId) });
     const isRefusedOnScreen = sessionId === this.sessionId() && this.requests.errorOf(sessionId, 'resume') !== null;
-    if (isRefusedOnScreen) restoreFocusWhenFree({ target: () => this.resumeButton()?.nativeElement, injector: this.injector });
+    if (!isRefusedOnScreen) return;
+    this.keyboardResume.forget();
+    restoreFocusWhenFree({ target: () => this.resumeButton()?.nativeElement, injector: this.injector });
   }
 
   protected toggleHandoff(): void {

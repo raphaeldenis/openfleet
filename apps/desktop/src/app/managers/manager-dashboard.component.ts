@@ -13,6 +13,7 @@ import { ErrorLineComponent } from '../design/error-line.component';
 import { StateChipComponent } from '../design/state-chip.component';
 import { PulseRingComponent } from '../design/pulse-ring.component';
 import { restoreFocusWhenFree } from '../sessions/handoff/handoff-focus';
+import { KeyboardResume } from '../sessions/keyboard-resume';
 import { HandoffPreviewHostComponent } from '../sessions/handoff/handoff-preview-host.component';
 import { OverdueChipComponent } from '../working-state/overdue-chip.component';
 import { modelHintOf, observedModelLabelOf } from '../sessions/session-model-label';
@@ -38,6 +39,7 @@ const STATES_NEEDING_ATTENTION: readonly Session['state'][] = ['waiting_permissi
 @Component({
   selector: 'of-manager-dashboard',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  host: { '(document:pointerdown)': 'keyboardResume.forget()', '(document:wheel)': 'keyboardResume.forget()' },
   imports: [NgTemplateOutlet, ManagerJournalComponent, ManagerMissionNoteComponent, StateChipComponent,PulseRingComponent, OverdueChipComponent, HandoffPreviewHostComponent, ErrorLineComponent, ManagerGovernanceComponent, ManagerLinksComponent, ManagerProfileComponent],
   template: `
     @if (!hasSnapshot()) {
@@ -61,7 +63,7 @@ const STATES_NEEDING_ATTENTION: readonly Session['state'][] = ['waiting_permissi
         <div class="profile-screen">
         <header class="header" data-testid="manager-dashboard">
           <span class="emoji">{{ session.emoji }}</span>
-          <div class="identity">
+          <div #identity class="identity" role="group" tabindex="-1" [attr.aria-label]="'Manager ' + visibleNameOf(session)" data-testid="manager-dashboard-identity">
             <div class="name-row">
               <span data-testid="manager-dashboard-name" class="name" [attr.title]="visibleNameOf(session)">{{ visibleNameOf(session) }}</span>
               @if (projectName(); as projectName) {
@@ -95,7 +97,7 @@ const STATES_NEEDING_ATTENTION: readonly Session['state'][] = ['waiting_permissi
               data-testid="manager-dashboard-reopen"
               title="Start a new conversation from the manager's mission"
               [disabled]="isReopenUnavailable()"
-              (click)="reopen('fresh')"
+              (click)="reopen('fresh', $event)"
             >Reopen</button>
             <button
               type="button"
@@ -103,7 +105,7 @@ const STATES_NEEDING_ATTENTION: readonly Session['state'][] = ['waiting_permissi
               data-testid="manager-dashboard-resume"
               title="Go back into the manager's previous conversation"
               [disabled]="isReopenUnavailable()"
-              (click)="reopen('resume')"
+              (click)="reopen('resume', $event)"
             >Resume</button>
           </div>
         </header>
@@ -306,6 +308,7 @@ const STATES_NEEDING_ATTENTION: readonly Session['state'][] = ['waiting_permissi
     .side-column--beside { max-width: 20rem }
     .emoji { width: 2.5rem; height: 2.5rem; border-radius: .5rem; border: 1px solid var(--line); background: var(--sunk); display: flex; align-items: center; justify-content: center; font-size: 1.25rem }
     .identity { display: flex; flex-direction: column; min-width: 0 }
+    .identity:focus-visible { outline: .125rem solid var(--accent); outline-offset: .125rem; border-radius: .25rem }
     .name-row { display: flex; align-items: center; gap: .5rem; min-width: 0 }
     .name { font-size: 1rem; font-weight: 600; min-width: 0; overflow-wrap: anywhere }
     .project-name { font-size: .75rem; color: var(--mut) }
@@ -371,6 +374,7 @@ export class ManagerDashboardComponent {
   protected readonly pulse = new PulseNowAction(this.api);
   protected readonly pauseAction = new PulsePauseAction(this.api);
   protected readonly reopening = new ManagerReopenAction(this.api);
+  protected readonly keyboardResume = inject(KeyboardResume);
   private readonly managerId = toSignal(this.route.paramMap.pipe(map((params) => params.get('id') ?? '')), { initialValue: '' });
   private readonly now = tickingNow();
 
@@ -383,6 +387,12 @@ export class ManagerDashboardComponent {
       this.pulse.reset();
       this.pauseAction.reset();
       this.reopening.reset();
+      this.keyboardResume.forget();
+    });
+    effect(() => {
+      const managerId = this.managerId();
+      const state = this.sessionState();
+      untracked(() => this.keepFocusOnScreenWhenReopened({ managerId, state }));
     });
     // The same reuse must not leave the preview of one manager over another.
     effect(() => {
@@ -404,6 +414,9 @@ export class ManagerDashboardComponent {
   protected readonly isHandoffOpen = signal(false);
   private readonly handoffButton = viewChild<ElementRef<HTMLButtonElement>>('handoffButton');
   private readonly injector = inject(Injector);
+  private readonly identity = viewChild<ElementRef<HTMLElement>>('identity');
+  private readonly sessionState = computed(() => this.session()?.state);
+  private closedManagerId: string | undefined;
 
   protected toggleHandoff(): void {
     if (this.isHandoffOpen()) return this.closeHandoff();
@@ -548,8 +561,26 @@ export class ManagerDashboardComponent {
 
   protected readonly isReopenUnavailable = computed(() => this.reopening.pending() || !this.isSessionClosed());
 
-  protected reopen(mode: ReopenMode): void {
-    void this.reopening.run({ sessionId: this.managerId(), mode });
+  protected async reopen(mode: ReopenMode, press: MouseEvent): Promise<void> {
+    const sessionId = this.managerId();
+    const pressedButton = press.currentTarget as HTMLButtonElement;
+    this.keyboardResume.press({ sessionId, press });
+    await this.reopening.run({ sessionId, mode });
+    const isRefusedOnScreen = sessionId === this.managerId() && this.reopening.errorText() !== null;
+    const isRefusedToKeyboardUser = isRefusedOnScreen && this.keyboardResume.isAwaitedBy(sessionId);
+    if (!isRefusedToKeyboardUser) return;
+    this.keyboardResume.forget();
+    restoreFocusWhenFree({ target: () => pressedButton, injector: this.injector });
+  }
+
+  /** The resume controls are disabled or gone once a manager reopens, so a keyboard user's focus moves to the manager's identity. */
+  private keepFocusOnScreenWhenReopened({ managerId, state }: { managerId: string; state: Session['state'] | undefined }): void {
+    const hasReopened = this.closedManagerId === managerId && state !== undefined && state !== 'closed';
+    this.closedManagerId = state === 'closed' ? managerId : undefined;
+    const isAwaited = hasReopened && this.keyboardResume.isAwaitedBy(managerId);
+    if (!isAwaited) return;
+    this.keyboardResume.forget();
+    restoreFocusWhenFree({ target: () => this.identity()?.nativeElement, injector: this.injector });
   }
 
   pulseNow(): void {
