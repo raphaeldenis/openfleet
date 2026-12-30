@@ -211,6 +211,17 @@ describe('ManagerGovernanceComponent', () => {
       expect(within(denied).getAllByRole('listitem')).toHaveLength(5);
     });
 
+    it('folds the lists again for the next manager', async () => {
+      const { managerId } = await renderSection({ denied: deniedProposals(8), history: historyProposals(8) });
+      const denied = await screen.findByTestId('manager-governance-denied');
+      await userEvent.click(within(denied).getByRole('button', { name: 'Show all 8' }));
+      await userEvent.click(within(screen.getByTestId('manager-governance-history')).getByRole('button', { name: 'Show all 8' }));
+
+      managerId.set('m2');
+
+      await waitFor(() => expect(screen.getAllByRole('button', { name: 'Show all 8' })).toHaveLength(2));
+    });
+
     it('folds the history after 5 entries, apart from the denials', async () => {
       await renderSection({ denied: deniedProposals(3), history: historyProposals(8) });
       const history = await screen.findByTestId('manager-governance-history');
@@ -227,6 +238,14 @@ describe('ManagerGovernanceComponent', () => {
       expect(within(history).getAllByRole('listitem')).toHaveLength(5);
       expect(within(history).queryByRole('button')).toBeNull();
     });
+  });
+
+  it('draws the status of a past proposal at the height of a state chip', async () => {
+    await renderSection({ history: [proposal({ id: 'h1', status: 'approved' })] });
+
+    const history = await screen.findByTestId('manager-governance-history');
+
+    expect(getComputedStyle(within(history).getByText('Approved')).height).toBe('1.5rem');
   });
 
   it('labels the grants in force as informational, with the resolved resource name and a readable access', async () => {

@@ -17,7 +17,7 @@ interface LoadFailure { target: LoadTarget; reason: string }
 type LoadFailures = Partial<Record<LoadTarget, string>>;
 interface TableLoadOptions { keepsSelection?: boolean }
 type ViewMode = 'grid' | 'kanban';
-interface Mismatch { rowId: string; column: DsColumn }
+interface Mismatch { rowId: string; rev: number; column: DsColumn }
 interface RowFilter { key: string; label: string; where: WhereClause[] }
 interface CellEditing extends CellEditRequest, StoreScope { value: unknown; rev: number; rowTitle: string; tableRequest: number }
 
@@ -301,7 +301,7 @@ export class TablesViewComponent {
           const isKnownOption = column.options?.some((option) => option.id === value);
           return !isBlank(value) && !isKnownOption;
         })
-        .map((column) => ({ rowId: row.id, column })),
+        .map((column) => ({ rowId: row.id, rev: row.rev, column })),
     );
   });
   protected readonly mustResolveMismatches = computed(() => this.mismatches().length > 0 && !this.ignoresMismatches());
@@ -412,9 +412,12 @@ export class TablesViewComponent {
   }
 
   protected async clearMismatchedValues(): Promise<void> {
-    const patchesByRow = new Map<string, Record<string, unknown>>();
-    for (const { rowId, column } of this.mismatches()) patchesByRow.set(rowId, { ...patchesByRow.get(rowId), [column.id]: null });
-    const updates = [...patchesByRow].map(([rowId, patch]) => ({ rowId, patch }));
+    const updatesByRow = new Map<string, { rowId: string; patch: Record<string, unknown>; expectedRev: number }>();
+    for (const { rowId, rev, column } of this.mismatches()) {
+      const patch = { ...updatesByRow.get(rowId)?.patch, [column.id]: null };
+      updatesByRow.set(rowId, { rowId, patch, expectedRev: rev });
+    }
+    const updates = [...updatesByRow.values()];
     const totalValues = this.mismatches().length;
     const scope = this.currentScope();
     if (!scope) return;
@@ -422,22 +425,26 @@ export class TablesViewComponent {
       this.isClearingMismatches.set(true);
       try {
         let clearedValues = 0;
-        let hasFailed = false;
+        let failure: unknown = null;
         for (let start = 0; start < updates.length; start += MAX_ROW_BATCH) {
           const batch = updates.slice(start, start + MAX_ROW_BATCH);
           try {
             await this.api.updateRows({ ...scope, updates: batch });
           } catch (error) {
             if (this.hasLeft(scope)) return;
-            if (clearedValues === 0) throw error;
-            hasFailed = true;
+            failure = error;
             break;
           }
           clearedValues += batch.reduce((count, { patch }) => count + Object.keys(patch).length, 0);
         }
         if (this.hasLeft(scope)) return;
+        const isRowChangedMeanwhile = isStaleRowError(failure);
+        const hasSavedNothing = failure !== null && clearedValues === 0;
+        if (hasSavedNothing && !isRowChangedMeanwhile) throw failure;
         await this.loadTable(scope, { keepsSelection: true });
-        if (hasFailed) this.actionError.set(`Cleared ${clearedValues} of ${totalValues} values; the rest could not be saved. Retry to clear the remaining ones`);
+        const progress = `Cleared ${clearedValues} of ${totalValues} values`;
+        if (isRowChangedMeanwhile) this.actionError.set(`A row changed since the table loaded, so it was kept. ${progress}. Check the table, then clear what remains`);
+        else if (failure !== null) this.actionError.set(`${progress}; the rest could not be saved. Retry to clear the remaining ones`);
       } finally {
         this.isClearingMismatches.set(false);
       }

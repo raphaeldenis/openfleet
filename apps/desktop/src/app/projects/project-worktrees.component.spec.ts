@@ -1,4 +1,6 @@
 import { inputBinding, signal } from '@angular/core';
+import { TestBed } from '@angular/core/testing';
+import { provideRouter, Router } from '@angular/router';
 import { render, screen, waitFor, within } from '@testing-library/angular/zoneless';
 import userEvent from '@testing-library/user-event';
 import { ERROR_CODES, HTTP_STATUS_BY_KIND, WORKTREE_REFUSAL_REASONS, type ErrorCode, type RemovedWorktree, type WorktreeEntry, type WorktreeRefusalReason } from '@openfleet/shared';
@@ -39,6 +41,7 @@ async function renderWorktrees({ api = fakeApi(), sessions = [] as unknown[], pr
   const { fixture } = await render(ProjectWorktreesComponent, {
     bindings: [inputBinding('projectId', projectId)],
     providers: [
+      provideRouter([{ path: 'session/:sessionId', children: [] }]),
       { provide: FleetApiService, useValue: api },
       { provide: FleetEventsService, useValue: { sessions: signal(sessions) } },
     ],
@@ -120,6 +123,43 @@ describe('the worktrees of a project', () => {
 
       expect(within((await screen.findByText('busy')).closest('li')!).getByText('In use by Gimli')).toBeInTheDocument();
       expect(within(screen.getByText('idle').closest('li')!).getByText('No session')).toBeInTheDocument();
+    });
+
+    it('user opens the session working in a worktree from its usage line', async () => {
+      const api = fakeApi({ [FLEET_ID]: [refused('in_use', { isInUse: true, inUseBySessionId: 's-gimli' })] });
+      await renderWorktrees({ api, sessions: [{ id: 's-gimli', name: 'Gimli' }] });
+
+      await userEvent.click(await screen.findByRole('link', { name: 'In use by Gimli' }));
+
+      await waitFor(() => expect(TestBed.inject(Router).url).toBe('/session/s-gimli'));
+    });
+
+    it('gives the session link the accent colour and a target of at least 24px', async () => {
+      const api = fakeApi({ [FLEET_ID]: [refused('in_use', { isInUse: true, inUseBySessionId: 's-gimli' })] });
+      await renderWorktrees({ api, sessions: [{ id: 's-gimli', name: 'Gimli' }] });
+
+      const link = getComputedStyle(await screen.findByRole('link', { name: 'In use by Gimli' }));
+
+      expect(link.color).toBe('var(--accent)');
+      expect(link.minHeight).toBe('1.5rem');
+    });
+
+    it('offers no link when the session working in a worktree is unknown', async () => {
+      const api = fakeApi({ [FLEET_ID]: [refused('in_use', { isInUse: true, inUseBySessionId: 's-gone' })] });
+      await renderWorktrees({ api });
+
+      expect(await screen.findByText('In use by a session')).toBeInTheDocument();
+      expect(screen.queryByRole('link')).not.toBeInTheDocument();
+    });
+
+    it.each([
+      [1, '1 worktree'],
+      [2, '2 worktrees'],
+    ])('labels the counter next to the card title for %s', async (count, label) => {
+      const items = Array.from({ length: count }, (_, index) => worktree({ branch: `task/${index}`, path: `/w/${index}` }));
+      await renderWorktrees({ api: fakeApi({ [FLEET_ID]: items }) });
+
+      expect(await screen.findByText(label)).toBeInTheDocument();
     });
 
     it('user sees a detached worktree by its short head', async () => {

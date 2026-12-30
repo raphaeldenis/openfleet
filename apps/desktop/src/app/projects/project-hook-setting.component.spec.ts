@@ -61,6 +61,14 @@ describe('the post-create hook setting of a project', () => {
     });
   });
 
+  describe('the security warning', () => {
+    it('carries a decorative warning icon', async () => {
+      await renderSetting(WITHOUT_HOOK);
+
+      expect(screen.getByText('⚠')).toHaveAttribute('aria-hidden', 'true');
+    });
+  });
+
   describe('saving', () => {
     it('saves the trimmed script and the timeout, then reports the project the daemon returns', async () => {
       const { api, savedProject } = await renderSetting(WITHOUT_HOOK);

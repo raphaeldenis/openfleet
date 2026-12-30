@@ -1,5 +1,6 @@
 import { afterNextRender, ChangeDetectionStrategy, Component, computed, effect, ElementRef, inject, Injector, input, signal, untracked, viewChild } from '@angular/core';
-import type { WorktreeEntry } from '@openfleet/shared';
+import { RouterLink } from '@angular/router';
+import type { Session, WorktreeEntry } from '@openfleet/shared';
 import { showInvisibleControlsAsEscapes } from '../core/bidi-escapes';
 import { copyFor } from '../core/error-copy';
 import { ApiError, FleetApiService } from '../core/fleet-api.service';
@@ -24,13 +25,13 @@ const pluralFilesIgnored = (count: number): string => `${count} ignored ${count 
 @Component({
   selector: 'of-project-worktrees',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ErrorLineComponent],
+  imports: [ErrorLineComponent, RouterLink],
   template: `
     <section class="card" aria-labelledby="worktrees-title">
       <div class="card-head">
         <h2 id="worktrees-title" class="card-title">Repositories &amp; worktrees</h2>
-        @if (readyItems(); as items) {
-          <span class="count">{{ items.length }}</span>
+        @if (countLabel(); as label) {
+          <span class="count">{{ label }}</span>
         }
       </div>
 
@@ -67,7 +68,11 @@ const pluralFilesIgnored = (count: number): string => `${count} ignored ${count 
                       <span class="path">{{ visible(entry.path) }}</span>
                     </span>
                     <span class="state">{{ stateLabelOf(entry) }}</span>
-                    <span class="usage">{{ usageLabelOf(entry) }}</span>
+                    @if (workingSessionOf(entry); as session) {
+                      <a class="usage session-link" [routerLink]="['/session', session.id]">{{ usageLabelOf(entry) }}</a>
+                    } @else {
+                      <span class="usage">{{ usageLabelOf(entry) }}</span>
+                    }
                     <button
                       type="button"
                       class="of-btn of-btn--secondary of-btn--compact"
@@ -108,13 +113,16 @@ const pluralFilesIgnored = (count: number): string => `${count} ignored ${count 
     .repo { margin: 0; padding: .5rem .875rem; border-top: 1px solid var(--line); background: var(--sunk); font-family: var(--mono); font-size: .75rem; font-weight: 500; overflow-wrap: anywhere; }
     .rows { list-style: none; margin: 0; padding: 0; }
     .rows li { border-top: 1px solid var(--line); }
-    .row { display: flex; align-items: center; gap: .625rem; padding: .4375rem .875rem .4375rem 1.5rem; font-size: .75rem; }
-    .glyph { color: var(--mut); }
+    .rows li { --row-indent: 1.5rem; --row-gap: .625rem; --glyph-width: .75rem; }
+    .row { display: flex; align-items: center; gap: var(--row-gap); padding: .4375rem .875rem .4375rem var(--row-indent); font-size: .75rem; }
+    .glyph { flex: none; width: var(--glyph-width); color: var(--mut); }
+    .state, .usage { font-size: .6875rem; color: var(--mut); white-space: nowrap; }
+    .session-link { display: inline-flex; align-items: center; min-height: 1.5rem; color: var(--accent); text-decoration: underline; }
+    .session-link:focus-visible { outline: .125rem solid var(--accent); outline-offset: .125rem; }
     .identity { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: .125rem; }
     .branch { font-family: var(--mono); overflow-wrap: anywhere; }
     .path { font-family: var(--mono); font-size: .6875rem; color: var(--mut); overflow-wrap: anywhere; }
-    .state, .usage { font-size: .6875rem; color: var(--mut); white-space: nowrap; }
-    .refusal { margin: 0; padding: 0 .875rem .4375rem 2.75rem; font-size: .6875rem; color: var(--mut); }
+    .refusal { margin: 0; padding: 0 .875rem .4375rem calc(var(--row-indent) + var(--glyph-width) + var(--row-gap));font-size: .6875rem; color: var(--mut); }
     .confirm { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; padding: .5rem .875rem .5rem 1.5rem; background: color-mix(in oklch, var(--state-error) 8%, var(--panel)); font-size: .75rem; }
     .confirm-text { flex: 1 1 14rem; min-width: 0; overflow-wrap: anywhere; }
   `,
@@ -139,6 +147,11 @@ export class ProjectWorktreesComponent {
   protected readonly readyItems = computed(() => {
     const state = this.load();
     return state.status === 'ready' ? state.items : undefined;
+  });
+  protected readonly countLabel = computed(() => {
+    const count = this.readyItems()?.length;
+    if (count === undefined) return '';
+    return `${count} ${count === 1 ? 'worktree' : 'worktrees'}`;
   });
   protected readonly failedText = computed(() => {
     const state = this.load();
@@ -185,9 +198,14 @@ export class ProjectWorktreesComponent {
     return isDirty ? 'Modified' : 'Clean';
   }
 
+  protected workingSessionOf(entry: WorktreeEntry): Session | undefined {
+    if (!entry.isInUse) return undefined;
+    return this.events.sessions().find((candidate) => candidate.id === entry.inUseBySessionId);
+  }
+
   protected usageLabelOf(entry: WorktreeEntry): string {
     if (!entry.isInUse) return 'No session';
-    const session = this.events.sessions().find((candidate) => candidate.id === entry.inUseBySessionId);
+    const session = this.workingSessionOf(entry);
     return `In use by ${session ? showInvisibleControlsAsEscapes(session.name) : 'a session'}`;
   }
 
