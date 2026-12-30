@@ -23,6 +23,13 @@ describe('rewriteScapeToolReferences', () => {
     expect(unmappedToolNames).toEqual([]);
   });
 
+  it('renames the unified search tool of an imported manager mission to the OpenFleet tool', () => {
+    const { text, unmappedToolNames } = rewriteScapeToolReferences('Search first with mcp__scape__unified_search.');
+
+    expect(text).toBe('Search first with mcp__openfleet__unified_search.');
+    expect(unmappedToolNames).toEqual([]);
+  });
+
   describe('a line that sends the manager to the status tool to read its mission', () => {
     it.each([
       ['Re-read your mission with mcp__scape__get_argus_status.', 'Re-read your mission with mcp__openfleet__get_manager_mission.'],
