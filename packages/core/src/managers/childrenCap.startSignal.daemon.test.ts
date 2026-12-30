@@ -4,6 +4,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { E2E_FLAG_ENV, E2E_FLAG_ON } from '@openfleet/shared';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { LONG_WALL_CLOCK_WAIT_MS } from '../__testing__/wallClockWait.js';
 import { loadConfig, type Config } from '../config.js';
 import { startDaemon, type Daemon } from '../daemon.js';
 import { createTempDirTracker } from '../tempDirTracker.js';
@@ -29,11 +30,6 @@ const spawnChild = async () => {
   const result = await manager.callTool({ name: 'create_session', arguments: { directory, name } });
   const text = (result.content as { text: string }[])[0]!.text;
   return { isError: result.isError === true, text, id: result.isError ? '' : (JSON.parse(text) as { id: string }).id };
-};
-
-const waitUntil = async (condition: () => boolean) => {
-  for (let attempt = 0; attempt < 300 && !condition(); attempt += 1) await new Promise((resolve) => setTimeout(resolve, 10));
-  expect(condition()).toBe(true);
 };
 
 beforeAll(async () => {
@@ -69,7 +65,7 @@ describe('a child whose harness never signals its start', () => {
     await vi.advanceTimersByTimeAsync(START_SIGNAL_TIMEOUT_MS);
     vi.useRealTimers();
 
-    await waitUntil(() => frames.some((frame) => frame.type === 'session.failed' && frame.sessionId === silentChild.id));
+    await vi.waitFor(() => expect(frames).toContainEqual(expect.objectContaining({ type: 'session.failed', sessionId: silentChild.id })), { timeout: LONG_WALL_CLOCK_WAIT_MS });
     const afterFailure = await spawnChild();
 
     expect(silentChild.isError).toBe(false);
