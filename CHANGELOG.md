@@ -4,6 +4,8 @@ The MCP tool contract of the OpenFleet server. One section per `contract_version
 
 ## Unreleased — no contract_version change
 
+- STATE-01e-PERF01 (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; performance change, no visible change): the durations, countdowns and overdue marks share one 1 s clock, which runs only while something on screen reads it, instead of one interval per state chip, panel and card. The size of a working state is measured once per state instead of every second.
+
 - CMD-POLICY-HEREDOC-SCANNER01 (core only; no tool, route, input schema, migration or config format change): the command policy and the findings gate read a here-document body inside a command substitution both as data and as shell text, and judge the commands of both readings; a shell option cluster ending in `o` or `O` takes its argument.
 
 - STATE-01e-FOLLOWUP03 (core only; no tool, route, event, input schema, migration, error code or `contract_version` change; behaviour change, output): on a reopen the daemon sends `session.working_state` for the reopened session when it has a stored state, after `session.reopened`, besides the one of its manager. A client that connected while the session was closed no longer shows its state as missing until the next update.

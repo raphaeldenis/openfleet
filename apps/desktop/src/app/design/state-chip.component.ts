@@ -1,4 +1,5 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, input, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
+import { tickingNowWhile } from './shared-clock';
 import type { SessionState } from '@openfleet/shared';
 import { elapsedLabel, elapsedSecondsSince } from './elapsed-time';
 
@@ -50,12 +51,7 @@ export class StateChipComponent {
   readonly detail = input<string | undefined>(undefined);
   /** Draws the chip in the error colour and blinks it, whatever its state. */
   readonly isFailure = input(false);
-  private readonly now = signal(Date.now());
-
-  constructor() {
-    const tick = setInterval(() => this.now.set(Date.now()), 1000);
-    inject(DestroyRef).onDestroy(() => clearInterval(tick));
-  }
+  private readonly now = tickingNowWhile(computed(() => Boolean(this.since())));
 
   private readonly stateLook = computed((): ChipLook => {
     const state = this.state();

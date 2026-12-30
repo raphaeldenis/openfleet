@@ -5,7 +5,7 @@ import { copyFor } from '../core/error-copy';
 import { ApiError, FleetApiService } from '../core/fleet-api.service';
 import { compactElapsedLabel, elapsedSecondsSince } from '../design/elapsed-time';
 import { ErrorLineComponent } from '../design/error-line.component';
-import { tickingNow } from '../working-state/working-state-freshness';
+import { tickingNow } from '../design/shared-clock';
 
 const LAW_CHANGED_COPY = 'This law changed since you opened it. Reload it.';
 const LAW_REVISION_CONFLICT_CODE = 'law_revision_conflict';

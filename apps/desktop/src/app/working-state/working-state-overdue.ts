@@ -1,7 +1,8 @@
 import { computed, inject, type Signal } from '@angular/core';
 import type { Session } from '@openfleet/shared';
 import { FleetEventsService } from '../core/fleet-events.service';
-import { overdueExplanation, overdueReasonOf, tickingNow, type FreshnessRules, type OverdueReason } from './working-state-freshness';
+import { tickingNow } from '../design/shared-clock';
+import { overdueExplanation, overdueReasonOf, type FreshnessRules, type OverdueReason } from './working-state-freshness';
 
 export interface Overdue {
   readonly reason: OverdueReason;

@@ -1,4 +1,5 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, input, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal } from '@angular/core';
+import { tickingNow } from '../design/shared-clock';
 import { waitingTimeLabel } from './waiting-time';
 import type { Approval } from '@openfleet/shared';
 import { decideApproval } from '../core/decide-approval';
@@ -57,7 +58,7 @@ const ALWAYS_ALLOW_TOOLTIP = 'Always-allow lists for a session are a later phase
 export class PermissionGateCardComponent {
   readonly approval = input.required<Approval>();
   readonly directory = input('');
-  private readonly now = signal(Date.now());
+  private readonly now = tickingNow();
   protected readonly waitingTime = computed(() => waitingTimeLabel({ since: this.approval().createdAt, nowMs: this.now() }));
   private readonly api = inject(FleetApiService);
   protected readonly alwaysAllowTooltip = ALWAYS_ALLOW_TOOLTIP;
@@ -67,8 +68,6 @@ export class PermissionGateCardComponent {
   private shownApprovalId: string | null = null;
 
   constructor() {
-    const tick = setInterval(() => this.now.set(Date.now()), 1000);
-    inject(DestroyRef).onDestroy(() => clearInterval(tick));
     // The gate card can go straight from one pending approval to the next without ever being
     // destroyed (the session stays `waiting_permission` the whole time), so a decision still in
     // flight for the previous approval must not leave the new one disabled or errored.
