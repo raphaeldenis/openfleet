@@ -3,6 +3,20 @@ import { MAX_OFFERS_PER_RUN, MAX_PAGES_PER_RUN } from './tableSource.js';
 import { TriggerEngine } from './triggerEngine.js';
 import { MINUTE_MS, PROJECT_ID, startTriggerWorld, type TriggerWorld } from './triggerWorld.testkit.js';
 
+// The tests of this file commit thousands of fires one by one. A flush to disk per commit costs what the other processes of the machine make it cost,
+// and no test here cuts the power: they stop and start the daemon, which reads back the same data without any flush.
+vi.mock('../db/database.js', async (importOriginal) => {
+  const original = await importOriginal<typeof import('../db/database.js')>();
+  return {
+    ...original,
+    openDatabase: (...args: Parameters<typeof original.openDatabase>) => {
+      const db = original.openDatabase(...args);
+      db.exec('PRAGMA synchronous = OFF');
+      return db;
+    },
+  };
+});
+
 let world: TriggerWorld | undefined;
 afterEach(async () => { await world?.close(); world = undefined; });
 

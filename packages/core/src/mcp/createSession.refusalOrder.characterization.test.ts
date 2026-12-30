@@ -362,11 +362,20 @@ describe('create_session: two concurrent calls of the same caller', () => {
   /** Expires the cached binary answer and holds every later probe until `answerOnceAsked` sees the expected number of them. */
   const expireIntoHeldProbes = (world: World) => {
     const held: (() => void)[] = [];
+    let onProbeAsked: () => void = () => undefined;
     world.clock.now += BINARY_HEALTH_CACHE_MS;
-    world.versionProbe.run = () => new Promise((resolve) => { held.push(() => resolve({ exitCode: 0, stdout: '1.0.0', stderr: '' })); });
+    world.versionProbe.run = () => new Promise((resolve) => {
+      held.push(() => resolve({ exitCode: 0, stdout: '1.0.0', stderr: '' }));
+      onProbeAsked();
+    });
     return {
       answerOnceAsked: async (probeCount: number, beforeAnswer: () => unknown = () => undefined) => {
-        await vi.waitFor(() => expect(held).toHaveLength(probeCount));
+        // An event, not a poll: the calls reach the probe only after MCP connects and git processes, which take seconds under load.
+        await new Promise<void>((resolve) => {
+          onProbeAsked = () => { if (held.length >= probeCount) resolve(); };
+          onProbeAsked();
+        });
+        expect(held).toHaveLength(probeCount);
         await beforeAnswer();
         for (const answer of held) answer();
       },
@@ -375,10 +384,11 @@ describe('create_session: two concurrent calls of the same caller', () => {
 
   /** Two concurrent calls whose binary answer expires during the checks, so both wait on a probe right before the insert. */
   const spawnTwiceAcrossAProbe = async (world: World, caller: Session, names: [string, string], args: Record<string, unknown> = {}) => {
-    let probes!: ReturnType<typeof expireIntoHeldProbes>;
-    holdBothAtTheChecks(() => { probes = expireIntoHeldProbes(world); });
+    const probesExpired = new Promise<ReturnType<typeof expireIntoHeldProbes>>((resolve) => {
+      holdBothAtTheChecks(() => resolve(expireIntoHeldProbes(world)));
+    });
     const outcomes = spawnTwice(world, caller, names, args);
-    await vi.waitFor(() => expect(probes).toBeDefined());
+    const probes = await probesExpired;
     await probes.answerOnceAsked(2);
     return outcomes;
   };
@@ -474,13 +484,14 @@ describe('create_session: two concurrent calls of the same caller', () => {
     const world = await bootWorld();
     const root = await world.createSession('Root');
     world.harness.binary = '/fake/bin/agent';
-    let probes!: ReturnType<typeof expireIntoHeldProbes>;
-    duringTheChecks(() => { probes = expireIntoHeldProbes(world); });
+    const probesExpired = new Promise<ReturnType<typeof expireIntoHeldProbes>>((resolve) => {
+      duringTheChecks(() => resolve(expireIntoHeldProbes(world)));
+    });
     const launchesBefore = world.launchCount();
 
     const spawned = world.spawn(root);
-    await vi.waitFor(() => expect(probes).toBeDefined());
-    await probes.answerOnceAsked(1, () => world.sessions.close(root.id));
+    const probes = await probesExpired;
+    await probes.answerOnceAsked(1,() => world.sessions.close(root.id));
     const result = await spawned;
 
     expect(result.text).toContain('error session_closed');

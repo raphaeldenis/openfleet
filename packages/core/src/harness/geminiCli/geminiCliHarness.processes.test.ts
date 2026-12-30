@@ -1,10 +1,25 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { HarnessHandle } from '../harness.js';
 import { GeminiCliHarness, type GeminiCliHarnessOptions } from './geminiCliHarness.js';
 import { createFakeGemini, createTestWorkspace, isProcessAlive, launchFor, startHookServer, waitFor, type FakeGemini, type HookServer, type TestWorkspace } from './geminiCli.testkit.js';
 
-// The time limit must outlast the start of the fake binary and of its grandchild on a loaded machine, or no grandchild exists to check.
-const TIME_LIMIT_LONGER_THAN_A_LOADED_START_MS = 3000;
+// Only identifies the timer of the turn time limit: the test expires it by hand, so no real duration races the start of the processes.
+const TURN_TIME_LIMIT_MS = 123_456;
+
+/** Holds back the timer armed for the turn time limit and returns the function that expires it; every other timer stays real. */
+function holdTheTurnTimeLimit(): () => void {
+  const realSetTimeout = globalThis.setTimeout;
+  let expire: (() => void) | undefined;
+  vi.spyOn(globalThis, 'setTimeout').mockImplementation(((callback: () => void, delayMs?: number) => {
+    if (delayMs !== TURN_TIME_LIMIT_MS) return realSetTimeout(callback, delayMs);
+    expire = callback;
+    return realSetTimeout(() => undefined, 0);
+  }) as typeof setTimeout);
+  return () => {
+    expect(expire).toBeDefined();
+    expire!();
+  };
+}
 
 describe('GeminiCliHarness leaves no process behind, grandchildren of the binary included', () => {
   let workspace: TestWorkspace;
@@ -20,6 +35,7 @@ describe('GeminiCliHarness leaves no process behind, grandchildren of the binary
   });
 
   afterEach(async () => {
+    vi.restoreAllMocks();
     handles.forEach((handle) => handle.kill({ force: true }));
     fakeGeminis.flatMap((fake) => fake.calls()).flatMap((call) => [call.pid, call.childPid]).forEach(killIfAlive);
     await hookServer.close();
@@ -92,8 +108,10 @@ describe('GeminiCliHarness leaves no process behind, grandchildren of the binary
   });
 
   it('stops the binary and its grandchild when the turn exceeds its time limit', async () => {
-    const { pid, childPid } = await startATurnWithAGrandchild({ turnTimeoutMs: TIME_LIMIT_LONGER_THAN_A_LOADED_START_MS });
+    const exceedTheTurnTimeLimit = holdTheTurnTimeLimit();
+    const { pid, childPid } = await startATurnWithAGrandchild({ turnTimeoutMs: TURN_TIME_LIMIT_MS });
 
+    exceedTheTurnTimeLimit();
     await waitFor(() => hookServer.eventNames().includes('Stop'), 'the Stop hook');
 
     await waitForTheBinaryAndItsGrandchildToBeGone(pid, childPid);
