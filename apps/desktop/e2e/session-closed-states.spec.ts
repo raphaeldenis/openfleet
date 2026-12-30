@@ -28,7 +28,7 @@ test('an agent that exits with an error closes the session with the error strip,
 
   await expect(sessionStateLabel(page)).toHaveText('closed · exit 1');
   await expect(page.getByTestId('session-details').getByTestId('state-chip')).toHaveAttribute('data-errblink', '1');
-  await expect(page.getByTestId('session-closed-at')).toHaveText(/^\d{2}[:.]\d{2}$/);
+  await expect(page.getByTestId('session-closed-at')).toHaveText(/^\d+ (s|min) ago$/);
   await expect(lifecycleStrip(page)).toHaveAttribute('data-variant', 'error');
   await expect(lifecycleStrip(page)).toHaveAttribute('role', 'alert');
   await expect(page.getByTestId('lifecycle-title')).toContainText('Agent process exited');
