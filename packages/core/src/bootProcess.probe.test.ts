@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import { refuseBootOnFailure } from './bootFailure.js';
+import { DEFAULT_GUARD_TIMEOUT_MS } from './process/shutdownHandler.js';
 import { createTempDirTracker } from './tempDirTracker.js';
 
 const CORE_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -107,7 +108,7 @@ describe('probe: parent closing the stdin pipe', () => {
 
 describe('probe: signal while the sessions are still resuming', () => {
   const SESSION_SERVICE = pathToFileURL(join(CORE_ROOT, 'src', 'sessions', 'sessionService.ts')).href;
-  const SHUTDOWN_GUARD_MS = 10_000;
+  const SHUTDOWN_GUARD_MS = DEFAULT_GUARD_TIMEOUT_MS;
   const SLOW_MACHINE_MARGIN_MS = 10_000;
   interface SlowSessions { resumeMs: number; closeMs: number; isResumeTimedFromSigterm?: boolean }
   const slowSessionsPreload = ({ resumeMs, closeMs, isResumeTimedFromSigterm = false }: SlowSessions) => {
@@ -204,8 +205,8 @@ describe('probe: signal while the sessions are still resuming', () => {
   };
 
   it('a resume that ends late in the shutdown guard still leaves the close the time to finish', async () => {
-    const resumeEndingLateMs = 8_750;
-    const closeOverrunningTheGuardMs = 1_500;
+    const resumeEndingLateMs = SHUTDOWN_GUARD_MS - 1_250;
+    const closeOverrunningTheGuardMs = 1_300;
 
     const { code, elapsedMs } = await terminateDuringResume({ resumeMs: resumeEndingLateMs, closeMs: closeOverrunningTheGuardMs });
 
