@@ -4,6 +4,8 @@ The MCP tool contract of the OpenFleet server. One section per `contract_version
 
 ## Unreleased — no contract_version change
 
+- UI-SWEEP-AFTER-LOT6-01 disk notice (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: the notice for a note changed on disk says how long ago ("Updated from disk · 2 min ago", counting while shown) and that nothing of yours was overwritten.
+
 - E2E-MAIN-RED01 (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: on the Command policy screen a rule identifier stays on one line again in the Rule column, and the Enable/Disable buttons stay inside the card (identifiers in slightly smaller type, narrower table cells).
 
 - UI-MOCKUP-DRIFT-QA-LOT5 long note (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; behaviour change): Fixed: a long note cut at its render budget shows a "Long note" card with the number of elements shown and in total, around "Show the rest".

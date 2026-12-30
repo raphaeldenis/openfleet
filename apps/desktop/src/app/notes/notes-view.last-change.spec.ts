@@ -3,7 +3,7 @@ import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/route
 import { render, screen } from '@testing-library/angular/zoneless';
 import userEvent from '@testing-library/user-event';
 import { BehaviorSubject, Subject } from 'rxjs';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { FleetApiService } from '../core/fleet-api.service';
 import { FleetEventsService } from '../core/fleet-events.service';
 import { DirectoryOpener } from './directory-opener';
@@ -39,9 +39,9 @@ async function renderView({ author = 'Nori · T7' as string | null, isOpenerAvai
   });
   await screen.findByText('Original body');
 
-  const writeRevisionTwo = (revisionAuthor: string) => {
+  const writeRevisionTwo = (revisionAuthor: string, { updatedAt = new Date().toISOString() } = {}) => {
     versions.push(aNoteVersion({ id: 'version-2', rev: 2, author: revisionAuthor }));
-    api.getNote.mockResolvedValue(fileNote(2, 'Fresh body'));
+    api.getNote.mockResolvedValue({ ...fileNote(2, 'Fresh body'), updatedAt });
     noteChanges.next({ type: 'note.updated', noteId: 'n1', projectId: 'p1', rev: 2, source: 'file' });
   };
   return { api, fixture, opener, writeRevisionTwo };
@@ -74,6 +74,30 @@ describe('NotesViewComponent last change', () => {
     expect(screen.getByTestId('note-updated-notice')).toHaveTextContent('Updated from disk');
     await userEvent.click(screen.getByRole('button', { name: 'Show in History' }));
     expect(screen.getByRole('button', { name: 'History' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('tells the reader that the disk change overwrote nothing of theirs', async () => {
+    const { writeRevisionTwo } = await renderView();
+
+    writeRevisionTwo('disk');
+    await screen.findByRole('button', { name: 'Show in History' });
+
+    expect(screen.getByTestId('note-updated-notice')).toHaveTextContent(
+      'The file changed outside the app. A new revision was added to History; nothing of yours was overwritten.',
+    );
+  });
+
+  it('says how long ago the file changed, and keeps counting', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    onTestFinished(() => void vi.useRealTimers());
+    const { writeRevisionTwo } = await renderView();
+
+    writeRevisionTwo('disk', { updatedAt: new Date(Date.now() - 2 * 60_000).toISOString() });
+    await screen.findByRole('button', { name: 'Show in History' });
+
+    expect(screen.getByTestId('note-updated-notice')).toHaveTextContent('Updated from disk · 2 min ago');
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(screen.getByTestId('note-updated-notice')).toHaveTextContent('Updated from disk · 3 min ago');
   });
 
   it('keeps the plain notice for an update written by an agent', async () => {

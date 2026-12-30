@@ -4,6 +4,7 @@ import { ActivatedRoute } from '@angular/router';
 import { ApiError, FleetApiService, type PageRequest } from '../core/fleet-api.service';
 import { FleetEventsService } from '../core/fleet-events.service';
 import { ErrorLineComponent } from '../design/error-line.component';
+import { tickingNowWhile } from '../design/shared-clock';
 import { DirectoryOpener } from './directory-opener';
 import { ageLabel } from './note-age';
 import { NoteConflictBannerComponent, type ConflictingVersion, type ConflictResolution } from './note-conflict-banner.component';
@@ -142,9 +143,9 @@ async function fetchAllPages<T>(fetchPage: (request: PageRequest) => Promise<Pag
         <of-note-editor [note]="openNote" [historyOpen]="historyOpen()" (historyToggle)="toggleHistory()" [lastChangeAuthor]="lastChangeAuthor()" [canRevealFile]="canOpenSelectedFolder()" (revealFile)="openSelectedFolder()">
           @if (isUpdateNoticeShown()) {
             <div class="note-updated" role="status" data-testid="note-updated-notice">
-              <span class="note-updated-title"><span class="note-updated-icon" aria-hidden="true">↻</span> {{ isUpdatedFromDisk() ? 'Updated from disk' : 'This note was updated' }}</span>
+              <span class="note-updated-title"><span class="note-updated-icon" aria-hidden="true">↻</span> {{ isUpdatedFromDisk() ? 'Updated from disk · ' + diskChangeAge() : 'This note was updated' }}</span>
               @if (isUpdatedFromDisk()) {
-                <span class="note-updated-reason">The file changed outside the app. A new revision was added to History.</span>
+                <span class="note-updated-reason">The file changed outside the app. A new revision was added to History; nothing of yours was overwritten.</span>
                 <button type="button" class="of-btn of-btn--secondary of-btn--compact" (click)="showInHistory()">Show in History</button>
               }
             </div>
@@ -264,6 +265,12 @@ export class NotesViewComponent {
     return isOfRevisionOnScreen ? (change?.author ?? '') : '';
   });
   protected readonly isUpdatedFromDisk = computed(() => this.lastChangeAuthor() === DISK_AUTHOR);
+  private readonly isDiskNoticeShown = computed(() => this.isUpdateNoticeShown() && this.isUpdatedFromDisk());
+  private readonly now = tickingNowWhile(this.isDiskNoticeShown);
+  protected readonly diskChangeAge = computed(() => {
+    const changedAt = this.note()?.updatedAt ?? '';
+    return ageLabel(changedAt, this.now());
+  });
 
   private latestNotesRequest = 0;
   private latestLinkLookup = 0;
