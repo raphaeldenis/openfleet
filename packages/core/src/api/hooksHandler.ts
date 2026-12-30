@@ -39,8 +39,10 @@ function trackTodosFailingOpen(todos: TodoTracker | undefined, sessionId: string
   try {
     if (!todos) return;
     const isTodoToolCall = event.hook_event_name === 'PostToolUse' && (TODO_TOOL_NAMES as readonly string[]).includes(event.tool_name);
-    if (isTodoToolCall && todoCall) todos.applyHook(sessionId, todoCall);
-    if (isTodoToolCall && !todoCall) todos.readAfterHookWithoutPayload(sessionId);
+    // A subagent has a todo list of its own; only its hooks carry an agent_id.
+    const isCallOfTheSessionList = isTodoToolCall && event.agent_id === undefined;
+    if (isCallOfTheSessionList && todoCall) todos.applyHook(sessionId, todoCall);
+    if (isCallOfTheSessionList && !todoCall) todos.readAfterHookWithoutPayload(sessionId);
     if (event.hook_event_name === 'SessionStart' && event.source === 'resume') todos.repair(sessionId);
     if (event.hook_event_name === 'Stop' || event.hook_event_name === 'SessionEnd') todos.catchUp(sessionId);
   } catch {
