@@ -10,6 +10,7 @@ import { DuplicateNameError, RowNotFoundError, StoreNotFoundError, UnknownColumn
 import { log } from '../logger.js';
 import { BACKLOG_TABLE } from '../managers/projectProfileTemplate.js';
 import { rowGuardViolationOf } from './rowGuard.js';
+import { rankWritesFor, type RowNeighbor } from './rowRanking.js';
 
 export { DoneWithoutPrUrlError, JournalShortenedError, RowGuardViolationError } from './rowGuard.js';
 
@@ -172,6 +173,7 @@ export const SAVE_MODES = ['create', 'upsert', 'update'] as const;
 export type SaveMode = (typeof SAVE_MODES)[number];
 
 const BATCH_SAVEPOINT = 'data_store_batch';
+const RANK_COLUMN_NAME = 'Rank';
 const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})?)?$/;
 export const MAX_CELL_BYTES = 64 * 1024;
 export const MAX_ROWS_PER_STORE = 10_000;
@@ -563,6 +565,37 @@ export class DataStoreService {
   deleteRow(storeId: string, rowId: string, input: Scope & { actor: RowActor }): void {
     this.authorize(storeId, input.projectId);
     this.guarded(() => this.repo.deleteRow(rowId, { storeId, actor: input.actor, at: this.clock() }));
+  }
+
+  /**
+   * Moves a row next to another one, or to the end, by writing the rank column of the store, which is created when the store has none.
+   * The ranks are written as any row update; a refusal leaves no column and no rank behind.
+   */
+  reorderRow(storeId: string, input: Scope & RowNeighbor & { rowId: string; actor: RowActor }): { rankColumnId: string; writtenRowIds: string[] } {
+    this.authorize(storeId, input.projectId);
+    const { projectId, actor, rowId, beforeRowId, afterRowId } = input;
+    const namedRowIds = [rowId, beforeRowId, afterRowId].filter((id) => id !== undefined);
+    const unknownRowId = namedRowIds.find((id) => this.repo.findRow(id, storeId) === undefined);
+    if (unknownRowId !== undefined) throw new RowNotFoundError(unknownRowId);
+
+    return this.inTransaction(() => {
+      const rankColumn = this.repo.listColumns(storeId).find((column) => column.format === 'rank') ?? this.addRankColumn(storeId, projectId);
+      const rankOf = (row: DsRow): number | undefined => {
+        const cell = row.data[rankColumn.id];
+        return typeof cell === 'number' ? cell : undefined;
+      };
+      const rankedRows = this.runQuery(storeId, { orderBy: [{ columnId: rankColumn.id, dir: 'asc' }] }).map((row) => ({ id: row.id, rank: rankOf(row) }));
+      const writes = rankWritesFor(rankedRows, { movedRowId: rowId, beforeRowId, afterRowId });
+      const items = writes.map((write) => ({ rowId: write.rowId, patch: { [rankColumn.id]: write.rank } }));
+      this.updateRows(storeId, { projectId, actor, items });
+      return { rankColumnId: rankColumn.id, writtenRowIds: writes.map((write) => write.rowId) };
+    });
+  }
+
+  private addRankColumn(storeId: string, projectId: string): DsColumn {
+    let displayName = RANK_COLUMN_NAME;
+    for (let suffix = 2; this.repo.findColumnByName(storeId, displayName) !== undefined; suffix += 1) displayName = `${RANK_COLUMN_NAME} ${suffix}`;
+    return this.addColumn(storeId, { projectId, displayName, columnType: 'number', format: 'rank' });
   }
 
   /** Refuses a store that still has rows unless `force`: deleting it cascades away the tombstone history. */

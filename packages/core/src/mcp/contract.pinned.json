@@ -80,6 +80,7 @@
     { "name": "refresh_integration", "inputSchemaHash": "06115354bb9a8867" },
     { "name": "remove_worktree", "inputSchemaHash": "b7a9a88bad697a08" },
     { "name": "reorder_data_store_columns", "inputSchemaHash": "896dd316b4cfb029" },
+    { "name": "reorder_data_store_row", "inputSchemaHash": "b4e7260ed8a3ed4c" },
     { "name": "reorder_playbook_cells", "inputSchemaHash": "f15a9b53ed6de832" },
     { "name": "report_arbiter_opinion", "inputSchemaHash": "76fc5d7354afaa7d" },
     { "name": "report_ship_verdict", "inputSchemaHash": "b78108a92677a909" },

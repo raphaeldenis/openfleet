@@ -33,6 +33,7 @@ export const TOOL_CATALOG: Readonly<Record<string, ToolCatalogEntry>> = {
   list_row_changes: { domain: 'data_stores', category: 'read_only' },
   query_data_store: { domain: 'data_stores', category: 'read_only' },
   reorder_data_store_columns: { domain: 'data_stores', category: 'destructive' },
+  reorder_data_store_row: { domain: 'data_stores', category: 'additive' },
   set_data_store_natural_key: { domain: 'data_stores', category: 'destructive' },
   update_data_store_column: { domain: 'data_stores', category: 'destructive' },
   update_data_store_row: { domain: 'data_stores', category: 'additive' },

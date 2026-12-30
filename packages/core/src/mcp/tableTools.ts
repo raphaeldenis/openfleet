@@ -291,6 +291,26 @@ export function registerTableTools(server: McpServer, deps: RegisterTableToolsDe
     });
   });
 
+  server.registerTool('reorder_data_store_row', {
+    description: 'Move a row in the manual order of a data store (store is its id or display name): just before before_row_id, just after after_row_id, or to the end when neither is given. '
+      + 'The order is held by the rank column (a number column of format rank), created when the store has none; read it with query_data_store order_by that column, ascending. '
+      + 'The ranks are written like any row update and recorded in the row history; usually only the moved row is written, else the rows are numbered again from 1. '
+      + 'Returns {id, rankColumnId, writtenRowIDs}',
+    inputSchema: { store: z.string().min(1), row_id: z.string().min(1), before_row_id: z.string().min(1).optional(), after_row_id: z.string().min(1).optional() },
+  }, async ({ store, row_id, before_row_id, after_row_id }) => {
+    const scope = requireProject();
+    if (!scope) return refuse('project_not_found', 'this session has no project');
+    const hasBothNeighbors = before_row_id !== undefined && after_row_id !== undefined;
+    if (hasBothNeighbors) return refuse('invalid_body', 'pass at most one of before_row_id or after_row_id');
+    const isOwnNeighbor = before_row_id === row_id || after_row_id === row_id;
+    if (isOwnNeighbor) return refuse('invalid_body', 'a row cannot be placed next to itself');
+    return guarded(() => {
+      const ownStore = ownStoreOf(store, scope);
+      const { rankColumnId, writtenRowIds } = stores.reorderRow(ownStore.id, { ...scope, rowId: row_id, beforeRowId: before_row_id, afterRowId: after_row_id, actor: agentActor(caller) });
+      return { id: row_id, rankColumnId, writtenRowIDs: writtenRowIds };
+    });
+  });
+
   server.registerTool('query_data_store', {
     description: `Filter, sort and page a store's rows (limit ≤ ${MAX_QUERY_LIMIT}, default ${DEFAULT_QUERY_LIMIT}, offset default 0). Returns total matching rows or groups, next_offset for the next page, and truncated when the limit or ${MAX_QUERY_RESULT_BYTES}-byte budget cuts off results. `
       + 'By default each row is {id, data keyed by column id, rev, updatedAt}; rev is the row revision to send back as expected_rev when updating. format "columnar" returns {columns, names, rows: [[rowId, updatedAt, ...one cell per data column, rev]], truncated, count} instead (an empty cell is null): '

@@ -182,6 +182,7 @@ const hostileCallByTool = (w: World): Record<string, { client: Client; args: Rec
   update_data_store_column: { client: w.lead, args: { store: UNKNOWN, column_id: 'c', name: 'n' }, code: 'store_not_found' },
   delete_data_store_column: { client: w.lead, args: { store: UNKNOWN, column_id: 'c' }, code: 'store_not_found' },
   reorder_data_store_columns: { client: w.lead, args: { store: UNKNOWN, column_ids: ['c'] }, code: 'store_not_found' },
+  reorder_data_store_row: { client: w.lead, args: { store: UNKNOWN, row_id: 'r' }, code: 'store_not_found' },
   list_projects: { client: w.lead, args: {} },
   list_project_folders: { client: w.stranger, args: { project: UNKNOWN }, code: 'project_not_found' },
   update_data_store_row: { client: w.lead, args: { store: UNKNOWN, row_id: 'r', values: { c: 1 } }, code: 'store_not_found' },
