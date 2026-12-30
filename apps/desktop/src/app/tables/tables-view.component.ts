@@ -112,6 +112,11 @@ const describeCellFailure = (error: unknown): string => {
             <span class="message-title">No project yet</span>
             <span>Create a project first, tables live inside one.</span>
           </div>
+        } @else if (isLinkedStoreMissing()) {
+          <div class="message" role="status" data-testid="tables-not-found">
+            <span class="message-title">Table not found</span>
+            <span>It may have been deleted. Pick another table above.</span>
+          </div>
         } @else if (hasNoTables()) {
           <div class="message" data-testid="tables-no-tables">
             <span class="message-title">No tables yet</span>
@@ -266,6 +271,9 @@ export class TablesViewComponent {
   protected readonly createError = signal<string | null>(null);
 
   private readonly chosenProjectId = linkedSignal<string | undefined>(() => this.projectId());
+  /** A link stops applying once the user picks a project themselves; a link to another table applies again. */
+  private readonly isLinkSetAside = linkedSignal({ source: this.storeId, computation: () => false });
+  protected readonly isLinkedStoreMissing = signal(false);
   private readonly loadFailures = signal<LoadFailures>({});
   protected readonly loadFailure = computed<LoadFailure | null>(() => {
     const failures = this.loadFailures();
@@ -278,6 +286,7 @@ export class TablesViewComponent {
   protected readonly isClearingMismatches = signal(false);
   private latestTableRequest = 0;
   private latestStoresRequest = 0;
+  private latestLinkLookup = 0;
   private readonly actionsInFlight = new Set<string>();
 
   protected readonly activeProjectId = computed(() => this.chosenProjectId() ?? this.projects()[0]?.id);
@@ -368,13 +377,61 @@ export class TablesViewComponent {
   }
 
   private openRequestedStore(requestedStoreId: string | undefined): void {
+    if (!this.hasLoadedStores()) return;
+    // With the list already loaded, a stores failure comes from a link lookup: the new link supersedes it.
+    this.clearFailureOf('stores');
+    if (requestedStoreId === undefined) {
+      this.openFirstStoreWhenNoneIsOpen();
+      return;
+    }
     const isStoreOfShownProject = this.stores().some((store) => store.id === requestedStoreId);
     const isAlreadyActive = requestedStoreId === this.activeStoreId();
-    if (requestedStoreId === undefined || !this.hasLoadedStores() || !isStoreOfShownProject || isAlreadyActive) return;
-    this.openStore(requestedStoreId);
+    if (!isStoreOfShownProject) void this.reloadStoresThenOpen(requestedStoreId);
+    else if (!isAlreadyActive) this.openStore(requestedStoreId);
+  }
+
+  /** The table may be newer than the list on screen: reads the list once more before declaring it not found. */
+  private async reloadStoresThenOpen(storeId: string): Promise<void> {
+    const projectId = this.activeProjectId();
+    if (!projectId) return;
+    const storesRequest = this.latestStoresRequest;
+    const tableRequest = this.latestTableRequest;
+    const lookup = ++this.latestLinkLookup;
+    const isSuperseded = () => lookup !== this.latestLinkLookup || storesRequest !== this.latestStoresRequest || tableRequest !== this.latestTableRequest || this.storeId() !== storeId;
+    try {
+      const { items } = await this.api.listDataStores(projectId);
+      if (isSuperseded()) return;
+      this.stores.set(items);
+      if (items.some((store) => store.id === storeId)) this.openStore(storeId);
+      else this.showMissingStore();
+    } catch (error) {
+      if (!isSuperseded()) this.recordFailure('stores', error);
+    }
+  }
+
+  private showMissingStore(): void {
+    this.closeEditor();
+    this.latestHistoryRequest++;
+    this.latestTableRequest++;
+    this.clearFailureOf('table');
+    this.actionError.set(null);
+    this.activeStoreId.set(null);
+    this.selectedRowId.set(null);
+    this.columns.set([]);
+    this.rows.set([]);
+    this.rowTotal.set(0);
+    this.isLinkedStoreMissing.set(true);
+  }
+
+  private openFirstStoreWhenNoneIsOpen(): void {
+    if (this.activeStoreId() !== null) return;
+    this.isLinkedStoreMissing.set(false);
+    const firstStoreId = this.stores()[0]?.id;
+    if (firstStoreId) this.openStore(firstStoreId);
   }
 
   protected chooseProject(projectId: string): void {
+    this.isLinkSetAside.set(true);
     this.closeEditor();
     this.chosenProjectId.set(projectId);
   }
@@ -704,6 +761,7 @@ export class TablesViewComponent {
     const request = ++this.latestStoresRequest;
     this.latestTableRequest++;
     this.clearFailureOf('stores', 'table');
+    this.isLinkedStoreMissing.set(false);
     this.hasLoadedStores.set(false);
     this.stores.set([]);
     this.actionError.set(null);
@@ -716,6 +774,11 @@ export class TablesViewComponent {
       this.stores.set(items);
       this.hasLoadedStores.set(true);
       const requestedStore = items.find((store) => store.id === this.storeId());
+      const isLinkFollowed = this.storeId() !== undefined && !this.isLinkSetAside();
+      if (isLinkFollowed && !requestedStore) {
+        await this.reloadStoresThenOpen(this.storeId()!);
+        return;
+      }
       const storeToOpen = requestedStore ?? items[0];
       if (storeToOpen) await this.loadTable({ projectId, storeId: storeToOpen.id });
     } catch (error) {
@@ -727,6 +790,7 @@ export class TablesViewComponent {
     this.closeEditor();
     this.latestHistoryRequest++;
     const request = ++this.latestTableRequest;
+    this.isLinkedStoreMissing.set(false);
     this.activeStoreId.set(storeId);
     this.isLoadingTable.set(true);
     this.clearFailureOf('table');

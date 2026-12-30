@@ -7,6 +7,16 @@ import { decodeDenialCursor, encodeDenialCursor } from './denialCursor.js';
 import type { DenialDraft, DenialJournal, DenialQuery, DenialReader } from './ports.js';
 
 export const MAX_COMMAND_EXCERPT_CHARS = 200;
+const CUT_MARK = '…';
+
+/** Returns a text of at most MAX_COMMAND_EXCERPT_CHARS code points, ending with CUT_MARK when some of it is left out. */
+function excerptWithCutMark(text: string): string {
+  const codePoints = Array.from(text);
+  const fitsWhole = codePoints.length <= MAX_COMMAND_EXCERPT_CHARS;
+  if (fitsWhole) return text;
+  const keptCodePoints = codePoints.slice(0, MAX_COMMAND_EXCERPT_CHARS - CUT_MARK.length);
+  return `${keptCodePoints.join('')}${CUT_MARK}`;
+}
 
 export interface DenialRow {
   rowid: number;
@@ -60,7 +70,7 @@ export class SqliteDenialJournal implements DenialJournal, DenialReader {
       decisionSource: draft.decisionSource,
       outcome: draft.outcome,
       toolName: draft.toolName,
-      commandExcerpt: redactedText(maskedCommandSecrets(draft.command)).slice(0, MAX_COMMAND_EXCERPT_CHARS),
+      commandExcerpt: excerptWithCutMark(redactedText(maskedCommandSecrets(draft.command))),
       ...(draft.alternative === undefined ? {} : { alternative: draft.alternative }),
       actor: draft.actor,
       createdAt: this.deps.clock(),

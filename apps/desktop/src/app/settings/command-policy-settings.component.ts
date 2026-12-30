@@ -30,8 +30,6 @@ const TRIED_PRESENCES: ReadonlyArray<{ value: TriedPresence; label: string }> = 
 
 const SHORT_SESSION_ID_LENGTH = 8;
 const DEGRADED_ISSUE_CODE = 'hook_fail_open';
-/** The daemon journal keeps no more than this many characters of a refused command. */
-const JOURNALED_EXCERPT_MAX_CHARS = 200;
 
 @Component({
   selector: 'of-command-policy-settings',
@@ -169,7 +167,7 @@ const JOURNALED_EXCERPT_MAX_CHARS = 200;
                   <span class="mono">{{ denial.ruleId }}</span>
                   <span class="meta">{{ clockTimeOf(denial.createdAt) }} · {{ authorOf(denial) }}</span>
                 </div>
-                <code class="excerpt">{{ shownExcerptOf(denial.commandExcerpt) }}</code>
+                <code class="excerpt">{{ denial.commandExcerpt }}</code>
                 @if (denial.alternative) {
                   <span class="detail">Alternative: {{ denial.alternative }}</span>
                 }
@@ -317,11 +315,6 @@ export class CommandPolicySettingsComponent {
   protected authorOf({ actor, sessionId }: DeniedCommand): string {
     const session = `session ${sessionId.slice(0, SHORT_SESSION_ID_LENGTH)}`;
     return actor === 'session' ? session : `${actor} · ${session}`;
-  }
-
-  protected shownExcerptOf(excerpt: string): string {
-    const isCut = excerpt.length >= JOURNALED_EXCERPT_MAX_CHARS;
-    return isCut ? `${excerpt}…` : excerpt;
   }
 
   /** A refused save leaves the previous mode in force: the radios, and the focus a keyboard user had on one of them, go back to it. */

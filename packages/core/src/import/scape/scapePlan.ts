@@ -1,7 +1,7 @@
 import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { columnsByCellKey, hasConvertibleColumnType, mapChange, mapColumn, mapNote, mapRow, mapVersions, mapView, type MappedColumn, type SelectedOption } from './scapeMappers.js';
-import type { RecordValues } from './scapeTarget.js';
+import type { RecordValues, StoredPlaybookInputs } from './scapeTarget.js';
 import { withValidDisplayColumns } from './scapeColumnSettings.js';
 import { ScapeImportError } from './scapeImportError.js';
 import { planManagers, type PlannedManager } from './scapeManagers.js';
@@ -45,7 +45,7 @@ export interface ImportPlan {
   memories: PlannedMemory[] | undefined;
 }
 
-export interface PlanOptions { projectName: string | undefined; superpowersRoot: string; managersRoot: string; stateDir: string | undefined; stateRoot: string | undefined; memorySource?: MemorySource; isArchivingPlaybooks: boolean }
+export interface PlanOptions { projectName: string | undefined; superpowersRoot: string; managersRoot: string; stateDir: string | undefined; stateRoot: string | undefined; memorySource?: MemorySource; isArchivingPlaybooks: boolean; storedPlaybookInputs: StoredPlaybookInputs }
 
 const directoryNamesIn = (root: string): string[] =>
   existsSync(root) ? readdirSync(root, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name) : [];
@@ -65,6 +65,9 @@ function selectProjects(source: ScapeSource, projectName: string | undefined): S
   if (selected.length === 0) throw new ScapeImportError({ code: 'UNKNOWN_PROJECT', message: `no Scape project named "${projectName}"` });
   return selected;
 }
+
+export const playbookIdsToPlan = (source: ScapeSource, projectName: string | undefined): string[] =>
+  selectProjects(source, projectName).flatMap((project) => source.playbooksOf(project.id).map((playbook) => playbook.id));
 
 const emptyPlan = (): ImportPlan => ({ sourceLosses: emptySourceLosses(), playbookArchives: [], nativePlaybooks: [], scapePlaybookIds: [], playbookImport: emptyPlaybookImportTally(), projects: [], notes: [], noteVersions: [], dataStores: [], columns: [], views: [], skippedViewCount: 0, rows: [], history: [], skippedHistoryCount: 0, managers: [], skippedManagerCount: 0, workingStates: [], laws: [], lawsReport: emptyLawsReport(), memories: undefined });
 
@@ -152,9 +155,10 @@ function importedTablesOf(plan: ImportPlan, projectId: string): ImportedTables {
   return new Map(storesOfProject.map((store) => [store.id, new Set(plan.columns.filter((column) => column.record.store_id === store.id).map((column) => column.id))]));
 }
 
-function planPlaybooks(plan: ImportPlan, source: ScapeSource, project: ScapeProject): void {
+function planPlaybooks(input: { plan: ImportPlan; source: ScapeSource; project: ScapeProject; storedInputs: StoredPlaybookInputs }): void {
+  const { plan, source, project, storedInputs } = input;
   const playbooks = source.playbooksOf(project.id);
-  const native = planNativePlaybooks({ project, playbooks, tables: importedTablesOf(plan, project.id), tally: plan.playbookImport });
+  const native = planNativePlaybooks({ project, playbooks, tables: importedTablesOf(plan, project.id), storedInputs, tally: plan.playbookImport });
   plan.nativePlaybooks.push(...native);
   plan.scapePlaybookIds.push(...playbooks.map((playbook) => playbook.id));
   plan.playbookImport.triggersNotImported += source.triggerCountOf(project.id);
@@ -174,7 +178,7 @@ export function buildImportPlan(source: ScapeSource, options: PlanOptions): Impo
     });
     planNotes(plan, source, project);
     planStores(plan, source, project);
-    planPlaybooks(plan, source, project);
+    planPlaybooks({ plan, source, project, storedInputs: options.storedPlaybookInputs });
   }
   const availableResources = { noteIds: new Set(plan.notes.map((note) => note.id)), tableIds: new Set(plan.dataStores.map((store) => store.id)) };
   const arguses = source.arguses();

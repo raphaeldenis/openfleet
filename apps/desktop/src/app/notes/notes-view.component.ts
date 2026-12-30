@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, Injector, afterNextRender, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, Injector, afterNextRender, computed, effect, inject, linkedSignal, signal, untracked, viewChild } from '@angular/core';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute } from '@angular/router';
 import { ApiError, FleetApiService, type PageRequest } from '../core/fleet-api.service';
@@ -85,7 +85,7 @@ async function fetchAllPages<T>(fetchPage: (request: PageRequest) => Promise<Pag
   host: { 'data-testid': 'notes-view' },
   template: `
     <aside class="sidebar">
-      <select class="project-select" aria-label="Project" data-testid="notes-project-select" (change)="switchProject($any($event.target).value)">
+      <select class="project-select" aria-label="Project" data-testid="notes-project-select" (change)="chooseProject($any($event.target).value)">
         @for (project of projects(); track project.id) {
           <option [value]="project.id" [selected]="project.id === projectId()">{{ project.name }}</option>
         }
@@ -122,6 +122,8 @@ async function fetchAllPages<T>(fetchPage: (request: PageRequest) => Promise<Pag
         <of-note-state-panel state="loading" />
       } @else if (notesStatus() === 'error') {
         <of-note-state-panel state="error" [title]="projectName()" [reason]="notesError().reason" [reasonDetail]="notesError().detail" [canOpenInFinder]="false" (retry)="loadNotes({ focusAfterLoad: true })" />
+      } @else if (missingNoteId() !== null) {
+        <of-note-state-panel state="not-found" />
       } @else if (notes().length === 0) {
         <of-note-state-panel state="empty" (create)="createNote()" />
       } @else if (noteStatus() === 'loading') {
@@ -225,6 +227,9 @@ export class NotesViewComponent {
 
   private readonly requestedProjectId = computed(() => this.queryParams()?.get('projectId') ?? null);
   private readonly requestedNoteId = computed(() => this.queryParams()?.get('noteId') ?? null);
+  /** A link stops applying once the user picks a project themselves; a link to another note applies again. */
+  private readonly isLinkSetAside = linkedSignal({ source: this.requestedNoteId, computation: () => false });
+  protected readonly missingNoteId = signal<string | null>(null);
   private readonly project = computed(() => this.projects().find((project) => project.id === this.projectId()));
   protected readonly projectName = computed(() => this.project()?.name ?? '');
   protected readonly selectedSummary = computed(() => this.notes().find((summary) => summary.id === this.selectedId()));
@@ -261,6 +266,7 @@ export class NotesViewComponent {
   protected readonly isUpdatedFromDisk = computed(() => this.lastChangeAuthor() === DISK_AUTHOR);
 
   private latestNotesRequest = 0;
+  private latestLinkLookup = 0;
   private latestVersionsRequest = 0;
   private noteSession = 0;
   private latestCreation = 0;
@@ -316,7 +322,12 @@ export class NotesViewComponent {
     await this.loadNotes({ focusAfterLoad });
   }
 
-  protected switchProject(projectId: string): void {
+  protected chooseProject(projectId: string): void {
+    this.isLinkSetAside.set(true);
+    this.switchProject(projectId);
+  }
+
+  private switchProject(projectId: string): void {
     this.projectId.set(projectId);
     this.filter.set('');
     this.latestCreation += 1;
@@ -338,7 +349,10 @@ export class NotesViewComponent {
       this.notes.set(allNotes);
       this.notesStatus.set('ready');
       const requestedNote = allNotes.find((summary) => summary.id === this.requestedNoteId());
-      const noteIdToOpen = requestedNote?.id ?? allNotes[0]?.id;
+      const linkedNoteId = this.isLinkSetAside() ? null : this.requestedNoteId();
+      const isLinkedNoteMissing = linkedNoteId !== null && !requestedNote;
+      if (isLinkedNoteMissing) await this.reloadNotesThenOpen(linkedNoteId);
+      const noteIdToOpen = isLinkedNoteMissing ? undefined : (requestedNote?.id ?? allNotes[0]?.id);
       if (noteIdToOpen) await this.openNote(noteIdToOpen, { focusEditor: focusAfterLoad });
       const isOpenedNoteMissingOrUnreadable = !noteIdToOpen || this.noteStatus() === 'error';
       const isStillCurrent = request === this.latestNotesRequest;
@@ -618,7 +632,11 @@ export class NotesViewComponent {
     try {
       const allNotes = await fetchAllPages((page) => this.api.listNotes(projectId, page));
       const isStillTheListShown = listRequest === this.latestNotesRequest && projectId === this.projectId();
-      if (isStillTheListShown) this.notes.set(allNotes);
+      if (!isStillTheListShown) return;
+      this.notes.set(allNotes);
+      const missingNoteId = this.missingNoteId();
+      const hasMissingNoteAppeared = allNotes.some((summary) => summary.id === missingNoteId);
+      if (missingNoteId !== null && hasMissingNoteAppeared) void this.openNote(missingNoteId);
     } catch {
       // the list on screen stays; the next event or reconnection tries again
     }
@@ -655,10 +673,54 @@ export class NotesViewComponent {
   }
 
   private openRequestedNote(requestedNoteId: string | null): void {
+    const hasListFailed = this.notesStatus() === 'error';
+    if (hasListFailed) {
+      void this.loadNotes();
+      return;
+    }
     const isNoteListReady = this.notesStatus() === 'ready';
+    if (!isNoteListReady) return;
+    if (requestedNoteId === null) {
+      this.openFirstNoteWhenNoneIsOpen();
+      return;
+    }
     const isNoteOfShownProject = this.notes().some((summary) => summary.id === requestedNoteId);
-    if (requestedNoteId === null || !isNoteListReady || !isNoteOfShownProject) return;
-    void this.openNote(requestedNoteId);
+    if (isNoteOfShownProject) void this.openNote(requestedNoteId);
+    else void this.reloadNotesThenOpen(requestedNoteId);
+  }
+
+  /** The note may be newer than the list on screen: reads the list once more before declaring it not found. */
+  private async reloadNotesThenOpen(noteId: string): Promise<void> {
+    const projectId = this.projectId();
+    if (projectId === null) return;
+    const listRequest = this.latestNotesRequest;
+    const session = this.noteSession;
+    const lookup = ++this.latestLinkLookup;
+    const isSuperseded = () => lookup !== this.latestLinkLookup || listRequest !== this.latestNotesRequest || !this.isCurrentSession(session) || this.requestedNoteId() !== noteId;
+    try {
+      const allNotes = await fetchAllPages((page) => this.api.listNotes(projectId, page));
+      if (isSuperseded()) return;
+      this.notes.set(allNotes);
+      if (allNotes.some((summary) => summary.id === noteId)) await this.openNote(noteId);
+      else this.showMissingNote(noteId);
+    } catch (error) {
+      if (isSuperseded()) return;
+      this.notesError.set(failureOf(error));
+      this.notesStatus.set('error');
+    }
+  }
+
+  private showMissingNote(noteId: string): void {
+    this.resetOpenNote();
+    this.selectedId.set(null);
+    this.missingNoteId.set(noteId);
+  }
+
+  private openFirstNoteWhenNoneIsOpen(): void {
+    if (this.selectedId() !== null) return;
+    this.missingNoteId.set(null);
+    const firstNoteId = this.notes()[0]?.id;
+    if (firstNoteId) void this.openNote(firstNoteId);
   }
 
   private focusListAfterRender(): void {
@@ -674,6 +736,7 @@ export class NotesViewComponent {
   }
 
   private resetOpenNote(): number {
+    this.missingNoteId.set(null);
     this.note.set(null);
     this.conflict.set(null);
     this.historyOpen.set(false);

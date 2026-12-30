@@ -5,7 +5,7 @@ import {
 import { ZodError } from 'zod';
 import { parsePlaybookCell } from '../../playbooks/cellParsing.js';
 import { SECRET_NAME } from '../../playbooks/kernel/secretName.js';
-import { assertPlaybookIsSound } from '../../playbooks/playbookRules.js';
+import { assertNoRemovedInputIsRead, assertPlaybookIsSound } from '../../playbooks/playbookRules.js';
 import { holdsALiteralCredential } from './literalCredentials.js';
 import type { ScapePlaybook } from './scapeSource.js';
 
@@ -118,7 +118,16 @@ const isUnknownNode = ({ type }: DocumentNode): boolean => {
   return type.startsWith('playbook-') && type !== 'playbook-step' && type !== 'playbook-inputs';
 };
 
-function nativePlaybookOf(playbook: ScapePlaybook, nodes: DocumentNode[], tables: ImportedTables): NativePlaybook {
+interface NativePlaybookSource {
+  playbook: ScapePlaybook;
+  nodes: DocumentNode[];
+  tables: ImportedTables;
+  /** The inputs the stored playbook declares; none for a playbook not stored yet, null when they cannot be read. */
+  storedInputs: readonly PlaybookInputDeclaration[] | null;
+}
+
+function nativePlaybookOf({ playbook, nodes, tables, storedInputs }: NativePlaybookSource): NativePlaybook {
+  if (storedInputs === null) throw new Unconvertible('unreadable stored playbook');
   if (nodes.length === 0) throw new Unconvertible('unreadable document');
   const unknownNode = nodes.find(isUnknownNode);
   if (unknownNode !== undefined) throw new Unconvertible(`unknown node ${printable(unknownNode.type)}`);
@@ -131,7 +140,7 @@ function nativePlaybookOf(playbook: ScapePlaybook, nodes: DocumentNode[], tables
   if (isMissingStepIds && document.includes('steps.')) throw new Unconvertible('step reference without step ids');
   if (holdsALiteralCredential({ document, cells: flow.cells })) throw new Unconvertible('literal credential');
   assertStoreCellsReachImportedTables(flow.cells, tables);
-  const referencedSecretNames = soundSecretNamesOf({ inputs, flow });
+  const referencedSecretNames = soundSecretNamesOf({ inputs, flow }, storedInputs);
   const declaredSecretNames = declaredSecretNamesOf(playbook);
   if (declaredSecretNames === undefined) throw new Unconvertible('invalid secrets');
   const secretNames = [...new Set([...declaredSecretNames, ...referencedSecretNames])].sort();
@@ -141,8 +150,9 @@ function nativePlaybookOf(playbook: ScapePlaybook, nodes: DocumentNode[], tables
 }
 
 /** The checks every save makes; the refusal keeps its code only, since its message can quote the document. */
-function soundSecretNamesOf(document: { inputs: PlaybookInputDeclaration[]; flow: PlaybookFlow }): string[] {
+function soundSecretNamesOf(document: { inputs: PlaybookInputDeclaration[]; flow: PlaybookFlow }, storedInputs: readonly PlaybookInputDeclaration[]): string[] {
   try {
+    assertNoRemovedInputIsRead(storedInputs, document);
     return assertPlaybookIsSound(document).secretNames;
   } catch (error) {
     if (error instanceof OpenFleetError) throw new Unconvertible(`refused: ${error.code}`);
@@ -151,11 +161,11 @@ function soundSecretNamesOf(document: { inputs: PlaybookInputDeclaration[]; flow
 }
 
 /** Converts a Scape playbook when every cell of it has a native form; else says why it stays archived only. */
-export function convertPlaybook(playbook: ScapePlaybook, tables: ImportedTables): PlaybookConversion {
+export function convertPlaybook({ playbook, tables, storedInputs }: Omit<NativePlaybookSource, 'nodes'>): PlaybookConversion {
   const nodes = documentNodesOf(playbook);
   const cellKinds = nodes.filter((node) => node.type === 'playbook-step').map((step) => printable(step.kind));
   try {
-    return { cellKinds, native: nativePlaybookOf(playbook, nodes, tables) };
+    return { cellKinds, native: nativePlaybookOf({ playbook, nodes, tables, storedInputs }) };
   } catch (error) {
     if (error instanceof Unconvertible) return { cellKinds, notConvertedBecause: error.message };
     throw error;
