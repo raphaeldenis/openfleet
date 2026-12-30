@@ -1,6 +1,6 @@
 import { NgTemplateOutlet } from '@angular/common';
 import { ChangeDetectionStrategy, Component, ElementRef, Injector, afterNextRender, computed, effect, inject, input, signal, untracked, viewChild, type Signal } from '@angular/core';
-import type { TriggerFireView } from '@openfleet/shared';
+import { escapedControlsOf, type TriggerFireView } from '@openfleet/shared';
 import { withConditionAdded, withConditionChanged, withConditionRemoved, type ConditionChange } from './conditions-draft';
 import { playbookChoicesOf, type PlaybookChoice } from './playbook-choices';
 import { acceptedOwnerOf, projectTargetsOf, type OwnerChoice, type ProjectTargets } from './owner-choices';
@@ -121,6 +121,13 @@ const humanProofIsUnavailable = () => new ApiError(403, 'the desktop app gave no
             </p>
           </header>
 
+          @if (needsArmingByOwner(trigger)) {
+            <div class="needs-arming" role="note" aria-labelledby="needs-arming-title">
+              <strong id="needs-arming-title">Needs arming</strong>
+              <span>{{ ownerNameOf(trigger) }} owns this trigger. Triggers stay disarmed until you review what they’ll run.</span>
+            </div>
+          }
+
           @if (unconfirmedState(); as unconfirmed) {
             <p data-testid="state-unknown">The daemon accepted the write, but reading it back failed: the state of this trigger is unknown. Reload before acting.</p>
             <div class="actions">
@@ -142,7 +149,7 @@ const humanProofIsUnavailable = () => new ApiError(403, 'the desktop app gave no
                 }
               </dd>
               <dt>Runs</dt><dd>{{ runText(trigger.run) }}</dd>
-              <dt>Owner</dt><dd>{{ trigger.ownerManagerId ?? 'No manager' }}</dd>
+              <dt>Owned by</dt><dd>{{ ownedByText(trigger) }}</dd>
               <dt>Policy</dt><dd>{{ policyText(trigger) }}</dd>
             </dl>
           }
@@ -260,6 +267,7 @@ const humanProofIsUnavailable = () => new ApiError(403, 'the desktop app gave no
     .pill {display: inline-block; margin-right: .5rem; padding: 0 .5rem; border-radius: 999px; background: var(--sunk); color: var(--fg); font-weight: 500; }
     .pill[data-state='lapsed'] { color: var(--fg); box-shadow: inset 0 0 0 1px var(--state-error); }
     .error { margin: 0; }
+    .needs-arming { display: flex; flex-direction: column; gap: .375rem; padding: .75rem .875rem; border: 1px solid var(--state-waiting-permission); border-radius: .5rem; background: var(--panel); }
     .notice { margin: 0; padding-left: .5rem; color: var(--fg); border-left: 2px solid transparent; border-left-color: var(--state-error); font-weight: 500; }
     .actions { display: flex; flex-wrap: wrap; gap: .5rem; }
     .skeleton { height: 8rem; margin: .5rem; border-radius: .625rem; background: var(--sunk); }
@@ -682,6 +690,21 @@ export class TriggersPanelComponent {
     const isArmed = trigger.armedAt !== null;
     if (!isArmed) return `Disarmed · revision ${trigger.contentRev}`;
     return `Armed on ${trigger.armedAt} on revision ${trigger.approvedRev} · approved digest ${trigger.approvedGraphDigest}`;
+  }
+
+  protected needsArmingByOwner(trigger: TriggerView): boolean {
+    const isOwned = trigger.ownerManagerId !== null;
+    return isOwned && this.pillStateOf(trigger) === 'disarmed';
+  }
+
+  /** The name of the owning manager, or its id while the daemon lists no session for it. */
+  protected ownerNameOf(trigger: TriggerView): string {
+    const ownerId = trigger.ownerManagerId ?? '';
+    return loadedValueOf(this.projectTargets())?.nameById.get(ownerId) ?? escapedControlsOf(ownerId);
+  }
+
+  protected ownedByText(trigger: TriggerView): string {
+    return trigger.ownerManagerId === null ? 'You' : `${this.ownerNameOf(trigger)} (manager)`;
   }
 
   protected policyText(trigger: TriggerView): string {
