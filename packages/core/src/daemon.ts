@@ -616,7 +616,7 @@ export async function startDaemon(config: Config, options: DaemonOptions = {}): 
   });
   const triggerCursors = new TriggerCursors(db);
   const sessionStateSource = new SessionStateSource({
-    bus, sessions, managers: managerRepository, triggers: triggerRepository, cursors: triggerCursors, engine: triggerEngine, clock: triggerClock, schedule: options.triggers?.schedule ?? scheduleOnRealClock,
+    bus, sessions, managers: managerRepository, triggers: triggerRepository, cursors: triggerCursors, engine: triggerEngine, ledger: fireLedger, clock: triggerClock, schedule: options.triggers?.schedule ?? scheduleOnRealClock,
   });
   const tableSource = new TableSource({
     stores: storeRepo, triggers: triggerRepository, cursors: triggerCursors, engine: triggerEngine, sessions, ledger: fireLedger,
