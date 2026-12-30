@@ -98,7 +98,7 @@ const noCandidateWhenUnreadable = (error: unknown): RepoWorktree[] => {
   throw error;
 };
 
-const countsOf =(records: Pick<WorktreeGcRecord, 'decision'>[]): Record<WorktreeDecision, number> => {
+const countsOf = (records: Pick<WorktreeGcRecord, 'decision'>[]): Record<WorktreeDecision, number> => {
   const counts: Record<WorktreeDecision, number> = { removable: 0, kept: 0, to_triage: 0 };
   for (const { decision } of records) counts[decision] += 1;
   return counts;

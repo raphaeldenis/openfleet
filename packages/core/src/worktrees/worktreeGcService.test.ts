@@ -728,7 +728,7 @@ describe('the sweep of every project', () => {
     ghListsPullRequests(mergedFor(first, 7), mergedFor(second, 8));
     turnAutoRemovalOn();
     // Listings in order: the lookup, the candidates, then the first worktree judged again; every later one fails.
-    gitEnv.PATH = pathWithFailingListing({ binDirectory: tempDirs.make('of-gc-failing-listing-'), repoPath, answeredListings: 3 });
+    gitEnv.PATH = pathWithFailingListing({ binDirectory: tempDirs.make('of-gc-failing-listing-'), repoPath, answeredListings: 3, inheritedPath: gitEnv.PATH });
 
     await service.runAllProjects();
 

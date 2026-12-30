@@ -257,7 +257,7 @@ describe('POST /api/projects/:id/worktrees/stale-cleanup', () => {
   });
 
   const failListingsOf = (repoPath: string, { after }: { after: number }) => {
-    gitEnv.PATH = pathWithFailingListing({ binDirectory: tempDirs.make('of-failing-listing-'), repoPath, answeredListings: after });
+    gitEnv.PATH = pathWithFailingListing({ binDirectory: tempDirs.make('of-failing-listing-'), repoPath, answeredListings: after, inheritedPath: gitEnv.PATH });
   };
 
   it('answers what it removed when a later repository fails to list its worktrees', async () => {
