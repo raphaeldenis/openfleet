@@ -2,6 +2,7 @@
   "name": "@openfleet/shared",
   "version": "0.1.0",
   "type": "module",
+  "sideEffects": false,
   "license": "Apache-2.0",
   "scripts": { "test": "vitest run" },
   "exports": { ".": "./src/index.ts" },

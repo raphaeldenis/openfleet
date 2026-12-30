@@ -4,7 +4,7 @@ import { ApiError,FleetApiService } from '../../core/fleet-api.service';
 import { copyFor, retryOfError } from '../../core/error-copy';
 import { FleetEventsService } from '../../core/fleet-events.service';
 import { childrenProgressOf } from './children-progress';
-import type { ChildrenLoad, SessionTodosSource, TodosLoad } from './session-todos-source';
+import type { ChildrenLoad, SessionTodosSource, TodosLoad } from './session-todos-port';
 import type { SessionTodos } from './todos.adapter';
 
 type FailedLoad = Extract<TodosLoad, { kind: 'error' }>;
