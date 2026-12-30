@@ -1,7 +1,7 @@
 import { CLOSED_SNAPSHOTS_KEPT, EMIT_COALESCE_MS, MAX_FOLD_BYTES, MAX_QUEUED_HOOKS, SEEN_CALLS_KEPT, TODO_CHUNK_BYTES, TODO_GET_WAIT_MS, type SessionTodos, type TodoSummary } from '@openfleet/shared';
 import type { EventBus } from '../events/eventBus.js';
 import { log } from '../logger.js';
-import { confirmSeenCall, createTodoFold, foldHookPayload, foldTranscriptText, markRowsUnverified, snapshotOf, type TodoFold } from './todoFold.js';
+import { confirmRowsOfLiveCall, createTodoFold, foldHookPayload, foldShownList, foldTranscriptText, snapshotOf, type LiveCall, type TodoFold } from './todoFold.js';
 import type { TodoHookCall } from './todoHookCall.js';
 import { readTranscriptChunk } from './transcriptChunkReader.js';
 
@@ -35,13 +35,16 @@ interface Fallback { toolUseIds: Set<string>; attempt: number; isTimerPending: b
 
 interface SessionState {
   sessionId: string;
+  /** The list shown to clients: `history` plus `liveCalls`. */
   fold: TodoFold;
+  /** Fed by transcript text only, one chunk after the other. */
+  history: TodoFold;
   cursor: Cursor | undefined;
-  /** True once a read returned history text and the live calls folded before it were replayed over it. An empty or missing transcript reconciles nothing. */
-  hasReconciledTheHistory: boolean;
-  /** The newest live calls folded before the history was reconciled: replayed over the history when it arrives. */
-  liveCallsAwaitingTheHistory: TodoHookCall[];
-  /** The live calls pushed out of that buffer: the list stays stale until the history holds them. */
+  /** The newest live calls the history does not hold, in arrival order. */
+  liveCalls: LiveCall[];
+  /** The ids of the rows a live call concerned: every other row of the history is unverified. */
+  confirmedIds: Set<string>;
+  /** The live calls pushed out of `liveCalls`: the list stays stale until the history holds them. */
   evictedLiveCallIds: Set<string>;
   tasks: Task[];
   hasQueuedARead: boolean;
@@ -157,8 +160,9 @@ export class TodoTracker {
     const createdAt = this.deps.sessions.get(sessionId)?.createdAt;
     const notBefore = createdAt !== undefined && Number.isFinite(Date.parse(createdAt)) ? new Date(createdAt) : undefined;
     const fold = createTodoFold({ now: this.deps.now, notBefore });
+    const history = createTodoFold({ now: this.deps.now, notBefore });
     const state: SessionState = {
-      sessionId, fold, cursor: undefined, hasReconciledTheHistory: false, liveCallsAwaitingTheHistory: [], evictedLiveCallIds: new Set(), tasks: [], hasQueuedARead: false, isRunning: false, isClosing: false, isStale: false,
+      sessionId, fold, history, cursor: undefined, liveCalls: [], confirmedIds: new Set(), evictedLiveCallIds: new Set(), tasks: [], hasQueuedARead: false, isRunning: false, isClosing: false, isStale: false,
       lastEmittedKey: keyOf(snapshotOf(fold, sessionId)), isEmitPending: false, fallback: undefined, warnedReasons: new Set(), idleWaiters: [], cancelTimers: new Set(),
     };
     this.states.set(sessionId, state);
@@ -208,18 +212,23 @@ export class TodoTracker {
 
   private foldHook(state: SessionState, call: TodoHookCall): void {
     const wasAlreadyFolded = state.fold.seenCalls.has(call.toolUseId);
-    if (wasAlreadyFolded) confirmSeenCall(state.fold, call);
-    if (!state.hasReconciledTheHistory) this.keepLiveCallUntilTheHistoryIsReconciled(state, call);
+    const isHeldByTheHistory = state.history.seenCalls.has(call.toolUseId);
+    const at = (this.deps.now?.() ?? new Date()).toISOString();
     const isApplied = foldHookPayload(state.fold, call);
+    confirmRowsOfLiveCall(state.fold, call).forEach((id) => state.confirmedIds.add(id));
+    if (!isHeldByTheHistory) this.keepLiveCallUntilTheHistoryHoldsIt(state, { ...call, at });
     const wasRejectedByTheCli = call.response?.success === false;
     if (!isApplied && !wasAlreadyFolded && !wasRejectedByTheCli) this.startFallback(state, call.toolUseId);
   }
 
-  private keepLiveCallUntilTheHistoryIsReconciled(state: SessionState, call: TodoHookCall): void {
-    state.liveCallsAwaitingTheHistory.push(call);
-    if (state.liveCallsAwaitingTheHistory.length <= MAX_QUEUED_HOOKS) return;
-    const evicted = state.liveCallsAwaitingTheHistory.shift();
-    if (evicted) this.rememberEvictedLiveCall(state, evicted.toolUseId);
+  private keepLiveCallUntilTheHistoryHoldsIt(state: SessionState, call: LiveCall): void {
+    state.liveCalls.push(call);
+    if (state.liveCalls.length <= MAX_QUEUED_HOOKS) return;
+    const evicted = state.liveCalls.shift();
+    const isWorthRecovering = evicted !== undefined && evicted.response?.success !== false;
+    if (!isWorthRecovering) return;
+    this.rememberEvictedLiveCall(state, evicted.toolUseId);
+    this.enqueueRead(state);
   }
 
   private rememberEvictedLiveCall(state: SessionState, toolUseId: string): void {
@@ -229,17 +238,14 @@ export class TodoTracker {
     if (oldest !== undefined) state.evictedLiveCallIds.delete(oldest);
   }
 
-  /** The history is the base, the live calls it does not hold replay over it in arrival order, and an evicted live call the history holds is recovered. */
-  private reconcileLiveCallsWithTheHistory(state: SessionState): void {
-    for (const call of state.liveCallsAwaitingTheHistory) {
-      if (state.fold.seenCalls.has(call.toolUseId)) confirmSeenCall(state.fold, call);
-      else foldHookPayload(state.fold, call);
-    }
+  /** Forgets the live calls the history holds, evicted ones included, then rebuilds the shown list over the history. */
+  private showHistoryWithLiveCalls(state: SessionState): void {
+    const { history, confirmedIds } = state;
+    state.liveCalls = state.liveCalls.filter((call) => !history.seenCalls.has(call.toolUseId));
     for (const toolUseId of state.evictedLiveCallIds) {
-      if (state.fold.seenCalls.has(toolUseId)) state.evictedLiveCallIds.delete(toolUseId);
+      if (history.seenCalls.has(toolUseId)) state.evictedLiveCallIds.delete(toolUseId);
     }
-    state.liveCallsAwaitingTheHistory = [];
-    state.hasReconciledTheHistory = true;
+    state.fold = foldShownList({ history, confirmedIds, liveCalls: state.liveCalls });
   }
 
   private async readTranscript(state: SessionState): Promise<void> {
@@ -247,12 +253,9 @@ export class TodoTracker {
       const path = this.deps.sessions.trustedTranscriptFileOf(state.sessionId);
       if (path === undefined) return;
       const hasMovedToAnotherFile = state.cursor !== undefined && state.cursor.path !== path;
-      const isAwaitingTheHistory = !state.hasReconciledTheHistory;
-      const mustRebuildUnderLiveCalls = isAwaitingTheHistory && state.liveCallsAwaitingTheHistory.length > 0;
-      let cursor = hasMovedToAnotherFile || mustRebuildUnderLiveCalls ? undefined : state.cursor;
-      let target = mustRebuildUnderLiveCalls ? createTodoFold({ now: this.deps.now, notBefore: state.fold.notBefore }) : state.fold;
-      let isRebuilding = mustRebuildUnderLiveCalls;
-      let hasReadHistoryText = false;
+      let cursor = hasMovedToAnotherFile ? undefined : state.cursor;
+      let target = state.history;
+      let isRebuilding = false;
       let sizeAtStart: number | undefined;
       let chunksRead = 0;
       for (;;) {
@@ -266,10 +269,12 @@ export class TodoTracker {
           continue;
         }
         foldTranscriptText(target, read.text);
-        hasReadHistoryText ||= read.text.length > 0;
         const madeProgress = read.nextOffset > (cursor?.offset ?? 0);
         cursor = { path, inode: read.inode, offset: read.nextOffset };
-        if (!isRebuilding) state.cursor = cursor;
+        if (!isRebuilding) {
+          state.cursor = cursor;
+          if (read.text.length > 0) this.showHistoryWithLiveCalls(state);
+        }
         sizeAtStart ??= read.size;
         chunksRead += 1;
         const hasReadWhatWasThereAtStart = read.nextOffset >= sizeAtStart;
@@ -277,15 +282,13 @@ export class TodoTracker {
         if (hasReadWhatWasThereAtStart || hasSpentTheBudgetOfARead || !madeProgress) break;
         await nextTurnOfTheEventLoop();
       }
-      const historyArrivedForTheFirstTime = isAwaitingTheHistory && hasReadHistoryText;
-      const hasReadTheReplacement = isRebuilding && cursor !== undefined && (!isAwaitingTheHistory || hasReadHistoryText);
+      const hasReadTheReplacement = isRebuilding && cursor !== undefined;
       if (hasReadTheReplacement) {
-        state.fold = target;
+        state.history = target;
         state.cursor = cursor;
+        state.confirmedIds.clear();
+        this.showHistoryWithLiveCalls(state);
       }
-      const rowsComeFromHistory = hasReadTheReplacement || historyArrivedForTheFirstTime;
-      if (rowsComeFromHistory) markRowsUnverified(state.fold);
-      if (historyArrivedForTheFirstTime) this.reconcileLiveCallsWithTheHistory(state);
       state.isStale = false;
     });
   }
