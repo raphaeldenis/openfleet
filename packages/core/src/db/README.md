@@ -20,8 +20,9 @@ The pre-upgrade marker: the first boot of an upgrade that takes a backup also wr
 snapshot and nothing else. The marker is valid only while an upgrade is in flight and migrations committed since
 the marked snapshot, three rules:
 
-- R1: a boot with no pending migration deletes any marker and takes no backup (no upgrade is in flight; this also
-  cleans a marker left by a crash between the last migration and its clearing).
+- R1 (holds from REL-07 on only; an app built before it does not touch the marker): a boot with no pending
+  migration deletes any marker and takes no backup (no upgrade is in flight; this also cleans a marker left by a
+  crash between the last migration and its clearing).
 - R2: a boot with pending migrations keeps the marker only if it names an existing regular-file backup of a shipped
   schema version that is strictly older than the newest migration the database has applied now (a migration
   committed since: a partial streak, so during a streak the marker keeps naming the snapshot taken before the first
@@ -42,7 +43,7 @@ recent schema versions, plus the pre-upgrade snapshot, each with its `.config.js
 older than the 3 retained versions), so at most 5 `.db` files of shipped versions. Only schema
 versions this app ships count: a file named like a backup whose version is not a shipped migration (a dev
 build or beta, `999_x`, `zzz`) takes no slot, is never named in a hint and is never deleted. The schema version is the one in the
-file name, compared as text like the migration file names themselves (hence the fixed 3-digit `NNN_` prefix),
+file name, compared as text (hence the fixed 3-digit `NNN_` prefix, although migrations apply in numeric order),
 never by clock or file date, so a clock rollback cannot evict a version. Within one schema version the newest
 wins (the backup just taken always counts as the newest). Pruning runs on every boot that took a backup,
 including boots whose migration then fails, and once more after the success. Nothing

@@ -22,11 +22,13 @@ const sqlStringLiteral = (text: string) => `'${text.replaceAll("'", "''")}'`;
 
 const isMissing = (error: unknown) => (error as NodeJS.ErrnoException).code === 'ENOENT';
 
-function removeIfPresent(path: string): void {
+/** Removes the file on a best-effort basis: a failure is logged and never thrown. */
+function removeIfPresent(path: string, policy: MigrationLogPolicy): void {
   try {
     unlinkSync(path);
-  } catch {
-    // ponytail: best-effort by design (concurrent daemon, unremovable entry); log it if it ever needs diagnosing
+  } catch (error) {
+    if (isMissing(error)) return;
+    if (policy.migrationLogging !== 'silent') log('warn', 'backup file could not be removed', error);
   }
 }
 
@@ -105,19 +107,19 @@ export function recordPreUpgradeSnapshot(backupsFolder: string, backupName: stri
   if (markedName !== undefined) return markedName;
   const markerPath = join(backupsFolder, PRE_UPGRADE_MARKER_NAME);
   const inProgressPath = `${markerPath}${IN_PROGRESS_SUFFIX}`;
-  removeIfPresent(inProgressPath);
+  removeIfPresent(inProgressPath, policy);
   try {
     writeFileSync(inProgressPath, backupName, { flag: 'wx', mode: 0o600 });
     renameSync(inProgressPath, markerPath);
   } catch (error) {
-    removeIfPresent(inProgressPath);
+    removeIfPresent(inProgressPath, policy);
     if (policy.migrationLogging !== 'silent') log('warn', `pre-upgrade marker not written: ${(error as Error).message}`);
   }
   return backupName;
 }
 
-export function clearPreUpgradeMarker(backupsFolder: string): void {
-  removeIfPresent(join(backupsFolder, PRE_UPGRADE_MARKER_NAME));
+export function clearPreUpgradeMarker(backupsFolder: string, policy: MigrationLogPolicy = {}): void {
+  removeIfPresent(join(backupsFolder, PRE_UPGRADE_MARKER_NAME), policy);
 }
 
 // Retention deliberately departs from "the 3 most recent backups": it keeps the newest backup of each of
@@ -148,16 +150,16 @@ export function newestKnownBackupName(backupsFolder: string, knownVersions: Read
   return newestKnownVersion === undefined ? undefined : newestNameBySchemaVersion.get(newestKnownVersion);
 }
 
-function removeConfigCopiesWithoutABackup(backupsFolder: string): void {
+function removeConfigCopiesWithoutABackup(backupsFolder: string, policy: MigrationLogPolicy): void {
   const backupStems = new Set(backupNamesIn(backupsFolder).map((name) => name.replace(/\.db$/, '')));
   for (const name of readdirSync(backupsFolder)) {
     const stem = CONFIG_COPY_NAME_PATTERN.exec(name)?.[1];
     const isOrphan = stem !== undefined && !backupStems.has(stem) && isRegularFile(join(backupsFolder, name));
-    if (isOrphan) removeIfPresent(join(backupsFolder, name));
+    if (isOrphan) removeIfPresent(join(backupsFolder, name), policy);
   }
 }
 
-export function pruneBackupsKeepingRecentSchemaVersions(backupsFolder: string, options: { justTakenPath: string; preUpgradeSnapshotName: string | undefined; knownVersions: ReadonlySet<string> }): void {
+export function pruneBackupsKeepingRecentSchemaVersions(backupsFolder: string, options: { justTakenPath: string; preUpgradeSnapshotName: string | undefined; knownVersions: ReadonlySet<string> } & MigrationLogPolicy): void {
   try {
     const { knownVersions } = options;
     const justTakenName = basename(options.justTakenPath);
@@ -166,9 +168,9 @@ export function pruneBackupsKeepingRecentSchemaVersions(backupsFolder: string, o
     const keptNames = new Set<string | undefined>([justTakenName, options.preUpgradeSnapshotName, ...keptVersions.map((version) => newestNameBySchemaVersion.get(version))]);
     for (const name of backupNamesIn(backupsFolder)) {
       const isShippedVersion = knownVersions.has(schemaVersionOf(name));
-      if (isShippedVersion && !keptNames.has(name)) removeIfPresent(join(backupsFolder, name));
+      if (isShippedVersion && !keptNames.has(name)) removeIfPresent(join(backupsFolder, name), options);
     }
-    removeConfigCopiesWithoutABackup(backupsFolder);
+    removeConfigCopiesWithoutABackup(backupsFolder, options);
   } catch {
     // ponytail: a pruning failure never undoes or fails the backup that was just taken
   }
@@ -191,8 +193,8 @@ export function backUpBeforeMigrating(db: DatabaseSync, options: { home: string;
     return reservation.backupPath;
   } catch (error) {
     if (reservation !== undefined) {
-      removeIfPresent(reservation.inProgressPath);
-      removeIfPresent(reservation.backupPath);
+      removeIfPresent(reservation.inProgressPath, options);
+      removeIfPresent(reservation.backupPath, options);
     }
     throw new BackupFailedError(backupsFolder, error);
   }
@@ -229,6 +231,6 @@ function copyConfigAlongside(configPath: string, backupPath: string, policy: Mig
     if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
     if (policy.migrationLogging !== 'silent') log('warn', `config copy skipped: ${configCopyPath} or its temp name is already taken`);
   } finally {
-    if (createdInProgressFile) removeIfPresent(inProgressPath);
+    if (createdInProgressFile) removeIfPresent(inProgressPath, policy);
   }
 }
