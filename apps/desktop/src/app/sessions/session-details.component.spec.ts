@@ -380,11 +380,25 @@ describe('SessionDetailsComponent', () => {
     expect(screen.getByTestId('state-chip')).not.toHaveAttribute('data-errblink');
   });
 
-  it('writes the exit code and the closing time beside a closed session\'s chip', async () => {
+  it('writes the exit code of a closed session once in the panel', async () => {
+    const session = baseSession({ state: 'closed', exitCode: 137, stateSince: new Date(2026, 9, 5, 14, 2).toISOString() });
+    await render(SessionDetailsComponent, { bindings: [inputBinding('session', () => session)], providers: providersFor(session) });
+
+    expect(screen.getByTestId('session-details').textContent?.match(/exit 137/g)).toHaveLength(1);
+  });
+
+  it('writes the closing time beside a closed session\'s chip', async () => {
     const session = baseSession({ state: 'closed', exitCode: 1, stateSince: new Date(2026, 9, 5, 14, 2).toISOString() });
     await render(SessionDetailsComponent, { bindings: [inputBinding('session', () => session)], providers: providersFor(session) });
 
-    expect(screen.getByTestId('session-exit-code').textContent).toMatch(/^exit 1 · 14[:.]02$/);
+    expect(screen.getByTestId('session-closed-at').textContent).toMatch(/^14[:.]02$/);
+  });
+
+  it('writes no closing line when the closing time is unreadable', async () => {
+    const session = baseSession({ state: 'closed', exitCode: 1, stateSince: '' });
+    await render(SessionDetailsComponent, { bindings: [inputBinding('session', () => session)], providers: providersFor(session) });
+
+    expect(screen.queryByTestId('session-closed-at')).toBeNull();
   });
 
   it('shows a bare "closed" with no exit number when the daemon omits the exit code', async () => {
@@ -392,7 +406,7 @@ describe('SessionDetailsComponent', () => {
     await render(SessionDetailsComponent, { bindings: [inputBinding('session', () => session)], providers: providersFor(session) });
 
     expect(screen.getByTestId('state-chip-label')).toHaveTextContent(/^closed$/);
-    expect(screen.queryByTestId('session-exit-code')).toBeNull();
+    expect(screen.getByTestId('session-details')).not.toHaveTextContent('exit');
   });
 
   it('renders the worktree directory', async () => {
