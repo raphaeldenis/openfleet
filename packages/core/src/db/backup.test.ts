@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { refuseBootOnFailure } from '../bootFailure.js';
+import { newestKnownBackupName, preUpgradeSnapshotName, pruneBackupsKeepingRecentSchemaVersions } from './backup.js';
 import { openDatabase } from './database.js';
 import { applyMigrations, pendingMigrations } from './migrate.js';
 
@@ -250,6 +251,32 @@ describe('a database newer than the code', () => {
     expect(line).toContain('999_from_the_future');
     expect(line).toContain(backupsDir);
     expect(line).toMatch(/quit the app, delete openfleet\.db-wal and openfleet\.db-shm, then copy the \.db backup named openfleet-.* in .* over openfleet\.db; or install the newer app/);
+  });
+});
+
+describe('schema versions that pass 999', () => {
+  const knownVersions: ReadonlySet<string> = new Set(['997_x', '998_x', '999_x', '1000_y']);
+  const backupOf = (version: string) => `openfleet-${version}-2026-01-01T00-00-00-000Z.db`;
+
+  beforeEach(() => {
+    mkdirSync(backupsDir, { recursive: true });
+    for (const version of knownVersions) writeFileSync(join(backupsDir, backupOf(version)), 'seeded backup');
+  });
+
+  it('names the version 1000 backup as the newest one the app can open', () => {
+    expect(newestKnownBackupName(backupsDir, knownVersions)).toBe(backupOf('1000_y'));
+  });
+
+  it('prunes all but the three highest versions by number', () => {
+    pruneBackupsKeepingRecentSchemaVersions(backupsDir, { justTakenPath: join(backupsDir, backupOf('999_x')), preUpgradeSnapshotName: undefined, knownVersions });
+
+    expect(databaseBackups()).toEqual([backupOf('1000_y'), backupOf('998_x'), backupOf('999_x')]);
+  });
+
+  it('accepts a marked version 999 snapshot when the database is at version 1000', () => {
+    writeFileSync(join(backupsDir, 'pre-upgrade.marker'), backupOf('999_x'));
+
+    expect(preUpgradeSnapshotName(backupsDir, knownVersions, '1000_y')).toBe(backupOf('999_x'));
   });
 });
 

@@ -4,17 +4,13 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { DatabaseSync } from 'node:sqlite';
 import { BACKUPS_FOLDER_NAME, newestKnownBackupName, preUpgradeSnapshotName } from './backup.js';
+import { byVersionNumber } from './versionOrder.js';
 
 const migrationsDir = join(dirname(fileURLToPath(import.meta.url)), 'migrations');
 
 interface MigrationSource {
   version: string;
   sql: string;
-}
-
-/** Orders versions by their numeric prefix, so `1000_x` follows `999_y`. */
-function byVersionNumber(left: string, right: string): number {
-  return Number.parseInt(left, 10) - Number.parseInt(right, 10) || (left < right ? -1 : Number(left > right));
 }
 
 function readMigrationSources(dir: string): MigrationSource[] {

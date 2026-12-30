@@ -2,6 +2,7 @@ import { chmodSync, closeSync, existsSync, fchmodSync, linkSync, lstatSync, mkdi
 import { basename, join } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import { log } from '../logger.js';
+import { byVersionNumber } from './versionOrder.js';
 
 export const BACKUPS_FOLDER_NAME = 'backups';
 export interface MigrationLogPolicy { migrationLogging?: 'default' | 'silent' }
@@ -91,7 +92,7 @@ export function preUpgradeSnapshotName(backupsFolder: string, knownVersions: Rea
     const isAnExistingBackup = backupNamesIn(backupsFolder).includes(markedName);
     if (!isAnExistingBackup) return undefined;
     const markedVersion = schemaVersionOf(markedName);
-    const hasMigrationsCommittedSinceTheSnapshot = markedVersion < databaseSchemaVersion;
+    const hasMigrationsCommittedSinceTheSnapshot = byVersionNumber(markedVersion, databaseSchemaVersion) < 0;
     return knownVersions.has(markedVersion) && hasMigrationsCommittedSinceTheSnapshot ? markedName : undefined;
   } catch {
     return undefined;
@@ -123,7 +124,7 @@ export function clearPreUpgradeMarker(backupsFolder: string, policy: MigrationLo
 }
 
 // Retention deliberately departs from "the 3 most recent backups": it keeps the newest backup of each of
-// the 3 most recent schema versions (the version in the file name, ordered by migration name) among the
+// the 3 most recent schema versions (the version in the file name, ordered by its number) among the
 // versions this app ships, plus the pre-upgrade snapshot. Neither clock nor file date decides which
 // versions survive, so a clock rollback cannot evict a version. The clock only picks the newest copy
 // inside one schema version, where the backup just taken always counts as the newest.
@@ -140,7 +141,7 @@ function newestBackupNameBySchemaVersion(backupsFolder: string, knownVersions: R
 }
 
 function retainedSchemaVersions(newestNameBySchemaVersion: Map<string, string>): string[] {
-  return [...newestNameBySchemaVersion.keys()].sort();
+  return [...newestNameBySchemaVersion.keys()].sort(byVersionNumber);
 }
 
 /** Returns the name of the newest backup whose schema version this app ships: the newest one this app can open. */
