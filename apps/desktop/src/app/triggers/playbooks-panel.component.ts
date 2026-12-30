@@ -3,6 +3,7 @@ import { FleetApiService } from '../core/fleet-api.service';
 import { copyFor, retryOfError } from '../core/error-copy';
 import type { PlaybookSecretStatus, PlaybookVersionContent, PlaybookVersionList, PlaybookView } from '../core/playbook-trigger-views';
 import { BannerComponent } from '../design/banner.component';
+import { ErrorLineComponent } from '../design/error-line.component';
 import { LOADING, failedLoadOf, loadedValueOf, type Load } from './load-state';
 import { PlaybookRunsComponent } from './playbook-runs.component';
 
@@ -26,7 +27,7 @@ const SOURCE_LABELS = { edit: 'Edit', restore: 'Restore' } as const;
 @Component({
   selector: 'of-playbooks-panel',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [BannerComponent, PlaybookRunsComponent],
+  imports: [BannerComponent, ErrorLineComponent, PlaybookRunsComponent],
   template: `
     <div class="split">
       <nav class="list" aria-label="Playbooks">
@@ -41,7 +42,7 @@ const SOURCE_LABELS = { edit: 'Edit', restore: 'Restore' } as const;
         @if (isCreating()) {
           <form class="new-playbook" aria-label="New playbook" (submit)="create($event)">
             <label>Name <input #nameField type="text" placeholder="Untitled Playbook" [value]="newName()" (input)="newName.set($any($event.target).value)" /></label>
-            @if (creationFailure(); as message) { <p class="error" role="alert" data-testid="create-playbook-error">{{ message }}</p> }
+            @if (creationFailure(); as message) { <p class="error" role="alert" data-testid="create-playbook-error"><of-error-line>{{ message }}</of-error-line></p> }
             <div class="actions">
               <button type="submit" class="of-btn of-btn--compact" [disabled]="isCreationInFlight()">Create</button>
               <button type="button" class="of-btn of-btn--compact" (click)="isCreating.set(false)">Cancel</button>
@@ -120,7 +121,7 @@ const SOURCE_LABELS = { edit: 'Edit', restore: 'Restore' } as const;
             <h3>Versions</h3>
             @if (restoreFailure(); as failure) {
               <div class="restore-failure">
-                <p #restoreAlert tabindex="-1" class="error" role="alert" data-testid="restore-error">{{ failure.message }}</p>
+                <p #restoreAlert tabindex="-1" class="error" role="alert" data-testid="restore-error"><of-error-line>{{ failure.message }}</of-error-line></p>
                 @if (failure.isReloadAdvised) { <button type="button" class="of-btn of-btn--compact" (click)="reloadPlaybook(playbook.id)">Reload</button> }
               </div>
             }
@@ -139,7 +140,7 @@ const SOURCE_LABELS = { edit: 'Edit', restore: 'Restore' } as const;
             </ul>
             @switch (openedVersion().status) {
               @case ('loading') { <p class="muted" role="status">Reading the revision…</p> }
-              @case ('failed') { <p class="error" role="alert" data-testid="version-error">{{ openedVersionFailure() }}</p> }
+              @case ('failed') { <p class="error" role="alert" data-testid="version-error"><of-error-line>{{ openedVersionFailure() }}</of-error-line></p> }
             }
             @if (loadedOpenedVersion(); as opened) {
               <section class="opened" [attr.aria-label]="'Revision ' + opened.rev" data-testid="opened-version">
@@ -173,8 +174,8 @@ const SOURCE_LABELS = { edit: 'Edit', restore: 'Restore' } as const;
     h2 { margin: 0; font-size: 1rem; } h3 { margin: .75rem 0 0; font-size: .875rem; } h4 { margin: 0 0 .25rem; font-size: .8125rem; }
     .cells { margin: 0; padding-left: 1.25rem; }
     .secrets li, .versions li { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; padding: .25rem 0; }
-    .status[data-status='missing'] { color: var(--state-error); }
-    .error { color: var(--state-error); margin: 0; }
+    .status[data-status='missing'] { padding: 0 .3125rem; border-radius: .1875rem; color: var(--fg); box-shadow: inset 0 0 0 1px var(--state-error); }
+    .error { margin: 0; }
     .restore-failure { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
     .skeleton { height: 8rem; margin: .5rem; border-radius: .625rem; background: var(--sunk); }
     .empty { display: flex; flex-direction: column; gap: .25rem; padding: 2rem 1rem; text-align: center; color: var(--mut); }

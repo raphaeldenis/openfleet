@@ -4,6 +4,7 @@ import { showInvisibleControlsAsEscapes } from '../core/bidi-escapes';
 import { clockTimeOf } from '../core/clock-time';
 import { FleetApiService, type ActivityQueryParams } from '../core/fleet-api.service';
 import { BannerComponent } from '../design/banner.component';
+import { ErrorLineComponent } from '../design/error-line.component';
 
 type OutcomeFilter = 'all' | 'error' | 'denied';
 type ActivityLoad = 'loading' | 'failed' | 'loaded';
@@ -22,7 +23,7 @@ const AGENT_CALLS = 'agent';
 @Component({
   selector: 'of-toolkit-activity',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [BannerComponent],
+  imports: [BannerComponent, ErrorLineComponent],
   template: `
     <div class="activity">
       <div class="filters">
@@ -73,7 +74,7 @@ const AGENT_CALLS = 'agent';
               </table>
             </div>
             @if (moreLoad() === 'failed') {
-              <p class="more-error" data-testid="toolkit-activity-more-error" role="alert">Could not load more calls.</p>
+              <p class="more-error" data-testid="toolkit-activity-more-error" role="alert"><of-error-line>Could not load more calls.</of-error-line></p>
             }
             @if (nextCursor()) {
               <button type="button" class="of-btn of-btn--compact more" [disabled]="moreLoad() === 'loading'" (click)="loadMore()">Load more</button>
@@ -103,11 +104,11 @@ const AGENT_CALLS = 'agent';
     .num { text-align: right; white-space: nowrap; }
     .excerpts { max-width: 28rem; }
     .excerpts span { display: block; font-size: .6875rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .bad { color: var(--state-error); }
+    .excerpts .bad { padding-left: .375rem; color: var(--fg); border-left: 2px solid transparent; border-left-color: var(--state-error); }
     .status { font-family: var(--mono); font-size: .625rem; padding: .0625rem .375rem; border: 1px solid var(--line-2); border-radius: .25rem; }
-    .status[data-outcome='error'], .status[data-outcome='denied'] { color: var(--state-error); border-color: var(--state-error); }
+    .status[data-outcome='error'], .status[data-outcome='denied'] { color: var(--fg); border-color: transparent; box-shadow: inset 0 0 0 1px var(--state-error); }
     .more { align-self: flex-start; }
-    .more-error { margin: 0; font-size: .75rem; color: var(--state-error); }
+    .more-error { margin: 0; }
   `,
 })
 export class ToolkitActivityComponent {

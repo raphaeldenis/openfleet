@@ -197,7 +197,7 @@ const DEGRADED_ISSUE_CODE = 'hook_fail_open';
     .mode input { margin: 0; accent-color: var(--accent); }
     .mode input:focus-visible { outline: none; }
     .switch[aria-checked='true'] { border-color: var(--accent); background: var(--accent-bg); }
-    .switch[data-warning='1'] { border-color: var(--state-waiting-permission); color: var(--state-waiting-permission); }
+    .switch[data-warning='1'] { border-color: var(--state-waiting-permission); color: var(--fg); }
     #policy-ask-consequence[data-warning='1'] { padding-left: .5rem; border-left: 2px solid var(--state-waiting-permission); }
     .status { min-height: 1lh; }
     .degradation { margin: 0; padding: .5rem .75rem; border: 1px solid var(--line); border-radius: .5rem; background: var(--panel); font-size: .75rem; color: var(--mut); }

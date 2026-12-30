@@ -213,7 +213,7 @@ describe('Trigger editor: the RUN', () => {
       await screen.findByRole('combobox', { name: 'Playbook' });
 
       expect(saveButton()).toBeDisabled();
-      expect(screen.getByTestId('editor-problem')).toHaveTextContent(/^Then · playbookId: /);
+      expect(screen.getByTestId('editor-problem')).toHaveTextContent(/^✕\s*Then · playbookId: /);
     });
 
     it('announces the loading, then the failure with a way to try again', async () => {
@@ -280,7 +280,7 @@ describe('Trigger editor: the RUN', () => {
 
       await replaceText('Message', '   ');
 
-      expect(await screen.findByTestId('editor-problem')).toHaveTextContent(/^Then · message: /);
+      expect(await screen.findByTestId('editor-problem')).toHaveTextContent(/^✕\s*Then · message: /);
       expect(saveButton()).toBeDisabled();
     });
   });
