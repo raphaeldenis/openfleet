@@ -3,9 +3,10 @@ import { join } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { E2E_FLAG_ENV, E2E_FLAG_ON } from '@openfleet/shared';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { loadConfig, type Config } from '../config.js';
 import { startDaemon, type Daemon } from '../daemon.js';
+import { EventBus } from '../events/eventBus.js';
 import { FakeHarness, type FakeHandle } from '../harness/fakeHarness.js';
 import { createTempDirTracker } from '../tempDirTracker.js';
 import { CHILD_RESTART_DELAYS_MS, CHILD_RESTART_WINDOW_MS } from './childAutoRestarter.js';
@@ -251,6 +252,24 @@ describe('a child that crashes on its own', () => {
 
     expect(pendingRestarts()).toEqual([]);
     expect(messageBodiesOf(managerId).some((body) => body.startsWith('[child_restart_exhausted]'))).toBe(true);
+  });
+
+  it('spends a restart when the reopen throws after the process was launched', async () => {
+    const { client } = await aManager();
+    const { childId } = await spawnChild(client);
+    crashAfterOutput(childId);
+    const emit = EventBus.prototype.emit;
+    const failingEmit = vi.spyOn(EventBus.prototype, 'emit').mockImplementation(function (this: EventBus, event) {
+      if (event.type === 'session.reopened') throw new Error('a listener failed');
+      emit.call(this, event);
+    });
+
+    runNextScheduledRestart();
+    failingEmit.mockRestore();
+    expect(launchCountOf(childId)).toBe(2);
+    crashAfterOutput(childId);
+
+    expect(pendingRestarts().map((restart) => restart.delayMs)).toEqual([CHILD_RESTART_DELAYS_MS[1]]);
   });
 
   it('is restarted again once the earlier restarts left the sliding window', async () => {

@@ -1,4 +1,4 @@
-import { ARBITER_ROLE, type ServerEvent } from '@openfleet/shared';
+import { ARBITER_ROLE, OpenFleetError, type ServerEvent } from '@openfleet/shared';
 import type { EventBus } from '../events/eventBus.js';
 import { log } from '../logger.js';
 import { idField, notice, sessionNameField, type Notice, type NoticeField } from '../sessions/daemonNotice.js';
@@ -140,7 +140,9 @@ export class ChildAutoRestarter {
       this.tell(managerId, notice('child_restarted')`${nameField} (${idOfChildField}) was restarted after a crash (restart ${attempt} of ${CHILD_RESTART_DELAYS_MS.length}).`);
     } catch (error) {
       log('warn', `child restart: ${childId} could not be reopened`, error);
-      this.withdraw(restartId);
+      // Only the disk refusal is known to come before the launch: any other error may follow it.
+      const isRefusedForDiskSpace = error instanceof OpenFleetError && error.code === 'disk_space_low';
+      if (isRefusedForDiskSpace) this.withdraw(restartId);
       this.tell(managerId, notice('harness_exited')`${nameField} (${idOfChildField}) crashed and could not be restarted: it stays closed.`);
     }
   }
