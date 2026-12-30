@@ -62,7 +62,11 @@ const latestHandleOf = (sessionId: string): FakeHandle => {
   const launchIndex = fakeHarness.launches.map((launch) => launch.sessionId).lastIndexOf(sessionId);
   return fakeHarness.handles[launchIndex]!;
 };
-const launchCountOf = (sessionId: string) => fakeHarness.launches.filter((launch) => launch.sessionId === sessionId).length;
+// An event, not a poll: the Enter follows a real keystroke delay that a loaded machine stretches past any short poll ceiling.
+const submissionOf = (sessionId: string, bodyPrefix: string) => new Promise<void>((resolve) => {
+  latestHandleOf(sessionId).onSubmit = (body) => { if (body.startsWith(bodyPrefix)) resolve(); };
+});
+const launchCountOf =(sessionId: string) => fakeHarness.launches.filter((launch) => launch.sessionId === sessionId).length;
 const stateOf = (sessionId: string) => (daemon.db.prepare('SELECT state FROM sessions WHERE id = ?').get(sessionId) as { state: string }).state;
 const queueRowsOf = (sessionId: string) => daemon.db.prepare('SELECT body, status FROM message_queue WHERE session_id = ? ORDER BY created_at').all(sessionId) as { body: string; status: string }[];
 const sleepRowsOf = (sessionId: string) => queueRowsOf(sessionId).filter((row) => row.body.startsWith('[sleep]'));
@@ -331,14 +335,18 @@ describe('the [sleep] message', () => {
 describe('a sleeping manager', () => {
   it('receives a message from its child like a watching one: it is typed and the manager runs', async () => {
     const { id } = await aManager();
+    const sleepSubmitted = submissionOf(id, '[sleep]');
     await patchManager(id, { mode: 'sleeping' });
-    await vi.waitFor(() => expect(latestHandleOf(id).submitted.some((body) => body.startsWith('[sleep]'))).toBe(true));
+    await sleepSubmitted;
+    expect(latestHandleOf(id).submitted.some((body) => body.startsWith('[sleep]'))).toBe(true);
     await startsTurn(id);
     await endsTurn(id);
 
+    const childMessageSubmitted = submissionOf(id, '[from child]');
     await sendHumanMessage(id, '[from child] the build is green');
+    await childMessageSubmitted;
 
-    await vi.waitFor(() => expect(typedBodiesOf(id)).toContain('[from child] the build is green'));
+    expect(typedBodiesOf(id)).toContain('[from child] the build is green');
   });
 
   it('receives no timed pulse', async () => {

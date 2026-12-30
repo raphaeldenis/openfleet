@@ -26,4 +26,10 @@ describe('readableConfigReason', () => {
 
     expect(readableConfigReason(syntaxError)).toMatch(/not valid JSON at position \d+/);
   });
+
+  it('never takes a position from the file content a JSON syntax error quotes', () => {
+    const syntaxError = (() => { try { JSON.parse('position 4242'); } catch (error) { return error; } })();
+
+    expect(readableConfigReason(syntaxError)).toBe('not valid JSON');
+  });
 });

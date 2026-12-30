@@ -1,5 +1,5 @@
 import {
-  CommandPolicyOverrideSchema, OpenFleetError, UnattendedOverrideSchema,
+  OpenFleetError, UnattendedOverrideSchema,
   type CommandPolicyDocument, type CommandPolicyEvaluateResult, type CommandPolicyRuleView, type CommandPolicyView, type PolicyRequest, type PolicyRule,
 } from '@openfleet/shared';
 import { isDeepStrictEqual } from 'node:util';
@@ -7,7 +7,7 @@ import { readableConfigReason } from '../configReason.js';
 import { log } from '../logger.js';
 import { CommandPolicyFileUnreadableError } from './commandPolicyErrors.js';
 import type { CommandPolicySettings, PolicyEvaluate } from './commandPolicySettings.js';
-import { resolveCommandPolicy, validPartsOfOverride, type PolicyDocumentIssue } from './policyDocument.js';
+import { resolveCommandPolicy, validateCommandPolicyOverride, validPartsOfOverride,type PolicyDocumentIssue } from './policyDocument.js';
 import { profileNameOf, ruleIdsOfProfile } from './policyEvaluator.js';
 
 /** Where the override lives: the text of the file, or nothing when there is none. A write replaces the whole file or fails whole. */
@@ -39,6 +39,9 @@ function describeIssue(issue: PolicyDocumentIssue): string {
   if (issue.scope === 'profile') return `profile ${issue.profile}: ${issue.message}`;
   return `rule ${issue.ruleId ?? `#${issue.index}`}: ${issue.message}`;
 }
+
+/** Every refused save answers the same way: one `detail` line per refused part. */
+const invalidPolicy = (detail: string[]): OpenFleetError => new OpenFleetError('invalid_body', 'the command policy is invalid.', { detail });
 
 function parseSavedOverride(text: string | undefined): LoadedOverride {
   if (text === undefined) return { saved: undefined, issues: [] };
@@ -92,9 +95,11 @@ export class CommandPolicyService {
 
   /** Validates the whole override, writes it, and only then enforces it. A document with anything invalid changes nothing. */
   replace(raw: unknown): CommandPolicyView {
-    const override = CommandPolicyOverrideSchema.parse(raw);
+    const validation = validateCommandPolicyOverride(raw);
+    if (!validation.ok) throw invalidPolicy(validation.issues);
+    const override = validation.value;
     const { issues } = resolveCommandPolicy({ delivered: this.deps.base.document, override });
-    if (issues.length > 0) throw new OpenFleetError('invalid_body', 'the command policy is invalid.', { detail: issues.map(describeIssue) });
+    if (issues.length > 0) throw invalidPolicy(issues.map(describeIssue));
     const onDisk = this.refuseToOverwriteAnUnreadableFile();
     const previousFileKeptAs = this.keepHandEditedFile(onDisk);
 
