@@ -1,4 +1,4 @@
-import { ARBITER_ROLE } from '@openfleet/shared';
+import { ARBITER_ROLE, OpenFleetError } from '@openfleet/shared';
 import { resolveModel, type ModelTable } from '../models.js';
 import type { EventBus } from '../events/eventBus.js';
 import { log } from '../logger.js';
@@ -26,6 +26,7 @@ const FAILURES_BEFORE_FAIL_CLOSED = 2;
 const ARBITER_EMOJI = '⚖️';
 const MAX_CLOSE_ATTEMPTS = 3;
 const CLOSE_RETRY_DELAY_MS = 30_000;
+const DISK_LOW_LAUNCH_RETRY_DELAY_MS = MINUTE_MS;
 
 const BATCH_TAG_LENGTH = 8;
 /** The end of an arbiter's name that tells which batch it answers for, so a resumed arbiter is matched to its batch. */
@@ -34,6 +35,8 @@ const batchTagOf = (batchId: string) => `[${batchId.slice(0, BATCH_TAG_LENGTH)}]
 export type LaunchOutcome =
   | { status: 'idle' }
   | { status: 'running' }
+  /** The disk is under the free-space threshold: the launch is retried later. */
+  | { status: 'deferred' }
   | { status: 'escalated'; reason: string; escalated?: EscalatedToHuman };
 
 interface Run {
@@ -44,7 +47,7 @@ interface Run {
 }
 
 export interface ArbiterRunnerDeps {
-  sessions: Pick<SessionService, 'assertHarnessAccepts' | 'create' | 'get' | 'list' | 'close'>;
+  sessions: Pick<SessionService, 'assertHarnessAccepts' | 'assertEnoughDiskSpace' | 'create'| 'get' | 'list' | 'close'>;
   bus: Pick<EventBus, 'subscribe'>;
   managers: Pick<ManagerService, 'get'>;
   projects: Pick<ProjectRepository, 'get'>;
@@ -76,15 +79,17 @@ export class ArbiterRunner {
   private readonly journaledMissingDecisions = new Set<string>();
   private readonly workspaceBySessionId = new Map<string, string>();
   private readonly cancelCloseRetries = new Set<() => void>();
+  private readonly cancelLaunchRetryByBatchId = new Map<string, () => void>();
   private isStopped = false;
 
   constructor(private readonly deps: ArbiterRunnerDeps) {
     deps.bus.subscribe((event) => { if (event.type === 'session.closed') this.onSessionClosed({ sessionId: event.sessionId, isDaemonShutdown: event.reason === 'daemon_shutdown' }); });
   }
 
-  /** Cancels the expiry and close-retry timers and schedules no other: the daemon is shutting down. */
+  /** Cancels the expiry, close-retry and launch-retry timers and schedules no other: the daemon is shutting down. */
   stop(): void {
     this.isStopped = true;
+    for (const batchId of [...this.cancelLaunchRetryByBatchId.keys()]) this.cancelLaunchRetry(batchId);
     for (const cancelRetry of this.cancelCloseRetries) cancelRetry();
     this.cancelCloseRetries.clear();
     for (const run of this.runBySessionId.values()) run.cancelExpiry();
@@ -99,6 +104,7 @@ export class ArbiterRunner {
   /** Starts the arbiter of a batch, or hands the batch to the human when the runs of the ticket are used up or the arbiter cannot start twice. */
   async launch(batchId: string): Promise<LaunchOutcome> {
     if (this.isStopped) return { status: 'idle' };
+    this.cancelLaunchRetry(batchId);
     const { repository } = this.deps;
     const batch = repository.findBatch(batchId);
     if (batch === undefined) return { status: 'idle' };
@@ -110,6 +116,7 @@ export class ArbiterRunner {
     const runsOfTicket = repository.arbiterRunsOfTicket({ managerId: batch.managerId, ticket: batch.ticket });
     const isQuotaUsedUp = runsOfTicket >= policy.maxArbiterRunsPerTicket;
     if (isQuotaUsedUp) return this.failClosed(batchId, ARBITER_QUOTA_REASON);
+    if (this.isDiskLow()) return this.deferLaunch(batchId);
 
     repository.addArbiterRun(batchId);
     try {
@@ -136,6 +143,31 @@ export class ArbiterRunner {
     run.refusedOpinions += 1;
     const isGivenUpOn = run.refusedOpinions >= MAX_REFUSED_OPINIONS;
     if (isGivenUpOn) void this.retire(arbiterSessionId);
+  }
+
+  private isDiskLow(): boolean {
+    try {
+      this.deps.sessions.assertEnoughDiskSpace();
+      return false;
+    } catch (error) {
+      const isRefusedForDiskSpace = error instanceof OpenFleetError && error.code === 'disk_space_low';
+      if (!isRefusedForDiskSpace) throw error;
+      return true;
+    }
+  }
+
+  /** Tries the launch again later: a launch refused for lack of disk space costs the batch nothing. */
+  private deferLaunch(batchId: string): LaunchOutcome {
+    const cancelRetry = this.deps.schedule(() => {
+      void this.launch(batchId).catch((error) => log('error', `arbiter: the deferred launch of batch ${batchId} failed`, error));
+    }, DISK_LOW_LAUNCH_RETRY_DELAY_MS);
+    this.cancelLaunchRetryByBatchId.set(batchId, cancelRetry);
+    return { status: 'deferred' };
+  }
+
+  private cancelLaunchRetry(batchId: string): void {
+    this.cancelLaunchRetryByBatchId.get(batchId)?.();
+    this.cancelLaunchRetryByBatchId.delete(batchId);
   }
 
   private async spawnFor({ batchId, model }: { batchId: string; model: string }): Promise<void> {
