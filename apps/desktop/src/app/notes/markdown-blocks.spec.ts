@@ -87,6 +87,7 @@ describe('parseMarkdownBlocks', () => {
     { name: 'bold inside a word, as CommonMark allows for double asterisks', markdown: 'snake**case**x', expected: [{ type: 'paragraph', segments: [text('snake'), bold('case'), text('x')] }] },
     { name: 'a power operator spaced on both sides stays literal', markdown: '2 ** 3 ** 4', expected: [{ type: 'paragraph', segments: [text('2 ** 3 ** 4')] }] },
     { name: 'a marker followed by a space cannot open bold', markdown: 'a ** b** c', expected: [{ type: 'paragraph', segments: [text('a ** b** c')] }] },
+    { name: 'a marker after a space cannot close bold and opens it instead', markdown: '**a **b**', expected: [{ type: 'paragraph', segments: [text('**a '), bold('b')] }] },
     { name: 'bold wrapped in parentheses', markdown: '(**b**)', expected: [{ type: 'paragraph', segments: [text('('), bold('b'), text(')')] }] },
     { name: 'a numbered list starting at 9 keeps 9', markdown: '9. a\n10. b', expected: [{ type: 'ordered-list', start: 9, items: [[text('a')], [text('b')]] }] },
     { name: 'a numbered list starting at 10 keeps 10', markdown: '10. x', expected: [{ type: 'ordered-list', start: 10, items: [[text('x')]] }] },
@@ -199,12 +200,12 @@ describe('parseMarkdownBlocks', () => {
     { name: '200k empty heading lines', markdown: '# \n'.repeat(200_000), blockType: 'paragraph' },
     { name: '200k numbered items', markdown: '1. \n'.repeat(200_000), blockType: 'ordered-list' },
     { name: '500k bold markers', markdown: '**'.repeat(500_000), blockType: 'paragraph' },
-    { name: 'a bold marker opened and never closed 250k times', markdown: 'a **b '.repeat(150_000), blockType: 'paragraph' },
+    { name: 'a bold marker opened and never closed 150k times', markdown: 'a **b '.repeat(150_000), blockType: 'paragraph' },
     { name: '200k bold markers each followed by a lone asterisk', markdown: '**a*'.repeat(200_000), blockType: 'paragraph' },
     { name: '300k runs of three asterisks', markdown: '***'.repeat(300_000), blockType: 'paragraph' },
     { name: '100k runs of four asterisks around a letter', markdown: '****a****'.repeat(100_000), blockType: 'paragraph' },
     { name: '500k nested quote markers', markdown: '> '.repeat(500_000), blockType: 'quote' },
-    { name: '200k quoted numbered items', markdown: '> 1. x\n'.repeat(150_000), blockType: 'quote' },
+    { name: '150k quoted numbered items', markdown: '> 1. x\n'.repeat(150_000), blockType: 'quote' },
   ])('hostile body: $name', ({ markdown, blockType }) => {
     it('is parsed in linear time', () => {
       expectBestCpuUnder(() => parseMarkdownBlocks(markdown), 3000);
@@ -280,6 +281,21 @@ describe('takeWithinRenderBudget', () => {
       expect(takeWithinRenderBudget(blocks, 3)).toMatchObject([{ type: 'quote', blocks: [expect.anything(), expect.anything()] }]);
       expect(takeWithinRenderBudget(blocks, 1)).toEqual([]);
     });
+
+    it.each([
+      { name: 'table', markdown: '| n |\n|---|\n| 1 |\n| 2 |\n| 3 |\n\nafter', budget: 8, cut: { type: 'table', rows: [expect.anything(), expect.anything()] } },
+      { name: 'list', markdown: '- a\n- **b**\n\nafter', budget: 3, cut: { type: 'list', items: [[text('a')]] } },
+      {
+        name: 'quote holding a table',
+        markdown: '> | n |\n> |---|\n> | 1 |\n> | 2 |\n\nafter',
+        budget: 7,
+        cut: { type: 'quote', blocks: [{ type: 'table', rows: [expect.anything()] }] },
+      },
+    ])('shows nothing after a cut $name, even a block that would fit', ({ markdown, budget, cut }) => {
+      const kept = takeWithinRenderBudget(parseMarkdownBlocks(markdown), budget);
+
+      expect(kept).toMatchObject([cut]);
+    });
   });
 
   describe('code fences', () => {
@@ -311,6 +327,17 @@ describe('takeWithinRenderBudget', () => {
       const kept = takeWithinRenderBudget(parseMarkdownBlocks(fenceOf(3)), 1);
 
       expect(kept).toEqual([]);
+    });
+
+    it('keeps a fence cut after its blank first line, and nothing after it', () => {
+      const blocks = parseMarkdownBlocks('para\n\n```\n\nfoo\nbar\n```\nafter');
+
+      const kept = takeWithinRenderBudget(blocks, 3);
+
+      expect(kept).toEqual([
+        { type: 'paragraph', segments: [text('para')] },
+        { type: 'code', text: '' },
+      ]);
     });
 
     it('an empty fence costs one node', () => {

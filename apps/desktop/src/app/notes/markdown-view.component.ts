@@ -13,8 +13,8 @@ const NODES_PER_CHUNK = 2000;
   template: `
     <div class="doc">
       <ng-container [ngTemplateOutlet]="blockList" [ngTemplateOutletContext]="{ $implicit: blocks() }" />
-      @if (hiddenItemCount() > 0) {
-        <button type="button" class="of-btn of-btn--secondary show-rest" (click)="showNextChunk()">Show the rest ({{ hiddenItemCount() }} more items)</button>
+      @if (hasHiddenContent()) {
+        <button type="button" class="of-btn of-btn--secondary show-rest" (click)="showNextChunk()">Show the rest</button>
       }
     </div>
 
@@ -88,7 +88,7 @@ export class MarkdownViewComponent {
   private readonly chunksShown = signal(1);
   private readonly allBlocks = computed(() => parseMarkdownBlocks(this.markdown()));
   protected readonly blocks = computed(() => takeWithinRenderBudget(this.allBlocks(), this.chunksShown() * this.nodesPerChunk()));
-  protected readonly hiddenItemCount = computed(() => countRenderCost(this.allBlocks()) - countRenderCost(this.blocks()));
+  protected readonly hasHiddenContent = computed(() => countRenderCost(this.blocks()) < countRenderCost(this.allBlocks()));
 
   protected showNextChunk(): void {
     this.chunksShown.update((chunks) => chunks + 1);

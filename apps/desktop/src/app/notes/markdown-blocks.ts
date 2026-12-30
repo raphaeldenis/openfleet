@@ -309,8 +309,9 @@ function countLines(text: string): number {
   return lineCount;
 }
 
-function takeLines(text: string, lineBudget: number): string {
-  if (lineBudget <= 0) return '';
+/** Returns the first `lineBudget` lines, or null when not one line fits: an empty string is a blank line that fits. */
+function takeLines(text: string, lineBudget: number): string | null {
+  if (lineBudget <= 0) return null;
   let end = -1;
   for (let taken = 0; taken < lineBudget; taken += 1) {
     end = text.indexOf('\n', end + 1);
@@ -333,8 +334,11 @@ export function takeWithinRenderBudget(blocks: readonly MarkdownBlock[], budget:
     const trimmed = trimToBudget(block, remaining);
     const isHeaderCutOffFromItsContent = trimmed === null;
     if (isHeaderCutOffFromItsContent) break;
-    remaining -= renderCost(trimmed) - 1;
+    const keptCost = renderCost(trimmed);
+    remaining -= keptCost - 1;
     kept.push(trimmed);
+    const isBlockCut = keptCost < renderCost(block);
+    if (isBlockCut) break;
   }
   return kept;
 }
@@ -356,8 +360,9 @@ function trimToBudget(block: MarkdownBlock, budget: number): MarkdownBlock | nul
       return block.items.length > 0 && items.length === 0 ? null : { ...block, items };
     }
     case 'code': {
-      const text = takeLines(block.text, budget);
-      return block.text !== '' && text === '' ? null : { ...block, text };
+      const isEmptyFence = block.text === '';
+      const text = isEmptyFence ? '' : takeLines(block.text, budget);
+      return text === null ? null : { ...block, text };
     }
     case 'table': {
       const remainingForRows = budget - tableRowCost(block.header);

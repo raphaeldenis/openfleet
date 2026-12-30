@@ -46,7 +46,7 @@ function groupNameOf(note: NoteSummary): GroupName {
         (click)="create.emit()"
       >+</button>
     </div>
-    <div class="items" role="list" data-testid="note-list-items" (focusout)="forgetFocusedNoteWhenLeavingList($event)">
+    <div class="items" role="list" data-testid="note-list-items" (focusout)="focusedId.set(null)">
       @for (group of groups(); track group.name) {
         @if (group.name; as groupName) {
           <div class="group" role="presentation" [attr.data-testid]="'note-list-group-' + groupName">
@@ -150,12 +150,6 @@ export class NoteListComponent {
     const host: HTMLElement = this.host.nativeElement;
     const target = host.querySelector<HTMLElement>('.item[tabindex="0"]') ?? host.querySelector<HTMLElement>('.filter');
     target?.focus();
-  }
-
-  protected forgetFocusedNoteWhenLeavingList(event: FocusEvent): void {
-    const list = event.currentTarget as HTMLElement;
-    const focusStaysInList = event.relatedTarget instanceof Node && list.contains(event.relatedTarget);
-    if (!focusStaysInList) this.focusedId.set(null);
   }
 
   protected moveFocusWithArrowKeys(event: KeyboardEvent): void {
