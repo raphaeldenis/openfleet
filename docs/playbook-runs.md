@@ -38,7 +38,7 @@ A run substitutes `{{inputs.<path>}}`, `{{steps.<cellId>.<field>}}`, `{{item}}`,
 - **The escape.** `{{open}}` is written as the two characters `{{`. `}}` needs no escape: `{{open}}.Name}}` gives `{{.Name}}`. A token after it is substituted: `{{open}}{{inputs.x}}}}` gives `{{value}}`.
 - **Substitution.** One pass: a value, or what `{{open}}` writes, that looks like a token is not expanded. A text is inserted as it is, a number or a boolean as text, an object as canonical JSON. An absent value fails the step with `unresolved_reference`.
 - **Quoting.** Nothing is quoted or escaped for a shell. Each `args` entry is one argument of the script, whatever it holds, and an `env` value is one variable; a script quotes its own `"$1"` and `"$VAR"`, and never passes a substituted value to `eval` or `sh -c`.
-- **Playbooks saved before.** A stored playbook is not rewritten and keeps its approval. It reads as before; a step whose substituted field holds a stray `{{` fails with `unknown_token` before its command, request or write. The steps before it have run. It can be renamed and locked, and its bad cells are fixed one at a time.
+- **Playbooks saved before.** A stored playbook is not rewritten and keeps its approval. It reads as before. At run time the check happens step by step, not when the run starts: the earlier steps of a faulty playbook do run, then the run stops on the faulty step, before its command, request or write, with the error `unknown_token` for a stray `{{`. It can be renamed and locked, and its bad cells are fixed one at a time.
 
 ## The journal
 
