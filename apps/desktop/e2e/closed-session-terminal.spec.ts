@@ -54,6 +54,41 @@ async function scrollUpWithTheWheel(page: Page): Promise<void> {
   await expect(terminalScreen(page)).not.toContainText('line 200');
 }
 
+/** Clicks the panel where it paints no text: its left margin, or the strip under the last row. */
+async function clickTheMargin(page: Page, side: 'left' | 'bottom'): Promise<void> {
+  const box = (await terminalArea(page).boundingBox())!;
+  const point = side === 'left' ? { x: box.x + 8, y: box.y + box.height / 2 } : { x: box.x + box.width / 2, y: box.y + box.height - 1 };
+  await page.mouse.click(point.x, point.y);
+}
+
+for (const side of ['left', 'bottom'] as const) {
+  test(`what a user types after a click in the ${side} margin of a live terminal reaches the agent`, async ({ page, request }) => {
+    const agentInput = recordAgentInput(page);
+    const session = await fakeSessions.create(request, { name: uniqueName('Margin') });
+    await signInAsAdmin(page, { rightPanel: 'open' });
+    await session.hooks.announceIdle();
+    await page.goto(`/session/${session.id}`);
+    await expect(sessionStateLabel(page)).toHaveText('idle');
+    await expect(terminalInput(page)).toBeAttached();
+
+    await clickTheMargin(page, side);
+    await page.keyboard.type('hello');
+
+    await expect.poll(() => agentInput.join('')).toContain('hello');
+  });
+}
+
+test('PageUp scrolls a closed terminal clicked in its margin, and draws no focus ring', async ({ page, request }) => {
+  await openClosedSession(page, request);
+  const unfocused = await topEdgeOf(terminalArea(page));
+
+  await clickTheMargin(page, 'left');
+  await page.keyboard.press('PageUp');
+
+  await expect(terminalScreen(page)).not.toContainText('line 200');
+  expect((await topEdgeOf(terminalArea(page))).equals(unfocused)).toBe(true);
+});
+
 for (const theme of ['light', 'dark'] as const) {
   test(`${theme}: a keyboard user sees the focus on a closed terminal, at the bottom and scrolled up`, async ({ page, request }) => {
     await openClosedSession(page, request, { theme });

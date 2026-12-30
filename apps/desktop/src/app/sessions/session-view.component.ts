@@ -66,8 +66,8 @@ type LifecycleBanner = { kind: 'resuming'; isFresh: boolean } | { kind: 'strip';
           </div>
           <div #terminalArea class="terminal-group" tabindex="-1" role="group" aria-label="Terminal" data-testid="terminal-area"
             [class.terminal-group--closed]="s.state === 'closed'" [class.terminal-group--pointer-used]="isPointerUsedInTerminal()"
-            (pointerdown)="isPointerUsedInTerminal.set(true)" (keyup)="endPointerUseOnTab($event)">
-            <of-terminal [sessionId]="s.id" [isSessionClosed]="s.state === 'closed'" />
+            (pointerdown)="isPointerUsedInTerminal.set(true)" (mousedown)="giveTheKeyboardToTheTerminal($event)" (keyup)="endPointerUseOnTab($event)">
+            <of-terminal [sessionId]="s.id"[isSessionClosed]="s.state === 'closed'" />
           </div>
           @if (pendingApproval(); as approval) {
             <of-permission-gate-card [approval]="approval" [directory]="s.directory" />
@@ -195,6 +195,7 @@ export class SessionViewComponent {
   private readonly cancelFreshButton = viewChild<ElementRef<HTMLButtonElement>>('cancelFreshButton');
   private readonly terminalArea = viewChild<ElementRef<HTMLElement>>('terminalArea');
 
+  private readonly terminalView = viewChild(TerminalComponent);
   protected readonly isPointerUsedInTerminal = signal(false);
 
   protected readonly isConfirmingFresh = computed(() => this.confirmingFreshOfSessionId() === this.sessionId());
@@ -314,6 +315,12 @@ export class SessionViewComponent {
     await this.requests.run({ sessionId, kind: 'resume', message: reopenErrorFor, action: () => this.api.reopenSession(sessionId) });
     const isRefusedOnScreen = sessionId === this.sessionId() && this.resumeError() !== null;
     if (isRefusedOnScreen) this.keyboardResume.restoreFocusIfAwaited({ sessionId, target: () => this.resumeButton()?.nativeElement, injector: this.injector });
+  }
+
+  /** A press on the panel around xterm, its margins included, would leave the keyboard on the panel. */
+  protected giveTheKeyboardToTheTerminal(press: MouseEvent): void {
+    press.preventDefault();
+    this.terminalView()?.terminal?.focus();
   }
 
   protected endPointerUseOnTab({ key }: KeyboardEvent): void {
