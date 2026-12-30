@@ -68,6 +68,10 @@ const settle = async (fixture: { detectChanges: () => void; whenStable: () => Pr
   fixture.detectChanges();
   await fixture.whenStable();
 };
+const clearValues = async () => {
+  await userEvent.click(await screen.findByTestId('tables-clear-mismatches'));
+  await userEvent.click(screen.getByRole('button', { name: 'Confirm clearing' }));
+};
 const projectsNamed = (...ids: string[]) => ids.map((id) => ({ id, name: `project ${id}`, docsFolderPath: null }));
 
 const twoRows = [row('r1', { 'c-title': 'Desktop reconnect', 'c-status': 'doing' }), row('r2', { 'c-title': 'Usage budgets', 'c-status': 'todo' })];
@@ -549,7 +553,7 @@ describe('TablesViewComponent', () => {
       await renderView(api);
       if (opensRowsFirst) await userEvent.click(await screen.findByTestId('tables-view-rows'));
 
-      await userEvent.click(await screen.findByTestId('tables-clear-mismatches'));
+      await clearValues();
 
       await vi.waitFor(() => expect(screen.getByTestId('grid-row-r1')).toHaveFocus());
     });
@@ -563,6 +567,7 @@ describe('TablesViewComponent', () => {
       clearButton.addEventListener('click', () => clearButton.blur());
 
       await userEvent.click(clearButton);
+      await userEvent.click(screen.getByRole('button', { name: 'Confirm clearing' }));
       await settle(fixture);
 
       await vi.waitFor(() => expect(screen.getByTestId('tables-clear-mismatches')).toHaveFocus());
@@ -656,12 +661,13 @@ describe('TablesViewComponent', () => {
       expect(api.insertRows).toHaveBeenCalledExactlyOnceWith({ projectId: 'p1', storeId: 's1', rows: [{}] });
     });
 
-    it('user double-clicking "Clear those values" clears them once', async () => {
+    it('user double-clicking "Confirm clearing" clears the values once', async () => {
       const api = fakeApi({ rows: [row('r1', { 'c-title': 'Stale', 'c-status': 'archived' })] });
       api.updateRows.mockReturnValue(new Promise(() => undefined));
       await renderView(api);
+      await userEvent.click(await screen.findByTestId('tables-clear-mismatches'));
 
-      await userEvent.dblClick(await screen.findByTestId('tables-clear-mismatches'));
+      await userEvent.dblClick(screen.getByRole('button', { name: 'Confirm clearing' }));
 
       expect(api.updateRows).toHaveBeenCalledTimes(1);
     });
@@ -696,7 +702,7 @@ describe('TablesViewComponent', () => {
       api.updateRows.mockRejectedValue(new ApiError(500, 'PATCH rows → 500'));
       await renderView(api);
 
-      await userEvent.click(await screen.findByTestId('tables-clear-mismatches'));
+      await clearValues();
 
       expect(await screen.findByTestId('tables-action-error')).toHaveTextContent('could not be saved');
     });
@@ -712,7 +718,7 @@ describe('TablesViewComponent', () => {
       }));
       await renderView(api);
 
-      await userEvent.click(await screen.findByTestId('tables-clear-mismatches'));
+      await clearValues();
 
       expect(await screen.findByTestId('tables-action-error')).toHaveTextContent('A row changed since the table loaded, so it was kept. Cleared 0 of 2 values');
       expect(api.updateRows).toHaveBeenLastCalledWith({ projectId: 'p1', storeId: 's1', updates: [
@@ -720,7 +726,7 @@ describe('TablesViewComponent', () => {
         { rowId: 'r2', patch: { 'c-status': null }, expectedRev: 4 },
       ] });
 
-      await userEvent.click(await screen.findByTestId('tables-clear-mismatches'));
+      await clearValues();
 
       expect(api.updateRows).toHaveBeenLastCalledWith({ projectId: 'p1', storeId: 's1', updates: [{ rowId: 'r2', patch: { 'c-status': null }, expectedRev: 4 }] });
     });
@@ -750,7 +756,7 @@ describe('TablesViewComponent', () => {
       const api = apiHoldingRows(staleRows(501));
       await renderView(api);
 
-      await userEvent.click(await screen.findByTestId('tables-clear-mismatches'));
+      await clearValues();
 
       expect(await screen.findByTestId('table-grid')).toBeTruthy();
       expect(sentBatchSizes(api)).toEqual([500, 1]);
@@ -762,7 +768,7 @@ describe('TablesViewComponent', () => {
       const api = apiHoldingRows(staleRows(500));
       await renderView(api);
 
-      await userEvent.click(await screen.findByTestId('tables-clear-mismatches'));
+      await clearValues();
 
       expect(await screen.findByTestId('table-grid')).toBeTruthy();
       expect(sentBatchSizes(api)).toEqual([500]);
@@ -775,14 +781,14 @@ describe('TablesViewComponent', () => {
       api.updateRows.mockRejectedValueOnce(new ApiError(500, 'PATCH rows → 500'));
       await renderView(api);
 
-      await userEvent.click(await screen.findByTestId('tables-clear-mismatches'));
+      await clearValues();
 
       expect(await screen.findByTestId('tables-action-error')).toHaveTextContent(
         'Cleared 500 of 501 values; the rest could not be saved. Retry to clear the remaining ones',
       );
       expect(screen.getByTestId('tables-schema-mismatch')).toHaveTextContent('1 row');
 
-      await userEvent.click(screen.getByTestId('tables-clear-mismatches'));
+      await clearValues();
 
       expect(await screen.findByTestId('table-grid')).toBeTruthy();
       expect(api.updateRows).toHaveBeenCalledTimes(3);
@@ -798,7 +804,7 @@ describe('TablesViewComponent', () => {
       api.updateRows.mockReturnValueOnce(slowFirstChunk.promise);
       api.updateRows.mockRejectedValueOnce(new ApiError(500, 'PATCH rows → 500'));
       const { fixture } = await renderView(api);
-      await userEvent.click(await screen.findByTestId('tables-clear-mismatches'));
+      await clearValues();
       await userEvent.click(screen.getByTestId('table-pill-s2'));
       await screen.findByTestId('grid-cell-r-other-c-title');
 
@@ -818,7 +824,7 @@ describe('TablesViewComponent', () => {
       const slowFirstChunk = deferred<{ items: DsRow[] }>();
       api.updateRows.mockReturnValueOnce(slowFirstChunk.promise);
       const { fixture } = await renderView(api);
-      await userEvent.click(await screen.findByTestId('tables-clear-mismatches'));
+      await clearValues();
       await userEvent.click(screen.getByTestId('table-pill-s2'));
       await screen.findByTestId('grid-cell-r-other-c-title');
 
@@ -834,7 +840,7 @@ describe('TablesViewComponent', () => {
       const slowFirstChunk = deferred<{ items: DsRow[] }>();
       api.updateRows.mockReturnValueOnce(slowFirstChunk.promise);
       const { fixture } = await renderView(api);
-      await userEvent.click(await screen.findByTestId('tables-clear-mismatches'));
+      await clearValues();
 
       expect(screen.getByTestId('tables-add-row')).toBeDisabled();
       expect(screen.getByTestId('tables-clear-mismatches')).toBeDisabled();
@@ -850,7 +856,7 @@ describe('TablesViewComponent', () => {
       api.updateRows.mockReturnValueOnce(slowFirstChunk.promise.then(() => applyingUpdates({ updates: [] })));
       api.updateRows.mockRejectedValueOnce(new ApiError(500, 'PATCH rows → 500'));
       const { fixture } = await renderView(api);
-      await userEvent.click(await screen.findByTestId('tables-clear-mismatches'));
+      await clearValues();
       await userEvent.click(screen.getByTestId('table-pill-s1'));
 
       slowFirstChunk.resolve({ items: [] });
@@ -875,7 +881,7 @@ describe('TablesViewComponent', () => {
       await renderView(api);
 
       expect(await screen.findByTestId('tables-schema-mismatch')).toHaveTextContent('for 501 rows');
-      await userEvent.click(screen.getByTestId('tables-clear-mismatches'));
+      await clearValues();
 
       expect(await screen.findByTestId('tables-action-error')).toHaveTextContent('Cleared 501 of 502 values');
     });
@@ -1016,7 +1022,7 @@ describe('TablesViewComponent', () => {
       await screen.findByTestId('tables-schema-mismatch');
       api.queryDataStore.mockResolvedValue(page([row('r1', { 'c-title': 'Stale', 'c-status': null })]));
 
-      await userEvent.click(screen.getByTestId('tables-clear-mismatches'));
+      await clearValues();
 
       expect(api.updateRows).toHaveBeenCalledWith({ projectId: 'p1', storeId: 's1', updates: [{ rowId: 'r1', patch: { 'c-status': null }, expectedRev: 1 }] });
       expect(await screen.findByTestId('table-grid')).toBeTruthy();
@@ -1051,7 +1057,7 @@ describe('TablesViewComponent', () => {
       expect(screen.getByTestId('grid-cell-r1-c-status')).toHaveTextContent('archived');
       api.queryDataStore.mockResolvedValue(page([row('r1', { 'c-title': 'Stale', 'c-status': null })]));
 
-      await userEvent.click(screen.getByTestId('tables-clear-mismatches'));
+      await clearValues();
 
       expect(api.updateRows).toHaveBeenCalledWith({ projectId: 'p1', storeId: 's1', updates: [{ rowId: 'r1', patch: { 'c-status': null }, expectedRev: 1 }] });
       await vi.waitFor(() => expect(screen.queryByTestId('tables-mismatch-banner')).toBeNull());
@@ -1403,7 +1409,7 @@ describe('TablesViewComponent', () => {
       const slowUpdate = deferred<{ items: DsRow[] }>();
       api.updateRows.mockReturnValue(slowUpdate.promise);
       const { fixture } = await renderView(api);
-      await userEvent.click(await screen.findByTestId('tables-clear-mismatches'));
+      await clearValues();
       await userEvent.click(screen.getByTestId('table-pill-s2'));
       await screen.findByTestId('grid-cell-r9-c-title');
 

@@ -22,6 +22,9 @@ const formatValue = (value: unknown) => (value === null || value === undefined ?
       <div class="heading" data-testid="history-heading">{{ title }}</div>
     }
     <div class="section-title of-section-title">Row history</div>
+    @if (total() > entries().length) {
+      <div class="empty" data-testid="history-truncated">Showing the latest {{ entries().length }} of {{ total() }} changes.</div>
+    }
     @for (entry of entries(); track entry.id) {
       <div class="entry" [attr.data-testid]="'history-entry-' + entry.id">
         <div class="body">
@@ -56,6 +59,7 @@ const formatValue = (value: unknown) => (value === null || value === undefined ?
 })
 export class RowHistoryComponent {
   readonly entries = input.required<DsRowHistoryEntry[]>();
+  readonly total = input(0);
   readonly columns = input<DsColumn[]>([]);
   readonly heading = input<string | null>(null);
   /** The table and row the history belongs to, shown above the heading. */
