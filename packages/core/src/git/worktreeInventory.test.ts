@@ -351,7 +351,21 @@ describe('removeWorktree', () => {
     const envelope = describeError(failure);
     expect(envelope.message).toMatch(/^do not commit what is left: git was stopped/);
     expect(envelope.message).toContain('half deleted');
-    expect(envelope.hint).toMatch(/git status.*files to keep.*then delete.*git worktree prune/);
+    expect(envelope.hint).toMatch(/files to keep.*git status.*if it fails, look through the directory.*Then delete.*git worktree remove <path>/);
+    expect(envelope.hint).toContain('The branch is kept.');
+    expect(envelope.hint).not.toContain('prune');
+  });
+
+  it('once a half-removed directory is deleted, git worktree remove drops that registration and no other', async () => {
+    const fixture = aFixture();
+    const halfRemoved = await aWorktree(fixture, 'task/half-removed');
+    const unmounted = await aWorktree(fixture, 'task/unmounted');
+    rmSync(halfRemoved, { recursive: true });
+    rmSync(unmounted, { recursive: true });
+
+    git(fixture.repoPath, 'worktree', 'remove', halfRemoved);
+
+    expect(worktreePathsOf(fixture.repoPath)).toEqual([realpathSync(fixture.repoPath), unmounted]);
   });
 
   it('when git is killed from outside part way, also says not to commit what is left', async () => {
