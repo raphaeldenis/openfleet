@@ -104,9 +104,11 @@ async function gitSucceeds(cwd: string, args: string[], env?: NodeJS.ProcessEnv)
   }
 }
 
-export async function sameGitRepository(pathA: string, pathB: string): Promise<boolean> {
-  const [commonDirA, commonDirB] = await Promise.all([gitCommonDir(pathA), gitCommonDir(pathB)]);
-  return commonDirA !== undefined && commonDirA === commonDirB;
+export async function sameGitRepository(knownPath: string, candidatePath: string): Promise<boolean> {
+  // The candidate is read first: outside any repository it matches nothing, even when git fails on the known path.
+  const candidateCommonDir = await gitCommonDir(candidatePath);
+  if (candidateCommonDir === undefined) return false;
+  return candidateCommonDir === (await gitCommonDir(knownPath));
 }
 
 const NOT_A_REPOSITORY = /not a git repository/;

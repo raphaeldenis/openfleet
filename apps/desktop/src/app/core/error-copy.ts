@@ -158,7 +158,7 @@ const COPY_BY_CODE: Record<ErrorCode, CodeCopy> = {
   pty_exhausted: { what: 'The machine has no terminal (pty) left, so nothing new is started', fix: 'close terminals or sessions you no longer need' },
   worktree_growth_limit: { what: 'Too many merged worktrees are waiting to be removed in this repository', fix: 'remove the merged worktrees' },
   gemini_repo_not_reserved: { what: 'This repository is not reserved for Gemini CLI', fix: 'add it to geminiCli.reservedRepositories in config.json' },
-  git_unavailable: { what: 'Git is not available to the daemon', fix: 'install it' },
+  git_unavailable: { what: 'The daemon cannot use git', fix: 'check that git is installed and runs on this repository' },
   gh_unavailable: { what: 'The GitHub CLI is not available to the daemon', fix: 'install gh' },
   gh_not_authenticated: { what: 'The GitHub CLI is not signed in', fix: 'run gh auth login' },
   gh_bad_output: { what: 'The GitHub CLI answered something unreadable' },
