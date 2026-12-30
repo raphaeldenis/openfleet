@@ -108,11 +108,12 @@ export class ContextNotice {
 
   private thresholdsOf(session: Session): ContextNoticeThresholds {
     const { firstAt, every, models } = this.deps.settings;
-    const fullModelId = session.model?.startsWith('claude-') ? session.model : session.resolvedModel;
+    const { resolvedModel } = this.deps.sessions.asJudgedByPolicy(session);
+    const fullModelId = session.model?.startsWith('claude-') ? session.model : resolvedModel;
     const family = fullModelId?.match(/^claude-([a-z]+)-/)?.[1];
-    const isLongContext = [session.model, session.resolvedModel].some((modelId) => modelId?.endsWith('[1m]'));
+    const isLongContext = [session.model, resolvedModel].some((modelId) => modelId?.endsWith('[1m]'));
     const windowSuffix = isLongContext ? '[1m]' : '';
-    const resolvedKey = session.resolvedModel && `${session.resolvedModel.replace('[1m]', '')}${windowSuffix}`;
+    const resolvedKey = resolvedModel && `${resolvedModel.replace('[1m]', '')}${windowSuffix}`;
     const familyAlias = family && `${family}${windowSuffix}`;
     const keysByPrecedence = [session.model, resolvedKey, familyAlias];
     const matchingKey = keysByPrecedence.find((key) => key !== undefined && models[key] !== undefined);

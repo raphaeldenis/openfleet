@@ -181,7 +181,7 @@ Migrations: `054_project_shared_repo`: `projects.shared_repo`. `058_session_atte
 
 - UI-DIAGNOSTICS-CHECK-COLOUR (desktop only; no tool, route, input schema, migration, error code or `contract_version` change): in Settings → Diagnostics, the check mark of a saved export is painted in the idle state colour.
 
-- SESSION-RESTORE-MODEL02, STATE-01j-FOLLOWUP03 (core only; no tool, route, input schema, migration, error code or `contract_version` change; behaviour change, output): a session that launches again (daemon restart, reopen, permission-mode relaunch) shows no resolved model and no drift until the new launch records one, and a closed session shows none while its model differs from the one that id was resolved for. The stored id is kept, so the drift comparison and the command policy still use it. Limit: a session launched again that closes before it answers shows the earlier id again after a daemon restart. The automatic relaunch of a launch that showed no output keeps the session's config dir.
+- SESSION-RESTORE-MODEL02, STATE-01j-FOLLOWUP03 (core only; no tool, route, input schema, migration, error code or `contract_version` change; behaviour change, output): a session that launches again (daemon restart, reopen, permission-mode relaunch) shows no resolved model and no drift until the new launch records one, and a closed session shows none while its model differs from the one that id was resolved for. The stored id is kept, so the drift comparison, the command policy and the `contextNotice.models` overrides still use it. Limit: a session launched again that closes before it answers shows the earlier id again after a daemon restart. The automatic relaunch of a launch that showed no output keeps the session's config dir.
 
 ## 15 — 2026-10-30
 

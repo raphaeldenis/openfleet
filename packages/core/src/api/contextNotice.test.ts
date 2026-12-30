@@ -779,6 +779,22 @@ describe('the notice follows the current turn although the CLI flushes the turn 
     expect(noticeOf(manager)).toBe(400_000);
   });
 
+  it('applies an override keyed by the resolved model at the first prompt after a daemon restart', async () => {
+    const settings = { ...DEFAULT_SETTINGS, models: { 'claude-opus-5-5': { firstAt: 100_000 } } };
+    await server.close();
+    await boot(settings);
+    const manager = await createManager();
+    contextGrowsTo(manager, 150_000);
+    await postHook(manager, { hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: {} });
+    await server.close();
+    await boot(settings);
+    await sessions.resumeAll();
+
+    await postHook(manager, { hook_event_name: 'UserPromptSubmit' });
+
+    expect(noticeOf(manager)).toBe(100_000);
+  });
+
   it('arms no timer and raises nothing for a session whose role is not watched', async () => {
     const manager = await createManager();
     const child = await createChildOf(manager);
