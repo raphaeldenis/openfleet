@@ -76,7 +76,7 @@ const NODES_PER_CHUNK = 2000;
     .doc h4, .doc h5 { font-size: .8125rem; font-weight: 600 }
     .doc :is(h3, h4, h5) strong { font-weight: inherit }
     .doc ul, .doc ol { padding-left: 1.25rem }
-    .doc blockquote { display: flex; flex-direction: column; gap: .5rem; padding-left: .875rem; border-left: 3px solid var(--line); color: var(--mut) }
+    .doc blockquote { display: flex; flex-direction: column; gap: .5rem; padding-left: .875rem; border-left: 2px solid var(--line-2); color: var(--mut) }
     .doc code { font-family: var(--mono); font-size: .75rem; padding: 0 .25rem; border-radius: .25rem; background: var(--sunk) }
     .doc pre { padding: .5rem .625rem; border-radius: .375rem; background: var(--sunk); font-family: var(--mono); font-size: .75rem; line-height: 1.5; overflow: auto }
   `,

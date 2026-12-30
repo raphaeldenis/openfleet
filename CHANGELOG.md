@@ -4,6 +4,8 @@ The MCP tool contract of the OpenFleet server. One section per `contract_version
 
 ## Unreleased — no contract_version change
 
+- T17P2-DESIGN02 read-only documents (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: the bar of a quoted passage in a rendered document (such as a manager's mission) is the same as in the note editor; it was barely visible in the dark theme.
+
 - UI-MANAGER-INTERVAL-TILE01 (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: on the manager screen the "Pulse interval" fact reads like the live strip (a 90 minute interval read "1 h"), and the strip has a space before "· every".
 
 - T17P2-DESIGN02 (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: on the Notes screen, hovering a title in the note list shows it in full, and the bar of a quoted passage stands out from the page (it was barely visible in the dark theme; it is also slightly stronger in the light theme).
