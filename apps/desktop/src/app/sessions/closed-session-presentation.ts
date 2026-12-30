@@ -71,7 +71,8 @@ export function closedSessionPresentationFor({ exitCode, reason, resumeRequestEr
 
   const status = closeStatusFor(exitCode);
   const cardTitle = status.kind === 'unknown' ? CLOSED_CARD_TITLE : `${CLOSED_CARD_TITLE} · exit ${status.exitCode}`;
-  const isHarnessExit = reason === 'harness_exit' || status.kind === 'failed';
+  const isFailedExitNobodyAskedFor = status.kind === 'failed' && reason !== 'closed_by_user';
+  const isHarnessExit = reason === 'harness_exit' || isFailedExitNobodyAskedFor;
   if (isHarnessExit) return { strip: AGENT_EXITED_STRIP, isResumeOffered: true, cardTitle, cardTone: 'error' };
   return { isResumeOffered: true, cardTitle, cardBody: WORKTREE_KEPT_CARD_BODY, cardTone: 'neutral' };
 }
