@@ -18,7 +18,8 @@ interface Scenario {
 
 const SCENARIOS: Scenario[] = [
   { label: 'closed_by_user', exitCode: SIGTERM_EXIT_CODE, reason: 'closed_by_user', cardTitle: 'Closed · exit 143', hasCardBody: true, cardTone: 'neutral' },
-  { label: 'a clean exit 0', exitCode: 0, cardTitle: 'Closed · exit 0', hasCardBody: true, cardTone: 'neutral' },
+  { label: 'closed_by_user after a forced kill', exitCode: 137, reason: 'closed_by_user', cardTitle: 'Closed · exit 137', hasCardBody: true, cardTone: 'neutral' },
+  { label: 'a clean exit 0',exitCode: 0, cardTitle: 'Closed · exit 0', hasCardBody: true, cardTone: 'neutral' },
   { label: 'a close without exit code', cardTitle: 'Closed', hasCardBody: true, cardTone: 'neutral' },
   {
     label: 'harness_exit', exitCode: 137, reason: 'harness_exit', cardTitle: 'Closed · exit 137', hasCardBody: false, cardTone: 'error',

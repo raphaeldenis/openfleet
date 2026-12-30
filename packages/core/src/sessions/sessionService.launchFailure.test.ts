@@ -74,6 +74,8 @@ describe('a named launch failure on create', () => {
 describe.each([
   { kind: 'generic', failure: () => new Error(SPAWN_FAILURE_MESSAGE), thrown: SessionReopenError, errorCode: 'launch_failed' },
   { kind: 'named unavailable', failure: claudeNotFound, thrown: OpenFleetError, errorCode: 'claude_not_found' },
+  { kind: 'pty exhaustion', failure: () => new OpenFleetError('pty_exhausted', 'no pty available: 511 of 511 in use'), thrown: OpenFleetError, errorCode: 'pty_exhausted' },
+  { kind: 'unlisted unavailable', failure: () => new OpenFleetError('daemon_degraded', SPAWN_FAILURE_MESSAGE), thrown: SessionReopenError, errorCode: 'launch_failed' },
 ])('a $kind launch failure on reopening an ordinary closed row', ({ failure, thrown, errorCode }) => {
   it('finalizes the row like a failed resume: no exit code, a fresh closed_at, one session.closed and one error event, the error reaching the caller', async () => {
     const { harness, service, events, sessionId, closedAtBeforeReopen } = await closedSession();

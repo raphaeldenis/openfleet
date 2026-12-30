@@ -405,6 +405,7 @@ describe('ManagerDashboardComponent', () => {
       { situation: 'at work', child: {} },
       { situation: 'closed cleanly', child: { state: 'closed', exitCode: 0 } },
       { situation: 'closed by a daemon shutdown', child: { state: 'closed', exitCode: 1, closeReason: 'daemon_shutdown' } },
+      { situation: 'the user closed and whose process had to be killed', child: { state: 'closed', exitCode: 137, closeReason: 'closed_by_user' } },
     ])('user sees no "needs attention" mark on a child $situation', async ({ child }) => {
       await renderChildren({ ...CHILD_SESSION, ...child });
 

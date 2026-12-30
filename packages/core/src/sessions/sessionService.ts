@@ -84,8 +84,9 @@ const FAILURE_CODE_BY_CLOSE_REASON: Partial<Record<SessionCloseReason, ErrorCode
   launch_failed: 'launch_failed', resume_timeout: 'resume_timeout', harness_exit: 'harness_exited',
 };
 
-// A launch that fails on a known, caller-safe cause (the claude CLI is not on the PATH) names it; any other throw stays launch_failed.
-const isNamedLaunchFailure = (error: unknown): error is OpenFleetError => error instanceof OpenFleetError && error.kind === 'unavailable';
+// A launch that fails on a known, caller-safe cause (no claude CLI on the PATH, no pty left) names it; any other throw stays launch_failed.
+const NAMED_LAUNCH_FAILURE_CODES: ReadonlySet<ErrorCode> = new Set<ErrorCode>(['claude_not_found', 'pty_exhausted']);
+const isNamedLaunchFailure = (error: unknown): error is OpenFleetError => error instanceof OpenFleetError && NAMED_LAUNCH_FAILURE_CODES.has(error.code);
 // After SessionEnd the CLI exits within a fraction of a second on its own; the daemon waits this long before it kills a hung one.
 export const SESSION_END_EXIT_GRACE_MS = 2000;
 // A process that dies this soon after its spawn most likely never started (e.g. the CLI is not on the PATH).

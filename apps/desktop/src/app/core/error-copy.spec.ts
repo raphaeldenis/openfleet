@@ -103,6 +103,14 @@ describe('copyFor', () => {
     expect(text).toBe('A run is in progress — wait for it to end, then try again.');
   });
 
+  it.each([
+    ['disk_space_low', 'The disk is almost full, so nothing new is started — free some disk space (remove worktrees you no longer need), then try again.'],
+    ['pty_exhausted', 'The machine has no terminal (pty) left, so nothing new is started — close terminals or sessions you no longer need, then try again.'],
+    ['worktree_growth_limit', 'Too many merged worktrees are waiting to be removed in this repository — remove the merged worktrees, then try again.'],
+  ] as const)('ends the %s refusal of a new session with one retry invitation', (code, expectedText) => {
+    expect(copyFor(apiErrorOf(envelopeOf(code)), { action: 'create_session' }).text).toBe(expectedText);
+  });
+
   it('tells the user to pick another handoff, without a retry, when the handoff is gone', () => {
     const { text } = copyFor(apiErrorOf(envelopeOf('handoff_not_found')), { action: 'create_session' });
 

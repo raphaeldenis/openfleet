@@ -371,6 +371,14 @@ describe('SessionDetailsComponent', () => {
     expect(screen.getByTestId('state-chip')).not.toHaveAttribute('data-errblink');
   });
 
+  it('keeps the chip calm when the user closed a session whose process had to be killed', async () => {
+    const session = baseSession({ state: 'closed', exitCode: 137, closeReason: 'closed_by_user' });
+    await render(SessionDetailsComponent, { bindings: [inputBinding('session', () => session)], providers: providersFor(session) });
+
+    expect(screen.getByTestId('state-chip-label')).toHaveTextContent('closed · exit 137');
+    expect(screen.getByTestId('state-chip')).not.toHaveAttribute('data-errblink');
+  });
+
   it('writes the exit code and the closing time beside a closed session\'s chip', async () => {
     const session = baseSession({ state: 'closed', exitCode: 1, stateSince: new Date(2026, 9, 5, 14, 2).toISOString() });
     await render(SessionDetailsComponent, { bindings: [inputBinding('session', () => session)], providers: providersFor(session) });

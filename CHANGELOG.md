@@ -4,6 +4,10 @@ The MCP tool contract of the OpenFleet server. One section per `contract_version
 
 ## Unreleased — no contract_version change
 
+- UI-QA-LOT7-DEFECTS01 retry ending (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: the refusals for low disk space, no terminal left and too many merged worktrees end with "then try again." only; they read "then retry, then try again.".
+- UI-QA-LOT7-DEFECTS01 closed by the user (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: a session closed by the user or its parent whose process ends on a failing exit code, such as 137 after a forced kill, reads as a plain close: no "Agent process exited" strip, no "Needs attention" mark on the manager screen and no failed state chip in the session details. The exit code still shows. That chip now follows the same rule as the session view for every close: it also shows failed after a failed launch, a resume timeout, a missing conversation or an agent exit with no code, and no longer after a daemon shutdown.
+- UI-QA-LOT7-DEFECTS01 launch failures (core only; no tool, route, input schema, migration, error code or `contract_version` change; behaviour change): Fixed: only `claude_not_found` and `pty_exhausted` are reported under their own code when a launch fails; a launch failing with another `unavailable` code reads `launch_failed`, instead of passing that code on.
+
 - T17P2-DESIGN02 read-only documents (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: the bar of a quoted passage in a rendered document (such as a manager's mission) is the same as in the note editor; it was barely visible in the dark theme.
 
 - UI-MANAGER-INTERVAL-TILE01 (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: on the manager screen the "Pulse interval" fact reads like the live strip (a 90 minute interval read "1 h"), and the strip has a space before "· every".
