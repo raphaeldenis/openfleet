@@ -365,7 +365,7 @@ export class WorktreeGcService {
     return decideWorktreeRemoval({ worktree: { ...worktree, isInUse }, pullRequest: knowledge, pushState, commitsBeyondPullRequest });
   }
 
-  /** Removes the removable worktrees one at a time; what stops a removal is written as the worktree's decision, so the inventory never keeps a stale `removable`. */
+  /** Removes the removable worktrees one at a time; what stops a removal is written as the worktree's decision. An unreadable repository says nothing about a worktree, so its decision stays `removable`. */
   private async removeDecided({ projectId, repoPath, decided }: { projectId: string; repoPath: string; decided: DecidedWorktree[] }): Promise<number> {
     let removed = 0;
     for (const entry of decided) {
