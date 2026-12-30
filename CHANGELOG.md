@@ -4,6 +4,8 @@ The MCP tool contract of the OpenFleet server. One section per `contract_version
 
 ## Unreleased — no contract_version change
 
+- SHUTDOWN-LATE-STOPS01 (core only; no tool, route, input schema, migration, error code or `contract_version` change; behaviour change): Fixed: once the daemon is shutting down it no longer wakes a manager about a silent or idle child, and it starts no new arbiter. An arbiter's opinion reported during the shutdown is still recorded, and a batch left without an arbiter is picked up at the next boot.
+
 - UI-QA-LOT7-DEFECTS01 retry ending (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: the refusals for low disk space, no terminal left and too many merged worktrees end with "then try again." only; they read "then retry, then try again.".
 - UI-QA-LOT7-DEFECTS01 closed by the user (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: a session closed by the user or its parent whose process ends on a failing exit code, such as 137 after a forced kill, reads as a plain close: no "Agent process exited" strip, no "Needs attention" mark on the manager screen and no failed state chip in the session details. The exit code still shows. That chip now follows the same rule as the session view for every close: it also shows failed after a failed launch, a resume timeout, a missing conversation or an agent exit with no code, and no longer after a daemon shutdown.
 - UI-QA-LOT7-DEFECTS01 launch failures (core only; no tool, route, input schema, migration, error code or `contract_version` change; behaviour change): Fixed: only `claude_not_found` and `pty_exhausted` are reported under their own code when a launch fails; a launch failing with another `unavailable` code reads `launch_failed`, instead of passing that code on.
@@ -13,7 +15,6 @@ The MCP tool contract of the OpenFleet server. One section per `contract_version
 - STATE-01e-FOLLOWUP01 permission modes (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: on the New session page the permission-mode rows stay inside their card when the right panel is open.
 
 - KNOWLEDGE-IMPORT-GIT-DEADLINE-COPY01 (knowledge import CLI only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: when git does not answer in 5 seconds, `import knowledge` says so on stderr and that importing again may work; the JSON report and exit code are unchanged.
-
 - RESTART-DURING-SHUTDOWN01 (core only; no tool, route, input schema, migration, error code or `contract_version` change; behaviour change): Fixed: the automatic restart of a crashed child no longer runs once the daemon is shutting down; it could relaunch a child that was closed at once, tell its manager it was restarted and resume it at the next boot.
 
 - T17P2-DESIGN02 read-only documents (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: the bar of a quoted passage in a rendered document (such as a manager's mission) is the same as in the note editor; it was barely visible in the dark theme.

@@ -24,16 +24,21 @@ function aRunner({ batchesWithOpenQuestions = [BATCH_ID] }: { batchesWithOpenQue
     createAttempts: 0,
     refusal: undefined as OpenFleetError | undefined,
     isDiskLow: false,
-    /** Makes create() wait until the returned function is called: every call, or only the given attempt (1-based). */
-    holdCreate: ({ onlyAttempt }: { onlyAttempt?: number } = {}) => {
+    /**
+     * Makes create() wait until the returned function is called: every call, or only the given attempt (1-based).
+     * It waits before the session is inserted, or once it is when `isInserted` is set.
+     */
+    holdCreate: ({ onlyAttempt, isInserted = false }: { onlyAttempt?: number; isInserted?: boolean } = {}) => {
       const held = new Promise<void>((resolve) => { releaseCreate = resolve; });
       createGate = held;
       gatedAttempt = onlyAttempt;
+      isGateAfterInsert = isInserted;
       return () => releaseCreate?.();
     },
   };
   let createGate: Promise<void> | undefined;
   let gatedAttempt: number | undefined;
+  let isGateAfterInsert = false;
   const emitClosed = (sessionId: string, reason = 'harness_exit') => listeners.forEach((listener) => listener({ type: 'session.closed', sessionId, reason } as ServerEvent));
   const workspaces = { created: [] as string[], removed: [] as string[], swept: [] as ReadonlySet<string>[] };
   const realPaths = { byPath: {} as Record<string, string>, unresolvable: false };
@@ -51,10 +56,12 @@ function aRunner({ batchesWithOpenQuestions = [BATCH_ID] }: { batchesWithOpenQue
       assertEnoughDiskSpace: () => {
         if (state.isDiskLow) throw new OpenFleetError('disk_space_low', 'the disk is almost full.');
       },
-      create: async (spec: Record<string, unknown>) => {
+      create: async (spec: Record<string, unknown>, options?: { assertCanInsert?: () => unknown }) => {
         state.createAttempts += 1;
         const isGated = gatedAttempt === undefined || gatedAttempt === state.createAttempts;
-        if (isGated) await createGate;
+        if (isGated && !isGateAfterInsert) await createGate;
+        options?.assertCanInsert?.();
+        if (isGated && isGateAfterInsert) await createGate;
         if (state.createRejects) throw new Error('create failed');
         const session: FakeSession = { id: `arbiter-${created.length + 1}`, name: spec.name as string, role: spec.role as string, parentId: spec.parentId as string, state: 'running', directory: spec.directory as string, harness: 'fake' };
         sessionsById.set(session.id, session);
@@ -103,7 +110,7 @@ function aRunner({ batchesWithOpenQuestions = [BATCH_ID] }: { batchesWithOpenQue
     sessionsById.set(id, { id, name, role: 'arbiter', parentId: MANAGER_ID, state: 'running', directory: '/work', harness: 'fake' });
   const createSpecs: Record<string, unknown>[] = [];
   const createdBySession = deps.sessions.create;
-  deps.sessions.create = async (spec: Record<string, unknown>) => { createSpecs.push(spec); return createdBySession(spec); };
+  deps.sessions.create = async (spec: Record<string, unknown>, options) => { createSpecs.push(spec); return createdBySession(spec, options); };
   return { acceptanceRequests, runner, state, created, closeCalls, scheduled, escalateBatchToHuman, journalMissingEarlierDecision, repository: deps.repository, addLiveArbiter, emitClosed, sessionsById, workspaces, realPaths, createSpecs };
 }
 
@@ -308,19 +315,35 @@ describe('ArbiterRunner — no arbiter session stays live without a run', () => 
     expect(closeCalls).toEqual([arbiterId]);
   });
 
-  it('cancels the expiry timer of a live arbiter when the runner is stopped', async () => {
+  it('cancels the expiry timer of a live arbiter when the runner is stopped, and still knows its batch', async () => {
     const { runner, scheduled, created } = aRunner();
     await runner.launch(BATCH_ID);
 
     runner.stop();
 
     expect(scheduled.map(({ cancelled }) => cancelled)).toEqual([true]);
-    expect(runner.batchOf(created[0]!.id)).toBeUndefined();
+    expect(runner.batchOf(created[0]!.id)).toBe(BATCH_ID);
+  });
+
+  it('creates no arbiter when stop() comes while create() is still preparing the session', async () => {
+    const { runner, state, created, scheduled, workspaces, escalateBatchToHuman } = aRunner();
+    const releaseCreate = state.holdCreate();
+
+    const outcome = runner.launch(BATCH_ID);
+    await settle();
+    runner.stop();
+    releaseCreate();
+
+    expect(await outcome).toEqual({ status: 'idle' });
+    expect(created).toEqual([]);
+    expect(workspaces.removed).toEqual(workspaces.created);
+    expect(scheduled).toEqual([]);
+    expect(escalateBatchToHuman).not.toHaveBeenCalled();
   });
 
   it('closes an arbiter whose creation resolves after stop(), arms no expiry timer and launches nothing else', async () => {
     const { runner, state, created, closeCalls, scheduled, escalateBatchToHuman } = aRunner();
-    const releaseCreate = state.holdCreate();
+    const releaseCreate = state.holdCreate({ isInserted: true });
 
     const outcome = runner.launch(BATCH_ID);
     await settle();

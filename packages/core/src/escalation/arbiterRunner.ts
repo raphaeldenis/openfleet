@@ -86,14 +86,17 @@ export class ArbiterRunner {
     deps.bus.subscribe((event) => { if (event.type === 'session.closed') this.onSessionClosed({ sessionId: event.sessionId, isDaemonShutdown: event.reason === 'daemon_shutdown' }); });
   }
 
-  /** Cancels the expiry, close-retry and launch-retry timers and schedules no other: the daemon is shutting down. */
+  /**
+   * Cancels the expiry, close-retry and launch-retry timers, schedules no other and creates no further arbiter: the daemon is shutting down.
+   * Keeps the run of each live arbiter, so an opinion it reports while MCP still answers is recorded. A batch left without an
+   * arbiter is picked up by recover() at the next boot.
+   */
   stop(): void {
     this.isStopped = true;
     for (const batchId of [...this.cancelLaunchRetryByBatchId.keys()]) this.cancelLaunchRetry(batchId);
     for (const cancelRetry of this.cancelCloseRetries) cancelRetry();
     this.cancelCloseRetries.clear();
     for (const run of this.runBySessionId.values()) run.cancelExpiry();
-    this.runBySessionId.clear();
   }
 
   /** The batch an arbiter session answers for, when the daemon runs it. */
@@ -215,7 +218,8 @@ export class ArbiterRunner {
         name: `Arbiter ${batch.ticket} ${batchTagOf(batchId)}`, emoji: ARBITER_EMOJI, model, role: ARBITER_ROLE, parentId: batch.managerId,
         harness: managerSession.harness, permissionMode: 'plan', ...(managerSession.projectId && { projectId: managerSession.projectId }),
         seededPrompt: arbiterPromptOf({ batch, questions: waitingQuestions, earlierDecisions: this.earlierDecisionsOf({ batchId, questions: waitingQuestions }) }),
-      });
+      // create() awaits before it starts the process; it asks this once those awaits are over.
+      }, { assertCanInsert: () => this.assertNotStopped() });
     } catch (error) {
       this.deps.workspaces.remove(workspace);
       throw error;
@@ -228,6 +232,10 @@ export class ArbiterRunner {
       throw new Error(`arbiter ${arbiter.id} closed while it was starting`);
     }
     this.track({ arbiterSessionId: arbiter.id, batchId, manager });
+  }
+
+  private assertNotStopped(): void {
+    if (this.isStopped) throw new Error('the arbiter runner is stopped');
   }
 
   /** The latest arbiter decision on each question that the given reopening questions contest, keyed by the id of the reopening question. */
