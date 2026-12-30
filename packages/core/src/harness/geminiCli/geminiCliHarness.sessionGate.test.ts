@@ -197,8 +197,8 @@ describe('GeminiCliHarness turns of one session home, observed through a fake ge
   });
 
   it('does not serialise two different sessions', async () => {
-    const firstHarness = startHarness({ turns: [{ mode: 'slow', delayMs: 800 }] });
-    const secondHarness = startHarness({ turns: [{ mode: 'slow', delayMs: 800 }] });
+    const firstHarness = startHarness({ turns: [{ mode: 'slow', delayMs: 5_000 }] });
+    const secondHarness = startHarness({ turns: [{ mode: 'slow', delayMs: 5_000 }] });
     const first = firstHarness.startHandle(SESSION_ID);
     const second = secondHarness.startHandle(OTHER_SESSION_ID);
 

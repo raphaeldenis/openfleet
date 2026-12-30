@@ -39,6 +39,7 @@ Sweep of `packages/core/src`, `packages/shared/src`, `apps/desktop/src` and `scr
 | `api/sessionMissingConversation.test.ts` "flush ... before a daemon shutdown" | 300 ms real grace holding four requests and a 100 ms sleep | the shutdown keeps the process until the flush grace ends | fake `setTimeout`: alive at 299 ms, killed after 300 ms |
 | `api/sessionClearInFlight.test.ts`, the 5 tests of a switch between SessionEnd and SessionStart | real 400 ms and 300 ms holds that several requests had to fit in | the relaunch stays held until the hold ends | fake clock (`rebootOnFakeClock`, `advance`): only the test moves the holds |
 | `managers/baseDrift.test.ts` (2 tests on large inputs) | best of 3 wall `< 2400 ms` | linear drift check | best of 3 CPU time `< 2400 ms` (`expectBestCpuUnder`) |
+| `harness/geminiCli/geminiCliHarness.sessionGate.test.ts` "does not serialise two different sessions" | two fake turns of 800 ms that had to overlap | two sessions run their turns at the same time | turns of 5 s: a second spawn delayed by load still overlaps |
 | `apps/desktop/src/test-setup.ts`, covering `settings.command-policy.spec.ts` and `escalation-cards.component.spec.ts` (focus) | Testing Library `asyncUtilTimeout` 1 000 ms, Vitest 5 000 ms | the awaited state appears | `waitFor` and `findBy*` ceiling 15 s, spec ceiling 30 s: both return as soon as the condition holds, they only bound one that never holds |
 
 ### Remaining, by decreasing fragility
