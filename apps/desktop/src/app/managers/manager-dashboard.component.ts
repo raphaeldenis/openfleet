@@ -4,7 +4,7 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import { NgTemplateOutlet } from '@angular/common';
 import { ActivatedRoute, Router } from '@angular/router';
 import { map } from 'rxjs';
-import { MANAGER_ROLE, type ManagerView, type Project, type ReopenMode, type Session } from '@openfleet/shared';
+import { ARBITER_ROLE, MANAGER_ROLE, type ManagerView, type Project, type ReopenMode, type Session } from '@openfleet/shared';
 import { compactElapsedLabel, elapsedSecondsSince } from '../design/elapsed-time';
 import { FleetApiService } from '../core/fleet-api.service';
 import { FleetEventsService } from '../core/fleet-events.service';
@@ -120,11 +120,11 @@ const STATES_NEEDING_ATTENTION: readonly Session['state'][] = ['waiting_permissi
             @if (manager(); as manager) {
               <div class="cap" title="Children cap headroom">
                 <span>Children</span>
-                <span data-testid="manager-dashboard-cap" class="mono">{{ children().length }}/{{ manager.childrenCap }}</span>
+                <span data-testid="manager-dashboard-cap" class="mono">{{ cappedChildrenCount() }}/{{ manager.childrenCap }}</span>
                 <div
                   class="cap-bar" role="meter"
-                  [attr.aria-valuenow]="children().length" [attr.aria-valuemin]="0" [attr.aria-valuemax]="manager.childrenCap"
-                  [attr.aria-label]="children().length + ' of ' + manager.childrenCap + ' children'"
+                  [attr.aria-valuenow]="cappedChildrenCount()" [attr.aria-valuemin]="0" [attr.aria-valuemax]="manager.childrenCap"
+                  [attr.aria-label]="cappedChildrenCount() + ' of ' + manager.childrenCap + ' children'"
                 ><div class="cap-bar-fill" [style.width.%]="capacityPercent()"></div></div>
               </div>
               <div class="pulse">
@@ -373,6 +373,14 @@ export class ManagerDashboardComponent {
     this.events.sessions().filter((s) => s.parentId === this.managerId()),
   );
 
+  /** Applies the daemon's children cap rule to the live sessions, as the view's childrenCount stays unchanged when a child closes. */
+  protected readonly cappedChildrenCount = computed(() =>
+    this.children().filter((child) => {
+      const isActive = child.state !== 'closed' || child.restartPending === true;
+      return isActive && child.role !== ARBITER_ROLE;
+    }).length,
+  );
+
   protected readonly attentionNote = computed(() => {
     const count = this.children().filter((child) => this.needsAttention(child)).length;
     if (count === 0) return '';
@@ -450,7 +458,7 @@ export class ManagerDashboardComponent {
   protected readonly capacityPercent = computed(() => {
     const manager = this.manager();
     if (!manager || manager.childrenCap <= 0) return 0;
-    return Math.min(100, (this.children().length / manager.childrenCap) * 100);
+    return Math.min(100, (this.cappedChildrenCount() / manager.childrenCap) * 100);
   });
 
   protected readonly isReopenUnavailable = computed(() => this.reopening.pending() || !this.isSessionClosed());

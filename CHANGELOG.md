@@ -4,7 +4,7 @@ The MCP tool contract of the OpenFleet server. One section per `contract_version
 
 ## Unreleased — no contract_version change
 
-- UI-SWEEP-SIDEBAR-MANAGER-MARKS01 (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; behaviour change): Fixed: ⌘B keeps the focus when it is anywhere in the sidebar (such as the "!" mark of a session row or a rail tile) and moves it to the sidebar toggle. On the manager screen a child that waits for a permission or an input, or is closed on an error, carries a "Needs attention" dot and counts in "N need attention" (a child closed on an error did not count before), and its row says how long it has been in its state.
+- UI-SWEEP-SIDEBAR-MANAGER-MARKS01 (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; behaviour change): Fixed: ⌘B keeps the focus when it is anywhere in the sidebar (such as the "!" mark of a session row or a rail tile) and moves it to the sidebar toggle. On the manager screen a child that waits for a permission or an input, or is closed on an error, carries a "Needs attention" dot and counts in "N need attention" (a child closed on an error did not count before), and its row says how long it has been in its state. The children cap meter counts what the daemon counts (live or restart pending children, no arbiter), no longer closed ones.
 
 - E2E-MAIN-RED01 (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: on the Command policy screen a rule identifier stays on one line again in the Rule column, and the Enable/Disable buttons stay inside the card (identifiers in slightly smaller type, narrower table cells).
 

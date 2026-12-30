@@ -419,6 +419,19 @@ describe('ManagerDashboardComponent', () => {
       expect(within(screen.getByTestId('manager-dashboard-child-c1')).getByText('12 min')).toBeVisible();
     });
 
+    it('user reads in the cap meter only the children the daemon counts against the cap', async () => {
+      await renderChildren(
+        { ...CHILD_SESSION, id: 'live' },
+        { ...CHILD_SESSION, id: 'restarting', state: 'closed', restartPending: true },
+        { ...CHILD_SESSION, id: 'gone', state: 'closed' },
+        { ...CHILD_SESSION, id: 'judge', role: 'arbiter' },
+      );
+
+      expect(screen.getByTestId('manager-dashboard-cap')).toHaveTextContent('2/2');
+      const meter = screen.getByRole('meter', { name: '2 of 2 children' });
+      expect(meter).toHaveAttribute('aria-valuenow', '2');
+    });
+
     it('user reads how many children need attention', async () => {
       await render(ManagerDashboardComponent, {
         providers: [
