@@ -282,6 +282,15 @@ describe('replaceSection', () => {
     expect(replaceSection('## A\nx\n## B', 'B', 'filled')).toBe('## A\nx\n## B\nfilled');
   });
 
+  it.each([
+    ['LF', '\n'],
+    ['CRLF', '\r\n'],
+  ])('keeps the final %s when filling an empty last section', (_name, lineBreak) => {
+    const body = ['## A', 'x', '## B', ''].join(lineBreak);
+
+    expect(replaceSection(body, 'B', 'filled')).toBe(['## A', 'x', '## B', 'filled', ''].join(lineBreak));
+  });
+
   it('clears a section when the new content is empty', () => {
     expect(replaceSection('## A\nx\n\n## B\ny', 'A', '')).toBe('## A\n\n## B\ny');
   });

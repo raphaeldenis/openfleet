@@ -6,7 +6,7 @@ import { carryLoggedRef, rememberLoggedRef } from '../errors/loggedRef.js';
 import { EventBus } from '../events/eventBus.js';
 import { createWorktreeWithHook, overlayOf, postCreateHookOf } from '../git/worktreeCreation.js';
 import type { Harness, HarnessHandle } from '../harness/harness.js';
-import { DiskGuard } from '../diskGuard/diskGuard.js';
+import { DiskGuard, type RefusalContext } from '../diskGuard/diskGuard.js';
 import type { PtyUsageWarning } from '../process/ptyUsageWarning.js';
 import type { LeftoverProcessesWatch } from '../process/leftoverProcesses/leftoverProcessesWatch.js';
 import type { WorktreeGrowthGuard, WorktreeGrowthWarning } from '../worktrees/worktreeGrowthGuard.js';
@@ -560,8 +560,8 @@ export class SessionService {
   }
 
   /** Throws `disk_space_low` while the disk is under the free-space threshold; removing a worktree never asks. */
-  assertEnoughDiskSpace(): void {
-    this.deps.diskGuard?.assertEnoughDiskSpace();
+  assertEnoughDiskSpace(context?: RefusalContext): void {
+    this.deps.diskGuard?.assertEnoughDiskSpace(context);
   }
 
   async create(spec: SessionSpec, options?: CreateSessionOptions): Promise<Session> {
@@ -636,6 +636,7 @@ export class SessionService {
     const repoPath = this.realDirectoryOf(spec.repoPath);
     this.assertHarnessAccepts({ harness: spec.harness, directory: repoPath });
     this.assertProjectExists(spec.projectId);
+    await this.assertHarnessCanRunBeforeWorktree(spec.harness);
     const growthWarning = await this.judgeWorktreeGrowth({ projectId: spec.projectId, directory: repoPath });
     const project = spec.projectId === undefined ? undefined : this.projects.get(spec.projectId);
     const hook = postCreateHookOf(project);
@@ -643,6 +644,17 @@ export class SessionService {
     const worktree = await createWorktreeWithHook({ repoPath, branchName: spec.branchName, worktreesRoot: this.deps.worktreesRoot, env: this.deps.env, hook, overlay });
     const session = await this.create({ ...spec, directory: worktree.path }, { branch: worktree.branch });
     return { ...session, ...(worktree.warnings && { warnings: worktree.warnings }), ...(growthWarning && { growthWarning }) };
+  }
+
+  // A CLI that cannot run is refused before the worktree and branch exist: the same request stays retryable.
+  private async assertHarnessCanRunBeforeWorktree(harness: string): Promise<void> {
+    try {
+      this.harnessFor(harness).assertInstalled?.();
+      await this.assertHarnessHealthy(harness);
+    } catch (error) {
+      if (error instanceof OpenFleetError) log('warn', 'worktree creation refused: the harness cannot run', undefined, { code: error.code, harness });
+      throw error;
+    }
   }
 
   /** Throws `worktree_growth_limit` for a project whose removal is on and whose repository keeps too many removable worktrees; returns the warning for any other project at the limit. */
@@ -1768,7 +1780,7 @@ export class SessionService {
   /** True, with one warning that says what stays as it is, while the disk is under the threshold. */
   private isDiskUnderThreshold({ whatStays }: { whatStays: string }): boolean {
     try {
-      this.assertEnoughDiskSpace();
+      this.assertEnoughDiskSpace({ isLoggedByCaller: true });
       return false;
     } catch (error) {
       if (!(error instanceof OpenFleetError) || error.code !== 'disk_space_low') throw error;

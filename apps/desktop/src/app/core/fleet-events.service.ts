@@ -1,7 +1,7 @@
 import { Injectable, computed, signal } from '@angular/core';
 import { TodoSummarySchema, closeReasonOfExitCode, parseSessionCloseReason } from '@openfleet/shared';
 import type { Approval, DaemonIssue, ErrorEnvelope, ErrorEventScope, EscalationView, GovernanceProposalView, ManagerView, NoteChangeEvent, NotificationTrigger, ServerEvent, Session, SessionTodos, SilentBlock, TodoSummary, WorkingState } from '@openfleet/shared';
-import { Subject } from 'rxjs';
+import { ReplaySubject, Subject } from 'rxjs';
 import { environment } from '../../environments/environment';
 import { parseSessionTodos } from './session-todos-parser';
 import { isUserTyping } from './terminal-keystrokes';
@@ -10,6 +10,7 @@ const INITIAL_RECONNECT_DELAY_MS = 1000;
 const MAX_RECONNECT_DELAY_MS = 10_000;
 const MAX_BACKGROUND_FAILURES = 50;
 const MIN_JITTER_SHARE = 0.5;
+const TRIGGERS_KEPT_FOR_A_LATE_LISTENER = 20;
 
 export interface BackgroundFailure {
   key: string;
@@ -183,8 +184,8 @@ export class FleetEventsService {
   readonly liveOutputSessionIds = new Subject<string>();
   /** Ids of the sessions the user just typed in through their terminal: the replies the terminal sends by itself are not typing. */
   readonly typedInSessionIds = new Subject<string>();
-  /** What the daemon says deserves the human's attention, as it happens: a snapshot never replays past ones. */
-  readonly notificationTriggers = new Subject<NotificationTrigger>();
+  /** What the daemon says deserves the human's attention. The latest ones reach a listener that starts late: the banners load after the socket opens. */
+  readonly notificationTriggers = new ReplaySubject<NotificationTrigger>(TRIGGERS_KEPT_FOR_A_LATE_LISTENER);
   /** Notes that changed, as it happens: a signal to read the note again, never replayed by a snapshot and never carrying a title or a body. */
   readonly noteChanges = new Subject<NoteChangeEvent>();
   /** A law was enacted, edited or withdrawn: the views that show the laws of its manager read them again. */
