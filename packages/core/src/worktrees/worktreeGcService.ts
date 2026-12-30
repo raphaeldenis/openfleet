@@ -3,7 +3,7 @@ import { basename, sep } from 'node:path';
 import { OpenFleetError, type WorktreeDecision } from '@openfleet/shared';
 import type { GhRepositoryPullRequestsPort, ListedPullRequest } from '../github/ghPullRequestPort.js';
 import { commitsBeyondOf, upstreamStateOf, type RepoWorktree, type UpstreamState } from '../git/worktreeInventory.js';
-import { GitReadFailure } from '../git/worktrees.js';
+import { asReadFailure, GitReadFailure } from '../git/worktrees.js';
 import { log } from '../logger.js';
 import type { ProjectRepository } from '../projects/projectRepository.js';
 import { decideWorktreeRemoval, type KnownPullRequest, type PullRequestKnowledge, type WorktreeRemovalDecision } from './worktreeRemovalDecision.js';
@@ -92,11 +92,6 @@ const isSameOrInside = (candidate: string, directory: string): boolean => candid
 const mostRecentFirst = (a: ListedPullRequest, b: ListedPullRequest): number => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : b.number - a.number);
 
 const knownOf = ({ number, url, state, headSha }: { number: number; url: string; state: KnownPullRequest['state']; headSha: string }): KnownPullRequest => ({ number, url, state, headSha });
-
-const undefinedWhenUnreadable = (error: unknown): undefined => {
-  if (error instanceof GitReadFailure) return undefined;
-  throw error;
-};
 
 const countsOf = (records: Pick<WorktreeGcRecord, 'decision'>[]): Record<WorktreeDecision, number> => {
   const counts: Record<WorktreeDecision, number> = { removable: 0, kept: 0, to_triage: 0 };
@@ -386,9 +381,9 @@ export class WorktreeGcService {
   private async removeIfStillRemovable({ projectId, repoPath, entry }: { projectId: string; repoPath: string; entry: DecidedWorktree }): Promise<boolean> {
     const { record } = entry;
     const worktreePath = entry.worktree.path;
-    const candidates = await this.candidatesOf(repoPath).catch(undefinedWhenUnreadable);
+    const candidates = await this.candidatesOf(repoPath).catch(asReadFailure);
     // An unreadable repository says nothing about the worktree: its decision stands.
-    if (!candidates) return false;
+    if (candidates instanceof GitReadFailure) return false;
     const current = candidates.find(({ path }) => path === worktreePath);
     if (!current || !record.pullRequest) return this.recordStopped(entry, { decision: 'kept', reason: 'missing' });
     const judgedAgain = await this.decisionOf({ worktree: current, knowledge: { kind: 'known', pullRequest: knownOf(record.pullRequest) }, cwds: this.memoizedProcessCwds() });

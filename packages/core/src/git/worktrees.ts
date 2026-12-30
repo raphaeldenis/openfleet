@@ -142,6 +142,11 @@ export class GitReadFailure extends WorktreeError {
 /** git reads the candidate of a same-repository check and fails on the path it is compared with. */
 export class KnownRepositoryReadFailure extends GitReadFailure {}
 
+/** A `catch` handler that answers the read failure as a value and lets every other error through. */
+export const asReadFailure = (error: unknown): GitReadFailure => {
+  if (error instanceof GitReadFailure) return error;
+  throw error;
+};
 export const isOutsideAnyRepository = (error: unknown): boolean => NOT_A_REPOSITORY.test((error as { stderr?: string }).stderr ?? '');
 
 /** Returns the sha the revision names, or undefined when it names nothing; throws `git_unavailable` when git fails to answer. */
