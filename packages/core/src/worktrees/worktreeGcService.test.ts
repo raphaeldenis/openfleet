@@ -6,6 +6,7 @@ import { recentLogLines } from '../logger.js';
 import { openDatabase } from '../db/database.js';
 import { createFakeGh, listedPullRequest, type FakeGh } from '../github/fakeGh.testkit.js';
 import { createGhRepositoryPullRequestsPort } from '../github/ghPullRequestPort.js';
+import { pathWithFailingListing } from '../git/failingListingGit.testkit.js';
 import { makeRepo } from '../git/testRepo.js';
 import { createWorktree } from '../git/worktrees.js';
 import { childEnvironmentForGit } from '../process/childEnvironment.js';
@@ -718,6 +719,21 @@ describe('the sweep of every project', () => {
 
     expect(recordedBefore).toBeDefined();
     expect(state.get(path)).toEqual(recordedBefore);
+    expect(dailyLines).toHaveLength(1);
+  });
+
+  it('records a worktree as not removed when its repository fails to list during the removals, and goes on with the next', async () => {
+    const first = await aWorktree('feat-a');
+    const second = await aWorktree('feat-b');
+    ghListsPullRequests(mergedFor(first, 7), mergedFor(second, 8));
+    turnAutoRemovalOn();
+    // Listings in order: the lookup, the candidates, then the first worktree judged again; every later one fails.
+    gitEnv.PATH = pathWithFailingListing({ binDirectory: tempDirs.make('of-gc-failing-listing-'), repoPath, answeredListings: 3 });
+
+    await service.runAllProjects();
+
+    expect(state.get(first.path)).toMatchObject({ decision: 'to_triage', reason: 'removal_refused' });
+    expect(state.get(second.path)).toMatchObject({ decision: 'kept', reason: 'missing' });
     expect(dailyLines).toHaveLength(1);
   });
 

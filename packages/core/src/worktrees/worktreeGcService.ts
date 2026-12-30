@@ -93,7 +93,12 @@ const mostRecentFirst = (a: ListedPullRequest, b: ListedPullRequest): number => 
 
 const knownOf = ({ number, url, state, headSha }: { number: number; url: string; state: KnownPullRequest['state']; headSha: string }): KnownPullRequest => ({ number, url, state, headSha });
 
-const countsOf = (records: Pick<WorktreeGcRecord, 'decision'>[]): Record<WorktreeDecision, number> => {
+const noCandidateWhenUnreadable = (error: unknown): RepoWorktree[] => {
+  if (error instanceof GitReadFailure) return [];
+  throw error;
+};
+
+const countsOf =(records: Pick<WorktreeGcRecord, 'decision'>[]): Record<WorktreeDecision, number> => {
   const counts: Record<WorktreeDecision, number> = { removable: 0, kept: 0, to_triage: 0 };
   for (const { decision } of records) counts[decision] += 1;
   return counts;
@@ -381,7 +386,7 @@ export class WorktreeGcService {
   private async removeIfStillRemovable({ projectId, repoPath, entry }: { projectId: string; repoPath: string; entry: DecidedWorktree }): Promise<boolean> {
     const { record } = entry;
     const worktreePath = entry.worktree.path;
-    const current = (await this.candidatesOf(repoPath)).find(({ path }) => path === worktreePath);
+    const current = (await this.candidatesOf(repoPath).catch(noCandidateWhenUnreadable)).find(({ path }) => path === worktreePath);
     if (!current || !record.pullRequest) return this.recordStopped(entry, { decision: 'kept', reason: 'missing' });
     const judgedAgain = await this.decisionOf({ worktree: current, knowledge: { kind: 'known', pullRequest: knownOf(record.pullRequest) }, cwds: this.memoizedProcessCwds() });
     if (judgedAgain.decision !== 'removable') return this.recordStopped(entry, judgedAgain);
@@ -391,7 +396,8 @@ export class WorktreeGcService {
         isStillAllowed: () => this.isRemovalOn(projectId),
       });
     } catch (error) {
-      if (!(error instanceof OpenFleetError)) throw error;
+      const isRemovalRefusal = error instanceof OpenFleetError || error instanceof GitReadFailure;
+      if (!isRemovalRefusal) throw error;
       const wasTurnedOff = !this.isRemovalOn(projectId);
       return wasTurnedOff ? false : this.recordStopped(entry, { decision: 'to_triage', reason: 'removal_refused' });
     }

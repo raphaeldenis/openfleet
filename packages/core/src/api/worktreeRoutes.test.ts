@@ -2,7 +2,8 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { ErrorEnvelope, RemovedWorktree, WorktreeEntry, WorktreeList } from '@openfleet/shared';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { pathWithFailingListing } from '../git/failingListingGit.testkit.js';
 import { openDatabase } from '../db/database.js';
 import { EventBus } from '../events/eventBus.js';
 import { ApprovalService } from '../governance/approvalService.js';
@@ -242,6 +243,7 @@ describe('GET /api/projects/:id/worktrees', () => {
 });
 
 describe('when git cannot read a repository of the project', () => {
+  afterEach(() => { vi.unstubAllEnvs(); });
   const corruptConfigOf = (repoPath: string) => writeFileSync(join(repoPath, '.git', 'config'), '[core\n');
   const aProjectWithSessionsIn = async (...directories: string[]): Promise<string> => {
     const projectId = await createProject();
@@ -268,6 +270,41 @@ describe('when git cannot read a repository of the project', () => {
     const entries = await listedOf(projectId);
 
     expect(entries.map((entry) => entry.path)).toEqual([healthyRepo]);
+  });
+
+  const failListingsAfterTheLookup = (repoPath: string) =>
+    vi.stubEnv('PATH', pathWithFailingListing({ binDirectory: tempDirs.make('of-failing-listing-'), repoPath, answeredListings: 1 }));
+
+  it('leaves out a repository whose listing fails after its lookup answered', async () => {
+    const [flakyRepo, healthyRepo] = [aRepository(), aRepository()];
+    const projectId = await aProjectWithSessionsIn(flakyRepo, healthyRepo);
+    failListingsAfterTheLookup(flakyRepo);
+
+    const entries = await listedOf(projectId);
+
+    expect(entries.map((entry) => entry.path)).toEqual([healthyRepo]);
+  });
+
+  it('answers git_unavailable when no listing answers', async () => {
+    const flakyRepo = aRepository();
+    const projectId = await aProjectWithSessionsIn(flakyRepo);
+    failListingsAfterTheLookup(flakyRepo);
+
+    const res = await listWorktrees(projectId);
+
+    expect(await res.json()).toMatchObject({ error: 'git_unavailable' });
+  });
+
+  it('removes a worktree although the listing of an earlier repository fails', async () => {
+    const [flakyRepo, healthyRepo] = [aRepository(), aRepository()];
+    const worktree = await aWorktreeOf(healthyRepo, 'task/readable');
+    const projectId = await aProjectWithSessionsIn(flakyRepo, healthyRepo);
+    failListingsAfterTheLookup(flakyRepo);
+
+    const res = await removeWorktreeAt(projectId, worktree);
+
+    expect(res.status).toBe(200);
+    expect(existsSync(worktree)).toBe(false);
   });
 
   it('answers git_unavailable to a stale cleanup instead of nothing to clean', async () => {

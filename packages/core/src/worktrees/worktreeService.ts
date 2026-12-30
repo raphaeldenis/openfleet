@@ -1,7 +1,7 @@
 import { realpathSync } from 'node:fs';
 import { sep } from 'node:path';
 import { OpenFleetError, type RemovedWorktree, type StaleWorktreeCleanup, type StaleWorktreeItem, type StaleWorktreeReason, type WorktreeEntry, type WorktreeList } from '@openfleet/shared';
-import { GitReadFailure } from '../git/worktrees.js';
+import { GitReadFailure, WorktreeError } from '../git/worktrees.js';
 import { listRepoWorktrees,mainWorktreeOf, notRemovableReasonOf, pushStateOf, removeWorktree, type RemoveWorktreeInput, type RepoWorktree } from '../git/worktreeInventory.js';
 import { ProjectNotFoundError } from '../projects/projectErrors.js';
 import type { ProjectRepository } from '../projects/projectRepository.js';
@@ -41,8 +41,7 @@ export class WorktreeService {
   constructor(private readonly deps: WorktreeServiceDeps) {}
 
   async listForProject(projectId: string, query?: string): Promise<WorktreeList> {
-    const repoPaths = await this.answeringRepositoriesOf(projectId);
-    const perRepository = await Promise.all(repoPaths.map((repoPath) => this.entriesOf(repoPath)));
+    const perRepository = await this.readEachRepository(projectId, (repoPath) => this.entriesOf(repoPath));
     return withMatching(perRepository.flat(), query);
   }
 
@@ -52,11 +51,16 @@ export class WorktreeService {
 
   /** Removes the worktree when it belongs to one of the project's repositories; a path of any other directory is not found, never deleted. */
   async removeForProject(projectId: string, worktreePath: string): Promise<RemovedWorktree> {
-    const { repoPaths, readFailure } = await this.lookUpRepositories(projectId);
-    for (const repoPath of repoPaths) {
+    const lookup = await this.lookUpRepositories(projectId);
+    let { readFailure } = lookup;
+    for (const repoPath of lookup.repoPaths) {
       try {
         return await this.removeFromRepository(repoPath, worktreePath);
       } catch (error) {
+        if (error instanceof GitReadFailure) {
+          readFailure = error;
+          continue;
+        }
         const isNotInThisRepository = error instanceof OpenFleetError && error.code === 'not_found';
         if (!isNotInThisRepository) throw error;
       }
@@ -80,12 +84,11 @@ export class WorktreeService {
   async cleanStaleForProject(projectId: string, options: { apply: boolean }): Promise<StaleWorktreeCleanup> {
     const items: StaleWorktreeItem[] = [];
     const removed: RemovedWorktree[] = [];
-    for (const repoPath of await this.answeringRepositoriesOf(projectId)) {
-      const linkedWorktrees = (await this.listWorktreesOf(repoPath)).filter((worktree) => !worktree.isMain);
-      for (const worktree of linkedWorktrees) {
-        const item = await this.staleItemOf(worktree, options.apply, removed);
-        items.push(item);
-      }
+    const perRepository = await this.readEachRepository(projectId, (repoPath) => this.listWorktreesOf(repoPath));
+    const linkedWorktrees = perRepository.flat().filter((worktree) => !worktree.isMain);
+    for (const worktree of linkedWorktrees) {
+      const item = await this.staleItemOf(worktree, options.apply, removed);
+      items.push(item);
     }
     return { applied: options.apply, items, removed };
   }
@@ -100,7 +103,18 @@ export class WorktreeService {
     return pushStateOf(worktree, this.deps.env);
   }
 
+  /** A worktree git stops answering for is kept, so the answer still lists what is already removed. */
   private async staleItemOf(worktree: RepoWorktree, apply: boolean, removed: RemovedWorktree[]): Promise<StaleWorktreeItem> {
+    try {
+      return await this.judgedStaleItemOf(worktree, apply, removed);
+    } catch (error) {
+      const isGitUnavailable = error instanceof WorktreeError && error.code === 'git_unavailable';
+      if (!isGitUnavailable) throw error;
+      return { repoPath: worktree.repoPath, path: worktree.path, branch: worktree.branch, reason: 'status_failed', eligible: false, outcome: 'kept' };
+    }
+  }
+
+  private async judgedStaleItemOf(worktree: RepoWorktree, apply: boolean, removed: RemovedWorktree[]): Promise<StaleWorktreeItem> {
     const identity = { repoPath: worktree.repoPath, path: worktree.path, branch: worktree.branch };
     const reason = await this.staleReasonOf(worktree);
     if (reason !== 'fully_pushed') return { ...identity, reason, eligible: false, outcome: 'kept' };
@@ -124,11 +138,14 @@ export class WorktreeService {
     return (await this.lookUpRepositories(projectId)).repoPaths;
   }
 
-  /** Like `repositoriesOf`, but throws when git cannot read any repository and at least one fails. */
-  private async answeringRepositoriesOf(projectId: string): Promise<string[]> {
+  /** What `read` answers for each repository of the project that git can read; throws when none answers and at least one fails. */
+  private async readEachRepository<Answer>(projectId: string, read: (repoPath: string) => Promise<Answer[]>): Promise<Answer[][]> {
     const { repoPaths, readFailure } = await this.lookUpRepositories(projectId);
-    if (repoPaths.length === 0 && readFailure) throw readFailure;
-    return repoPaths;
+    const readings = await Promise.all(repoPaths.map((repoPath) => read(repoPath).catch(asReadFailure)));
+    const answers = readings.filter((reading): reading is Answer[] => !(reading instanceof GitReadFailure));
+    const failure = readFailure ?? readings.find((reading) => reading instanceof GitReadFailure);
+    if (answers.length === 0 && failure) throw failure;
+    return answers;
   }
 
   private async lookUpRepositories(projectId: string): Promise<{ repoPaths: string[]; readFailure?: GitReadFailure }> {
