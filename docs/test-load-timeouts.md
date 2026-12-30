@@ -35,6 +35,7 @@ Sweep of `packages/core/src`, `packages/shared/src`, `apps/desktop/src` and `scr
 | `bootFailure.test.ts` (boots a real daemon under tsx) | spawn `30 s`, spec 20 s | a refused boot exits non-zero with one line, and a boot that never exits is cut | named ceilings 120 s (spawn) and 150 s (spec); no assertion changes |
 | `mcp/findingItems.qe.test.ts` (daemon + git worktrees per spec) | 20 s config default, 8.4 s measured under load | the reports create the expected rows | named 120 s ceiling for a spec that never ends |
 | `triggers/silentRunSource.daemon.test.ts` (30 s poll steps on the injected clock) | 20 s config default, measured 8.6 s | fires once after the silent minutes, not before | the clock is already injected; a named 120 s ceiling for a spec that never ends |
+| `api/sessionMissingConversation.test.ts` "flush ... before a daemon shutdown" | 300 ms real grace holding four requests and a 100 ms sleep | the shutdown keeps the process until the flush grace ends | fake `setTimeout`: alive at 299 ms, killed after 300 ms |
 | `apps/desktop/src/test-setup.ts`, covering `settings.command-policy.spec.ts` and `escalation-cards.component.spec.ts` (focus) | Testing Library `asyncUtilTimeout` 1 000 ms, Vitest 5 000 ms | the awaited state appears | `waitFor` and `findBy*` ceiling 15 s, spec ceiling 30 s: both return as soon as the condition holds, they only bound one that never holds |
 
 ### Remaining, by decreasing fragility
