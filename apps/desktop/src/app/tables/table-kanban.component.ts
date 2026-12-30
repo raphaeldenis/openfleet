@@ -62,7 +62,7 @@ export interface KanbanGroup {
     .count { color: var(--mut); font-weight: 400 }
     .card {
       display: flex; flex-direction: column; gap: .375rem; padding: .625rem; text-align: left;
-      min-width: 0; max-height: 12rem; overflow: hidden;
+      min-width: 0; overflow: hidden;
       border: 1px solid var(--line); border-radius: .375rem; background: var(--panel); color: inherit;
       cursor: pointer; font: inherit; font-size: .75rem;
     }
@@ -73,6 +73,8 @@ export interface KanbanGroup {
       color: var(--mut); font-size: .6875rem; overflow-wrap: anywhere;
       display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden;
     }
+    .card:not(:focus-visible) { max-height: 12rem }
+    .card:focus-visible .details { -webkit-line-clamp: unset }
   `,
 })
 export class TableKanbanComponent {
