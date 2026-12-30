@@ -15,7 +15,7 @@ const RANGES: ReadonlyArray<{ range: UsageRange; label: string }> = [
 const NO_COST = 'n/a';
 const formatCount = (count: number): string => count.toLocaleString('en-US');
 const formatShare = (share: number): string => `${Math.round(share * 100)}%`;
-const formatCost =(costUsd: number | null): string => (costUsd === null ? NO_COST : `$${costUsd.toFixed(2)}`);
+const formatCost = (costUsd: number | null): string => (costUsd === null ? NO_COST : `$${costUsd.toFixed(2)}`);
 
 /** The tokens and cost the usage ledger holds per UTC day, optionally split by model. */
 @Component({
