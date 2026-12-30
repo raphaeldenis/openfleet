@@ -290,3 +290,191 @@ describe('waiting_permission for more than N minutes', () => {
     expect(bodiesTo(lead.id)[0]).toContain('state=waiting_permission');
   });
 });
+
+/** The daemon refuses the first stop of a child that reported nothing: the re-entrant one ends the turn. */
+const END_TURN = { hook_event_name: 'Stop', stop_hook_active: true };
+const chainOf = (triggerId: string) =>
+  world!.db.prepare('SELECT ledger_state, settle_reason, chain_depth FROM trigger_fires WHERE trigger_id = ? ORDER BY rowid').all(triggerId);
+const fired = (depth: number) => ({ ledger_state: 'completed', settle_reason: null, chain_depth: depth });
+const startNewEpisode = async (sessionId: string) => {
+  await world!.postHook(sessionId, START_TURN);
+  await world!.postHook(sessionId, END_TURN);
+};
+
+describe('the depth of a chain through the manager within the hour the engine looks back on', () => {
+  const SHORT_MINUTES = 10;
+  const cutAtTheCeiling = { ledger_state: 'cancelled', settle_reason: 'chain_depth', chain_depth: 3 };
+  /** Every later episode of a child is already due when it begins: the clock is past the minutes of the trigger. */
+  const idleChildrenPromptingTheLead = async (names: string[]) => {
+    const { world, lead } = await worldWithLead();
+    const children = [];
+    for (const name of names) {
+      const child = await world.createChild(lead, name);
+      await world.postHook(child.id, SESSION_START);
+      children.push(child);
+    }
+    const triggerId = await promptLead('idle', { source: 'session_state', state: 'idle', minutes: SHORT_MINUTES });
+    world.advanceMs(SHORT_MINUTES * MINUTE_MS + MARGIN_MS);
+    world.fireLivingTimers();
+    return { lead, children, triggerId };
+  };
+
+  it('delivers the notification of every sibling: a prompt about one child adds no depth to another', async () => {
+    const { lead, triggerId } = await idleChildrenPromptingTheLead(['First', 'Second', 'Third']);
+
+    expect(chainOf(triggerId)).toEqual([fired(1), fired(1), fired(1)]);
+    expect(bodiesTo(lead.id)).toHaveLength(3);
+  });
+
+  it('cuts a loop through the manager about the same child at the third notification', async () => {
+    const { lead, children: [child], triggerId } = await idleChildrenPromptingTheLead(['Only']);
+
+    await startNewEpisode(child!.id);
+    await startNewEpisode(child!.id);
+
+    expect(chainOf(triggerId)).toEqual([fired(1), fired(2), cutAtTheCeiling]);
+    expect(bodiesTo(lead.id)).toHaveLength(2);
+  });
+
+  it('stays at two notifications per child when two siblings alternate through the manager', async () => {
+    const { lead, children: [first, second], triggerId } = await idleChildrenPromptingTheLead(['First', 'Second']);
+
+    for (const child of [first!, second!, first!, second!]) await startNewEpisode(child.id);
+
+    expect(chainOf(triggerId)).toEqual([fired(1), fired(1), fired(2), fired(2), cutAtTheCeiling, cutAtTheCeiling]);
+    expect(bodiesTo(lead.id)).toHaveLength(4);
+  });
+});
+
+describe('the depth of a chain whose cause is purged before the wait comes due', () => {
+  const SHORT_MINUTES = 10;
+  const DAYS_OF_WAIT = 3;
+  const WAIT_MINUTES = DAYS_OF_WAIT * 24 * 60;
+  const WAIT_MS = WAIT_MINUTES * MINUTE_MS + MARGIN_MS;
+
+  /** A fire prompts the manager about the child, then the child starts a wait of days under a ledger that keeps events for one day. */
+  const longWaitAfterAPrompt = async () => {
+    world = await startTriggerWorld({ configJson: { triggers: { fireRetentionDays: 1 } } });
+    const lead = await world.createSession('Lead', { manager: world.managerSpec });
+    const child = await world.createChild(lead);
+    await world.postHook(child.id, SESSION_START);
+    const causingTriggerId = await promptLead('short', { source: 'session_state', state: 'idle', minutes: SHORT_MINUTES });
+    world.advanceMs(SHORT_MINUTES * MINUTE_MS + MARGIN_MS);
+    world.fireLivingTimers();
+    await world.api(`/api/triggers/${causingTriggerId}/disarm`, { method: 'POST', body: '{}' });
+    const triggerId = await promptLead('long', { source: 'session_state', state: 'idle', minutes: WAIT_MINUTES });
+    await startNewEpisode(child.id);
+    const keptEventOfTheCause = () => (world!.db.prepare('SELECT event_json FROM trigger_fires WHERE trigger_id = ?').get(causingTriggerId) as { event_json: string }).event_json;
+    return { world, triggerId, keptEventOfTheCause };
+  };
+
+  it('counts the cause when the wait comes due after the daily purge', async () => {
+    const { world, triggerId, keptEventOfTheCause } = await longWaitAfterAPrompt();
+
+    world.advanceMs(WAIT_MS);
+    for (const timer of world.livingRetentionTimers()) timer.callback();
+    await vi.waitFor(() => expect(keptEventOfTheCause()).toBe('{}'));
+    world.fireLivingTimers();
+
+    expect(chainOf(triggerId)).toEqual([fired(2)]);
+  });
+
+  it('counts the cause after a restart that purges before the wait is offered', async () => {
+    const { world, triggerId, keptEventOfTheCause } = await longWaitAfterAPrompt();
+
+    await world.restart({ stoppedForMs: WAIT_MS });
+
+    expect(keptEventOfTheCause()).toBe('{}');
+    expect(chainOf(triggerId)).toEqual([fired(2)]);
+  });
+});
+
+describe('the depth of a chain across waits longer than the hour the engine looks back on', () => {
+  const LONG_MINUTES = 61;
+  const waitOutTheEpisode = () => {
+    world!.advanceMs(LONG_MINUTES * MINUTE_MS + MARGIN_MS);
+    world!.fireLivingTimers();
+  };
+  /** A child idle long enough for the trigger to have prompted its manager once. */
+  const childWhoseIdlenessPromptedTheLead = async () => {
+    const { world, lead } = await worldWithLead();
+    const child = await world.createChild(lead);
+    await world.postHook(child.id, SESSION_START);
+    const triggerId = await promptLead('idle', { source: 'session_state', state: 'idle', minutes: LONG_MINUTES });
+    waitOutTheEpisode();
+    return { world, lead, child, triggerId };
+  };
+
+  it('stops two idle triggers that prompt the child of one another at the ceiling', async () => {
+    const { world, lead } = await worldWithLead();
+    const first = await world.createChild(lead, 'First');
+    const second = await world.createChild(lead, 'Second');
+    await world.postHook(first.id, SESSION_START);
+    await world.postHook(second.id, SESSION_START);
+    await world.postHook(second.id, START_TURN);
+    const promptTheOtherOnIdlenessOf = (idle: { id: string }, other: { id: string }) => world.createArmedTrigger({
+      when: { source: 'session_state', state: 'idle', minutes: LONG_MINUTES }, conditions: [{ lhs: 'event.session.id', op: 'eq', rhs: idle.id }],
+      ownerManagerId: lead.id, run: { kind: 'prompt_session', sessionId: other.id, prompt: 'look' },
+    });
+    const triggerOnFirst = await promptTheOtherOnIdlenessOf(first, second);
+    const triggerOnSecond = await promptTheOtherOnIdlenessOf(second, first);
+
+    waitOutTheEpisode();
+    world.advanceMs(LONG_MINUTES * MINUTE_MS);
+    await world.postHook(second.id, END_TURN);
+    world.advanceMs(LONG_MINUTES * MINUTE_MS);
+    await startNewEpisode(first.id);
+
+    expect(chainOf(triggerOnSecond)).toEqual([fired(2)]);
+    expect(chainOf(triggerOnFirst)).toEqual([fired(1), { ledger_state: 'cancelled', settle_reason: 'chain_depth', chain_depth: 3 }]);
+  });
+
+  it('counts the fire that prompted the manager for the next long episode of its child', async () => {
+    const { world, child, triggerId } = await childWhoseIdlenessPromptedTheLead();
+
+    world.advanceMs(LONG_MINUTES * MINUTE_MS);
+    await startNewEpisode(child.id);
+
+    expect(chainOf(triggerId)).toEqual([fired(1), fired(2)]);
+  });
+
+  it('adds no depth for a prompt the manager received about a sibling of the child', async () => {
+    const { world, lead } = await worldWithLead();
+    const first = await world.createChild(lead, 'First');
+    const second = await world.createChild(lead, 'Second');
+    await world.postHook(first.id, SESSION_START);
+    await world.postHook(second.id, SESSION_START);
+    await world.postHook(second.id, START_TURN);
+    const triggerId = await promptLead('idle', { source: 'session_state', state: 'idle', minutes: LONG_MINUTES });
+    waitOutTheEpisode();
+
+    world.advanceMs(LONG_MINUTES * MINUTE_MS);
+    await world.postHook(second.id, END_TURN);
+
+    expect(chainOf(triggerId)).toEqual([fired(1), fired(1)]);
+    expect(bodiesTo(lead.id)).toHaveLength(2);
+  });
+
+  it('adds no depth for a message sent more than an hour before the episode began', async () => {
+    const { world, child, triggerId } = await childWhoseIdlenessPromptedTheLead();
+    const twoHoursAgo = new Date(Date.now() - 120 * MINUTE_MS).toISOString();
+    world.db.prepare('UPDATE message_queue SET created_at = ?').run(twoHoursAgo);
+
+    world.advanceMs(LONG_MINUTES * MINUTE_MS);
+    await startNewEpisode(child.id);
+
+    expect(chainOf(triggerId)).toEqual([fired(1), fired(1)]);
+  });
+
+  it('keeps the depth for a wait that comes due while the daemon is stopped', async () => {
+    const { world, child, triggerId } = await childWhoseIdlenessPromptedTheLead();
+    world.setNowMs(Date.now());
+    await startNewEpisode(child.id);
+    const firesBeforeTheStop = chainOf(triggerId).length;
+
+    await world.restart({ stoppedForMs: 2 * LONG_MINUTES * MINUTE_MS + MARGIN_MS });
+
+    expect(firesBeforeTheStop).toBe(1);
+    expect(chainOf(triggerId)).toEqual([fired(1), fired(2)]);
+  });
+});
