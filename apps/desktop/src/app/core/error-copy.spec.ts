@@ -2,6 +2,7 @@ import { ERROR_CODES, HTTP_STATUS_BY_KIND, retryOf, type DaemonIssue, type Error
 import { describe, expect, it } from 'vitest';
 import { ApiError } from './fleet-api.service';
 import { copyFor, copyOfDaemonIssue, copyOfEnvelope, retryOfError } from './error-copy';
+import { refusalSentence } from './worktree-refusal';
 
 const ALL_CODES = Object.keys(ERROR_CODES) as ErrorCode[];
 
@@ -310,6 +311,10 @@ describe('copyFor', () => {
         'It has uncommitted, staged or untracked files — commit or discard them first.',
       );
       expect(copyFor(refusal('directory_in_use', 'in_use'), { action: 'remove_worktree' }).text).toBe('A session is working in it — close that session first.');
+    });
+
+    it('gives no cause for a removal git did not complete when only the reason is known', () => {
+      expect(refusalSentence('removal_refused')).toBe('Git did not remove it.');
     });
 
     it('says the worktree was not removed when the refusal names no known reason', () => {

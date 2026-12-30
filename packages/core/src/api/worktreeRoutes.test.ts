@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { ErrorEnvelope, RemovedWorktree, WorktreeEntry, WorktreeList } from '@openfleet/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -493,6 +493,52 @@ describe('DELETE /api/projects/:id/worktrees', () => {
     const res = await removeWorktreeAt(projectId, worktree);
 
     expect(await res.json()).toMatchObject({ removed: worktree, ignoredFileCount: 2 });
+  });
+
+  describe('when git drops the registration of a worktree and cannot delete all of its files', () => {
+    const readOnlyFolders: string[] = [];
+    afterEach(() => readOnlyFolders.splice(0).filter((folder) => existsSync(folder)).forEach((folder) => chmodSync(folder, 0o755)));
+
+    async function removalThatLeavesFiles() {
+      const projectId = await createProject();
+      const repoPath = aRepository();
+      writeFileSync(join(repoPath, '.gitignore'), 'cache/\n');
+      git(repoPath, 'add', '.gitignore');
+      git(repoPath, 'commit', '-m', 'ignore');
+      await sessionIn(repoPath, projectId);
+      const worktree = await aWorktreeOf(repoPath, 'task/partial');
+      const cache = join(worktree, 'cache');
+      mkdirSync(cache);
+      writeFileSync(join(cache, 'entry.bin'), 'x');
+      chmodSync(cache, 0o555);
+      readOnlyFolders.push(cache);
+      const res = await removeWorktreeAt(projectId, worktree);
+      return { res, repoPath, worktree, cache };
+    }
+
+    it('says that files remain and must not be committed, without guessing a cause', async () => {
+      const { res, repoPath, worktree, cache } = await removalThatLeavesFiles();
+
+      const envelope = (await res.json()) as ErrorEnvelope;
+      expect(res.status).toBe(400);
+      expect(envelope.detail).toEqual({ reason: 'removal_refused' });
+      expect(envelope.message).toMatch(/^do not commit what is left: .*files remain/);
+      expect(`${envelope.message} ${envelope.hint}`).not.toMatch(/changed|git status/);
+      expect(existsSync(join(cache, 'entry.bin'))).toBe(true);
+      expect(git(repoPath, 'worktree', 'list')).not.toContain(worktree);
+    });
+
+    it('tells how to finish: each command of the hint works, and the branch comes back afterwards', async () => {
+      const { res, repoPath, worktree } = await removalThatLeavesFiles();
+      const { hint } = (await res.json()) as ErrorEnvelope;
+
+      expect(hint).toMatch(/files to keep.*chmod -R u\+w.*delete the directory.*The branch is kept\./);
+      expect(() => rmSync(worktree, { recursive: true })).toThrow();
+      execFileSync('chmod', ['-R', 'u+w', worktree]);
+      rmSync(worktree, { recursive: true });
+
+      expect(await aWorktreeOf(repoPath, 'task/partial')).toBe(worktree);
+    });
   });
 
   it('needs the admin token', async () => {

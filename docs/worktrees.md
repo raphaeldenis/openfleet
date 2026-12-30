@@ -95,11 +95,13 @@ It refuses, and leaves everything in place, when the worktree:
 | `dirty` | uncommitted, staged or untracked files | `constraint_violation` |
 | `status_failed` | `git status` failed or timed out: not provably clean | `constraint_violation` |
 | `submodules` | it holds initialized submodules | `constraint_violation` |
-| `removal_refused` | git refused after the checks passed (the worktree changed meanwhile) | `constraint_violation` |
+| `removal_refused` | git did not complete the removal after the checks passed | `constraint_violation` |
 
 `constraint_violation` answers carry `detail.reason`; the MCP error text names it as `(reason: dirty)`. A path that is not a worktree of the project's repositories answers `not_found` and nothing is deleted.
 
 **A stopped removal may leave part of the worktree.** Git has 10 minutes to delete the worktree. A git stopped before it ends, by that bound or by a signal, can leave the worktree half deleted: the answer carries `removal_refused` with a message that says not to commit what is left, and how to finish. Save the files to keep first: run `git status` in the worktree, and if it fails (its `.git` file may already be gone), look through the directory. Then delete the directory and run `git worktree remove <path>` in the repository: it drops that registration only, where `git worktree prune` would also drop the registration of every other worktree whose directory is missing. The branch is kept.
+
+**A removal git cannot finish leaves files behind.** When git fails to delete a file (a read-only folder, for instance), it still drops the worktree from its list: the answer carries `removal_refused` with a message that says not to commit what is left, and that files remain. Save the files to keep, run `chmod -R u+w` on the directory and delete it. The branch is kept.
 
 **Ignored files are not protected.** Files git ignores (`node_modules`, `.env`, build output) do not make a worktree dirty and are deleted with it. `ignoredFileCount` in the result says how many went.
 

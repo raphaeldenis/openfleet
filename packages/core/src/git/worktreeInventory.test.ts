@@ -336,6 +336,16 @@ describe('removeWorktree', () => {
     });
   });
 
+  it('when git refuses and keeps the worktree, points to git status, which answers there, and names no cause', async () => {
+    const fixture = aFixture();
+    const worktree = await aWorktree(fixture, 'task/refused');
+
+    const failure = await removeWorktree({ ...fixture, worktreePath: worktree, afterChecks: () => writeFileSync(join(worktree, 'late.txt'), 'x') }).then(() => undefined, (error: unknown) => error);
+
+    expect(describeError(failure)).toMatchObject({ message: 'git refused to remove the worktree.', hint: 'Check it with git status.' });
+    expect(git(worktree, 'status', '--porcelain')).toContain('late.txt');
+  });
+
   it('when git is stopped part way, says not to commit what is left and to look for files to keep before deleting it', async () => {
     const fixture = aFixture();
     writeFileSync(join(fixture.repoPath, 'alpha.txt'), 'a\n');

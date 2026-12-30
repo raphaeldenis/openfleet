@@ -16,7 +16,7 @@ export const REFUSAL_COPY_BY_REASON: Record<WorktreeRefusalReason, RefusalCopy> 
   missing: { what: 'Its folder is gone', fix: 'prune it with git' },
   status_failed: { what: 'Git could not check its status, so it is not provably clean' },
   submodules: { what: 'It holds initialized submodules', fix: 'remove it with git' },
-  removal_refused: { what: 'Git refused to remove it because it changed in the meantime' },
+  removal_refused: { what: 'Git did not remove it' },
 };
 
 /** The refusal as a sentence for a row of the list. */
