@@ -36,7 +36,7 @@ const pluralFilesIgnored = (count: number): string => `${count} ignored ${count 
       </div>
 
       @if (removalFailure(); as failure) {
-        <div class="banner"><of-error-line role="alert">{{ failure }}</of-error-line></div>
+        <div class="banner"><of-error-line role="alert">{{ failure.text }} <span class="path">{{ visible(failure.worktreePath) }}</span></of-error-line></div>
       }
       @if (removalResult(); as result) {
         <p #resultLine class="banner result" role="status" aria-label="Removal result" tabindex="-1">{{ result }}</p>
@@ -141,7 +141,7 @@ export class ProjectWorktreesComponent {
   protected readonly load = signal<LoadState>({ status: 'loading' });
   protected readonly confirming = signal<string | undefined>(undefined);
   protected readonly isRemoving = signal(false);
-  protected readonly removalFailure = signal('');
+  protected readonly removalFailure = signal<{ text: string; worktreePath: string } | undefined>(undefined);
   protected readonly removalResult = signal('');
 
   protected readonly readyItems = computed(() => {
@@ -219,7 +219,7 @@ export class ProjectWorktreesComponent {
 
   protected askToRemove(entry: WorktreeEntry): void {
     if (!entry.removable || this.isRemoving()) return;
-    this.removalFailure.set('');
+    this.removalFailure.set(undefined);
     this.removalResult.set('');
     this.confirming.set(entry.path);
     afterNextRender(() => this.cancelButton()?.nativeElement.focus(), { injector: this.injector });
@@ -252,7 +252,7 @@ export class ProjectWorktreesComponent {
     } catch (error) {
       if (this.projectId() !== projectId) return;
       this.confirming.set(undefined);
-      this.removalFailure.set(copyFor(error, { action: 'remove_worktree' }).text);
+      this.removalFailure.set({ text: copyFor(error, { action: 'remove_worktree' }).text, worktreePath: entry.path });
       afterNextRender(() => this.removeButtonOf(entry.path)?.focus(), { injector: this.injector });
       const daemonAnswered = error instanceof ApiError;
       if (daemonAnswered) void this.loadWorktrees({ projectId, isQuiet: true });
@@ -273,7 +273,7 @@ export class ProjectWorktreesComponent {
   private resetForNewProject(): void {
     this.confirming.set(undefined);
     this.isRemoving.set(false);
-    this.removalFailure.set('');
+    this.removalFailure.set(undefined);
     this.removalResult.set('');
   }
 
