@@ -330,7 +330,11 @@ export function registerTools(server: McpServer, deps: RegisterToolsDeps): void 
     if (earlyDuplicateRefusal) return earlyDuplicateRefusal;
 
     const isWithinWorktreesRoot = isPathWithin(realDirectory, deps.worktreesRoot);
-    const isCallersOwnRepo = await sameGitRepository(caller.directory, realDirectory);
+    // Inside the worktrees root the directory is allowed whatever git answers, so a git that cannot run refuses nothing here.
+    const isCallersOwnRepo = await sameGitRepository(caller.directory, realDirectory).catch((error: unknown) => {
+      if (isWithinWorktreesRoot) return false;
+      throw error;
+    });
     if (!isWithinWorktreesRoot && !isCallersOwnRepo) return refuse('outside_own_repository', 'directory must be inside the worktrees root or inside your own git repository');
 
     const callerProjectId = caller.projectId;

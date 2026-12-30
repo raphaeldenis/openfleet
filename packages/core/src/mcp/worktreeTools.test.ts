@@ -4,7 +4,7 @@ import { basename, join } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { MANAGER_ROLE, type RemovedWorktree, type WorktreeList } from '@openfleet/shared';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { startServer } from '../api/server.js';
 import { openDatabase } from '../db/database.js';
 import { EventBus } from '../events/eventBus.js';
@@ -482,5 +482,59 @@ describe('remove_worktree', () => {
     expect(description).toContain('node_modules');
     expect(description).toContain('.env');
     expect(description).toMatch(/never deletes the branch/i);
+  });
+});
+
+describe('when git is missing for the daemon', () => {
+  const GIT_UNAVAILABLE = 'error git_unavailable';
+  const hideGit = () => vi.stubEnv('PATH', tempDirs.make('of-mcp-no-git-'));
+  const callAsLead = async (name: string, args: Record<string, unknown>) => (await connect(leadToken)).callTool({ name, arguments: args });
+  afterEach(() => { vi.unstubAllEnvs(); });
+
+  it.each([
+    ['create_worktree', () => ({ repo_path: repoPath, branch_name: 'task/no-git' })],
+    ['list_worktrees', () => ({})],
+    ['remove_worktree', () => ({ path: join(worktreesRoot, 'any') })],
+  ])('%s answers git_unavailable', async (name, args) => {
+    hideGit();
+
+    const result = await callAsLead(name, args());
+
+    expect(textOf(result)).toContain(GIT_UNAVAILABLE);
+  });
+
+  it('create_session outside the worktrees root answers git_unavailable', async () => {
+    const directory = join(repoPath, 'packages');
+    mkdirSync(directory);
+    hideGit();
+
+    const result = await callAsLead('create_session', { directory, name: 'Zorbulax' });
+
+    expect(textOf(result)).toContain(GIT_UNAVAILABLE);
+  });
+
+  it('create_session in a worktree that only git can tie to the project answers git_unavailable', async () => {
+    const directory = await aWorktree('task/quenthira');
+    hideGit();
+
+    const result = await callAsLead('create_session', { directory, name: 'Zorbulax' });
+
+    expect(textOf(result)).toContain(GIT_UNAVAILABLE);
+  });
+
+  it('create_session in the worktrees root still spawns for a caller without a project', async () => {
+    const directory = await aWorktree('task/quenthira');
+    const { token } = await startSession({ directory: repoPath });
+    hideGit();
+
+    const result = await (await connect(token)).callTool({ name: 'create_session', arguments: { directory, name: 'Zorbulax' } });
+
+    expect(isError(result)).toBe(false);
+  });
+
+  it('a repository path that does not exist stays outside_own_repository', async () => {
+    const result = await callAsLead('create_worktree', { repo_path: join(repoPath, 'no-such'), branch_name: 'task/x' });
+
+    expect(textOf(result)).toContain('error outside_own_repository');
   });
 });
