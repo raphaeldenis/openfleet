@@ -2,6 +2,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import { inTransaction } from '../../db/transaction.js';
 import { countOutcome, type EntityName, type ImportReport } from './importReport.js';
 import { ACTOR_LABEL_PREFIX, IMPORT_AUTHOR } from './scapeMappers.js';
+import { numberAfterStoredRevisions } from './scapeNoteRevisions.js';
 import type { ImportPlan, PlannedRecord } from './scapePlan.js';
 import { writeManagers } from './scapeManagersWriter.js';
 import { writeLaws } from './scapeLawsWriter.js';
@@ -87,6 +88,7 @@ function removeStaleCurrentVersions(input: { db: DatabaseSync; ledger: ImportLed
 
 function writeNotes(input: { db: DatabaseSync; ledger: ImportLedger; plan: ImportPlan; report: ImportReport }): void {
   const { db, ledger, plan, report } = input;
+  numberAfterStoredRevisions(db, plan);
   const noteOutcomes = writeEntities({
     db, ledger, report, entity: 'notes', kind: 'note', table: 'notes', planned: plan.notes, isNotConverted: hasUnconvertedTypes,
     policyOf: (note) => ({ canUpdate: () => !hasOpenFleetSideVersion(db, note.id) }),

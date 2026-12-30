@@ -95,9 +95,11 @@ export function mapNote(note: ScapeNote, versionCount: number) {
   return { record, currentVersion, unconvertedTypes: body.unconvertedTypes };
 }
 
-/** Versions ordered by creation date get the revs 1..n. */
+/** Versions ordered by creation date get the revs 1..n; versions of the same instant keep the order they come in. */
 export function mapVersions(versions: ScapeNoteVersion[]) {
-  return versions.map((version, index) => {
+  const datedVersions = versions.map((version) => ({ ...version, createdAtIso: scapeNotesDateToIso(version.createdAt) }));
+  const versionsInTimeOrder = datedVersions.sort((a, b) => a.createdAtIso.localeCompare(b.createdAtIso));
+  return versionsInTimeOrder.map((version, index) => {
     const body = bodyMarkdownOf(version);
     return {
       id: version.id,
@@ -108,7 +110,7 @@ export function mapVersions(versions: ScapeNoteVersion[]) {
         body_md: body.markdown,
         author: IMPORT_AUTHOR,
         change_summary: version.source,
-        created_at: scapeNotesDateToIso(version.createdAt),
+        created_at: version.createdAtIso,
       },
     };
   });
