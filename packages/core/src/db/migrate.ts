@@ -12,10 +12,15 @@ interface MigrationSource {
   sql: string;
 }
 
+/** Orders versions by their numeric prefix, so `1000_x` follows `999_y`. */
+function byVersionNumber(left: string, right: string): number {
+  return Number.parseInt(left, 10) - Number.parseInt(right, 10) || (left < right ? -1 : Number(left > right));
+}
+
 function readMigrationSources(dir: string): MigrationSource[] {
   return readdirSync(dir)
     .filter((f) => f.endsWith('.sql'))
-    .sort()
+    .sort(byVersionNumber)
     .map((file) => ({ version: file.replace(/\.sql$/, ''), sql: readFileSync(join(dir, file), 'utf8') }));
 }
 
@@ -125,9 +130,9 @@ function hasChecksumColumn(db: DatabaseSync): boolean {
 // which exists solely so tests can inject a migration that was never really "shipped").
 function rejectUnknownAppliedVersions(applied: Set<string>, knownSources: MigrationSource[], databasePath: string | undefined): void {
   const knownVersions = new Set(knownSources.map((s) => s.version));
-  const unknownVersions = [...applied].filter((version) => !knownVersions.has(version)).sort();
+  const unknownVersions = [...applied].filter((version) => !knownVersions.has(version)).sort(byVersionNumber);
   if (unknownVersions.length > 0) {
-    throw new SchemaNewerThanCodeError(unknownVersions, restoreHintFor(databasePath, [...applied].sort().pop()!));
+    throw new SchemaNewerThanCodeError(unknownVersions, restoreHintFor(databasePath, [...applied].sort(byVersionNumber).pop()!));
   }
 }
 
@@ -183,7 +188,7 @@ export function pendingMigrations(db: DatabaseSync): string[] {
 }
 
 export function highestAppliedMigration(db: DatabaseSync): string | undefined {
-  return [...appliedVersionsOf(db)].sort().pop();
+  return [...appliedVersionsOf(db)].sort(byVersionNumber).pop();
 }
 
 // Migrations recorded before the checksum column existed (008_schema_migrations_checksum.sql) have no

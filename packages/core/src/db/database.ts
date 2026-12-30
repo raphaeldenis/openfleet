@@ -42,7 +42,7 @@ function backUpWhenMigrationsArePending(db: DatabaseSync, path: string, policy: 
     const backupsFolder = dirname(backupPath);
     const knownVersions = shippedMigrationVersions();
     const preUpgradeSnapshotName = recordPreUpgradeSnapshot(backupsFolder, basename(backupPath), knownVersions, schemaVersion, policy);
-    pruneBackupsKeepingRecentSchemaVersions(backupsFolder, { justTakenPath: backupPath, preUpgradeSnapshotName, knownVersions });
+    pruneBackupsKeepingRecentSchemaVersions(backupsFolder, { justTakenPath: backupPath, preUpgradeSnapshotName, knownVersions, ...policy });
     return { backupsFolder, backupPath, preUpgradeSnapshotName };
   } catch (error) {
     db.close();
@@ -53,14 +53,14 @@ function backUpWhenMigrationsArePending(db: DatabaseSync, path: string, policy: 
 // A boot with nothing to migrate means no upgrade is in flight, so a marker left by a crash between the
 // last migration and its clearing goes too. The snapshot the upgrade started from survives the first
 // pruning after a success, so a user can still roll back to it.
-function endTheUpgrade(path: string, upgradeBackup: UpgradeBackup | undefined): void {
+function endTheUpgrade(path: string, upgradeBackup: UpgradeBackup | undefined, policy: MigrationLogPolicy): void {
   if (path === ':memory:') return;
   if (upgradeBackup === undefined) {
-    clearPreUpgradeMarker(join(dirname(path), BACKUPS_FOLDER_NAME));
+    clearPreUpgradeMarker(join(dirname(path), BACKUPS_FOLDER_NAME), policy);
     return;
   }
-  clearPreUpgradeMarker(upgradeBackup.backupsFolder);
-  pruneBackupsKeepingRecentSchemaVersions(upgradeBackup.backupsFolder, { justTakenPath: upgradeBackup.backupPath, preUpgradeSnapshotName: upgradeBackup.preUpgradeSnapshotName, knownVersions: shippedMigrationVersions() });
+  clearPreUpgradeMarker(upgradeBackup.backupsFolder, policy);
+  pruneBackupsKeepingRecentSchemaVersions(upgradeBackup.backupsFolder, { justTakenPath: upgradeBackup.backupPath, preUpgradeSnapshotName: upgradeBackup.preUpgradeSnapshotName, knownVersions: shippedMigrationVersions(), ...policy });
 }
 
 function migrateNamingTheBackupOnFailure(db: DatabaseSync, path: string, upgradeBackup: UpgradeBackup | undefined): void {
@@ -77,7 +77,7 @@ export function openDatabase(path: string, policy: MigrationLogPolicy = {}): Dat
   db.exec('PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA recursive_triggers = ON;');
   const upgradeBackup = backUpWhenMigrationsArePending(db, path, policy);
   migrateNamingTheBackupOnFailure(db, path, upgradeBackup);
-  endTheUpgrade(path, upgradeBackup);
+  endTheUpgrade(path, upgradeBackup, policy);
   // The db holds session tokens and message bodies in clear text (MAJ-02); WAL mode already created the
   // -wal/-shm side files by now, so tighten all three every time a real (non-:memory:) path is opened.
   for (const file of [path, `${path}-wal`, `${path}-shm`]) if (existsSync(file)) chmodSync(file, 0o600);

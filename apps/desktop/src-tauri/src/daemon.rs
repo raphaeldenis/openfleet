@@ -23,7 +23,7 @@ pub const READY_TIMEOUT: Duration = Duration::from_secs(15);
 pub const SLOW_START_EXTRA_BUDGET: Duration = Duration::from_secs(300);
 pub const GRACE_BEFORE_SIGKILL: Duration = Duration::from_secs(12);
 const LOG_FLUSH_TIMEOUT: Duration = Duration::from_secs(1);
-/// A dying daemon's shutdown is bounded by its 10 s guard; the launch waits this long for its port to free.
+/// A dying daemon's shutdown is bounded by its 11.5 s guard; the launch waits this long for its port to free.
 pub const SHUTTING_DOWN_DAEMON_WAIT: Duration = Duration::from_secs(15);
 const READY_POLL_INTERVAL: Duration = Duration::from_millis(250);
 const EXIT_POLL_INTERVAL: Duration = Duration::from_millis(50);

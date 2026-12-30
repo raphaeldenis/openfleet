@@ -69,7 +69,7 @@ export class DiskGuard {
     });
   }
 
-  /** The raised alert while the free space stays under the threshold or cannot be measured. Reads only: the rearm level stays as it is. */
+  /** The raised alert, with the last free space measured under the threshold, while the free space stays under it or cannot be measured. The rearm level stays as it is. */
   activeAlert(): RaisedDiskAlert | undefined {
     if (!this.raisedAlert) return undefined;
     const freeBytes = this.fullestFreeBytes();
@@ -84,7 +84,15 @@ export class DiskGuard {
       log('warn', `disk guard: the free space could not be measured, the call is allowed (reason: ${measurements})`);
       return undefined;
     }
-    return Math.min(...measurements);
+    const freeBytes = Math.min(...measurements);
+    this.refreshRaisedAlert(freeBytes / GIB);
+    return freeBytes;
+  }
+
+  private refreshRaisedAlert(freeGiB: number): void {
+    const isUnderThreshold = freeGiB < this.deps.thresholds.minFreeGiB;
+    if (!this.raisedAlert || !isUnderThreshold) return;
+    this.raisedAlert = { ...this.raisedAlert, freeGiB: roundedDownToTenth(freeGiB) };
   }
 
   /** The free bytes of each watched filesystem, or a safe failure code (never the text of an exception or a path). */

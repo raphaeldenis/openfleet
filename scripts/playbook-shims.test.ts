@@ -11,7 +11,7 @@ let fakeBin: string;
 const GH_AND_PNPM_DOUBLE = '#!/bin/sh\nprintf "%s\\0" "$#" "$@" >> "$CALL_LOG"\nexit "${TOOL_EXIT:-0}"\n';
 const GIT_DOUBLE = [
   '#!/bin/sh',
-  'echo "$*" >> "$GIT_LOG"',
+  'printf "%s\\0" "$#" "$@" >> "$GIT_LOG"',
   'case "$*" in',
   '  *--is-inside-work-tree*) echo "${GIT_INSIDE:-true}"; exit "${GIT_INSIDE_EXIT:-0}" ;;',
   '  *refs/heads/*) sha="${GIT_LOCAL_SHA-aaa}" ;;',
@@ -41,28 +41,43 @@ beforeEach(() => {
 
 afterEach(() => rmSync(workDir, { recursive: true, force: true }));
 
-function readLog(path: string, separator: string): string[] {
-  try { return readFileSync(path, 'utf8').split(separator).slice(0, -1); } catch { return []; }
+function readLog(path: string): string[] {
+  try { return readFileSync(path, 'utf8').split('\0').slice(0, -1); } catch { return []; }
 }
 
-function runShim(input: { name: string; args?: string[]; toolExit?: string; gitEnv?: Record<string, string> }) {
+function splitIntoArgvRecords(fields: string[]): string[][] {
+  const records: string[][] = [];
+  let countIndex = 0;
+  while (countIndex < fields.length) {
+    const nextCountIndex = countIndex + 1 + Number(fields[countIndex]);
+    records.push(fields.slice(countIndex + 1, nextCountIndex));
+    countIndex = nextCountIndex;
+  }
+  return records;
+}
+
+function runShim(input: { name: string; scriptsDir?: string; args?: string[]; toolExit?: string; gitEnv?: Record<string, string> }) {
   const callLog = join(workDir, 'calls');
   const gitLog = join(workDir, 'git-calls');
-  const result = spawnSync('/bin/bash', [join(repository, 'scripts', input.name), ...(input.args ?? [])], {
+  const scriptsDir = input.scriptsDir ?? join(repository, 'scripts');
+  const result = spawnSync('/bin/bash', [join(scriptsDir, input.name), ...(input.args ?? [])], {
     cwd: workDir, encoding: 'utf8',
     env: { PATH: `${fakeBin}:/usr/bin:/bin`, CALL_LOG: callLog, GIT_LOG: gitLog, TOOL_EXIT: input.toolExit ?? '0', ...input.gitEnv },
   });
-  return { ...result, calls: readLog(callLog, '\0'), gitCalls: readLog(gitLog, '\n') };
+  return { ...result, calls: readLog(callLog), gitCalls: splitIntoArgvRecords(readLog(gitLog)) };
 }
 
-function gitSubcommandOf(gitCall: string): string | undefined {
-  const words = gitCall.split(' ');
-  const wordsAfterWorktreeOption = words[0] === '-C' ? words.slice(2) : words;
-  return wordsAfterWorktreeOption.find((word) => !word.startsWith('-'));
+const GIT_OPTIONS_TAKING_A_VALUE = ['-C', '-c'];
+
+function gitSubcommandOf(argv: string[]): string | undefined {
+  return argv.find((word, index) => {
+    const isOptionValue = GIT_OPTIONS_TAKING_A_VALUE.includes(argv[index - 1] ?? '');
+    return !isOptionValue && !word.startsWith('-');
+  });
 }
 
-function isPushCall(gitCall: string): boolean {
-  return gitSubcommandOf(gitCall) === 'push';
+function isPushCall(argv: string[]): boolean {
+  return gitSubcommandOf(argv) === 'push';
 }
 
 function openPrArgs(overrides: { head?: string | null; bodyFile: string }): string[] {
@@ -75,6 +90,22 @@ function writeBodyFile(): string {
   writeFileSync(bodyFile, 'PR description');
   return bodyFile;
 }
+
+function copyOpenPrEndingWith(extraLine: string): string {
+  const copyDir = join(workDir, 'scripts-copy');
+  mkdirSync(copyDir);
+  const original = (name: string) => readFileSync(join(repository, 'scripts', name), 'utf8');
+  writeFileSync(join(copyDir, 'shim-guards.sh'), original('shim-guards.sh'));
+  writeFileSync(join(copyDir, 'open-pr.sh'), `${original('open-pr.sh')}${extraLine}\n`);
+  return copyDir;
+}
+
+const PUSH_BEHIND_GLOBAL_OPTIONS = [
+  'git -c k=v push',
+  'git -C /tmp/w -c k=v push',
+  'git -c k=v -C /tmp/w push',
+  "git -C '/tmp/work tree' push",
+];
 
 const NOT_A_WORKTREE_CASES: { case: string; gitEnv: Record<string, string> }[] = [
   { case: 'a bare repository', gitEnv: { GIT_INSIDE: 'false' } },
@@ -96,7 +127,7 @@ describe('verify.sh', () => {
 
   it('asks git whether the selected directory is a worktree', () => {
     const result = runShim({ name: 'verify.sh', args: [repository] });
-    expect(result.gitCalls).toContain(`-C ${worktree} rev-parse --is-inside-work-tree`);
+    expect(result.gitCalls).toContainEqual(['-C', worktree, 'rev-parse', '--is-inside-work-tree']);
   });
 
   it.each(NOT_A_WORKTREE_CASES)('refuses $case before running pnpm', ({ gitEnv }) => {
@@ -159,7 +190,13 @@ describe('open-pr.sh', () => {
     const worktreeWhosePathMentionsPush = join(workDir, 'prepush-worktree');
     const result = runShim({ name: 'open-pr.sh', args: [...openPrArgs({ bodyFile: writeBodyFile() }), '--worktree', worktreeWhosePathMentionsPush] });
     expect(result.status).toBe(0);
-    expect(result.gitCalls).toContain(`-C ${worktreeWhosePathMentionsPush} rev-parse --is-inside-work-tree`);
+    expect(result.gitCalls).toContainEqual(['-C', worktreeWhosePathMentionsPush, 'rev-parse', '--is-inside-work-tree']);
     expect(result.gitCalls.filter(isPushCall)).toEqual([]);
+  });
+
+  it.each(PUSH_BEHIND_GLOBAL_OPTIONS)('detects a push written as %s', (pushLine) => {
+    const scriptsDir = copyOpenPrEndingWith(pushLine);
+    const result = runShim({ name: 'open-pr.sh', scriptsDir, args: openPrArgs({ bodyFile: writeBodyFile() }) });
+    expect(result.gitCalls.filter(isPushCall)).toHaveLength(1);
   });
 });

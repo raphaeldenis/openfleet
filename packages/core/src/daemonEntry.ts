@@ -25,7 +25,7 @@ const booting = refuseBootOnFailure(() => startDaemon(loadConfig(), { degraded, 
 });
 
 // Armed before the daemon listens: a signal during boot waits for the boot to finish, then closes it.
-const shutdown = installShutdownHandler(async () => (await booting).close(), process, { onShutdownBegin: () => { isShuttingDown = true; } });
+const shutdown = installShutdownHandler(async () => (await booting).close(), process, { bootSettled: booting, onShutdownBegin: () => { isShuttingDown = true; } });
 shutdownOnStdinEof(shutdown, process.stdin, process.env);
 
 await booting;
