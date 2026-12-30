@@ -31,7 +31,7 @@ function setup(options: { power?: PowerApi; enabled?: boolean } = {}) {
   cleanups.push(() => db.close(), () => sessions.closeAll(), () => guard.stop());
   const create = (name: string, parentId?: string) => sessions.create({ name, parentId, directory: '/tmp', harness: 'fake', emoji: '🤖' });
   const hook = (id: string, hook_event_name: 'UserPromptSubmit' | 'Stop' | 'SessionStart' | 'PreToolUse') => sessions.applyInput(id, { kind: 'hook', event: { session_id: id, hook_event_name } as never });
-  return { sessions, harness, guard, create, hook, held: () => assertionCount, acquisitions: () => acquisitions, powerFailures: () => powerFailures };
+  return { db, sessions, harness, guard, create, hook, held: () => assertionCount, acquisitions: () => acquisitions, powerFailures: () => powerFailures };
 }
 
 describe('sleep protection for active sessions', () => {
@@ -76,6 +76,27 @@ describe('sleep protection for active sessions', () => {
     guard.stop();
     guard.stop();
     expect(held()).toBe(0);
+  });
+
+  it('takes no protection for a session stored as generating whose process this daemon does not run', async () => {
+    const { create, hook, db } = setup();
+    const child = await create('left generating by another daemon');
+    hook(child.id, 'UserPromptSubmit');
+    const bus = new EventBus();
+    const restarted = new SessionService({ db, bus, harnesses: [new FakeHarness()], baseUrl: 'http://localhost:0', worktreesRoot: '/tmp/of-wt' });
+    let acquisitions = 0;
+    const guard = new SleepGuard({
+      sessions: restarted, bus, enabled: true, clock: Date.now,
+      power: { acquire: () => { acquisitions += 1; return { release: () => undefined }; } },
+      schedule: () => () => undefined,
+      onPowerUnavailable: () => undefined,
+    });
+
+    guard.start();
+    cleanups.push(() => guard.stop());
+
+    expect(restarted.get(child.id)?.state).toBe('generating');
+    expect(acquisitions).toBe(0);
   });
 
   it('releases protection while waiting for permission or input and on process exit', async () => {

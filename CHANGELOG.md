@@ -8,6 +8,8 @@ The MCP tool contract of the OpenFleet server. One section per `contract_version
 
 - UI-TERMINAL-CLOSED-READONLY01 (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: a closed session's terminal sends nothing to the agent, and PageUp, PageDown and the up and down arrows scroll its scrollback. A keyboard user sees a focus ring around it, and the group named "Terminal" holds the terminal alone.
 
+- PERF-SLEEPGUARD-LIST-COPY01 (core only; no tool, route, input schema, migration, error code or `contract_version` change): the sleep guard asks whether a live launch is generating without building every session on each event.
+
 - TEST-E2E-SHARED-COMMAND-POLICY-RACE01 (e2e tests only; no tool, route, input schema, migration, error code or `contract_version` change): Fixed: the two Playwright specs that write the daemon's command policy share a `command-policy` lock, so they no longer overwrite each other's setting when run in parallel.
 
 - UI-TERMINAL-CLOSED-KEYBOARD-TRAP01 (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: in a closed session, Tab and Shift+Tab move past the read-only terminal to the next or previous control instead of staying in it.
