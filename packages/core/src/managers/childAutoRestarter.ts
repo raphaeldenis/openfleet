@@ -122,8 +122,7 @@ export class ChildAutoRestarter {
     const { child, managerId } = due;
 
     const { nameField, idOfChildField } = this.fieldsOf(child);
-    // Recorded before the launch: a restart that cannot be counted is not made.
-    const restartId = this.deps.ledger.record(childId, new Date(this.deps.clock()).toISOString());
+    let restartId: number | undefined;
     let hasReachedTheLaunch = false;
     const assertStillWanted = () => {
       if (!this.dueRestartOf(childId)) throw new RestartCalledOff();
@@ -131,6 +130,8 @@ export class ChildAutoRestarter {
       hasReachedTheLaunch = true;
     };
     try {
+      // Recorded before the launch: a restart that cannot be counted is not made.
+      restartId = this.deps.ledger.record(childId, new Date(this.deps.clock()).toISOString());
       await this.deps.sessions.reopen(childId, { mode: 'resume', assertStillWanted });
       this.tell(managerId, notice('child_restarted')`${nameField} (${idOfChildField}) was restarted after a crash (restart ${attempt} of ${CHILD_RESTART_DELAYS_MS.length}).`);
     } catch (error) {
@@ -169,7 +170,8 @@ export class ChildAutoRestarter {
   }
 
   // A refused restart spends nothing of the cap. A withdrawal that fails leaves it counted, and the manager is still told.
-  private withdraw(restartId: number): void {
+  private withdraw(restartId: number | undefined): void {
+    if (restartId === undefined) return;
     try {
       this.deps.ledger.remove(restartId);
     } catch (error) {

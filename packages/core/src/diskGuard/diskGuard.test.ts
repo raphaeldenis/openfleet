@@ -113,6 +113,24 @@ describe('DiskGuard', () => {
     expect((await alert)?.freeGiB).toBe(10);
   });
 
+  it.each([
+    ['allows when the newer reading is fine', { olderFreeGiB: 3, newerFreeGiB: 100, olderVerdict: 'allowed' }],
+    ['refuses when the newer reading is low', { olderFreeGiB: 100, newerFreeGiB: 3, olderVerdict: 'refused' }],
+  ])('%s, for a call whose own older reading answers after it', async (_label, { olderFreeGiB, newerFreeGiB, olderVerdict }) => {
+    const answers: Array<(freeBytes: number) => void> = [];
+    const guard = new DiskGuard({ probe: () => new Promise<number>((resolve) => answers.push(resolve)), thresholds: THRESHOLDS, watchedPaths: ['/home'], onLow: () => {} });
+    const verdictOf = (call: Promise<void>) => call.then(() => 'allowed', () => 'refused');
+
+    const older = verdictOf(guard.assertEnoughDiskSpace());
+    const newer = verdictOf(guard.assertEnoughDiskSpace());
+    await new Promise((resolve) => setImmediate(resolve));
+    answers[1]!(newerFreeGiB * GIB);
+    await newer;
+    answers[0]!(olderFreeGiB * GIB);
+
+    expect(await older).toBe(olderVerdict);
+  });
+
   it('alerts once for ten refusals in a row', async () => {
     const { guard, alerts } = guardWithFreeGiB({ initialFreeGiB: 19 });
 

@@ -48,20 +48,20 @@ const roundedDownToTenth = (gib: number): number => Math.floor(gib * TENTHS_PER_
 export class DiskGuard {
   private raisedAlert: RaisedDiskAlert | undefined;
   private startedMeasurements = 0;
-  private newestAppliedMeasurement = 0;
+  private newestApplied: { measurement: number; freeBytes: number } | undefined;
 
   constructor(private readonly deps: DiskGuardDeps) {}
 
   /** Rejects with `disk_space_low` when the fullest watched filesystem is under the threshold. Allows when the free space cannot be measured or a measurement is not a finite number of bytes, zero or more. */
   async assertEnoughDiskSpace({ isLoggedByCaller }: RefusalContext = { isLoggedByCaller: false }): Promise<void> {
-    const { freeBytes, isNewest } = await this.measure();
+    const freeBytes = await this.fullestFreeBytes();
     if (freeBytes === undefined) return;
     const freeGiB = freeBytes / GIB;
     const { minFreeGiB, rearmFreeGiB } = this.deps.thresholds;
-    if (isNewest && freeGiB >= rearmFreeGiB) this.raisedAlert = undefined;
+    if (freeGiB >= rearmFreeGiB) this.raisedAlert = undefined;
     if (freeGiB >= minFreeGiB) return;
     const alert = { freeGiB: roundedDownToTenth(freeGiB), minGiB: minFreeGiB };
-    if (isNewest && !this.raisedAlert) {
+    if (!this.raisedAlert) {
       this.raisedAlert = { ...alert, alertId: randomUUID() };
       this.deps.onLow(alert, { alertId: this.raisedAlert.alertId, isLoggedByCaller });
     }
@@ -79,27 +79,23 @@ export class DiskGuard {
     return hasRecovered ? undefined : this.raisedAlert;
   }
 
-  /** The free bytes of the fullest watched filesystem; undefined when it cannot be measured. */
+  /**
+   * The free bytes of the fullest watched filesystem; undefined when it cannot be measured.
+   * A reading that answers after one started later is outdated: the later one is returned in its place.
+   */
   async fullestFreeBytes(): Promise<number | undefined> {
-    const { freeBytes } = await this.measure();
-    return freeBytes;
-  }
-
-  /** `isNewest` is false for a reading that answers after a reading started later: it leaves the raised alert as it is. */
-  private async measure(): Promise<{ freeBytes: number | undefined; isNewest: boolean }> {
     const measurement = ++this.startedMeasurements;
     const measurements = await this.measurementsOrFailureCode();
     if (typeof measurements === 'string') {
       log('warn', `disk guard: the free space could not be measured, the call is allowed (reason: ${measurements})`);
-      return { freeBytes: undefined, isNewest: false };
+      return undefined;
     }
+    const isOutdated = this.newestApplied !== undefined && this.newestApplied.measurement > measurement;
+    if (isOutdated) return this.newestApplied!.freeBytes;
     const freeBytes = Math.min(...measurements);
-    const isNewest = measurement > this.newestAppliedMeasurement;
-    if (isNewest) {
-      this.newestAppliedMeasurement = measurement;
-      this.refreshRaisedAlert(freeBytes / GIB);
-    }
-    return { freeBytes, isNewest };
+    this.newestApplied = { measurement, freeBytes };
+    this.refreshRaisedAlert(freeBytes / GIB);
+    return freeBytes;
   }
 
   private refreshRaisedAlert(freeGiB: number): void {

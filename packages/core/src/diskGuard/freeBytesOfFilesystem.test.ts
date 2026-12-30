@@ -4,7 +4,7 @@ import { DiskGuard } from './diskGuard.js';
 import { freeBytesOfFilesystem } from './freeBytesOfFilesystem.js';
 
 /** A network mount that stopped answering: a synchronous call holds the event loop, an asynchronous one never settles. */
-const deadMount = vi.hoisted(() => ({ statfsCalls: 0, syncBlockMs: 200 }));
+const deadMount = vi.hoisted(() => ({ statfsCalls: 0, syncBlockMs: 200, answersWithBytes: undefined as number | undefined }));
 
 vi.mock('node:fs', async (importOriginal) => ({
   ...(await importOriginal<typeof import('node:fs')>()),
@@ -18,7 +18,8 @@ vi.mock('node:fs/promises', async (importOriginal) => ({
   ...(await importOriginal<typeof import('node:fs/promises')>()),
   statfs: () => {
     deadMount.statfsCalls++;
-    return new Promise(() => {});
+    const { answersWithBytes } = deadMount;
+    return answersWithBytes === undefined ? new Promise(() => {}) : Promise.resolve({ bavail: answersWithBytes, bsize: 1 });
   },
 }));
 
@@ -57,6 +58,16 @@ describe('the default free-space probe on a mount that never answers', () => {
 
     await expect(verdict).resolves.toBeUndefined();
     expect(recentLogLines().slice(logLinesBefore).join('\n')).toContain('the free space could not be measured, the call is allowed (reason: probe_threw)');
+  });
+
+  it('measures again once a measurement is settled', async () => {
+    deadMount.answersWithBytes = 1;
+    const first = await freeBytesOfFilesystem('/tmp');
+    deadMount.answersWithBytes = 2;
+    const second = await freeBytesOfFilesystem('/tmp');
+    deadMount.answersWithBytes = undefined;
+
+    expect([first, second]).toEqual([1, 2]);
   });
 
   it('keeps one measurement in flight per path, however many calls wait for it', async () => {

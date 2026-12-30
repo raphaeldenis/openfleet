@@ -532,7 +532,7 @@ export class SessionService {
   private readonly shutdownBeginListeners = new Set<() => void>();
   private readonly idsClosingForDaemonShutdown = new Set<string>();
   private readonly idsClosingOnRequest = new Set<string>(); // a user or a parent called close()
-  private readonly closesDeferredByReopen = new Map<string, Array<() => void>>(); // one entry per session with a reopen measuring the disk
+  private readonly reopensMeasuring = new Map<string, { count: number; deferredCloses: Array<() => void> }>(); // by session id
   // The one place a close records why it is not a plain user close; markClosed forgets it. The reason is read from here when the exit is known.
   private readonly closeCauses = new Map<string, CloseCause>();
   // Cancels the wait a SessionEnd close gives the CLI to exit on its own (shutdown, a user close, the exit itself).
@@ -1017,7 +1017,9 @@ export class SessionService {
   // `assertStillWanted` runs once the disk is measured, in the same synchronous block as the launch: it throws to call the reopen off.
   async reopen(sessionId: string, { mode = 'resume', assertStillWanted }: ReopenOptions = {}): Promise<Session> {
     this.assertNotShuttingDown();
-    if (!this.closesDeferredByReopen.has(sessionId)) this.closesDeferredByReopen.set(sessionId, []);
+    const measuring = this.reopensMeasuring.get(sessionId) ?? { count: 0, deferredCloses: [] };
+    measuring.count++;
+    this.reopensMeasuring.set(sessionId, measuring);
     try {
       await this.assertEnoughDiskSpace();
       this.assertNotShuttingDown();
@@ -1028,11 +1030,13 @@ export class SessionService {
     }
   }
 
-  // A close asked while a reopen measures the disk runs in the same synchronous block as the launch, before the launched process is heard from.
+  // A close asked while reopens measure the disk runs once the last of them is over, in the same synchronous block as its launch.
   private runDeferredCloses(sessionId: string): void {
-    const deferred = this.closesDeferredByReopen.get(sessionId) ?? [];
-    this.closesDeferredByReopen.delete(sessionId);
-    deferred.forEach((close) => close());
+    const measuring = this.reopensMeasuring.get(sessionId)!;
+    measuring.count--;
+    if (measuring.count > 0) return;
+    this.reopensMeasuring.delete(sessionId);
+    measuring.deferredCloses.forEach((close) => close());
   }
 
   private launchReopen({ sessionId, mode }: { sessionId: string; mode: ReopenMode }): Session {
@@ -1669,7 +1673,7 @@ export class SessionService {
     if (isSessionEndOfACloseAlreadyRequested) return;
     this.closeRequestListeners.forEach((listener) => listener(sessionId));
     // A reopen still measuring the disk was asked first: the close applies to what it launches.
-    const deferredCloses = this.closesDeferredByReopen.get(sessionId);
+    const deferredCloses = this.reopensMeasuring.get(sessionId)?.deferredCloses;
     if (deferredCloses) return new Promise<void>((resolve, reject) => deferredCloses.push(() => void this.close(sessionId, options).then(resolve, reject)));
     if (options?.closedByParent) this.idsClosingByParent.add(sessionId);
     const isExplicitClose = options?.cause === undefined;

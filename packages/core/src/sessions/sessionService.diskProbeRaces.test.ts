@@ -34,6 +34,13 @@ function heldProbe() {
       waiting.splice(0).forEach((resolve) => resolve());
       await new Promise((resolve) => setImmediate(resolve));
     },
+    /** Answers the oldest held call only. */
+    answerOldest: async () => {
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(waiting.length).toBeGreaterThan(0);
+      waiting.shift()!();
+      await new Promise((resolve) => setImmediate(resolve));
+    },
   };
 }
 
@@ -92,6 +99,48 @@ describe('calls that overlap while the disk is being measured', () => {
 
     expect(service.get(session.id)!.state).toBe('closed');
     expect(harness.handles[1]!.killed).toBe(true);
+  });
+
+  it('still closes after the second of two reopens when the first one failed to launch and the close came between', async () => {
+    const { service, disk, harness } = bootDaemon();
+    const session = await spawn(service, 'worker');
+    harness.handles[0]!.emitExit(0);
+    const launch = harness.start.bind(harness);
+    harness.start = () => { harness.start = launch; throw new Error('injected launch failure'); };
+
+    disk.hold();
+    const reopens = outcomesOf([service.reopen(session.id), service.reopen(session.id)]);
+    await disk.answerOldest();
+    const closed = service.close(session.id);
+    await disk.answer();
+    await closed;
+
+    expect(await reopens).toEqual(['rejected', 'fulfilled']);
+    expect(service.get(session.id)!.state).toBe('closed');
+    expect(harness.handles.at(-1)!.killed).toBe(true);
+  });
+
+  it('leaves no restart pending and tells the manager when the restart cannot be counted', async () => {
+    const { db, bus, service, harness } = bootDaemon();
+    let fireRestart = () => {};
+    new ChildAutoRestarter({
+      bus, sessions: service, clock: () => 0,
+      managers: { get: () => ({ childAutoRestart: true }) as never },
+      ledger: { record: () => { throw new Error('injected ledger failure'); }, remove: () => {}, countSince: () => 0 },
+      schedule: (callback) => { fireRestart = callback; return () => {}; },
+    });
+    const manager = await spawn(service, 'lead', { role: 'manager' });
+    const child = await spawn(service, 'worker', { parentId: manager.id });
+    harness.handles[1]!.emitData('ready');
+    harness.handles[1]!.emitExit(1);
+
+    fireRestart();
+    await new Promise((resolve) => setImmediate(resolve));
+
+    expect(service.get(child.id)!.restartPending).toBeFalsy();
+    const toldToTheManager = db.prepare('SELECT body FROM message_queue WHERE session_id = ?').all(manager.id) as Array<{ body: string }>;
+    expect(toldToTheManager.filter(({ body }) => body.includes('could not be restarted'))).toHaveLength(1);
+    expect(harness.launches).toHaveLength(2);
   });
 
   it('does not relaunch at boot a session the user closes during the measurement', async () => {
