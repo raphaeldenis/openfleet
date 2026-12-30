@@ -90,7 +90,7 @@ describe('SessionService create with a project', () => {
     harness.markPrompted(session.id);
     harness.handles[0]!.emitExit(0);
 
-    const reopened = service.reopen(session.id);
+    const reopened = await service.reopen(session.id);
 
     expect(reopened.projectId).toBe(projectId);
     expect(service.get(session.id)?.projectId).toBe(projectId);

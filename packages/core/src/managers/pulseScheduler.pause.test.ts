@@ -157,7 +157,7 @@ describe('pausing the pulses of a manager', () => {
     fleet.resume();
     vi.advanceTimersByTime(SUBMIT_KEYSTROKE_DELAY_MS);
     const pulsesWhileClosed = fleet.pulsesWrittenToAnyLaunch();
-    fleet.sessions.reopen(fleet.managerId);
+    await fleet.sessions.reopen(fleet.managerId);
     fleet.hook(fleet.managerId, 'SessionStart');
     fleet.letIntervalsPass(1);
     vi.advanceTimersByTime(SUBMIT_KEYSTROKE_DELAY_MS);

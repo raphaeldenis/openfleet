@@ -98,7 +98,7 @@ export interface WsHandler {
 const DEFAULT_WS_CLOSE_GRACE_MS = 250;
 const NO_CLIENT_ISSUE_EXPIRY_MS = 5 * 60_000;
 
-export function createWsHandler(deps: { bus: EventBus; sessions: SessionService; approvals: ApprovalService; managers: ManagerService; governanceQueue?: GovernanceQueueService; escalations?: EscalationService; wsTickets: WsTicketStore; wsCloseGraceMs?: number; workingStates?: WorkingStateService; workingStateMaxAgeMinutes?: number; degraded?: DegradedRegistry; todos?: TodoTracker; silentBlocks?: SilentBlockDetector; activeDiskAlert?: () => RaisedDiskAlert | undefined; clock?: () => number }): WsHandler {
+export function createWsHandler(deps: { bus: EventBus; sessions: SessionService; approvals: ApprovalService; managers: ManagerService; governanceQueue?: GovernanceQueueService; escalations?: EscalationService; wsTickets: WsTicketStore; wsCloseGraceMs?: number; workingStates?: WorkingStateService; workingStateMaxAgeMinutes?: number; degraded?: DegradedRegistry; todos?: TodoTracker; silentBlocks?: SilentBlockDetector; activeDiskAlert?: () => Promise<RaisedDiskAlert | undefined>; clock?: () => number }): WsHandler {
   const wss = new WebSocketServer({ noServer: true });
   const clock = deps.clock ?? Date.now;
   const isBroadcastIssueOlderThanExpiry = () => {
@@ -173,8 +173,10 @@ export function createWsHandler(deps: { bus: EventBus; sessions: SessionService;
       ...(deps.silentBlocks && { silentBlocks: deps.silentBlocks.list() }),
     });
     // Said again to each new client: the alert may have been raised while no client was connected.
-    const diskAlert = deps.activeDiskAlert?.();
-    if (diskAlert) send(socket, diskLowEventOf(diskAlert));
+    void deps.activeDiskAlert?.().then((diskAlert) => {
+      const isStillOpen = socket.readyState === socket.OPEN;
+      if (diskAlert && isStillOpen) send(socket, diskLowEventOf(diskAlert));
+    });
     socket.on('message', (raw) => {
       let frame: unknown;
       try {

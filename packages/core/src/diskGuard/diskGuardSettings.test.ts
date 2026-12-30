@@ -82,15 +82,15 @@ describe('the diskGuard section of config.json', () => {
 });
 
 describe('the default free-space probe', () => {
-  it('measures a real directory', () => {
+  it('measures a real directory', async () => {
     const directory = tempDirs.make('of-disk-probe-');
 
-    expect(freeBytesOfFilesystem(directory)).toBeGreaterThan(0);
+    expect(await freeBytesOfFilesystem(directory)).toBeGreaterThan(0);
   });
 
-  it('measures the nearest existing ancestor of a directory that does not exist yet', () => {
+  it('measures the nearest existing ancestor of a directory that does not exist yet', async () => {
     const missing = join(tempDirs.make('of-disk-probe-'), 'worktrees', 'not-yet');
 
-    expect(freeBytesOfFilesystem(missing)).toBeGreaterThan(0);
+    expect(await freeBytesOfFilesystem(missing)).toBeGreaterThan(0);
   });
 });

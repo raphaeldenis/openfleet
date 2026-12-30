@@ -241,7 +241,7 @@ describe('the start signal timeout of a new session', () => {
       const { service, session, harness, handle } = await bootWithUndyingProcess();
       void service.close(session.id);
       await vi.advanceTimersByTimeAsync(GRACEFUL_KILL_WAIT_MS + FORCE_KILL_GRACE_MS);
-      service.reopen(session.id);
+      await service.reopen(session.id);
 
       handle.emitData('stale bytes of the old process');
       harness.handles[1]!.emitData('bytes of the new process');
@@ -254,12 +254,12 @@ describe('the start signal timeout of a new session', () => {
       const { service, session, harness } = await bootWithUndyingProcess();
       void service.close(session.id);
       await vi.advanceTimersByTimeAsync(GRACEFUL_KILL_WAIT_MS + FORCE_KILL_GRACE_MS);
-      service.reopen(session.id);
+      await service.reopen(session.id);
       const firstReopenedHandle = harness.handles[1]!;
       firstReopenedHandle.neverDies = true;
       void service.close(session.id);
       await vi.advanceTimersByTimeAsync(GRACEFUL_KILL_WAIT_MS + FORCE_KILL_GRACE_MS);
-      service.reopen(session.id);
+      await service.reopen(session.id);
 
       firstReopenedHandle.emitData('stale bytes of the first reopened process');
       harness.handles[2]!.emitData('bytes of the second reopened process');
@@ -296,7 +296,7 @@ describe('the start signal timeout of a new session', () => {
       await vi.advanceTimersByTimeAsync(ESCALATION_GRACE_MS);
       const restarted = bootDaemon({ db });
 
-      restarted.service.reopen(sessionId);
+      await restarted.service.reopen(sessionId);
 
       const reopened = restarted.service.get(sessionId)!;
       expect(reopened.readiness).toBeUndefined();

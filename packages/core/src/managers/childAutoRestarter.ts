@@ -1,4 +1,4 @@
-import { ARBITER_ROLE, OpenFleetError, type ServerEvent } from '@openfleet/shared';
+import { ARBITER_ROLE, OpenFleetError, type ServerEvent, type Session } from '@openfleet/shared';
 import type { EventBus } from '../events/eventBus.js';
 import { log } from '../logger.js';
 import { idField, notice, sessionNameField, type Notice, type NoticeField } from '../sessions/daemonNotice.js';
@@ -22,6 +22,8 @@ export interface ChildAutoRestarterDeps {
   /** Runs the callback after the delay; the returned function cancels it. */
   schedule: (callback: () => void, delayMs: number) => () => void;
 }
+
+class RestartCalledOff extends Error {}
 
 /**
  * Restarts a child of a manager that opted in when the child's process crashed on its own, with growing delays and a cap
@@ -93,7 +95,7 @@ export class ChildAutoRestarter {
     }
     const attempt = restartsInWindow + 1;
     this.deps.sessions.setRestartPending(childId, true);
-    const cancel = this.deps.schedule(() => this.restart(childId, attempt), CHILD_RESTART_DELAYS_MS[restartsInWindow]!);
+    const cancel = this.deps.schedule(() => void this.restart(childId, attempt).catch((error) => log('error', `child restart: ${childId} failed`, error)), CHILD_RESTART_DELAYS_MS[restartsInWindow]!);
     this.cancelByChildId.set(childId, cancel);
   }
 
@@ -113,32 +115,29 @@ export class ChildAutoRestarter {
     this.deps.sessions.setRestartPending(childId, false);
   }
 
-  private restart(childId: string, attempt: number): void {
-    const isStillPending = this.cancelByChildId.has(childId);
-    if (!isStillPending) return;
-    this.cancelByChildId.delete(childId);
-    this.deps.sessions.setRestartPending(childId, false);
-    const child = this.deps.sessions.get(childId);
-    const managerId = child?.parentId;
-    if (!child || !managerId) return;
-    const isStillClosed = child.state === 'closed';
-    const manager = this.deps.managers.get(managerId);
-    const managerStillOptedIn = manager?.childAutoRestart === true;
-    const managerState = this.deps.sessions.get(managerId)?.state;
-    const isManagerAlive = managerState !== undefined && managerState !== 'closed';
-    if (!isStillClosed || !managerStillOptedIn || !isManagerAlive) return;
-    if (modeOf(manager) === 'disabled') {
-      this.rememberMissed(managerId, childId);
-      return;
-    }
+  // The restart stays pending until the reopen is over: a close asked meanwhile calls it off.
+  private async restart(childId: string, attempt: number): Promise<void> {
+    const due = this.dueRestartOf(childId);
+    if (!due) return this.forgetRestart(childId);
+    const { child, managerId } = due;
 
     const { nameField, idOfChildField } = this.fieldsOf(child);
-    // Recorded before the launch: a restart that cannot be counted is not made.
-    const restartId = this.deps.ledger.record(childId, new Date(this.deps.clock()).toISOString());
+    let restartId: number | undefined;
+    let hasReachedTheLaunch = false;
+    const assertStillWanted = () => {
+      if (!this.dueRestartOf(childId)) throw new RestartCalledOff();
+      this.forgetRestart(childId);
+      hasReachedTheLaunch = true;
+    };
     try {
-      this.deps.sessions.reopen(childId, { mode: 'resume' });
+      // Recorded before the launch: a restart that cannot be counted is not made.
+      restartId = this.deps.ledger.record(childId, new Date(this.deps.clock()).toISOString());
+      await this.deps.sessions.reopen(childId, { mode: 'resume', assertStillWanted });
       this.tell(managerId, notice('child_restarted')`${nameField} (${idOfChildField}) was restarted after a crash (restart ${attempt} of ${CHILD_RESTART_DELAYS_MS.length}).`);
     } catch (error) {
+      const wasClosedMeanwhile = !hasReachedTheLaunch && !this.cancelByChildId.has(childId);
+      this.forgetRestart(childId);
+      if (error instanceof RestartCalledOff || wasClosedMeanwhile) return this.withdraw(restartId);
       log('warn', `child restart: ${childId} could not be reopened`, error);
       // Only the disk refusal is known to come before the launch: any other error may follow it.
       const isRefusedForDiskSpace = error instanceof OpenFleetError && error.code === 'disk_space_low';
@@ -147,8 +146,32 @@ export class ChildAutoRestarter {
     }
   }
 
+  private dueRestartOf(childId: string): { child: Session; managerId: string } | undefined {
+    const isStillPending = this.cancelByChildId.has(childId);
+    if (!isStillPending) return undefined;
+    const child = this.deps.sessions.get(childId);
+    const managerId = child?.parentId;
+    if (!child || !managerId) return undefined;
+    const isStillClosed = child.state === 'closed';
+    const manager = this.deps.managers.get(managerId);
+    const managerStillOptedIn = manager?.childAutoRestart === true;
+    const managerState = this.deps.sessions.get(managerId)?.state;
+    const isManagerAlive = managerState !== undefined && managerState !== 'closed';
+    if (!isStillClosed || !managerStillOptedIn || !isManagerAlive) return undefined;
+    if (modeOf(manager) === 'disabled') {
+      this.rememberMissed(managerId, childId);
+      return undefined;
+    }
+    return { child, managerId };
+  }
+
+  private forgetRestart(childId: string): void {
+    if (this.cancelByChildId.delete(childId)) this.deps.sessions.setRestartPending(childId, false);
+  }
+
   // A refused restart spends nothing of the cap. A withdrawal that fails leaves it counted, and the manager is still told.
-  private withdraw(restartId: number): void {
+  private withdraw(restartId: number | undefined): void {
+    if (restartId === undefined) return;
     try {
       this.deps.ledger.remove(restartId);
     } catch (error) {

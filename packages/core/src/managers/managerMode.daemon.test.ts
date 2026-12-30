@@ -76,10 +76,12 @@ const crashAfterOutput = (childId: string) => {
   latestHandleOf(childId).emitData('working…');
   latestHandleOf(childId).emitExit(137);
 };
-const runNextScheduledRestart = () => {
+const waitForMacrotask = () => new Promise((resolve) => setImmediate(resolve));
+const runNextScheduledRestart = async () => {
   const restart = scheduledRestarts.find((candidate) => !candidate.isCancelled)!;
   restart.isCancelled = true;
   restart.callback();
+  await waitForMacrotask();
 };
 const pendingRestarts = () => scheduledRestarts.filter((restart) => !restart.isCancelled);
 
@@ -403,12 +405,13 @@ describe('a disabled manager', () => {
     crashAfterOutput(childId);
     const scheduledWhileDisabled = pendingRestarts().length;
     await patchManager(id, { mode: 'watching' });
+    await waitForMacrotask();
 
     expect(scheduledWhileDisabled).toBe(0);
     expect(stateOf(childId)).toBe('closed');
     expect(pendingRestarts()).toHaveLength(1);
-    runNextScheduledRestart();
-    expect(launchCountOf(childId)).toBe(2);
+    await runNextScheduledRestart();
+    await vi.waitFor(() => expect(launchCountOf(childId)).toBe(2));
   });
 
   it('does not restart a child that crashed, and keeps it closed once reactivated when the option is off', async () => {
@@ -432,6 +435,7 @@ describe('a disabled manager', () => {
     await patchManager(id, { mode: 'watching' });
     await patchManager(id, { expertise: 'Still here' });
     await patchManager(id, { expertise: 'Still here again' });
+    await waitForMacrotask();
 
     expect(pendingRestarts()).toHaveLength(1);
   });

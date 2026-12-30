@@ -60,7 +60,7 @@ describe('SessionService with read directories', () => {
     const session = await sessions.create({ directory: '/tmp', name: 'Arbiter', harness: 'fake', emoji: '⚖️', readDirectories: [worktree] });
     await sessions.close(session.id);
 
-    sessions.reopen(session.id);
+    await sessions.reopen(session.id);
 
     expect(harness.launches.at(-1)!.readDirectories).toEqual([worktree]);
   });

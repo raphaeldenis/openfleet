@@ -56,7 +56,7 @@ describe('resume after a graceful shutdown, adversarial review findings', () => 
     await first.service.closeAll();
     const second = bootDaemon(db);
 
-    second.service.reopen(session.id);
+    await second.service.reopen(session.id);
 
     expect(shutdownEventsOf(db, session.id)).toBe(0);
   });
@@ -69,7 +69,7 @@ describe('resume after a graceful shutdown, adversarial review findings', () => 
     const second = bootDaemon(db);
     second.harness.start = () => { throw new Error('injected launch failure'); };
 
-    expect(() => second.service.reopen(session.id)).toThrow();
+    await expect(second.service.reopen(session.id)).rejects.toThrow();
     const third = bootDaemon(db);
     await third.service.resumeAll();
 
@@ -128,8 +128,8 @@ describe('resume after a graceful shutdown, adversarial review findings', () => 
     rejectStartingTransitionOf(db, 'bad transition');
     const second = bootDaemon(db);
 
-    expect(() => second.service.reopen(session.id)).toThrow();
-    expect(() => second.service.reopen(session.id)).toThrow();
+    await expect(second.service.reopen(session.id)).rejects.toThrow();
+    await expect(second.service.reopen(session.id)).rejects.toThrow();
 
     expect(reopenedEventsOf(db, session.id)).toBe(0);
   });
@@ -143,7 +143,7 @@ describe('resume after a graceful shutdown, adversarial review findings', () => 
     db.exec("CREATE TRIGGER fail_reopened BEFORE INSERT ON session_events WHEN NEW.kind = 'reopened' BEGIN SELECT RAISE(ABORT, 'injected reopened failure'); END");
     const second = bootDaemon(db);
 
-    expect(() => second.service.reopen(session.id)).toThrow('injected reopened failure');
+    await expect(second.service.reopen(session.id)).rejects.toThrow('injected reopened failure');
 
     expect(second.service.get(session.id)).toMatchObject({ state: 'closed', exitCode: closedRow.exitCode, closedAt: closedRow.closedAt });
     expect(shutdownEventsOf(db, session.id)).toBe(1);
@@ -163,10 +163,10 @@ describe('resume after a graceful shutdown, adversarial review findings', () => 
     await first.service.closeAll();
     db.exec("CREATE TRIGGER fail_reopened BEFORE INSERT ON session_events WHEN NEW.kind = 'reopened' BEGIN SELECT RAISE(ABORT, 'injected reopened failure'); END");
     const second = bootDaemon(db);
-    expect(() => second.service.reopen(session.id)).toThrow();
+    await expect(second.service.reopen(session.id)).rejects.toThrow();
     db.exec('DROP TRIGGER fail_reopened');
 
-    second.service.reopen(session.id);
+    await second.service.reopen(session.id);
 
     expect(second.harness.launches).toHaveLength(1);
     expect(reopenedEventsOf(db, session.id)).toBe(1);
@@ -181,7 +181,7 @@ describe('resume after a graceful shutdown, adversarial review findings', () => 
     await vi.advanceTimersByTimeAsync(0);
     expect(first.service.get(session.id)!.state).toBe('closed');
 
-    first.service.reopen(session.id);
+    await first.service.reopen(session.id);
 
     expect(reopenedEventsOf(db, session.id)).toBe(1);
     expect(first.harness.launches).toHaveLength(2);

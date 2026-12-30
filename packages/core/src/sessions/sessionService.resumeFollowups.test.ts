@@ -65,7 +65,7 @@ describe('resume on boot, review follow-ups', () => {
     daemon.harness.handles[0]!.emitExit(0);
     db.exec("CREATE TRIGGER fail_start BEFORE UPDATE OF state ON sessions WHEN NEW.state = 'starting' BEGIN SELECT RAISE(ABORT, 'injected starting failure'); END");
 
-    expect(() => daemon.service.reopen(session.id)).toThrow('injected starting failure');
+    await expect(daemon.service.reopen(session.id)).rejects.toThrow('injected starting failure');
 
     expect(daemon.service.get(session.id)!.state).toBe('closed');
     expect(reopenRecordsOf(db, session.id)).toBe(0);
@@ -78,7 +78,7 @@ describe('resume on boot, review follow-ups', () => {
     daemon.harness.handles[0]!.emitExit(0);
     db.exec("CREATE TRIGGER fail_start BEFORE UPDATE OF state ON sessions WHEN NEW.state = 'starting' BEGIN SELECT RAISE(ABORT, 'injected starting failure'); END");
 
-    expect(() => daemon.service.reopen(session.id)).toThrow('injected starting failure');
+    await expect(daemon.service.reopen(session.id)).rejects.toThrow('injected starting failure');
 
     expect(daemon.harness.handles[1]!.killed).toBe(true);
     expect(daemon.service.hasLiveLaunch(session.id)).toBe(false);
@@ -109,7 +109,7 @@ describe('resume on boot, review follow-ups', () => {
     const { daemon, sessionId } = await closeASession(bootDaemon(db), db);
     injectFailure(daemon, db);
 
-    expect(() => daemon.service.reopen(sessionId)).toThrow('injected failure');
+    await expect(daemon.service.reopen(sessionId)).rejects.toThrow('injected failure');
 
     expect(daemon.harness.handles.at(-1)!.killed).toBe(true);
     expect(daemon.service.hasLiveLaunch(sessionId)).toBe(false);
@@ -120,9 +120,9 @@ describe('resume on boot, review follow-ups', () => {
   it('keeps the running process and its reopened record when a second reopen of the session is refused', async () => {
     const db = openDatabase(':memory:');
     const { daemon, sessionId } = await closedByItsProcess(bootDaemon(db), db);
-    daemon.service.reopen(sessionId);
+    await daemon.service.reopen(sessionId);
 
-    expect(() => daemon.service.reopen(sessionId)).toThrow('is not closed');
+    await expect(daemon.service.reopen(sessionId)).rejects.toThrow('is not closed');
 
     expect(daemon.harness.handles.at(-1)!.killed).toBe(false);
     expect(daemon.service.hasLiveLaunch(sessionId)).toBe(true);
@@ -137,7 +137,7 @@ describe('resume on boot, review follow-ups', () => {
     const second = bootDaemon(db);
     second.harness.start = () => { throw new Error('injected launch failure'); };
 
-    expect(() => second.service.reopen(session.id)).toThrow('injected launch failure');
+    await expect(second.service.reopen(session.id)).rejects.toThrow('injected launch failure');
 
     expect(reopenRecordsOf(db, session.id)).toBe(0);
   });

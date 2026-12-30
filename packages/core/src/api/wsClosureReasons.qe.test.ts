@@ -114,7 +114,7 @@ describe('a client that connects after a session closed', () => {
     const { server, sessions, restartedSessions } = await boot();
     const session = await sessions.create(spec);
     await restartedSessions.close(session.id);
-    restartedSessions.reopen(session.id);
+    await restartedSessions.reopen(session.id);
 
     const lateClient = await openClient(server);
 
@@ -241,7 +241,7 @@ describe('a session reopened after a launch failure', () => {
     const sessionId = firstClosed.sessionId as string;
     harness.failsToLaunch = false;
 
-    restartedSessions.reopen(sessionId);
+    await restartedSessions.reopen(sessionId);
     await restartedSessions.close(sessionId);
     const closings = await waitFor(() => (frames.filter(isClosed).length >= 2 ? frames.filter(isClosed) : undefined));
 

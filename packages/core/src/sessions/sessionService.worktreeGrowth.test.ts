@@ -81,7 +81,7 @@ describe('the growth guard on a session created in a new worktree', () => {
 
     const session = await service.create({ ...SPEC, directory: repoPath });
     await service.close(session.id);
-    const reopened = service.reopen(session.id);
+    const reopened = await service.reopen(session.id);
 
     expect(reopened.id).toBe(session.id);
   });

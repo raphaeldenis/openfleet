@@ -106,9 +106,9 @@ export class ArbiterRunner {
     if (this.isStopped) return { status: 'idle' };
     const isDeferred = this.cancelLaunchRetryByBatchId.has(batchId);
     this.cancelLaunchRetry(batchId);
-    let debit: ReturnType<ArbiterRunner['debitRun']>;
+    let debit: Awaited<ReturnType<ArbiterRunner['debitRun']>>;
     try {
-      debit = this.debitRun(batchId);
+      debit = await this.debitRun(batchId);
     } catch (error) {
       if (isDeferred) this.deferLaunch(batchId);
       throw error;
@@ -141,7 +141,22 @@ export class ArbiterRunner {
   }
 
   /** Debits one run of the ticket and answers the model to spawn, or the outcome of a launch that spends none. */
-  private debitRun(batchId: string): { model: string } | { outcome: LaunchOutcome } {
+  private async debitRun(batchId: string): Promise<{ model: string } | { outcome: LaunchOutcome }> {
+    const beforeTheMeasurement = this.judgeRun(batchId);
+    if ('outcome' in beforeTheMeasurement) return beforeTheMeasurement;
+    const isDiskLow = await this.isDiskLow();
+    if (this.isStopped) return { outcome: { status: 'idle' } };
+
+    // Judged again: the batch, the quota and the policy can change while the disk is measured.
+    const judged = this.judgeRun(batchId);
+    if ('outcome' in judged) return judged;
+    if (isDiskLow) return { outcome: this.deferLaunch(batchId) };
+
+    this.deps.repository.addArbiterRun(batchId);
+    return { model: resolveModel(this.deps.modelTable, judged.arbiterModel) };
+  }
+
+  private judgeRun(batchId: string): { arbiterModel: ReturnType<typeof escalationPolicyOf>['arbiterModel'] } | { outcome: LaunchOutcome } {
     const { repository } = this.deps;
     const batch = repository.findBatch(batchId);
     if (batch === undefined) return { outcome: { status: 'idle' } };
@@ -153,15 +168,12 @@ export class ArbiterRunner {
     const runsOfTicket = repository.arbiterRunsOfTicket({ managerId: batch.managerId, ticket: batch.ticket });
     const isQuotaUsedUp = runsOfTicket >= policy.maxArbiterRunsPerTicket;
     if (isQuotaUsedUp) return { outcome: this.failClosed(batchId, ARBITER_QUOTA_REASON) };
-    if (this.isDiskLow()) return { outcome: this.deferLaunch(batchId) };
-
-    repository.addArbiterRun(batchId);
-    return { model: resolveModel(this.deps.modelTable, policy.arbiterModel) };
+    return { arbiterModel: policy.arbiterModel };
   }
 
-  private isDiskLow(): boolean {
+  private async isDiskLow(): Promise<boolean> {
     try {
-      this.deps.sessions.assertEnoughDiskSpace();
+      await this.deps.sessions.assertEnoughDiskSpace();
       return false;
     } catch (error) {
       const isRefusedForDiskSpace = error instanceof OpenFleetError && error.code === 'disk_space_low';
@@ -172,6 +184,7 @@ export class ArbiterRunner {
 
   /** Tries the launch again later: a launch refused for lack of disk space costs the batch nothing. */
   private deferLaunch(batchId: string): LaunchOutcome {
+    this.cancelLaunchRetry(batchId); // two launches of one batch can both find the disk low: one retry timer stays
     const cancelRetry = this.deps.schedule(() => {
       void this.launch(batchId).catch((error) => log('error', `arbiter: the deferred launch of batch ${batchId} failed`, error));
     }, DISK_LOW_LAUNCH_RETRY_DELAY_MS);

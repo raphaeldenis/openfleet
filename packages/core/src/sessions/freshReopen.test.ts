@@ -78,7 +78,7 @@ describe('reopening a closed child fresh', () => {
     harness = restartedHarness;
     const restarted = serviceOn(db, restartedHarness);
 
-    restarted.reopen(child.id, { mode: 'fresh' });
+    await restarted.reopen(child.id, { mode: 'fresh' });
 
     expect(restartedHarness.launches.at(-1)!.seededPrompt).toBe(BRIEF);
   });
@@ -108,7 +108,7 @@ describe('reopening a closed child fresh', () => {
     harness.markPrompted(freshConversation);
     await sessions.close(child.id);
 
-    sessions.reopen(child.id, { mode: 'resume' });
+    await sessions.reopen(child.id, { mode: 'resume' });
 
     expect(lastLaunch().resuming).toBe(true);
     expect(lastLaunch().cliSessionId).toBe(freshConversation);
@@ -120,7 +120,7 @@ describe('reopening a closed child fresh', () => {
     harness.markPrompted(child.id);
     await sessions.close(child.id);
 
-    sessions.reopen(child.id, { mode: 'resume' });
+    await sessions.reopen(child.id, { mode: 'resume' });
 
     expect(lastLaunch().resuming).toBe(true);
     expect(lastLaunch().seededPrompt).toBeUndefined();
@@ -132,7 +132,7 @@ describe('reopening a closed child fresh', () => {
     const restarted = serviceOn(db, new FakeHarness());
     expect(restarted.isSeededPrompt(child.id, BRIEF)).toBe(false);
 
-    restarted.reopen(child.id, { mode: 'fresh' });
+    await restarted.reopen(child.id, { mode: 'fresh' });
 
     expect(restarted.isSeededPrompt(child.id, BRIEF)).toBe(true);
   });
@@ -145,7 +145,7 @@ describe('reopening a closed child fresh', () => {
     await sessions.close(child.id);
     const restarted = serviceOn(db, harness);
 
-    restarted.reopen(child.id, { mode: 'resume' });
+    await restarted.reopen(child.id, { mode: 'resume' });
 
     expect(lastLaunch().cliSessionId).toBe(freshConversation);
     expect(lastLaunch().cliSessionId).not.toBe(conversationBefore);
@@ -161,7 +161,7 @@ describe('a plain resume of a child', () => {
     harness.missingConversations.add(child.id);
     await sessions.close(child.id);
 
-    sessions.reopen(child.id, { mode: 'resume' });
+    await sessions.reopen(child.id, { mode: 'resume' });
 
     expect(lastLaunch().resuming).toBe(false);
     expect(lastLaunch().seededPrompt).toBeUndefined();
@@ -171,7 +171,7 @@ describe('a plain resume of a child', () => {
     const child = await spawnChild({ brief: BRIEF });
     await sessions.close(child.id);
 
-    sessions.reopen(child.id, { mode: 'resume' });
+    await sessions.reopen(child.id, { mode: 'resume' });
 
     expect(lastLaunch().resuming).toBe(false);
     expect(lastLaunch().seededPrompt).toBeUndefined();
@@ -261,7 +261,7 @@ describe('the queue of a session reopened fresh', () => {
     queue.enqueue({ sessionId: child.id, body: PULSE_LINE });
     queue.enqueue({ sessionId: child.id, body: AGENT_MESSAGE });
 
-    sessions.reopen(child.id, { mode: 'fresh' });
+    await sessions.reopen(child.id, { mode: 'fresh' });
 
     expect(queue.listQueued(child.id).map((message) => message.body)).toEqual([AGENT_MESSAGE]);
   });
@@ -274,7 +274,7 @@ describe('the queue of a session reopened fresh', () => {
     queue.enqueue({ sessionId: child.id, body: AGENT_MESSAGE });
     const failing = serviceOn(db, new RefusingHarness());
 
-    expect(() => failing.reopen(child.id, { mode: 'fresh' })).toThrow();
+    await expect(failing.reopen(child.id, { mode: 'fresh' })).rejects.toThrow();
 
     expect(queue.listQueued(child.id)).toHaveLength(2);
   });
@@ -286,7 +286,7 @@ describe('the queue of a session reopened fresh', () => {
     const queue = new MessageQueue(db);
     queue.enqueue({ sessionId: sibling.id, body: PULSE_LINE });
 
-    sessions.reopen(child.id, { mode: 'fresh' });
+    await sessions.reopen(child.id, { mode: 'fresh' });
 
     expect(queue.listQueued(sibling.id)).toHaveLength(1);
   });
@@ -298,7 +298,7 @@ describe('the queue of a session reopened fresh', () => {
     const queue = new MessageQueue(db);
     queue.enqueue({ sessionId: child.id, fromSessionId: sender.id, body: `${PULSE_LINE} (quoted by a colleague)` });
 
-    sessions.reopen(child.id, { mode: 'fresh' });
+    await sessions.reopen(child.id, { mode: 'fresh' });
 
     expect(queue.listQueued(child.id)).toHaveLength(1);
   });
@@ -308,7 +308,7 @@ describe('the queue of a session reopened fresh', () => {
     await sessions.close(child.id);
     new MessageQueue(db).enqueue({ sessionId: child.id, body: PULSE_LINE });
 
-    sessions.reopen(child.id, { mode: 'resume' });
+    await sessions.reopen(child.id, { mode: 'resume' });
 
     expect(new MessageQueue(db).countPending(child.id)).toBe(1);
   });

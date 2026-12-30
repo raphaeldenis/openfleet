@@ -25,8 +25,8 @@ export interface RefusalContext {
   isLoggedByCaller: boolean;
 }
 
-/** Returns the free bytes of the filesystem holding `path`; throws when it cannot measure. */
-export type FreeBytesProbe = (path: string) => number;
+/** Answers the free bytes of the filesystem holding `path`; throws or rejects when it cannot measure. */
+export type FreeBytesProbe = (path: string) => number | Promise<number>;
 
 export interface DiskGuardDeps {
   probe: FreeBytesProbe;
@@ -47,12 +47,14 @@ const roundedDownToTenth = (gib: number): number => Math.floor(gib * TENTHS_PER_
 /** Refuses the calls that put more data on a disk running out of space; a probe that fails never blocks. */
 export class DiskGuard {
   private raisedAlert: RaisedDiskAlert | undefined;
+  private startedMeasurements = 0;
+  private newestApplied: { measurement: number; freeBytes: number } | undefined;
 
   constructor(private readonly deps: DiskGuardDeps) {}
 
-  /** Throws `disk_space_low` when the fullest watched filesystem is under the threshold. Allows when the free space cannot be measured or a measurement is not a finite number of bytes, zero or more. */
-  assertEnoughDiskSpace({ isLoggedByCaller }: RefusalContext = { isLoggedByCaller: false }): void {
-    const freeBytes = this.fullestFreeBytes();
+  /** Rejects with `disk_space_low` when the fullest watched filesystem is under the threshold. Allows when the free space cannot be measured or a measurement is not a finite number of bytes, zero or more. */
+  async assertEnoughDiskSpace({ isLoggedByCaller }: RefusalContext = { isLoggedByCaller: false }): Promise<void> {
+    const freeBytes = await this.fullestFreeBytes();
     if (freeBytes === undefined) return;
     const freeGiB = freeBytes / GIB;
     const { minFreeGiB, rearmFreeGiB } = this.deps.thresholds;
@@ -70,21 +72,28 @@ export class DiskGuard {
   }
 
   /** The raised alert, with the last free space measured under the threshold, while the free space stays under it or cannot be measured. The rearm level stays as it is. */
-  activeAlert(): RaisedDiskAlert | undefined {
+  async activeAlert(): Promise<RaisedDiskAlert | undefined> {
     if (!this.raisedAlert) return undefined;
-    const freeBytes = this.fullestFreeBytes();
+    const freeBytes = await this.fullestFreeBytes();
     const hasRecovered = freeBytes !== undefined && freeBytes / GIB >= this.deps.thresholds.minFreeGiB;
     return hasRecovered ? undefined : this.raisedAlert;
   }
 
-  /** The free bytes of the fullest watched filesystem; undefined when it cannot be measured. */
-  fullestFreeBytes(): number | undefined {
-    const measurements = this.measurementsOrFailureCode();
+  /**
+   * The free bytes of the fullest watched filesystem; undefined when it cannot be measured.
+   * A reading that answers after one started later is outdated: the later one is returned in its place.
+   */
+  async fullestFreeBytes(): Promise<number | undefined> {
+    const measurement = ++this.startedMeasurements;
+    const measurements = await this.measurementsOrFailureCode();
     if (typeof measurements === 'string') {
       log('warn', `disk guard: the free space could not be measured, the call is allowed (reason: ${measurements})`);
       return undefined;
     }
+    const isOutdated = this.newestApplied !== undefined && this.newestApplied.measurement > measurement;
+    if (isOutdated) return this.newestApplied!.freeBytes;
     const freeBytes = Math.min(...measurements);
+    this.newestApplied = { measurement, freeBytes };
     this.refreshRaisedAlert(freeBytes / GIB);
     return freeBytes;
   }
@@ -96,10 +105,10 @@ export class DiskGuard {
   }
 
   /** The free bytes of each watched filesystem, or a safe failure code (never the text of an exception or a path). */
-  private measurementsOrFailureCode(): number[] | 'probe_threw' | 'probe_returned_invalid_value' {
+  private async measurementsOrFailureCode(): Promise<number[] | 'probe_threw' | 'probe_returned_invalid_value'> {
     let measurements: unknown[];
     try {
-      measurements = this.deps.watchedPaths.map((path) => this.deps.probe(path));
+      measurements = await Promise.all(this.deps.watchedPaths.map(async (path) => this.deps.probe(path)));
     } catch {
       return 'probe_threw';
     }

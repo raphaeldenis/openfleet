@@ -292,7 +292,7 @@ describe('the name of an open session', () => {
     await sessions.close(first.id);
     await createSession('Builder');
 
-    sessions.reopen(first.id);
+    await sessions.reopen(first.id);
 
     expect(sessions.get(first.id)!.state).not.toBe('closed');
     expect((await rename(first.id, { name: 'Builder', emoji: '🔧' })).status).toBe(200);

@@ -84,7 +84,7 @@ const closedByRefusedResume = async (): Promise<ClosedSession> => {
   harness.markPrompted(id);
   await service.close(id);
   harness.conversationsRefusedOnResume.add(id);
-  service.reopen(id);
+  await service.reopen(id);
   await Promise.resolve();
   return { service, events, sessionId: id };
 };
@@ -119,14 +119,14 @@ describe('a closed session that comes back', () => {
   it('forgets the close reason as soon as the reopen starts', async () => {
     const { service, sessionId } = await closedByUser();
 
-    service.reopen(sessionId);
+    await service.reopen(sessionId);
 
     expect(service.get(sessionId)).toMatchObject({ state: 'starting', closeReason: undefined });
   });
 
   it('replaces the previous reason with the one of the next close', async () => {
     const { service, sessionId } = await closedByUser();
-    service.reopen(sessionId);
+    await service.reopen(sessionId);
 
     await service.close(sessionId);
 

@@ -35,7 +35,7 @@ describe('a resume whose conversation the CLI says it cannot find', () => {
   it('ends the session closed with reason conversation_not_found, carried by the session.closed event', async () => {
     const { service, events, sessionId } = await closedSessionWhoseResumeTheCliRefuses();
 
-    service.reopen(sessionId);
+    await service.reopen(sessionId);
     await nextTick();
 
     expect(closuresOf(events)).toEqual([{ type: 'session.closed', sessionId, exitCode: CLI_EXIT_CODE_OF_A_REFUSED_RESUME, reason: 'conversation_not_found' }]);
@@ -46,7 +46,7 @@ describe('a resume whose conversation the CLI says it cannot find', () => {
     const { harness, service, events, sessionId } = await closedSessionWhoseResumeTheCliRefuses();
     harness.conversationsRefusedOnResume.delete(sessionId);
 
-    service.reopen(sessionId);
+    await service.reopen(sessionId);
     harness.handles.at(-1)!.emitExit(CLI_EXIT_CODE_OF_A_REFUSED_RESUME);
 
     expect(closuresOf(events)).toMatchObject([{ reason: 'harness_exit' }]);
@@ -55,8 +55,9 @@ describe('a resume whose conversation the CLI says it cannot find', () => {
   it('keeps closed_by_user when the user closes the session while the resume is refused', async () => {
     const { service, events, sessionId } = await closedSessionWhoseResumeTheCliRefuses();
 
-    service.reopen(sessionId);
+    const reopening = service.reopen(sessionId);
     await service.close(sessionId);
+    await reopening;
     await nextTick();
 
     expect(closuresOf(events)).toMatchObject([{ reason: 'closed_by_user' }]);
