@@ -301,6 +301,51 @@ const startNewEpisode = async (sessionId: string) => {
   await world!.postHook(sessionId, END_TURN);
 };
 
+describe('the depth of a chain through the manager within the hour the engine looks back on', () => {
+  const SHORT_MINUTES = 10;
+  const cutAtTheCeiling = { ledger_state: 'cancelled', settle_reason: 'chain_depth', chain_depth: 3 };
+  /** Every later episode of a child is already due when it begins: the clock is past the minutes of the trigger. */
+  const idleChildrenPromptingTheLead = async (names: string[]) => {
+    const { world, lead } = await worldWithLead();
+    const children = [];
+    for (const name of names) {
+      const child = await world.createChild(lead, name);
+      await world.postHook(child.id, SESSION_START);
+      children.push(child);
+    }
+    const triggerId = await promptLead('idle', { source: 'session_state', state: 'idle', minutes: SHORT_MINUTES });
+    world.advanceMs(SHORT_MINUTES * MINUTE_MS + MARGIN_MS);
+    world.fireLivingTimers();
+    return { lead, children, triggerId };
+  };
+
+  it('delivers the notification of every sibling: a prompt about one child adds no depth to another', async () => {
+    const { lead, triggerId } = await idleChildrenPromptingTheLead(['First', 'Second', 'Third']);
+
+    expect(chainOf(triggerId)).toEqual([fired(1), fired(1), fired(1)]);
+    expect(bodiesTo(lead.id)).toHaveLength(3);
+  });
+
+  it('cuts a loop through the manager about the same child at the third notification', async () => {
+    const { lead, children: [child], triggerId } = await idleChildrenPromptingTheLead(['Only']);
+
+    await startNewEpisode(child!.id);
+    await startNewEpisode(child!.id);
+
+    expect(chainOf(triggerId)).toEqual([fired(1), fired(2), cutAtTheCeiling]);
+    expect(bodiesTo(lead.id)).toHaveLength(2);
+  });
+
+  it('stays at two notifications per child when two siblings alternate through the manager', async () => {
+    const { lead, children: [first, second], triggerId } = await idleChildrenPromptingTheLead(['First', 'Second']);
+
+    for (const child of [first!, second!, first!, second!]) await startNewEpisode(child.id);
+
+    expect(chainOf(triggerId)).toEqual([fired(1), fired(1), fired(2), fired(2), cutAtTheCeiling, cutAtTheCeiling]);
+    expect(bodiesTo(lead.id)).toHaveLength(4);
+  });
+});
+
 describe('the depth of a chain whose cause is purged before the wait comes due', () => {
   const SHORT_MINUTES = 10;
   const DAYS_OF_WAIT = 3;

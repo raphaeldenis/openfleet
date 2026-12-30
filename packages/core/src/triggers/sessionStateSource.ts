@@ -44,7 +44,7 @@ export interface SessionStateSourceDeps {
   triggers: Pick<TriggerRepository, 'listArmed'>;
   cursors: Pick<TriggerCursors, 'save' | 'takeAll'>;
   engine: Pick<TriggerEngine, 'submit' | 'submitBacklog'>;
-  ledger: Pick<FireLedger, 'causesOf'>;
+  ledger: Pick<FireLedger, 'deepestChainCausing'>;
   clock: () => number;
   schedule: (callback: () => void, delayMs: number) => () => void;
 }
@@ -150,17 +150,8 @@ export class SessionStateSource {
   private chainDepthCausing(session: Session, stateSince: string): number {
     const known = this.chainCauses.get(session.id);
     if (known?.stateSince === stateSince) return known.depth;
-    const causes = this.deps.ledger.causesOf({
-      sessionIds: [session.id, session.parentId].filter((id) => id !== undefined),
-      sinceIso: new Date(Date.parse(stateSince) - CHAIN_CAUSE_WINDOW_MINUTES * MINUTE_MS).toISOString(),
-      untilIso: stateSince,
-    });
-    const causesOfThisChild = causes.filter((cause) => {
-      const hasReachedTheChild = cause.recipientSessionId === session.id;
-      const isAboutTheChild = cause.eventSessionId === session.id;
-      return hasReachedTheChild || isAboutTheChild;
-    });
-    const depth = Math.max(0, ...causesOfThisChild.map((cause) => cause.chainDepth));
+    const messagedSinceIso = new Date(Date.parse(stateSince) - CHAIN_CAUSE_WINDOW_MINUTES * MINUTE_MS).toISOString();
+    const depth = this.deps.ledger.deepestChainCausing({ sessionId: session.id, managerId: session.parentId, window: { messagedSinceIso, messagedUntilIso: stateSince } });
     this.chainCauses.set(session.id, { stateSince, depth });
     return depth;
   }

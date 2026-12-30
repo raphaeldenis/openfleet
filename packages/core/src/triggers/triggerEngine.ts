@@ -69,10 +69,11 @@ export interface SettledFire {
 export const isArmedAsItStands = (trigger: TriggerRecord): boolean =>
   trigger.armedAt !== null && trigger.approvedGraphDigest === reviewDigestOf(trigger);
 
-/** The sessions an event is about: the session itself and its parent. */
-const sessionIdsOf = (event: Record<string, unknown>): string[] => {
-  const session = (event.session ?? {}) as { id?: unknown; parentId?: unknown };
-  return [session.id, session.parentId].filter((id): id is string => typeof id === 'string');
+/** The session an event is about and its manager; `undefined` when the event is about no session. */
+const sessionOf = (event: Record<string, unknown>): { sessionId: string; managerId: string | undefined } | undefined => {
+  const { id, parentId } = (event.session ?? {}) as { id?: unknown; parentId?: unknown };
+  if (typeof id !== 'string') return undefined;
+  return { sessionId: id, managerId: typeof parentId === 'string' ? parentId : undefined };
 };
 
 /**
@@ -149,8 +150,10 @@ export class TriggerEngine {
 
   private chainDepthOf(event: Record<string, unknown>): number {
     const { ledger, clock } = this.deps;
-    const sinceIso = new Date(clock() - CHAIN_CAUSE_WINDOW_MINUTES * MINUTE_MS).toISOString();
-    return ledger.deepestChainMessagedSince({ sessionIds: sessionIdsOf(event), sinceIso }) + 1;
+    const session = sessionOf(event);
+    if (session === undefined) return 1;
+    const firedSinceIso = new Date(clock() - CHAIN_CAUSE_WINDOW_MINUTES * MINUTE_MS).toISOString();
+    return ledger.deepestChainCausing({ ...session, window: { firedSinceIso } }) + 1;
   }
 
   private replayAcceptedBacklog(): void {
