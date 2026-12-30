@@ -1,6 +1,7 @@
-import { isAbsolute } from 'node:path';
+import { realpathSync, statSync } from 'node:fs';
+import { dirname, isAbsolute } from 'node:path';
 import type { PostCreateHookWarning } from '@openfleet/shared';
-import { basicEnvironment, runScript, unstartableReasonOf, type ScriptStartFailureReason } from './scriptProcess.js';
+import { basicEnvironment, runScript, startFailureReasonOfError, unstartableReasonOf, type ScriptStartFailureReason } from './scriptProcess.js';
 
 export interface PostCreateHookInput {
   /** The project's configured script: an absolute path, never taken from a tool argument. */
@@ -13,6 +14,7 @@ export interface PostCreateHookInput {
 }
 
 const MAX_OUTPUT_TAIL_BYTES = 8192;
+const OTHERS_CAN_WRITE = 0o002;
 
 /** The script runs with the user's basic environment only, plus the worktree context. */
 function hookEnvironment(input: PostCreateHookInput, parentEnv: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
@@ -25,24 +27,41 @@ function hookEnvironment(input: PostCreateHookInput, parentEnv: NodeJS.ProcessEn
   };
 }
 
+type HookScript = { resolvedPath: string; reason?: never } | { reason: ScriptStartFailureReason };
+
+const isWorldWritable = (directory: string): boolean => (statSync(directory).mode & OTHERS_CAN_WRITE) !== 0;
+
+/** Resolves the configured script once: the answered path is both the one checked and the one to start. */
+function checkedHookScript(script: string): HookScript {
+  if (!isAbsolute(script)) return { reason: 'not_found' };
+  try {
+    const resolvedPath = realpathSync(script);
+    const reason = unstartableReasonOf(resolvedPath);
+    if (reason) return { reason };
+    if (isWorldWritable(dirname(resolvedPath))) return { reason: 'unsafe_permissions' };
+    return { resolvedPath };
+  } catch (error) {
+    return { reason: startFailureReasonOfError(error) };
+  }
+}
+
 /** The reason the script cannot be run safely, or undefined when it can. */
 export function unrunnableReasonOf(script: string): ScriptStartFailureReason | undefined {
-  if (!isAbsolute(script)) return 'not_found';
-  return unstartableReasonOf(script);
+  return checkedHookScript(script).reason;
 }
 
 /**
  * Runs the project's post-create script in the new worktree and answers the warning to report, or undefined when it succeeded.
  * No shell and no argument: the branch and the paths reach the script as OPENFLEET_* variables only. The script runs as the daemon's
- * user, is refused when it is not an absolute, executable file writable by its owner only, and is killed with its whole process
- * group at the timeout. It never throws.
+ * user, is refused when it is not an absolute, executable file writable by its owner only, outside a world-writable directory, and
+ * is killed with its whole process group at the timeout. It never throws.
  */
 export async function runPostCreateHook(input: PostCreateHookInput, options: { env?: NodeJS.ProcessEnv } = {}): Promise<PostCreateHookWarning | undefined> {
-  const unrunnableReason = unrunnableReasonOf(input.script);
-  if (unrunnableReason) return { type: 'post_create_hook_failed', reason: unrunnableReason };
+  const hookScript = checkedHookScript(input.script);
+  if (hookScript.reason !== undefined) return { type: 'post_create_hook_failed', reason: hookScript.reason };
 
   const failure = await runScript({
-    script: input.script, workingDirectory: input.worktreePath, env: hookEnvironment(input, options.env ?? process.env), timeoutMs: input.timeoutMs, maxOutputTailBytes: MAX_OUTPUT_TAIL_BYTES,
+    script: hookScript.resolvedPath, workingDirectory: input.worktreePath, env: hookEnvironment(input, options.env ?? process.env), timeoutMs: input.timeoutMs, maxOutputTailBytes: MAX_OUTPUT_TAIL_BYTES,
   });
   return failure && { type: 'post_create_hook_failed', ...failure };
 }
