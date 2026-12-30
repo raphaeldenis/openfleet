@@ -246,7 +246,7 @@ const STATES_NEEDING_ATTENTION: readonly Session['state'][] = ['waiting_permissi
     .reopen-notes { display: flex; flex-direction: column; gap: .5rem }
     .reopen-notes p { margin: 0 }
     .reopen-explanation { font-size: .75rem; color: var(--mut) }
-    .live-controls { display: flex; align-items: center; flex-wrap: wrap; gap: .625rem .75rem; padding: .875rem 1.25rem; border: 1px solid var(--line); border-radius: .625rem; background: var(--panel) }
+    .live-controls { display: flex; align-items: center; flex-wrap: wrap; gap: .625rem .75rem }
     .spacer { flex: 1 }
     .role-badge { padding: 0 .375rem; border: 1px solid var(--line); border-radius: .25rem; font-size: .6875rem; color: var(--mut) }
     .columns { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 1rem; padding: 1.25rem }
