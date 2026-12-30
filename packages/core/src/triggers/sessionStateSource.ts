@@ -136,14 +136,19 @@ export class SessionStateSource {
     this.offer(trigger, session, { dedupKey: `${session.state}:${session.id}:${session.stateSince}`, state: session.state, minutes: trigger.when.minutes, ...this.chainCauseOf(session, session.stateSince) });
   }
 
-  /** The depth of the deepest fire that sent a message to the child or to its manager in the hour before the episode began. */
+  /** The depth of the deepest fire that, in the hour before the episode began, sent a message to the child, or to its manager about this child. */
   private chainCauseOf(session: Session, stateSince: string): { causedByChainDepth?: number } {
     const causes = this.deps.ledger.causesOf({
       sessionIds: [session.id, session.parentId].filter((id) => id !== undefined),
       sinceIso: new Date(Date.parse(stateSince) - CHAIN_CAUSE_WINDOW_MINUTES * MINUTE_MS).toISOString(),
       untilIso: stateSince,
     });
-    const causedByChainDepth = Math.max(0, ...causes.map((cause) => cause.chainDepth));
+    const causesOfThisChild = causes.filter((cause) => {
+      const hasReachedTheChild = cause.recipientSessionId === session.id;
+      const isAboutTheChild = cause.eventSessionId === session.id;
+      return hasReachedTheChild || isAboutTheChild;
+    });
+    const causedByChainDepth = Math.max(0, ...causesOfThisChild.map((cause) => cause.chainDepth));
     return causedByChainDepth > 0 ? { causedByChainDepth } : {};
   }
 

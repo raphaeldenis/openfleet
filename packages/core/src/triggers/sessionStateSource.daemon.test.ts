@@ -349,6 +349,23 @@ describe('the depth of a chain across waits longer than the hour the engine look
     expect(chainOf(triggerId)).toEqual([fired(1), fired(2)]);
   });
 
+  it('adds no depth for a prompt the manager received about a sibling of the child', async () => {
+    const { world, lead } = await worldWithLead();
+    const first = await world.createChild(lead, 'First');
+    const second = await world.createChild(lead, 'Second');
+    await world.postHook(first.id, SESSION_START);
+    await world.postHook(second.id, SESSION_START);
+    await world.postHook(second.id, START_TURN);
+    const triggerId = await promptLead('idle', { source: 'session_state', state: 'idle', minutes: LONG_MINUTES });
+    waitOutTheEpisode();
+
+    world.advanceMs(LONG_MINUTES * MINUTE_MS);
+    await world.postHook(second.id, END_TURN);
+
+    expect(chainOf(triggerId)).toEqual([fired(1), fired(1)]);
+    expect(bodiesTo(lead.id)).toHaveLength(2);
+  });
+
   it('adds no depth for a message sent more than an hour before the episode began', async () => {
     const { world, child, triggerId } = await childWhoseIdlenessPromptedTheLead();
     const twoHoursAgo = new Date(Date.now() - 120 * MINUTE_MS).toISOString();
