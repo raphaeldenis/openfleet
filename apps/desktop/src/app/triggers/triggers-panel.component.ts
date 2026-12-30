@@ -5,6 +5,7 @@ import { withConditionAdded, withConditionChanged, withConditionRemoved, type Co
 import { playbookChoicesOf, type PlaybookChoice } from './playbook-choices';
 import { acceptedOwnerOf, projectTargetsOf, type OwnerChoice, type ProjectTargets } from './owner-choices';
 import { TriggerEditorComponent } from './trigger-editor.component';
+import { TriggerPolicyGroupsComponent, type PolicyChoice } from './trigger-policy-groups.component';
 import type { RunDraft } from './run-draft';
 import type { WhenDraft } from './when-draft';
 import { copyFor, retryOfError } from '../core/error-copy';
@@ -35,6 +36,7 @@ interface UnconfirmedState {
 interface WriteTarget {
   triggerId: string;
   mayBeArmedAfterwards: boolean;
+  focusOnSuccess?: () => void;
 }
 
 type ListRefresh = { confirmed: true } | { confirmed: false; error: unknown };
@@ -65,7 +67,7 @@ const humanProofIsUnavailable = () => new ApiError(403, 'the desktop app gave no
 @Component({
   selector: 'of-triggers-panel',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [BannerComponent, ErrorLineComponent, NgTemplateOutlet, TriggerEditorComponent],
+  imports: [BannerComponent, ErrorLineComponent, NgTemplateOutlet, TriggerEditorComponent, TriggerPolicyGroupsComponent],
   template: `
     <div class="split">
       <nav class="list" aria-label="Triggers">
@@ -152,6 +154,7 @@ const humanProofIsUnavailable = () => new ApiError(403, 'the desktop app gave no
               <dt>Owned by</dt><dd>{{ ownedByText(trigger) }}</dd>
               <dt>Policy</dt><dd>{{ policyText(trigger) }}</dd>
             </dl>
+            <of-trigger-policy-groups [trigger]="trigger" [isArmed]="armingStateOf(trigger) === 'armed'" [isLocked]="isWriting() || draft() !== undefined" (chosen)="savePolicyChoice(trigger, $event)" />
           }
 
           <ng-container [ngTemplateOutlet]="writeAlertLine" />
@@ -619,8 +622,14 @@ export class TriggersPanelComponent {
     }
   }
 
-  private saveEdit({ trigger, draft }: { trigger: TriggerView; draft: TriggerEditDraft }): Promise<void> {
-    const target = { triggerId: trigger.id, mayBeArmedAfterwards: trigger.armedAt !== null };
+  /** Saves as the editor does, then gives the focus back to the option, or to the heading when the option is gone. */
+  protected savePolicyChoice(trigger: TriggerView, { draft, chosenButton }: PolicyChoice): Promise<void> {
+    const focusChosenOption = () => afterNextRender(() => (chosenButton.isConnected ? chosenButton : this.triggerHeading()?.nativeElement)?.focus(), { injector: this.injector });
+    return this.saveEdit({ trigger, draft, focusOnSuccess: focusChosenOption });
+  }
+
+  private saveEdit({ trigger, draft, focusOnSuccess }: { trigger: TriggerView; draft: TriggerEditDraft; focusOnSuccess?: () => void }): Promise<void> {
+    const target = { triggerId: trigger.id, mayBeArmedAfterwards: trigger.armedAt !== null, focusOnSuccess };
     return this.performWrite(target, async () => {
       await this.api.updateTrigger({ triggerId: trigger.id, expectedRev: draft.openedAtRev, changes: changesOf(draft) });
       this.savedTriggerId.set(trigger.id);
@@ -632,7 +641,7 @@ export class TriggersPanelComponent {
    * Only the trigger still chosen when the answer comes back gets the focus, the refusal or the closed form.
    * A write the daemon accepted whose list cannot be read leaves the trigger in an unconfirmed state, whatever is chosen by then.
    */
-  private async performWrite({ triggerId, mayBeArmedAfterwards }: WriteTarget, write: () => Promise<void>): Promise<void> {
+  private async performWrite({ triggerId, mayBeArmedAfterwards, focusOnSuccess = () => this.focusAfterRender(this.triggerHeading) }: WriteTarget,write: () => Promise<void>): Promise<void> {
     if (this.triggerIdsBeingWritten().includes(triggerId)) return;
     const selectionAtStart = this.latestFiresRequest;
     const isStillOnSelectionAtStart = () => selectionAtStart === this.latestFiresRequest;
@@ -644,7 +653,7 @@ export class TriggersPanelComponent {
       if (!refresh.confirmed) this.unconfirmedStates.update((states) => [...states.filter((state) => state.triggerId !== triggerId), { triggerId, mayBeArmed: mayBeArmedAfterwards }]);
       if (!isStillOnSelectionAtStart()) return;
       this.closeDraft();
-      this.focusAfterRender(this.triggerHeading);
+      focusOnSuccess();
     } catch (error) {
       const isReloadAdvised = retryOfError(error) === 'after_refresh';
       if (isReloadAdvised) await this.refreshTriggers();
@@ -723,8 +732,8 @@ export class TriggersPanelComponent {
   }
 
   protected policyText(trigger: TriggerView): string {
-    const { cooldownSeconds, maxFiresPerDay, batchMode, backlogPolicy } = trigger.policy;
+    const { cooldownSeconds, maxFiresPerDay } = trigger.policy;
     const dailyCap = maxFiresPerDay === undefined ? 'no daily cap' : `at most ${maxFiresPerDay} fires a day`;
-    return `cooldown ${cooldownSeconds} s · ${dailyCap} · ${batchMode} · backlog ${backlogPolicy}`;
+    return `cooldown ${cooldownSeconds} s · ${dailyCap}`;
   }
 }
