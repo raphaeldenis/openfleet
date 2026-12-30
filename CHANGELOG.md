@@ -48,6 +48,10 @@ The MCP tool contract of the OpenFleet server. One section per `contract_version
 
 - REL03-INPUT-FOLLOWUP01 (core tests only; no production, tool, route, input schema, migration, error code or `contract_version` change): a black-box test covers reopening a closed session whose harness the daemon no longer has.
 
+- CORE-WORKTREE-STOPPED-ADD-MESSAGE01 (daemon; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: the answer to a stopped `git worktree add` names the directory as `worktrees/<name>` in the OpenFleet home instead of a `~` path under the wrong folder, mentions a leftover branch only when the call creates it, says the worktree has no hooks directory, overlay or post-create setup and must not be worked in or pushed from, and gives how to remove it instead of asking whether git is installed.
+
+- UI-WORKTREE-REMOVE-CLIENT-TIMEOUT01 (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: the app waits up to 15 minutes for a worktree removal instead of 60 seconds. When the daemon does not answer, it says the worktree may or may not be removed and lists the worktrees again, instead of saying it was not removed. The web view may still end the request earlier.
+
 - PERF-SESSION-WORKTREE-STAT01 (core only; no tool, route, input schema, migration, error code or `contract_version` change; behaviour change): listing sessions reads the disk for a stored worktree at most once every 2 seconds instead of on every read, so a removed worktree can still be reported as `worktree` for up to 2 seconds.
 
 - SHUTDOWN-SILENCE-CHECK-DROP01 (core only; no tool, route, input schema, migration, error code or `contract_version` change; behaviour change): Fixed: a silence check armed by a manager message while the daemon is shutting down is kept for the next boot, and still wakes nobody during the shutdown.
