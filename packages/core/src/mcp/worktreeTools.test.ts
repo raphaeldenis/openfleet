@@ -622,6 +622,33 @@ describe('when git is found but fails', () => {
     expect(textOf(result)).toContain('error directory_not_in_project');
   });
 
+  it('keeps directory_not_in_project for a directory of an unrelated repository when a neighbour repository is broken', async () => {
+    const brokenRepo = realpathSync(makeRepo());
+    const token = await aProjectWithSessionsIn([brokenRepo, repoPath]);
+    const directory = join(worktreesRoot, 'unrelated-repository');
+    mkdirSync(directory, { recursive: true });
+    execFileSync('git', ['init', '--quiet'], { cwd: directory });
+    corruptConfigOf(brokenRepo);
+    const launchesBefore = harness.launches.length;
+
+    const result = await callAs(token, 'create_session', { directory, name: 'Zorbulax' });
+
+    expect(textOf(result)).toContain('error directory_not_in_project');
+    expect(harness.launches).toHaveLength(launchesBefore);
+  });
+
+  it('says that git failed on a directory whose own repository is broken', async () => {
+    const token = await aProjectWithSessionsIn([repoPath]);
+    const directory = join(worktreesRoot, 'broken-repository');
+    mkdirSync(directory, { recursive: true });
+    execFileSync('git', ['init', '--quiet'], { cwd: directory });
+    corruptConfigOf(directory);
+
+    const result = await callAs(token, 'create_session', { directory, name: 'Zorbulax' });
+
+    expect(textOf(result)).toContain(GIT_FAILED);
+  });
+
   it('spawns when another session directory of the project has a broken repository listed before the matching one', async () => {
     const brokenRepo = realpathSync(makeRepo());
     const token = await aProjectWithSessionsIn([brokenRepo, repoPath]);

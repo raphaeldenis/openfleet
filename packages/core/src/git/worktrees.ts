@@ -127,7 +127,10 @@ export class GitReadFailure extends WorktreeError {
   }
 }
 
-export const isOutsideAnyRepository = (error: unknown): boolean => NOT_A_REPOSITORY.test((error as { stderr?: string }).stderr ?? '');
+/** git reads the candidate of a same-repository check and fails on the path it is compared with. */
+export class KnownRepositoryReadFailure extends GitReadFailure {}
+
+export const isOutsideAnyRepository =(error: unknown): boolean => NOT_A_REPOSITORY.test((error as { stderr?: string }).stderr ?? '');
 
 /** Returns the sha the revision names, or undefined when it names nothing; throws `git_unavailable` when git fails to answer. */
 async function findRevision(input: { repoPath: string; revision: string; env?: NodeJS.ProcessEnv; timeoutMs?: number }): Promise<string | undefined> {
@@ -148,7 +151,11 @@ export async function sameGitRepository(knownPath: string, candidatePath: string
   // The candidate is read first: outside any repository it matches nothing, even when git fails on the known path.
   const candidateCommonDir = await gitCommonDir(candidatePath, lookupTimeoutMs);
   if (candidateCommonDir === undefined) return false;
-  return candidateCommonDir === (await gitCommonDir(knownPath, lookupTimeoutMs));
+  const knownCommonDir = await gitCommonDir(knownPath, lookupTimeoutMs).catch((error: unknown) => {
+    if (error instanceof GitReadFailure) throw new KnownRepositoryReadFailure();
+    throw error;
+  });
+  return candidateCommonDir === knownCommonDir;
 }
 
 /** Returns undefined for a path that is no git repository; throws `git_unavailable` when git is not found or fails for another reason. */
