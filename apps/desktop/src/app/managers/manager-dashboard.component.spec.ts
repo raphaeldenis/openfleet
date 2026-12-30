@@ -378,6 +378,60 @@ describe('ManagerDashboardComponent', () => {
       expect(isBefore(screen.getByRole('heading', { name: 'Children' }), screen.getByRole('heading', { name: 'Governance' }))).toBe(true);
     });
 
+    const renderChildren = (...children: Record<string, unknown>[]) =>
+      render(ManagerDashboardComponent, {
+        providers: [
+          provideRouter([]),
+          { provide: ActivatedRoute, useValue: activatedRouteFor('m1') },
+          { provide: FleetApiService, useValue: { ...governanceApi, ...profileApi } },
+          { provide: FleetEventsService, useValue: fakeEvents({ sessions: [MANAGER_SESSION, ...children], managers: [MANAGER_VIEW] }) },
+        ],
+      });
+
+    it.each([
+      { situation: 'waiting for a permission', child: { state: 'waiting_permission' } },
+      { situation: 'waiting for an input', child: { state: 'waiting_input' } },
+      { situation: 'closed on an error exit code', child: { state: 'closed', exitCode: 1 } },
+      { situation: 'closed because its agent never started', child: { state: 'closed', closeReason: 'launch_failed' } },
+    ])('user sees a "needs attention" mark on a child that is $situation', async ({ child }) => {
+      await renderChildren({ ...CHILD_SESSION, ...child });
+
+      const childRow = screen.getByTestId('manager-dashboard-child-c1');
+      expect(within(childRow).getByRole('img', { name: 'Needs attention' })).toBeVisible();
+      expect(screen.getByText('1 needs attention')).toBeVisible();
+    });
+
+    it.each([
+      { situation: 'at work', child: {} },
+      { situation: 'closed cleanly', child: { state: 'closed', exitCode: 0 } },
+      { situation: 'closed by a daemon shutdown', child: { state: 'closed', exitCode: 1, closeReason: 'daemon_shutdown' } },
+    ])('user sees no "needs attention" mark on a child $situation', async ({ child }) => {
+      await renderChildren({ ...CHILD_SESSION, ...child });
+
+      expect(screen.queryByRole('img', { name: 'Needs attention' })).toBeNull();
+    });
+
+    it('user reads under the state of a child how long it has been in it', async () => {
+      const twelveMinutesAgo = new Date(Date.now() - 12 * 60_000).toISOString();
+
+      await renderChildren({ ...CHILD_SESSION, stateSince: twelveMinutesAgo });
+
+      expect(within(screen.getByTestId('manager-dashboard-child-c1')).getByText('12 min')).toBeVisible();
+    });
+
+    it('user reads in the cap meter only the children the daemon counts against the cap', async () => {
+      await renderChildren(
+        { ...CHILD_SESSION, id: 'live' },
+        { ...CHILD_SESSION, id: 'restarting', state: 'closed', restartPending: true },
+        { ...CHILD_SESSION, id: 'gone', state: 'closed' },
+        { ...CHILD_SESSION, id: 'judge', role: 'arbiter' },
+      );
+
+      expect(screen.getByTestId('manager-dashboard-cap')).toHaveTextContent('2/2');
+      const meter = screen.getByRole('meter', { name: '2 of 2 children' });
+      expect(meter).toHaveAttribute('aria-valuenow', '2');
+    });
+
     it('user reads how many children need attention', async () => {
       await render(ManagerDashboardComponent, {
         providers: [

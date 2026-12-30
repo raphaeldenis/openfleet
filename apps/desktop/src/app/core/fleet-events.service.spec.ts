@@ -986,6 +986,23 @@ describe('FleetEventsService closedAt', () => {
   });
 
   describe('patches', () => {
+    it('starts the time in state of a session closed live at its close', async () => {
+      const { service, socket } = await connectedServiceWith([session('s1', { state: 'idle' })]);
+      vi.setSystemTime(new Date('2026-05-04T10:00:00.000Z'));
+
+      socket.dispatchMessage({ type: 'session.closed', sessionId: 's1', exitCode: 1 });
+
+      expect(service.sessions()[0]!.stateSince).toBe('2026-05-04T10:00:00.000Z');
+    });
+
+    it('keeps the time the daemon gave a session it already told closed', async () => {
+      const { service, socket } = await connectedServiceWith([session('s1', { state: 'closed' })]);
+
+      socket.dispatchMessage({ type: 'session.closed', sessionId: 's1', exitCode: 1 });
+
+      expect(service.sessions()[0]!.stateSince).toBe('t');
+    });
+
     it('keeps the closedAt of a closed session while it starts again, and drops it once it is live', async () => {
       const { service, socket } = await connectedServiceWith([sessionWithClosedAt('s1', 'closed')]);
 

@@ -1,6 +1,6 @@
 import { render, screen, within } from '@testing-library/angular/zoneless';
 import userEvent from '@testing-library/user-event';
-import { inputBinding } from '@angular/core';
+import { inputBinding, signal } from '@angular/core';
 import { provideRouter } from '@angular/router';
 import { describe, expect, it, vi } from 'vitest';
 import type { ManagerView, Session } from '@openfleet/shared';
@@ -241,8 +241,12 @@ describe('ManagerCardComponent pause control', () => {
 });
 
 describe('ManagerCardComponent', () => {
-  it('shows children count over cap', async () => {
-    await render(ManagerCardComponent, { bindings: [inputBinding('manager', () => manager({ childrenCount: 1, childrenCap: 2 }))] });
+  it('shows the live children count out of the cap, a child closed since the last announcement left out', async () => {
+    const sessions = signal([session({ id: 'c1', parentId: 'm1', role: undefined }), session({ id: 'c2', parentId: 'm1', role: undefined, state: 'closed' })]);
+    await render(ManagerCardComponent, {
+      bindings: [inputBinding('manager', () => manager({ childrenCount: 2, childrenCap: 2 }))],
+      providers: [{ provide: FleetEventsService, useValue: { sessions } }],
+    });
     expect(screen.getByTestId('manager-m1-children')).toHaveTextContent('1/2');
   });
 

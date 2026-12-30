@@ -16,6 +16,8 @@ import { restoreFocusWhenFree } from '../sessions/handoff/handoff-focus';
 import { HandoffPreviewHostComponent } from '../sessions/handoff/handoff-preview-host.component';
 import { OverdueChipComponent } from '../working-state/overdue-chip.component';
 import { modelHintOf, observedModelLabelOf } from '../sessions/session-model-label';
+import { closedSessionPresentationFor } from '../sessions/closed-session-presentation';
+import { liveChildrenCountOf } from './live-children-count';
 import { countdownLabel, countdownSecondsUntil } from './manager-countdown';
 import { ManagerGovernanceComponent } from './manager-governance.component';
 import { ManagerJournalComponent } from './manager-journal.component';
@@ -126,11 +128,11 @@ function pulseIntervalLabel(seconds: number): string {
             @if (manager(); as manager) {
               <div class="cap" title="Children cap headroom">
                 <span>Children</span>
-                <span data-testid="manager-dashboard-cap" class="mono">{{ children().length }}/{{ manager.childrenCap }}</span>
+                <span data-testid="manager-dashboard-cap" class="mono">{{ cappedChildrenCount() }}/{{ manager.childrenCap }}</span>
                 <div
                   class="cap-bar" role="meter"
-                  [attr.aria-valuenow]="children().length" [attr.aria-valuemin]="0" [attr.aria-valuemax]="manager.childrenCap"
-                  [attr.aria-label]="children().length + ' of ' + manager.childrenCap + ' children'"
+                  [attr.aria-valuenow]="cappedChildrenCount()" [attr.aria-valuemin]="0" [attr.aria-valuemax]="manager.childrenCap"
+                  [attr.aria-label]="cappedChildrenCount() + ' of ' + manager.childrenCap + ' children'"
                 ><div class="cap-bar-fill" [style.width.%]="capacityPercent()"></div></div>
               </div>
               <div class="pulse">
@@ -211,8 +213,18 @@ function pulseIntervalLabel(seconds: number): string {
                     </div>
                     @for (child of children(); track child.id) {
                       <div class="row" [attr.data-testid]="'manager-dashboard-child-' + child.id">
-                        <span class="col-name">{{ child.emoji }} {{ visibleNameOf(child) }}</span>
-                        <span class="col-state"><of-state-chip [state]="child.state" /></span>
+                        <span class="col-name">
+                          {{ child.emoji }} {{ visibleNameOf(child) }}
+                          @if (needsAttention(child)) {
+                            <span class="attention-dot" role="img" aria-label="Needs attention" title="Needs attention">●</span>
+                          }
+                        </span>
+                        <span class="col-state">
+                          <of-state-chip [state]="child.state" />
+                          @if (timeInStateOf(child); as timeInState) {
+                            <span class="time-in-state">{{ timeInState }}</span>
+                          }
+                        </span>
                         <span class="col-cost mono" title="Cost tracking is not implemented yet">—</span>
                       </div>
                     }
@@ -291,7 +303,9 @@ function pulseIntervalLabel(seconds: number): string {
     .row { display: flex; align-items: center; gap: .5rem; padding: .5rem .875rem; border-bottom: 1px solid var(--line); font-size: .75rem }
     .row.head { color: var(--mut); font-size: .6875rem }
     .col-name { flex: 1.5; display: flex; align-items: center; gap: .375rem; font-weight: 500 }
-    .col-state { flex: 1 }
+    .col-state { flex: 1; display: flex; flex-direction: column; align-items: flex-start }
+    .time-in-state { font-size: .6875rem; color: var(--mut) }
+    .attention-dot { color: var(--state-waiting-permission) }
     .col-cost { width: 4rem; text-align: right }
     .empty { display: flex; flex-direction: column; align-items: center; gap: .5rem; padding: 2rem; text-align: center; color: var(--mut) }
     .empty-headline { color: var(--fg); font-weight: 500 }
@@ -372,8 +386,10 @@ export class ManagerDashboardComponent {
     this.events.sessions().filter((s) => s.parentId === this.managerId()),
   );
 
+  protected readonly cappedChildrenCount = computed(() => liveChildrenCountOf(this.events.sessions(), this.managerId()));
+
   protected readonly attentionNote = computed(() => {
-    const count = this.children().filter((child) => STATES_NEEDING_ATTENTION.includes(child.state)).length;
+    const count = this.children().filter((child) => this.needsAttention(child)).length;
     if (count === 0) return '';
     return count === 1 ? '1 needs attention' : `${count} need attention`;
   });
@@ -410,10 +426,19 @@ export class ManagerDashboardComponent {
   protected readonly projectName = computed(() => this.projects().find((project) => project.id === this.session()?.projectId)?.name);
 
   protected readonly lastActivityLabel = computed(() => {
-    const stateSince = this.session()?.stateSince;
-    const elapsed = stateSince === undefined ? null : compactElapsedLabel(elapsedSecondsSince(stateSince, this.now()));
+    const session = this.session();
+    const elapsed = session ? this.timeInStateOf(session) : null;
     return elapsed === null ? '—' : `${elapsed} ago`;
   });
+
+  protected needsAttention({ state, exitCode, closeReason }: Session): boolean {
+    const isClosedOnError = state === 'closed' && closedSessionPresentationFor({ exitCode, reason: closeReason }).cardTone === 'error';
+    return isClosedOnError || STATES_NEEDING_ATTENTION.includes(state);
+  }
+
+  protected timeInStateOf({ stateSince }: Session): string | null {
+    return stateSince === undefined ? null : compactElapsedLabel(elapsedSecondsSince(stateSince, this.now()));
+  }
 
   protected readonly isSessionClosed = computed(() => this.session()?.state === 'closed');
 
@@ -446,7 +471,7 @@ export class ManagerDashboardComponent {
   protected readonly capacityPercent = computed(() => {
     const manager = this.manager();
     if (!manager || manager.childrenCap <= 0) return 0;
-    return Math.min(100, (this.children().length / manager.childrenCap) * 100);
+    return Math.min(100, (this.cappedChildrenCount() / manager.childrenCap) * 100);
   });
 
   protected readonly isReopenUnavailable = computed(() => this.reopening.pending() || !this.isSessionClosed());
