@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { E2E_FLAG_ENV, E2E_FLAG_ON } from '@openfleet/shared';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { loadConfig, type Config } from '../config.js';
 import { startDaemon, type Daemon } from '../daemon.js';
 import { createTempDirTracker } from '../tempDirTracker.js';
@@ -50,6 +50,9 @@ beforeAll(async () => {
   socket.addEventListener('message', (message) => frames.push(JSON.parse(String(message.data))));
   await new Promise((resolve) => socket.addEventListener('open', resolve, { once: true }));
 });
+afterEach(() => {
+  vi.useRealTimers();
+});
 afterAll(async () => {
   await manager.close();
   await daemon.close();
@@ -58,8 +61,12 @@ afterAll(async () => {
 
 describe('a child whose harness never signals its start', () => {
   it('fails within the delay, is announced on the WebSocket, and frees the cap for the next create_session', async () => {
+    // The start-signal timer of the silent child fires only when the test advances it, after the refusal.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const silentChild = await spawnChild();
     const refusedWhileLive = await spawnChild();
+    await vi.advanceTimersByTimeAsync(START_SIGNAL_TIMEOUT_MS);
+    vi.useRealTimers();
 
     await waitUntil(() => frames.some((frame) => frame.type === 'session.failed' && frame.sessionId === silentChild.id));
     const afterFailure = await spawnChild();
