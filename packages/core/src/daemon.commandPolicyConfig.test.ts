@@ -105,6 +105,14 @@ describe('saving the policy', () => {
     expect((await response.json()).error).toBe('invalid_body');
   });
 
+  it('names each refused part of the document in the detail of the 400, one entry per part', async () => {
+    await bootDaemon();
+
+    const response = await putPolicy({ version: 1, mode: 'sometimes', disabledRules: 'all' });
+
+    expect(await response.json()).toMatchObject({ detail: [expect.stringMatching(/^mode: /), expect.stringMatching(/^disabledRules: /)] });
+  });
+
   it('answers the new state and writes the file for the owner only', async () => {
     await bootDaemon();
 
@@ -148,7 +156,10 @@ describe('saving the policy', () => {
     const response = await putPolicy({ version: 1, mode: 'enforce' });
 
     expect(response.status).toBe(409);
-    expect((await response.json()).error).toBe('config_unreadable');
+    const answer = await response.json();
+    expect(answer.error).toBe('config_unreadable');
+    expect(answer.detail).toBe('the command policy file is not valid JSON: not valid JSON at position 1');
+    expect((await getPolicy()).issues).toEqual([answer.detail]);
     expect(readFileSync(policyFilePath(), 'utf8')).toBe('{oops, a typo of the operator');
   });
 

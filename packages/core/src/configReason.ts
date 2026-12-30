@@ -1,6 +1,7 @@
 import { ZodError } from 'zod';
 
-const JSON_POSITION = /position (\d+)/;
+// Anchored at the end of the message: node's other wording quotes the file, which can itself read "position 42".
+const JSON_POSITION = /JSON at position (\d+)(?: \(line \d+ column \d+\))?$/;
 
 function describeJsonSyntaxError(error: SyntaxError): string {
   const position = JSON_POSITION.exec(error.message)?.[1];

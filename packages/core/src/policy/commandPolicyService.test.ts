@@ -67,7 +67,7 @@ describe('replacing the override', () => {
     const service = serviceOver(file);
     const before = service.settings();
 
-    expect(() => service.replace({ version: 1, mode: 'enforce', rules: [denyWithoutAlternative] })).toThrow(expect.objectContaining({ name: 'ZodError' }));
+    expect(() => service.replace({ version: 1, mode: 'enforce', rules: [denyWithoutAlternative] })).toThrow(expect.objectContaining({ code: 'invalid_body' }));
 
     expect(file.writes).toEqual([]);
     expect(service.settings()).toBe(before);
