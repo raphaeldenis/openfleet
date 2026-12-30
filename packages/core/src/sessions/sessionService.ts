@@ -1051,11 +1051,7 @@ export class SessionService {
     try {
       outcome = this.resumeOne(session, { isConversationFresh: isFresh });
     } catch (err) {
-      const isStillClosed = this.repo.get(sessionId)?.state === 'closed';
-      if (isStillClosed) {
-        this.killLaunchOfClosedSession(sessionId);
-        this.removeReopenRecord({ sessionId, reopenEventId });
-      }
+      this.undoThrownReopen({ sessionId, reopenEventId, failure: err });
       throw err;
     }
     if (!outcome.launched) {
@@ -1085,8 +1081,19 @@ export class SessionService {
     this.assertDirectoryAccessible(session);
   }
 
-  // A closed row runs no agent. The handle is forgotten before the kill, so its exit closes nothing.
-  private killLaunchOfClosedSession(sessionId: string): void {
+  // A reopen that throws leaves no agent running, no reopen record and no row waiting in 'starting'.
+  private undoThrownReopen({ sessionId, reopenEventId, failure }: { sessionId: string; reopenEventId: number; failure: unknown }): void {
+    this.killAbandonedLaunch(sessionId);
+    this.removeReopenRecord({ sessionId, reopenEventId });
+    try {
+      this.markClosed(sessionId, { reason: 'launch_failed', failure }); // a row that is still closed keeps its closure
+    } catch (err) {
+      log('error', `reopen: session ${sessionId} could not be closed after a failed reopen`, err);
+    }
+  }
+
+  // The handle is forgotten before the kill, so its exit closes nothing.
+  private killAbandonedLaunch(sessionId: string): void {
     const handle = this.handles.get(sessionId);
     if (!handle) return;
     this.clearResumeTimer(sessionId);

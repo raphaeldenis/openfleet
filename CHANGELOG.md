@@ -6,6 +6,8 @@ The MCP tool contract of the OpenFleet server. One section per `contract_version
 
 - DISKGUARD-PROBE-SYNC01 (core only; no tool, route, input schema, migration, error code or `contract_version` change; behaviour change): Fixed: the free-space measurement runs off the daemon's event loop and gives up after 5 seconds, so a network mount that stopped answering no longer freezes the daemon; it counts as a failed measurement (the call is allowed, the daily line omits `free`).
 
+- REOPEN-ORPHAN-PROCESS01 thrown reopen (core only; no tool, route, input schema, migration, error code or `contract_version` change; behaviour change): a reopen that throws once the session reads `starting` closes it with `launch_failed`, kills its process and records no reopen; the session stayed `starting` with its process running.
+
 - REOPEN-ORPHAN-PROCESS01 (core only; no tool, route, input schema, migration, error code or `contract_version` change; behaviour change): a reopen that throws after its launch, and leaves the session closed, kills the process it launched; that process kept running behind the closed session.
 
 - BUG-RESUME-ON-BOOT-FOLLOWUP01 close reason (core only; no tool, route, input schema, migration, error code or `contract_version` change; behaviour change): a session the user or its parent asked to close reads `closed_by_user`, on the websocket and in the stored row, when the daemon shutdown overlaps that close; it read `daemon_shutdown`.
