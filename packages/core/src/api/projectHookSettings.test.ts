@@ -1,5 +1,5 @@
 import { chmodSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import type { ErrorEnvelope, Page, Project } from '@openfleet/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { openDatabase } from '../db/database.js';
@@ -122,6 +122,11 @@ describe('PATCH /api/projects/:id: the post-create hook setting', () => {
     ['a script without the execute bit', () => aScript(0o600)],
     ['a script writable by group', () => aScript(0o770)],
     ['a script writable by others', () => aScript(0o707)],
+    ['a script in a world-writable directory', () => {
+      const script = aScript();
+      chmodSync(dirname(script), 0o777);
+      return script;
+    }],
   ])('refuses %s with 400 invalid_body, leaves the setting alone and keeps the path out of the message', async (_name, makeScript) => {
     const project = await createProject();
     const script = makeScript();

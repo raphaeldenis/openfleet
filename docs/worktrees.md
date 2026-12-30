@@ -47,7 +47,7 @@ Worktrees that OpenFleet did not create (Scape, `git worktree add`) never run an
 A project can name one script that runs in every worktree created for one of its sessions.
 
 - Set it with `PATCH /api/projects/:id`: `postCreateHookScript` (absolute path) and `postCreateHookTimeoutSeconds` (1 to 600, default 60). `null` clears it; clearing the script clears its timeout.
-- The script is validated when saved and again before each run: absolute path, a regular file, executable by the daemon user, owned by the daemon user, not writable by group or others. The path is stored in the project and is never taken from a tool argument.
+- The script is validated when saved and again before each run: absolute path, a regular file, executable by the daemon user, owned by the daemon user, not writable by group or others, and in a directory that others cannot write (a sticky directory such as `/tmp` is refused too). A symbolic link is resolved once before each run: the file it points to and that file's directory are checked, and that resolved path is the one started, so `$0` is the resolved path. A link redirected to a file that fails these checks is refused. The directory that holds the link itself is not checked. The daemon only refuses: it never changes permissions or ownership. The path is stored in the project and is never taken from a tool argument.
 - Which project's hook runs: the caller's own project for `create_worktree`, the `projectId` of the request for `POST /api/sessions`. No project, no hook.
 - The script runs as the daemon's user, with the new worktree as its working directory, no shell and no argument. It gets the daemon's basic environment (`PATH`, `HOME`, `USER`, `LOGNAME`, `LANG`, `LC_*`, `TMPDIR`, `SHELL`) and nothing else from the daemon, plus:
 
@@ -66,7 +66,7 @@ A project can name one script that runs in every worktree created for one of its
   { "path": "...", "branch": "task/x", "warnings": [{ "type": "post_create_hook_failed", "reason": "exit_nonzero", "exitCode": 3, "outputTail": "..." }] }
   ```
 
-  `reason` is `timeout`, `exit_nonzero`, `not_executable`, `not_found`, `unsafe_permissions` (the script is not owned by the daemon user, or is writable by group or others) or `spawn_failed`. `outputTail` is the last 8 KB of the script's output with credentials masked. For `POST /api/sessions` the `warnings` are added to the response only; the stored session does not carry them.
+  `reason` is `timeout`, `exit_nonzero`, `not_executable`, `not_found`, `unsafe_permissions` (the script is not owned by the daemon user, is writable by group or others, or sits in a world-writable directory) or `spawn_failed`. `outputTail` is the last 8 KB of the script's output with credentials masked. For `POST /api/sessions` the `warnings` are added to the response only; the stored session does not carry them.
 
 ## Listing
 

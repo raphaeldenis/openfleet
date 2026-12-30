@@ -1,5 +1,5 @@
-import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { LONG_WALL_CLOCK_WAIT_MS } from '../__testing__/wallClockWait.js';
 import { createTempDirTracker } from '../tempDirTracker.js';
@@ -18,6 +18,12 @@ function aScript(body: string, mode = 0o700): string {
   writeFileSync(path, `#!/bin/sh\n${body}\n`);
   chmodSync(path, mode);
   return path;
+}
+
+function aLinkTo(script: string): string {
+  const link = join(tempDirs.make('of-hook-link-'), 'hook-link.sh');
+  symlinkSync(script, link);
+  return link;
 }
 
 const GENEROUS_HOOK_TIMEOUT_MS = 60_000;
@@ -181,6 +187,56 @@ describe('runPostCreateHook', () => {
     } finally {
       daemonUidSpy.mockRestore();
     }
+  });
+
+  it.each([0o777, 0o1777])('refuses a script in a world-writable directory (mode %o) without running it', async (directoryMode) => {
+    const marker = join(tempDirs.make('of-hook-out-'), 'ran.txt');
+    const script = aScript(`touch "${marker}"`);
+    chmodSync(dirname(script), directoryMode);
+
+    const warning = await runPostCreateHook(hookInput(script));
+
+    expect(warning).toMatchObject({ type: 'post_create_hook_failed', reason: 'unsafe_permissions' });
+    expect(existsSync(marker)).toBe(false);
+  });
+
+  it('runs a script in a group-writable directory that others cannot write', async () => {
+    const marker = join(tempDirs.make('of-hook-out-'), 'ran.txt');
+    const script = aScript(`touch "${marker}"`);
+    chmodSync(dirname(script), 0o770);
+
+    const warning = await runPostCreateHook(hookInput(script));
+
+    expect(warning).toBeUndefined();
+    expect(existsSync(marker)).toBe(true);
+  });
+
+  it('runs the file a symlink points to, by its resolved path', async () => {
+    const marker = join(tempDirs.make('of-hook-out-'), 'started-as.txt');
+    const script = aScript(`echo "$0" > "${marker}"`);
+    const link = aLinkTo(script);
+
+    const warning = await runPostCreateHook(hookInput(link));
+
+    expect(warning).toBeUndefined();
+    expect(readFileSync(marker, 'utf8').trim()).toBe(realpathSync(script));
+  });
+
+  it.each([
+    ['a script in a world-writable directory', 0o700, 0o777],
+    ['a script writable by others', 0o707, 0o700],
+  ])('refuses a symlink redirected to %s', async (_target, scriptMode, directoryMode) => {
+    const marker = join(tempDirs.make('of-hook-out-'), 'ran.txt');
+    const link = aLinkTo(aScript('exit 0'));
+    const redirectionTarget = aScript(`touch "${marker}"`, scriptMode);
+    chmodSync(dirname(redirectionTarget), directoryMode);
+    unlinkSync(link);
+    symlinkSync(redirectionTarget, link);
+
+    const warning = await runPostCreateHook(hookInput(link));
+
+    expect(warning).toMatchObject({ type: 'post_create_hook_failed', reason: 'unsafe_permissions' });
+    expect(existsSync(marker)).toBe(false);
   });
 
   it('skips the owner check where the platform has no process.getuid', async () => {
