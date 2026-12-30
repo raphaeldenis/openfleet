@@ -3,6 +3,7 @@ import { appendFileSync, chmodSync, closeSync, constants, existsSync, mkdtempSyn
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { describeError } from '../errors/describeError.js';
 import { childEnvironmentForGit } from '../process/childEnvironment.js';
 import { makeRepo } from './testRepo.js';
 import { createWorktreeWithHook } from './worktreeCreation.js';
@@ -107,7 +108,30 @@ describe('git lookups that do not finish', () => {
   }, TEST_TIMEOUT_MS);
 });
 
+describe('createWorktree with a hook that prints a lot', () => {
+  it('creates the worktree when a successful hook prints more than 1 MiB', async () => {
+    const repoPath = makeRepo();
+    const worktreesRoot = aWorktreesRoot();
+    installHook(repoPath, "head -c 2097152 /dev/zero | tr '\\0' x >&2");
+
+    const created = await createWorktree({ repoPath, branchName: 'task/chatty-hook', worktreesRoot });
+
+    expect(created.path).toBe(join(worktreesRoot, 'task-chatty-hook'));
+  }, TEST_TIMEOUT_MS);
+});
+
 describe('createWorktree with a git that does not finish', () => {
+  it('keeps the instruction to check before retrying in the answer of a long branch under a long worktrees root', async () => {
+    const repoPath = makeRepo();
+    const worktreesRoot = join(aWorktreesRoot(), 'a-rather-deeply-nested-worktrees-root', 'of-one-particular-project');
+    installHook(repoPath, 'echo $$ > "$PIDFILE"\nexec sleep 60');
+    const branchName = `task/${'long-branch-name-'.repeat(6)}end`;
+
+    const failure = await createWorktree({ repoPath, branchName, worktreesRoot, timeouts: { worktreeAddMs: WORKTREE_ADD_BOUND_MS } }).catch((error: unknown) => error);
+
+    expect(describeError(failure).message).toContain('Check what it left before retrying');
+  }, TEST_TIMEOUT_MS);
+
   it('answers git_failed, not a timeout, when a failing hook leaves a process holding git\'s output open', async () => {
     const repoPath = makeRepo();
     const worktreesRoot = aWorktreesRoot();

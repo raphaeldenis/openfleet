@@ -63,9 +63,10 @@ const isTimedOut = (error: unknown): boolean => {
   return isStoppedByExecFile && code !== 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER';
 };
 
+// The instruction comes first: the caller's answer is cut to a length that a long branch or path exceeds.
 const unfinishedWorktreeAdd = (worktreePath: string, branchName: string) => new WorktreeError(
   'git_unavailable',
-  `git did not finish adding the worktree in time and was stopped. ${worktreePath} and the branch ${branchName} may remain, and a hook it started may still be running: check them before retrying.`,
+  `Check what it left before retrying: git was stopped for taking too long to add the worktree, and a hook may still be running. It may have left ${worktreePath} and the branch ${branchName}.`,
 );
 
 const isDirectory = (path: string): boolean => existsSync(path) && statSync(path).isDirectory();
