@@ -77,10 +77,20 @@ const LOGGED_GIT_OUTPUT_CHARS = 2000;
 // Far wider than what is kept, so a credential cut by the start of this window is not part of the kept end.
 const MASKED_GIT_OUTPUT_CHARS = 16_000;
 
-const endOfGitOutput = (output: string): string => {
-  if (output.length <= LOGGED_GIT_OUTPUT_CHARS) return output;
-  const maskedEnd = maskedSecrets(output.slice(-MASKED_GIT_OUTPUT_CHARS));
-  return `…${maskedEnd.slice(-LOGGED_GIT_OUTPUT_CHARS)}`;
+/** A cut inside a line could leave part of a home path or of a credential, which the logger no longer recognises. */
+const lastWholeLines = (text: string, maxChars: number): string => {
+  if (text.length <= maxChars) return text;
+  const cutWithPreviousChar = text.slice(-maxChars - 1);
+  const firstBreak = cutWithPreviousChar.indexOf('\n');
+  return firstBreak === -1 ? '' : cutWithPreviousChar.slice(firstBreak + 1);
+};
+
+/** Keeps the command line and the last lines git and its hooks printed. */
+const shortenedGitFailure = (message: string): string => {
+  if (message.length <= LOGGED_GIT_OUTPUT_CHARS) return message;
+  const [commandLine = '', ...outputLines] = message.split('\n');
+  const maskedOutput = maskedSecrets(lastWholeLines(outputLines.join('\n'), MASKED_GIT_OUTPUT_CHARS));
+  return [maskedSecrets(commandLine), '…', lastWholeLines(maskedOutput, LOGGED_GIT_OUTPUT_CHARS)].join('\n');
 };
 
 const INVALID_BASE_REF_MESSAGE = 'base_ref must be the name of a branch or tag, or a commit sha, that already exists in this repository.';
@@ -124,7 +134,7 @@ export async function createWorktree(input: { repoPath: string; branchName: stri
   } catch (error) {
     if (error instanceof WorktreeError) throw error;
     if (isTimedOut(error)) throw unfinishedWorktreeAdd(worktreePath, input.branchName);
-    throw new WorktreeError('git_failed', endOfGitOutput((error as Error).message));
+    throw new WorktreeError('git_failed', shortenedGitFailure((error as Error).message));
   }
   return { path: worktreePath, branch: input.branchName };
 }

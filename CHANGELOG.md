@@ -16,7 +16,7 @@ The MCP tool contract of the OpenFleet server. One section per `contract_version
 
 - UI-WORKTREE-REMOVAL-FAILURE-PATH01 (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: the message about a worktree that was not removed names its folder, which stays readable when the worktree has left the list.
 
-- CORE-GIT-FAILED-LOG-TAIL01 (daemon log only; no tool, route, input schema, migration, error code or `contract_version` change): Fixed: when `git worktree add` fails after a noisy hook, the daemon log keeps the end of git's output, where git says why it failed, instead of only the start.
+- CORE-GIT-FAILED-LOG-TAIL01 (daemon log only; no tool, route, input schema, migration, error code or `contract_version` change): Fixed: when `git worktree add` fails after a noisy hook, the daemon log keeps the command line and the last whole lines of git's output, where git says why it failed, instead of only the start.
 
 - CORE-GC-UNREADABLE-RECORDS-MISSING01 (core only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: when a repository cannot be read at the moment the worktree garbage collection removes, each worktree keeps its decision instead of being recorded as `missing` or `removal_refused`.
 
