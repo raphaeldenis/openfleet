@@ -327,7 +327,7 @@ const STATES_NEEDING_ATTENTION: readonly Session['state'][] = ['waiting_permissi
     .title { margin: 0; font-size: .8125rem; font-weight: 600; flex: 1 }
     .attention-note { font-size: .75rem; color: var(--mut) }
     .table { display: flex; flex-direction: column; overflow-x: auto; container-type: inline-size }
-    .row { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: .5rem;min-width: 42.25rem; box-sizing: border-box; padding: .5rem .875rem; border-bottom: 1px solid var(--line); font-size: .75rem }
+    .row { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; min-width: 42.25rem; box-sizing: border-box; padding: .5rem .875rem; border-bottom: 1px solid var(--line); font-size: .75rem }
     .row.head { color: var(--mut); font-size: .6875rem }
     .col-name { flex: 0 0 9rem; min-width: 0; display: flex; align-items: center; gap: .375rem; font-weight: 500; overflow-wrap: anywhere }
     .col-state { flex: 0 0 9.5rem; display: flex; flex-direction: column; align-items: flex-start; --chip-height: 1rem; --chip-font-size: .625rem }
