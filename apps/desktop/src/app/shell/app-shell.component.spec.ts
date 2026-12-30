@@ -36,6 +36,7 @@ const testRoutes: Routes = [
       { path: 'inbox', component: StubInboxComponent },
       { path: 'components', component: StubComponentsComponent },
       { path: 'settings', component: StubSettingsComponent },
+      { path: 'new', component: StubHomeComponent },
       { path: 'session/:sessionId', component: StubSessionComponent },
     ],
   },
@@ -645,6 +646,32 @@ describe('AppShellComponent', () => {
 
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(root.querySelector('[data-testid="command-palette"]')).toBeNull();
+  });
+
+  it('opens the new session form on ⌘T, and keeps the key from the browser', async () => {
+    const { harness } = await setUp();
+    const commandT = new KeyboardEvent('keydown', { key: 't', metaKey: true, bubbles: true, cancelable: true });
+
+    document.dispatchEvent(commandT);
+    await harness.fixture.whenStable();
+
+    expect(TestBed.inject(Router).url).toBe('/new');
+    expect(commandT.defaultPrevented).toBe(true);
+  });
+
+  it.each([
+    { combination: 'Ctrl+T, which the terminal reads', modifiers: { ctrlKey: true } },
+    { combination: '⇧⌘T', modifiers: { metaKey: true, shiftKey: true } },
+    { combination: '⌥⌘T', modifiers: { metaKey: true, altKey: true } },
+  ])('stays where it is on $combination', async ({ modifiers }) => {
+    const { harness } = await setUp();
+    const keydown = new KeyboardEvent('keydown', { key: 't', bubbles: true, cancelable: true, ...modifiers });
+
+    document.dispatchEvent(keydown);
+    await harness.fixture.whenStable();
+
+    expect(TestBed.inject(Router).url).toBe('/');
+    expect(keydown.defaultPrevented).toBe(false);
   });
 
   it('opens Settings on ⌘,', async () => {
