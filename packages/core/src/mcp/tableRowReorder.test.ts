@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { startTableToolsKit, type TableToolsKit } from './tableTools.testkit.js';
 
 let kit: TableToolsKit;
@@ -101,6 +101,46 @@ describe('reorder_data_store_row', () => {
     await reorder({ store, row_id: b, before_row_id: a });
 
     expect((await rankColumnOf(store))?.displayName).toBe('Rank 2');
+  });
+});
+
+describe('reorder_data_store_row on a large table', () => {
+  async function createUnrankedStore(rowCount: number) {
+    const store = await createStore();
+    const items = Array.from({ length: rowCount }, () => ({}));
+    const rows = kit.stores.insertRows(store, { projectId: 'p1', actor: { kind: 'human', label: 'h' }, items });
+    return { store, rowIds: rows.map((row) => row.id) };
+  }
+
+  it('reads only the rank cell of the rows it orders', async () => {
+    const { store, rowIds: [a, b] } = await createStoreWithRows(['a', 'b', 'c']);
+    const listRows = vi.spyOn(kit.storeRepo, 'listRows');
+    const scanRows = vi.spyOn(kit.storeRepo, 'scanRows');
+
+    await reorder({ store, row_id: a, after_row_id: b });
+
+    const rank = await rankColumnOf(store);
+    expect(listRows).not.toHaveBeenCalled();
+    expect(scanRows.mock.calls.map(([, scan]) => scan.columnIds)).toEqual([[rank!.id]]);
+  });
+
+  it('numbers 500 rows in one call', async () => {
+    const { store, rowIds: [first] } = await createUnrankedStore(500);
+
+    const result = await reorder({ store, row_id: first });
+
+    expect(result.json.writtenRowIDs).toHaveLength(500);
+  });
+
+  it('refuses to number 501 rows, writing nothing and adding no column', async () => {
+    const { store, rowIds: [first] } = await createUnrankedStore(501);
+
+    const refused = await reorder({ store, row_id: first });
+
+    expect(refused.text).toContain('error invalid_body:');
+    expect(refused.text).toContain('501 rows');
+    expect(await rankColumnOf(store)).toBeUndefined();
+    expect(kit.storeRepo.findRow(first!, store)?.rev).toBe(1);
   });
 });
 
