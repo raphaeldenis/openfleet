@@ -599,7 +599,7 @@ export class SessionService {
     inTransaction(this.deps.db, 'insert_session', () => {
       this.assertWithinGlobalChildrenCap(spec);
       this.assertNameFree(spec);
-      this.repo.insert({ id, name: spec.name, emoji: spec.emoji, directory: spec.directory, worktree,model: spec.model ?? null,
+      this.repo.insert({ id, name: spec.name, emoji: spec.emoji, directory: spec.directory, worktree, model: spec.model ?? null,
         parent_id: spec.parentId ?? null, role: spec.role ?? null, harness: spec.harness, state: 'starting', state_since: now, hook_token: hookToken, mcp_token: mcpToken,
         permission_mode: spec.permissionMode ?? null, branch: options?.branch ?? null, project_id: spec.projectId ?? null, effort: spec.effort ?? null, config_dir: spec.configDir ?? null, attended: isCreatedAttended(spec), read_directories: spec.readDirectories, created_at: now });
     });

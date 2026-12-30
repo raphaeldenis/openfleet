@@ -55,7 +55,6 @@ async function openProfile({ api = fakeApi(), session = sessionOf(), children = 
   const events = fakeFleetEvents({
     sessions: signal([session, ...children]),
     escalations,
-    knownEscalationIds: signal(new Set<string>()),
     managers: signal([managerViewOf()]),
     snapshotReceived: signal(true),
   });

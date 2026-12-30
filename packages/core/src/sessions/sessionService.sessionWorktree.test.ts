@@ -16,10 +16,9 @@ let repo: string;
 beforeEach(() => {
   root = realpathSync.native(mkdtempSync(join(tmpdir(), 'of-session-worktree-')));
   repo = realpathSync.native(makeRepo());
-  vi.spyOn(console, 'warn').mockImplementation(() => {});
 });
 afterEach(() => {
-  vi.restoreAllMocks();
+  vi.unstubAllEnvs();
   rmSync(root, { recursive: true, force: true });
   rmSync(repo, { recursive: true, force: true });
 });
@@ -63,8 +62,47 @@ describe('the worktree a session records', () => {
     expect(created.directory).not.toBe(repo);
   });
 
+  it('is found with no git on the PATH', async () => {
+    const sessions = boot();
+    const directory = addLinkedWorktree();
+    vi.stubEnv('PATH', '');
+
+    const created = await sessions.create(specIn(directory));
+
+    expect(created.worktree).toBe(directory);
+  });
+
+  it.each([
+    ['removed by git', (directory: string) => void git(repo, 'worktree', 'remove', directory)],
+    ['deleted by hand', (directory: string) => rmSync(directory, { recursive: true, force: true })],
+    [
+      'replaced by a plain folder',
+      (directory: string) => {
+        rmSync(directory, { recursive: true, force: true });
+        mkdirSync(directory);
+      },
+    ],
+  ])('is no longer claimed once the worktree is %s', async (_label, remove) => {
+    const sessions = boot();
+    const directory = addLinkedWorktree();
+    const created = await sessions.create(specIn(directory));
+
+    remove(directory);
+
+    expect(sessions.get(created.id)?.worktree).toBeUndefined();
+    expect(sessions.list().map((session) => session.worktree)).toEqual([undefined]);
+  });
+
   it.each([
     ['the main checkout of a repository', () => repo],
+    [
+      'a subfolder of a worktree',
+      () => {
+        const subfolder = join(addLinkedWorktree(), 'docs');
+        mkdirSync(subfolder);
+        return subfolder;
+      },
+    ],
     ['a plain folder', () => makeDirectory('plain')],
     [
       'a submodule',
