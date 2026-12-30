@@ -17,7 +17,7 @@ for (const theme of ['light', 'dark'] as const) {
       await expect(row).toBeVisible();
 
       const tops = await Promise.all(
-        [row.getByRole('spinbutton', { name: 'Pulse cadence' }), row.getByRole('spinbutton', { name: 'Children cap' }), row.getByRole('combobox', { name: 'Model' })].map(
+        [row.getByRole('spinbutton', { name: 'Pulse cadence' }), row.getByRole('spinbutton', { name: 'Children cap' }), row.getByRole('combobox', { name: 'Requested model' })].map(
           async (control) => Math.round((await control.boundingBox())!.y),
         ),
       );

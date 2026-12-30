@@ -15,6 +15,7 @@ import { PulseRingComponent } from '../design/pulse-ring.component';
 import { restoreFocusWhenFree } from '../sessions/handoff/handoff-focus';
 import { HandoffPreviewHostComponent } from '../sessions/handoff/handoff-preview-host.component';
 import { OverdueChipComponent } from '../working-state/overdue-chip.component';
+import { modelHintOf, observedModelLabelOf } from '../sessions/session-model-label';
 import { countdownLabel, countdownSecondsUntil } from './manager-countdown';
 import { ManagerGovernanceComponent } from './manager-governance.component';
 import { ManagerJournalComponent } from './manager-journal.component';
@@ -68,7 +69,7 @@ const STATES_NEEDING_ATTENTION: readonly Session['state'][] = ['waiting_permissi
             <div class="meta-line mono" data-testid="manager-dashboard-meta">
               <span>{{ session.harness }}</span>
               <span> · </span>
-              <span>{{ session.model || '—' }}</span>
+              <span [title]="modelHintOf(session)">{{ observedModelLabelOf(session) }}</span>
               <span> · </span>
               <span data-testid="manager-dashboard-last-activity">last activity {{ lastActivityLabel() }}</span>
             </div>
@@ -295,6 +296,8 @@ const STATES_NEEDING_ATTENTION: readonly Session['state'][] = ['waiting_permissi
 })
 export class ManagerDashboardComponent {
   protected readonly managerRole = MANAGER_ROLE;
+  protected readonly observedModelLabelOf = observedModelLabelOf;
+  protected readonly modelHintOf = modelHintOf;
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly events = inject(FleetEventsService);

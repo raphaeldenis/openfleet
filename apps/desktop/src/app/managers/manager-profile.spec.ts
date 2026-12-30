@@ -115,6 +115,18 @@ describe('the manager profile', () => {
       expect(factOf('Model')).toHaveTextContent('sonnet');
     });
 
+    it.each([
+      { when: 'the launch answered', session: { resolvedModel: 'claude-sonnet-5-5' }, shown: 'claude-sonnet-5-5' },
+      { when: 'no launch answered yet', session: {}, shown: 'model unknown · requested sonnet' },
+      { when: 'a switch waits for the end of the turn', session: { resolvedModel: 'claude-opus-5-6' }, shown: 'claude-opus-5-6' },
+    ])('user reads the observed model in the header and in the facts when $when', async ({ session, shown }) => {
+      await openProfile({ session: sessionOf(session) });
+      await screen.findByRole('region', { name: 'Profile' });
+
+      expect(within(factOf('Model')).getByRole('definition').textContent?.trim()).toBe(shown);
+      expect(within(screen.getByTestId('manager-dashboard-meta')).getByText(shown)).toHaveAttribute('title', expect.stringContaining('requested sonnet'));
+    });
+
     describe('the escalations still waiting for a human answer', () => {
       const escalationOf = (id: string, managerId = 'm1'): EscalationView => ({ id, managerId, ticket: `CCM-${id}`, status: 'pending', body: 'Escalation', createdAt: TEN_MINUTES_AGO, questions: [] });
 
@@ -277,7 +289,7 @@ describe('the manager profile', () => {
 
       expect(within(row).getByRole('spinbutton', { name: 'Pulse cadence' })).toBeTruthy();
       expect(within(row).getByRole('spinbutton', { name: 'Children cap' })).toBeTruthy();
-      expect(within(row).getByRole('combobox', { name: 'Model' })).toBeTruthy();
+      expect(within(row).getByRole('combobox', { name: 'Requested model' })).toBeTruthy();
       expect(screen.queryByRole('group', { name: 'Pulse cadence presets' })).toBeNull();
     });
 
@@ -285,7 +297,7 @@ describe('the manager profile', () => {
       await openEditor();
 
       await userEvent.click(screen.getByRole('button', { name: 'Increase children cap' }));
-      await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Model' }), 'opus');
+      await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Requested model' }), 'opus');
 
       expect(screen.getByTestId('manager-changes-count')).toHaveTextContent('2 changed');
       expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
@@ -320,7 +332,7 @@ describe('the manager profile', () => {
     it('user changes the model and saves it', async () => {
       const api = await openEditor();
 
-      await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Model' }), 'opus');
+      await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Requested model' }), 'opus');
       await userEvent.click(screen.getByRole('button', { name: 'Save' }));
 
       await waitFor(() => expect(api.updateManager).toHaveBeenCalledWith('m1', { model: 'opus' }));

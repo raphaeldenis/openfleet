@@ -5,6 +5,7 @@ import { FleetApiService } from '../core/fleet-api.service';
 import { FleetEventsService } from '../core/fleet-events.service';
 import { compactElapsedLabel } from '../design/elapsed-time';
 import { MarkdownViewComponent } from '../notes/markdown-view.component';
+import { modelHintOf, observedModelLabelOf } from '../sessions/session-model-label';
 import { baseLineOf } from './manager-base-line';
 import { ManagerProfileEditorComponent } from './manager-profile-editor.component';
 
@@ -49,7 +50,7 @@ const IMPORT_LINE_BY_STATUS: Record<ScapeImportStatus, string | undefined> = {
                   <span class="excess" role="status">{{ current.manager.childrenCount }} active > cap {{ current.manager.childrenCap }}</span>
                 }
               </div>
-              <div class="fact"><dt>Model</dt><dd>{{ session().model || notKnown }}</dd></div>
+              <div class="fact"><dt>Model</dt><dd class="model-name" [title]="modelHintOf(session())">{{ observedModelLabelOf(session()) }}</dd></div>
               <div class="fact"><dt>Open escalations</dt><dd>{{ openEscalationCount() }}</dd></div>
               @if (baseLine(); as line) {
                 <div class="fact"><dt>Manager base</dt><dd class="base-line">{{ line }}</dd></div>
@@ -108,7 +109,7 @@ const IMPORT_LINE_BY_STATUS: Record<ScapeImportStatus, string | undefined> = {
     .fact dt { font-size: .6875rem; color: var(--mut) }
     .excess { font-size: .6875rem; color: var(--mut) }
     .fact dd { margin: 0; font-family: var(--mono); font-size: 1rem; overflow-wrap: anywhere }
-    .fact dd.base-line { font-size: .75rem }
+    .fact dd.base-line, .fact dd.model-name { font-size: .75rem }
   `,
 })
 export class ManagerProfileComponent {
@@ -116,7 +117,8 @@ export class ManagerProfileComponent {
 
   private readonly api = inject(FleetApiService);
 
-  protected readonly notKnown = NOT_KNOWN;
+  protected readonly observedModelLabelOf = observedModelLabelOf;
+  protected readonly modelHintOf = modelHintOf;
   protected readonly status = signal<LoadStatus>('loading');
   protected readonly profile = signal<ManagerProfile | undefined>(undefined);
   protected readonly failureReason = signal('');

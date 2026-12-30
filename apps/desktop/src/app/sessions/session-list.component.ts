@@ -8,6 +8,7 @@ import { WatchedSession } from '../core/watched-session';
 import { childrenOfInList, closedSessionCountOf, groupByProject, readShowClosedPreference, rootsOfSessionList, writeShowClosedPreference } from './session-filter';
 import { StateChipComponent } from '../design/state-chip.component';
 import { showInvisibleControlsAsEscapes } from '../core/bidi-escapes';
+import { modelHintOf, observedModelLabelOf } from './session-model-label';
 import { ManagerCardComponent } from '../managers/manager-card.component';
 import { OverdueChipComponent } from '../working-state/overdue-chip.component';
 import { readGroupOpenPreference, writeGroupOpenPreference } from '../core/sidebar-group-open-preference';
@@ -85,7 +86,7 @@ const subtreeKeyOf = (sessionId: string) => `session.${sessionId}`;
             </span>
             <span class="detail-line">
               <of-state-chip [state]="session.state" />
-              <span class="rung" title="Model rung">{{ session.model || '—' }}</span>
+              <span class="rung" [title]="modelHintOf(session)">{{ observedModelLabelOf(session) }}</span>
             </span>
           </span>
         </button>
@@ -132,6 +133,7 @@ const subtreeKeyOf = (sessionId: string) => `session.${sessionId}`;
     .text { display: flex; flex-direction: column; flex: 1; gap: .125rem; min-width: 0 }
     .title-line { display: flex; align-items: center; gap: .375rem; min-width: 0 }
     .detail-line { display: flex; align-items: center; gap: .375rem; font-size: .6875rem; color: var(--mut); font-family: var(--mono); --chip-height: 1.125rem; --chip-font-size: .6875rem }
+    .rung { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
     .show-closed { align-self: flex-start; margin: .25rem .75rem }
     .group-title { display: flex; align-items: center; gap: .375rem; padding: .4rem .75rem .125rem }
     .group-title h3 { flex: 1; min-width: 0; margin: 0; font-size: .6875rem; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--mut) }
@@ -153,6 +155,8 @@ export class SessionListComponent {
   readonly events = inject(FleetEventsService);
   private readonly router = inject(Router);
   protected readonly watchedSessionId = inject(WatchedSession).id;
+  protected readonly observedModelLabelOf = observedModelLabelOf;
+  protected readonly modelHintOf = modelHintOf;
   readonly selected = output<string>();
 
   private readonly api = inject(FleetApiService);
