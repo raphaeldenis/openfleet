@@ -658,6 +658,28 @@ describe('note version tools', () => {
       expect(await bodyOf(client, note.id)).toBe(reordered);
     });
 
+    it('never writes under another folder with an old id and the new rev', async () => {
+      const client = await connect(scopedToken);
+      const note = await createNote(client, { body_md: '# Alice\n## Statut\nEn attente\n# Bob\n## Statut\nEn attente' });
+      const aliceId = await sectionIdAt(client, note.id, 0);
+      const reordered = '# Bob\n## Statut\nEn attente\n# Alice\n## Statut\nValidé';
+      const moved = text(await client.callTool({ name: 'update_note', arguments: { note: note.id, body_md: reordered, expected_rev: note.rev } }));
+
+      const result = await writeById(client, { note: note.id, section_id: aliceId, content: 'Refusé', expected_rev: moved.rev });
+
+      expect(errorText(result)).toContain('error invalid_body: section_id matches no section');
+      expect(await bodyOf(client, note.id)).toBe(reordered);
+    });
+
+    it('keeps an id when its folder moves', async () => {
+      const client = await connect(scopedToken);
+      const note = await createNote(client, { body_md: '# Alice\n## Statut\nEn attente\n# Bob\n## Statut\nEn attente' });
+      const bobId = await sectionIdAt(client, note.id, 1);
+      await client.callTool({ name: 'update_note', arguments: { note: note.id, body_md: '# Bob\n## Statut\nEn attente\n# Alice\n## Statut\nEn attente', expected_rev: note.rev } });
+
+      expect(await sectionIdAt(client, note.id, 0)).toBe(bobId);
+    });
+
     it('refuses another project\'s note exactly like a missing one', async () => {
       const owner = await connect(scopedToken);
       const note = await createNote(owner);

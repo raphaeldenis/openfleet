@@ -90,7 +90,7 @@ export function registerNoteVersionTools(server: McpServer, deps: RegisterNoteVe
     description: 'The `##` sections of a note in order: {contentRev, hasContentOutsideSections, sections:[{section_id, kind, title, preview, size}]}. '
       + 'A section runs from a `##` heading to the next `#` or `##`; deeper headings stay inside it. size counts its characters, heading line included; title and preview are cut. '
       + 'hasContentOutsideSections is true when the note has content before the first section or under a `#` heading: that content is not editable by section. '
-      + 'A section_id holds while the section and its rank among same-titled sections are unchanged. Pass contentRev as expected_rev of update_note_section. '
+      + 'A section_id holds while the section, the `#` heading above it and its rank among same-titled sections under that heading are unchanged. Pass contentRev as expected_rev of update_note_section. '
       + 'A long list is paged: when truncated is true, call again with offset=nextOffset',
     inputSchema: { note: z.string().min(1), offset: z.number().int().min(0).optional() },
   }, async ({ note, offset }) => {

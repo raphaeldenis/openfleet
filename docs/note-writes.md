@@ -35,7 +35,7 @@ Sections are the `##` blocks. Nothing is merged inside a section.
 
 `list_note_sections { note }` answers `contentRev` (the note's `rev`, to pass as `expected_rev`), `hasContentOutsideSections` and one entry per `##` section: `section_id`, `kind: "heading"`, `title`, `preview`, `size`. A section runs from a `##` heading to the next `#` or `##`, and replacing it replaces all of that; `###` and deeper stay inside. Text before the first section or under a `#` heading is announced by `hasContentOutsideSections` and is not editable by section.
 
-`section_id` is derived from the section (heading line to last non-blank line) and its rank among same-titled sections; nothing is stored. Two same-titled sections have two ids.
+`section_id` is derived from the section (heading line to last non-blank line), the title of the `#` heading above it (empty when there is none) and its rank among same-titled sections under a `#` heading of that title; nothing is stored. Two same-titled sections have two ids.
 
 `update_note_section` takes exactly one of `heading` or `section_id`. A write by id never merges: any `expected_rev` other than the current rev is `stale_revision`, whatever happened to the section, and the caller lists the sections again. An id that matches no section of the current revision is `invalid_body`.
 

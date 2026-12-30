@@ -91,8 +91,8 @@ export interface IdentifiedSection {
 }
 
 /**
- * Lists the `##` sections in order, each with an id derived from its bytes and its rank among same-titled sections:
- * the id holds while both are unchanged.
+ * Lists the `##` sections in order, each with an id derived from its bytes, the `#` heading it sits under and its
+ * rank among same-titled sections under a heading of that title: the id holds while all three are unchanged.
  */
 export function identifySections(bodyMd: string): IdentifiedSection[] {
   return identified(parse(bodyMd)).map(({ located: _located, ...section }) => section);
@@ -116,17 +116,24 @@ export function replaceSectionById(bodyMd: string, sectionId: string, newContent
 function identified(parsed: ParsedBody): (IdentifiedSection & { located: LocatedSection })[] {
   const { lines, headings } = parsed;
   const texts = sectionTexts(parsed);
-  const seenByTitle = new Map<string, number>();
+  const seenByPlace = new Map<string, number>();
 
   return sectionsOf(headings, lines.length).map((section, sectionIndex) => {
-    const comparableTitle = comparableHeading(section.heading);
-    const rank = seenByTitle.get(comparableTitle) ?? 0;
-    seenByTitle.set(comparableTitle, rank + 1);
+    const parentTitle = comparableHeading(parentTitleOf(headings, section));
+    const place = JSON.stringify([parentTitle, comparableHeading(section.heading)]);
+    const rank = seenByPlace.get(place) ?? 0;
+    seenByPlace.set(place, rank + 1);
     const located = { section, sectionIndex, lines, contentEnd: endOfContent(lines, section) };
     const text = texts[sectionIndex]!.replace(BYTE_ORDER_MARK_PATTERN, '');
-    const sectionId = createHash('sha256').update(`${rank}\n${text}`).digest('hex').slice(0, SECTION_ID_HEX_CHARS);
+    const sectionId = createHash('sha256').update(JSON.stringify([parentTitle, rank, text])).digest('hex').slice(0, SECTION_ID_HEX_CHARS);
     return { sectionId, title: section.heading, text, content: contentOf(located), located };
   });
+}
+
+/** The title of the `#` heading the section sits under, empty when there is none. */
+function parentTitleOf(headings: Heading[], { startLine }: Section): string {
+  const parent = headings.findLast((heading) => heading.level < SECTION_LEVEL && heading.lineIndex < startLine);
+  return parent?.text ?? '';
 }
 
 function replaceLocated(bodyMd: string, parsed: ParsedBody, located: LocatedSection, newContent: string): string {
