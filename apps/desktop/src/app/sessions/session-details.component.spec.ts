@@ -6,6 +6,7 @@ import type { Session } from '@openfleet/shared';
 import { SessionDetailsComponent } from './session-details.component';
 import { ApiError, FleetApiService } from '../core/fleet-api.service';
 import { FleetEventsService } from '../core/fleet-events.service';
+import { fakeFleetEvents } from '../testing/fleet-events.testing';
 
 function baseSession(patch: Partial<Session> = {}): Session {
   return {
@@ -28,7 +29,7 @@ function fakeApi(overrides: Partial<Record<'updateModel' | 'closeSession' | 'sen
 function providersFor(session: Session, api: ReturnType<typeof fakeApi> = fakeApi()) {
   return [
     { provide: FleetApiService, useValue: api },
-    { provide: FleetEventsService, useValue: { sessions: signal([session]), approvals: signal([]), managers: signal([]), connected: signal(true) } },
+    { provide: FleetEventsService, useValue: fakeFleetEvents({ sessions: signal([session]), connected: signal(true) }) },
   ];
 }
 
@@ -379,11 +380,25 @@ describe('SessionDetailsComponent', () => {
     expect(screen.getByTestId('state-chip')).not.toHaveAttribute('data-errblink');
   });
 
-  it('writes the exit code and the closing time beside a closed session\'s chip', async () => {
+  it('writes the exit code of a closed session once in the panel', async () => {
+    const session = baseSession({ state: 'closed', exitCode: 137, stateSince: new Date(2026, 9, 5, 14, 2).toISOString() });
+    await render(SessionDetailsComponent, { bindings: [inputBinding('session', () => session)], providers: providersFor(session) });
+
+    expect(screen.getByTestId('session-details').textContent?.match(/exit 137/g)).toHaveLength(1);
+  });
+
+  it('writes the closing time beside a closed session\'s chip', async () => {
     const session = baseSession({ state: 'closed', exitCode: 1, stateSince: new Date(2026, 9, 5, 14, 2).toISOString() });
     await render(SessionDetailsComponent, { bindings: [inputBinding('session', () => session)], providers: providersFor(session) });
 
-    expect(screen.getByTestId('session-exit-code').textContent).toMatch(/^exit 1 · 14[:.]02$/);
+    expect(screen.getByTestId('session-closed-at').textContent).toMatch(/^14[:.]02$/);
+  });
+
+  it('writes no closing line when the closing time is unreadable', async () => {
+    const session = baseSession({ state: 'closed', exitCode: 1, stateSince: '' });
+    await render(SessionDetailsComponent, { bindings: [inputBinding('session', () => session)], providers: providersFor(session) });
+
+    expect(screen.queryByTestId('session-closed-at')).toBeNull();
   });
 
   it('shows a bare "closed" with no exit number when the daemon omits the exit code', async () => {
@@ -391,7 +406,7 @@ describe('SessionDetailsComponent', () => {
     await render(SessionDetailsComponent, { bindings: [inputBinding('session', () => session)], providers: providersFor(session) });
 
     expect(screen.getByTestId('state-chip-label')).toHaveTextContent(/^closed$/);
-    expect(screen.queryByTestId('session-exit-code')).toBeNull();
+    expect(screen.getByTestId('session-details')).not.toHaveTextContent('exit');
   });
 
   it('renders the worktree directory', async () => {
@@ -438,6 +453,28 @@ describe('SessionDetailsComponent', () => {
     const session = baseSession();
     await render(SessionDetailsComponent, { bindings: [inputBinding('session', () => session)], providers: providersFor(session) });
     expect(screen.getByTestId('session-close')).toBeTruthy();
+  });
+
+  it('promises to keep only the transcript when closing a session without a worktree', async () => {
+    const session = baseSession({ directory: '/repo' });
+    await render(SessionDetailsComponent, { bindings: [inputBinding('session', () => session)], providers: providersFor(session) });
+
+    await userEvent.click(screen.getByTestId('session-close'));
+
+    const dialog = screen.getByTestId('close-confirm-dialog');
+    expect(dialog).toHaveTextContent('The process stops. The transcript is kept; you can reopen it later with its history.');
+    expect(dialog).not.toHaveTextContent(/worktree|branch/i);
+  });
+
+  it('promises to keep the worktree and branch when closing a session that has a worktree', async () => {
+    const session = baseSession({ worktree: '/repo/.worktrees/t6' });
+    await render(SessionDetailsComponent, { bindings: [inputBinding('session', () => session)], providers: providersFor(session) });
+
+    await userEvent.click(screen.getByTestId('session-close'));
+
+    expect(screen.getByTestId('close-confirm-dialog')).toHaveTextContent(
+      'The process stops. The worktree, branch and transcript are kept; you can reopen it later with its history.',
+    );
   });
 
   it('warns the close-confirm dialog of a pending model switch reported by the model selector', async () => {

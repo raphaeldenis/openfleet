@@ -6,14 +6,13 @@ import { InboxComponent } from './inbox.component';
 import { ApiError, FleetApiService } from '../core/fleet-api.service';
 import { FleetEventsService } from '../core/fleet-events.service';
 import { VersionsService } from '../core/versions.service';
-import { silentWorkingStateSignals } from '../working-state/working-state-fixtures';
+import { fakeFleetEvents } from '../testing/fleet-events.testing';
 
 function fakeEvents(approval: Record<string, unknown> = {}) {
-  return {
-    ...silentWorkingStateSignals(),
+  return fakeFleetEvents({
     sessions: signal([{ id: 's1', name: 'Gimli', emoji: '⚔️', state: 'waiting_permission' }]),
     approvals: signal([{ id: 'a1', sessionId: 's1', toolName: 'Bash', toolInput: { command: 'rm -rf dist' }, status: 'pending', createdAt: 't', ...approval }]),
-  };
+  });
 }
 
 describe('InboxComponent', () => {
@@ -23,7 +22,7 @@ describe('InboxComponent', () => {
 
   it('shows zero-width and bidirectional controls in the session name of a gate as escapes', async () => {
     const name = `Gim${String.fromCharCode(0x200b)}li${String.fromCharCode(0x202e)}x`;
-    const events = { ...fakeEvents(), sessions: signal([{ id: 's1', name, emoji: '⚔️', state: 'waiting_permission' }]) };
+    const events = Object.assign(fakeEvents(), { sessions: signal([{ id: 's1', name, emoji: '⚔️', state: 'waiting_permission' }]) });
 
     await render(InboxComponent, { providers: [{ provide: FleetApiService, useValue: { decide: vi.fn() } }, { provide: FleetEventsService, useValue: events }] });
 
@@ -248,7 +247,7 @@ describe('InboxComponent', () => {
 
   it('shows the empty state with the mockup copy when nothing needs the human', async () => {
     // Arrange & Act
-    await render(InboxComponent, { providers: [{ provide: FleetApiService, useValue: { decide: vi.fn() } }, { provide: FleetEventsService, useValue: { ...fakeEvents(), approvals: signal([]) } }] });
+    await render(InboxComponent, { providers: [{ provide: FleetApiService, useValue: { decide: vi.fn() } }, { provide: FleetEventsService, useValue: Object.assign(fakeEvents(), { approvals: signal([]) }) }] });
 
     // Assert
     expect(screen.getByTestId('inbox-empty')).toHaveTextContent('Nothing needs you');
@@ -267,7 +266,7 @@ describe('InboxComponent', () => {
 
     function eventsWith(failures: unknown[]) {
       const dismissBackgroundFailure = vi.fn();
-      const events = { ...fakeEvents(), backgroundFailures: signal(failures), dismissBackgroundFailure };
+      const events = Object.assign(fakeEvents(), { backgroundFailures: signal(failures), dismissBackgroundFailure });
       return { events, dismissBackgroundFailure };
     }
 
@@ -403,7 +402,7 @@ describe('InboxComponent', () => {
     });
 
     it('does not claim that nothing needs you while an issue is listed', async () => {
-      const events = { sessions: signal([]), approvals: signal([]), ...silentWorkingStateSignals(), backgroundFailures: signal([deliveryFailure]), dismissBackgroundFailure: vi.fn() };
+      const events = fakeFleetEvents({ backgroundFailures: signal([deliveryFailure]), dismissBackgroundFailure: vi.fn() });
 
       await render(InboxComponent, { providers: [{ provide: FleetApiService, useValue: { decide: vi.fn() } }, { provide: FleetEventsService, useValue: events }] });
 
@@ -417,7 +416,7 @@ describe('InboxComponent', () => {
       async function renderWithRealDismissal(failures: unknown[]) {
         const backgroundFailures = signal(failures);
         const dismissBackgroundFailure = (key: string) => backgroundFailures.update((all) => all.filter((failure) => (failure as { key: string }).key !== key));
-        const events = { ...fakeEvents(), backgroundFailures, dismissBackgroundFailure };
+        const events = Object.assign(fakeEvents(), { backgroundFailures, dismissBackgroundFailure });
         await render(InboxComponent, { providers: [{ provide: FleetApiService, useValue: { decide: vi.fn() } }, { provide: FleetEventsService, useValue: events }] });
       }
 
@@ -448,7 +447,7 @@ describe('InboxComponent', () => {
 
   it('shows a "Nothing needs you" empty state and hides the count pill when there are no gates waiting', async () => {
     // Arrange
-    const events = { sessions: signal([]), approvals: signal([]), ...silentWorkingStateSignals() };
+    const events = fakeFleetEvents();
 
     // Act
     await render(InboxComponent, { providers: [{ provide: FleetApiService, useValue: { decide: vi.fn() } }, { provide: FleetEventsService, useValue: events }] });
@@ -504,7 +503,7 @@ describe('InboxComponent', () => {
       { id: 'a1', sessionId: 's1', toolName: 'Bash', toolInput: {}, status: 'pending', createdAt: 't' },
       { id: 'a2', sessionId: 's1', toolName: 'Write', toolInput: {}, status: 'pending', createdAt: 't' },
     ]);
-    const events = { sessions: signal([{ id: 's1', name: 'Gimli', emoji: '⚔️', state: 'waiting_permission' }]), approvals, ...silentWorkingStateSignals() };
+    const events = fakeFleetEvents({ sessions: signal([{ id: 's1', name: 'Gimli', emoji: '⚔️', state: 'waiting_permission' }]), approvals });
     const api = { decide: vi.fn(() => new Promise(() => {})) }; // never settles — a1 stays pending
     await render(InboxComponent, { providers: [{ provide: FleetApiService, useValue: api }, { provide: FleetEventsService, useValue: events }] });
     const firstCard = screen.getAllByTestId('inbox-gate-card')[0];
@@ -526,7 +525,7 @@ describe('InboxComponent', () => {
   it('drops a gate the moment it is resolved elsewhere, even with its own decision still in flight', async () => {
     // Arrange
     const approvals = signal([{ id: 'a1', sessionId: 's1', toolName: 'Bash', toolInput: {}, status: 'pending', createdAt: 't' }]);
-    const events = { sessions: signal([{ id: 's1', name: 'Gimli', emoji: '⚔️', state: 'waiting_permission' }]), approvals, ...silentWorkingStateSignals() };
+    const events = fakeFleetEvents({ sessions: signal([{ id: 's1', name: 'Gimli', emoji: '⚔️', state: 'waiting_permission' }]), approvals });
     let resolveDecide: (value: unknown) => void = () => {};
     const api = { decide: vi.fn(() => new Promise((resolve) => { resolveDecide = resolve; })) };
     await render(InboxComponent, { providers: [{ provide: FleetApiService, useValue: api }, { provide: FleetEventsService, useValue: events }] });
@@ -544,14 +543,13 @@ describe('InboxComponent', () => {
   it('keeps the header count in sync with the visible list once a gate is dismissed locally as already-resolved', async () => {
     // Arrange
     const api = { decide: vi.fn().mockRejectedValue(new ApiError(409, 'already_resolved')) };
-    const events = {
+    const events = fakeFleetEvents({
       sessions: signal([{ id: 's1', name: 'Gimli', emoji: '⚔️', state: 'waiting_permission' }]),
       approvals: signal([
         { id: 'a1', sessionId: 's1', toolName: 'Bash', toolInput: {}, status: 'pending', createdAt: 't' },
         { id: 'a2', sessionId: 's1', toolName: 'Write', toolInput: {}, status: 'pending', createdAt: 't' },
       ]),
-      ...silentWorkingStateSignals(),
-    };
+    });
     await render(InboxComponent, { providers: [{ provide: FleetApiService, useValue: api }, { provide: FleetEventsService, useValue: events }] });
 
     // Act
@@ -644,7 +642,7 @@ describe('InboxComponent', () => {
     it('does not re-format unchanged tool arguments when an unrelated session changes, yet keeps session labels live', async () => {
       // Arrange
       const toolInput = { command: 'x'.repeat(50_000) };
-      const events = { sessions: signal(twoSessions()), approvals: signal([{ id: 'a1', sessionId: 's1', toolName: 'Bash', toolInput, status: 'pending', createdAt: 't' }]), ...silentWorkingStateSignals() };
+      const events = fakeFleetEvents({ sessions: signal(twoSessions()), approvals: signal([{ id: 'a1', sessionId: 's1', toolName: 'Bash', toolInput, status: 'pending', createdAt: 't' }]) });
       const stringifySpy = vi.spyOn(JSON, 'stringify');
       try {
         const { fixture } = await render(InboxComponent, { providers: [{ provide: FleetApiService, useValue: { decide: vi.fn() } }, { provide: FleetEventsService, useValue: events }] });
@@ -667,7 +665,7 @@ describe('InboxComponent', () => {
 
     it('re-formats the arguments of an approval whose tool input changed', async () => {
       // Arrange
-      const events = { sessions: signal(twoSessions()), approvals: signal([{ id: 'a1', sessionId: 's1', toolName: 'Bash', toolInput: { command: 'ls' }, status: 'pending', createdAt: 't' }]), ...silentWorkingStateSignals() };
+      const events = fakeFleetEvents({ sessions: signal(twoSessions()), approvals: signal([{ id: 'a1', sessionId: 's1', toolName: 'Bash', toolInput: { command: 'ls' }, status: 'pending', createdAt: 't' }]) });
       const { fixture } = await render(InboxComponent, { providers: [{ provide: FleetApiService, useValue: { decide: vi.fn() } }, { provide: FleetEventsService, useValue: events }] });
 
       // Act

@@ -10,7 +10,7 @@ import { FleetEventsService } from '../core/fleet-events.service';
 import type { UsageDailyRow } from '../core/usage-daily-parser';
 import { InboxNeedingYou } from '../inbox/inbox-needing-you';
 import { RightPanelSessionToggleComponent } from '../sessions/right-panel-session-toggle.component';
-import { silentWorkingStateSignals } from '../working-state/working-state-fixtures';
+import { fakeFleetEvents } from '../testing/fleet-events.testing';
 import { RightPanelComponent } from './right-panel.component';
 import { InMemorySessionTodosSource, SESSION_TODOS_SOURCE } from './todos/session-todos-source';
 import type { SessionTodos } from './todos/todos.adapter';
@@ -72,7 +72,7 @@ const closedPreference = () => memoryStorage({ [OPEN_KEY]: 'false' });
 async function setUp(options: SetUpOptions = {}) {
   vi.stubGlobal('localStorage', options.storage ?? closedPreference());
   const source = new InMemorySessionTodosSource();
-  const events = { sessions: signal(options.sessions ?? []), connected: signal(options.connected ?? true), snapshotReceived: signal(true), ...silentWorkingStateSignals() };
+  const events = fakeFleetEvents({ sessions: signal(options.sessions ?? []), connected: signal(options.connected ?? true), snapshotReceived: signal(true) });
   const api = { getDailyUsage: vi.fn(options.dailyUsage ?? (() => Promise.resolve([] as UsageDailyRow[]))) };
   TestBed.configureTestingModule({
     providers: [

@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { APP_VERSION_READER } from '../core/app-version';
 import { FleetEventsService } from '../core/fleet-events.service';
 import { type DaemonHealth, VersionsService } from '../core/versions.service';
-import { silentWorkingStateSignals } from '../working-state/working-state-fixtures';
+import { fakeFleetEvents } from '../testing/fleet-events.testing';
 import { AppShellComponent } from './app-shell.component';
 
 @Component({ selector: 'stub-home', template: '<span data-testid="stub-home">home</span>' })
@@ -29,16 +29,7 @@ const routes: Routes = [
 ];
 
 async function openShell({ appVersion, isConnected = true, daemonIssues = [] }: { appVersion: string; isConnected?: boolean; daemonIssues?: unknown[] }) {
-  const events = {
-    sessions: signal([]),
-    approvals: signal([]),
-    managers: signal([]),
-    connected: signal(isConnected),
-    ...silentWorkingStateSignals(),
-    daemonIssues: signal(daemonIssues),
-    workingStates: signal(new Map()),
-    workingStatesReported: signal(false),
-  };
+  const events = fakeFleetEvents({ connected: signal(isConnected), daemonIssues: signal(daemonIssues) });
   TestBed.configureTestingModule({
     providers: [
       provideRouter(routes),

@@ -6,14 +6,11 @@ import type { PermissionMode, SessionState } from '@openfleet/shared';
 import { PermissionModePickerComponent } from './permission-mode-picker.component';
 import { FleetApiService } from '../core/fleet-api.service';
 import { FleetEventsService } from '../core/fleet-events.service';
+import { fakeFleetEvents } from '../testing/fleet-events.testing';
 
 /** The fleet as the daemon reports it: sessions s1 (and s2, when asked for) in the given state. */
 function fakeFleet(state: SessionState = 'idle', sessionIds: string[] = ['s1']) {
-  return {
-    sessions: signal(sessionIds.map((id) => ({ id, name: id, emoji: '⚔️', state }))),
-    approvals: signal([]),
-    managers: signal([]),
-  };
+  return fakeFleetEvents({ sessions: signal(sessionIds.map((id) => ({ id, name: id, emoji: '⚔️', state }))) });
 }
 
 const setStateOf = (fleet: ReturnType<typeof fakeFleet>, sessionId: string, state: SessionState) =>

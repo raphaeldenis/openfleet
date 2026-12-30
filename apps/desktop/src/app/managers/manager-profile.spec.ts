@@ -6,8 +6,8 @@ import type { EscalationView, ManagerProfile, ManagerView, Page, Project, ScapeI
 import { of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 import { ApiError, FleetApiService } from '../core/fleet-api.service';
-import { EMPTY } from 'rxjs';
 import { FleetEventsService } from '../core/fleet-events.service';
+import { fakeFleetEvents } from '../testing/fleet-events.testing';
 import { ManagerDashboardComponent } from './manager-dashboard.component';
 
 const emptyGovernance = { resourceGrants: [], pending: [], queued: [], denied: [], history: [], governanceEvictedDenials: 0 };
@@ -52,10 +52,12 @@ function fakeApi(overrides: ApiOverrides = {}) {
 const childrenInStates = (...states: string[]) => states.map((state, index) => ({ ...sessionOf(), id: `c${index}`, role: undefined, parentId: 'm1', state }));
 
 async function openProfile({ api = fakeApi(), session = sessionOf(), children = [] as unknown[], escalations = signal<EscalationView[]>([]) } = {}) {
-  const events = {
-    sessions: signal([session, ...children]), approvals: signal([]), proposals: signal([]), escalations, queuedCountOf: () => 0, reconnectCount: signal(0), lawChanges: EMPTY, managers: signal([managerViewOf()]), snapshotReceived: signal(true), deliveredMessageIds: signal(new Set<string>()), knownEscalationIds: signal(new Set<string>()),
-    workingStates: signal(new Map()), workingStatesReported: signal(false), workingStateMaxAgeMinutes: signal<number | undefined>(30), workingStateMaxBytes: signal<number | undefined>(6144),
-  };
+  const events = fakeFleetEvents({
+    sessions: signal([session, ...children]),
+    escalations,
+    managers: signal([managerViewOf()]),
+    snapshotReceived: signal(true),
+  });
   await render(ManagerDashboardComponent, {
     providers: [
       provideRouter([]),

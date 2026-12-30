@@ -6,8 +6,8 @@ import { BehaviorSubject, of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 import { ManagerDashboardComponent } from './manager-dashboard.component';
 import { ApiError, FleetApiService } from '../core/fleet-api.service';
-import { EMPTY } from 'rxjs';
 import { FleetEventsService } from '../core/fleet-events.service';
+import { fakeFleetEvents } from '../testing/fleet-events.testing';
 
 const emptyGovernance = { resourceGrants: [], pending: [], queued: [], denied: [], history: [], governanceEvictedDenials: 0 };
 const governanceApi = { getManagerGovernance: () => Promise.resolve(emptyGovernance) };
@@ -17,23 +17,12 @@ function activatedRouteFor(id: string) {
 }
 
 function fakeEvents(overrides: { sessions?: unknown[]; managers?: unknown[]; snapshotReceived?: boolean; workingStatesReported?: boolean } = {}) {
-  return {
+  return fakeFleetEvents({
     sessions: signal(overrides.sessions ?? []),
-    approvals: signal([]),
-    proposals: signal([]),
-    escalations: signal([]),
-    knownEscalationIds: signal<ReadonlySet<string>>(new Set()),
-    queuedCountOf: () => 0,
-    reconnectCount: signal(0),
-    lawChanges: EMPTY,
     managers: signal(overrides.managers ?? []),
     snapshotReceived: signal(overrides.snapshotReceived ?? true),
-    deliveredMessageIds: signal(new Set<string>()),
-    workingStates: signal(new Map()),
     workingStatesReported: signal(overrides.workingStatesReported ?? false),
-    workingStateMaxAgeMinutes: signal<number | undefined>(30),
-    workingStateMaxBytes: signal<number | undefined>(6144),
-  };
+  });
 }
 
 const MANAGER_SESSION = { id: 'm1', name: 'Lead', emoji: '🧭', role: 'manager', state: 'idle', harness: 'claude-cli' };

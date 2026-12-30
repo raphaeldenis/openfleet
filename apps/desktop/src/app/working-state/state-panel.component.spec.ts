@@ -6,7 +6,8 @@ import type { EscalationView, Session, WorkingState } from '@openfleet/shared';
 import { FleetApiService } from '../core/fleet-api.service';
 import { FleetEventsService } from '../core/fleet-events.service';
 import { StatePanelComponent } from './state-panel.component';
-import { NOW_ISO, fakeWorkingStateEvents, minutesBeforeNow, sessionOf, stateOf } from './working-state-fixtures';
+import { fakeWorkingStateEvents } from '../testing/working-state-events.testing';
+import { NOW_ISO, minutesBeforeNow, sessionOf, stateOf } from './working-state-fixtures';
 
 const body = () => screen.queryByTestId('state-panel-body');
 
@@ -160,7 +161,7 @@ describe('StatePanelComponent', () => {
 
     it('user does not make the daemon read the state of a session the app saw close without one', async () => {
       const closed = sessionOf({ state: 'closed' });
-      const events = { ...fakeWorkingStateEvents({ sessions: [closed] }), sessionIdsClosedWithoutState: signal<ReadonlySet<string>>(new Set(['s1'])) };
+      const events = Object.assign(fakeWorkingStateEvents({ sessions: [closed] }), { sessionIdsClosedWithoutState: signal<ReadonlySet<string>>(new Set(['s1'])) });
       const getWorkingState = neverWrittenState();
 
       const { fixture } = await render(StatePanelComponent, {

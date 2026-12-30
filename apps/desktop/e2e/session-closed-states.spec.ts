@@ -28,7 +28,7 @@ test('an agent that exits with an error closes the session with the error strip,
 
   await expect(sessionStateLabel(page)).toHaveText('closed · exit 1');
   await expect(page.getByTestId('session-details').getByTestId('state-chip')).toHaveAttribute('data-errblink', '1');
-  await expect(page.getByTestId('session-exit-code')).toHaveText(/^exit 1 · \d{2}[:.]\d{2}$/);
+  await expect(page.getByTestId('session-closed-at')).toHaveText(/^\d{2}[:.]\d{2}$/);
   await expect(lifecycleStrip(page)).toHaveAttribute('data-variant', 'error');
   await expect(lifecycleStrip(page)).toHaveAttribute('role', 'alert');
   await expect(page.getByTestId('lifecycle-title')).toContainText('Agent process exited');
@@ -36,7 +36,7 @@ test('an agent that exits with an error closes the session with the error strip,
   await expect(page.getByTestId('lifecycle-copy-details')).toHaveText('Copy details');
   await expect(page.getByTestId('session-closed-title')).toContainText('Closed · exit 1');
   await expect(closedCard(page)).toHaveAttribute('data-variant', 'error');
-  await expect(closedCard(page).getByRole('button', { name: /Resume in worktree/ })).toBeEnabled();
+  await expect(closedCard(page).getByRole('button', { name: '↻ Resume' })).toBeEnabled();
   await expectReopenFreshEnabled(page);
   await expect(page.getByTestId('composer-input')).toHaveCount(0);
 });
@@ -55,7 +55,7 @@ test('Reopen fresh asks for confirmation, then starts the closed session again o
   await expect(closedCard(page)).toHaveCount(0);
 });
 
-test('a session that ends cleanly closes with a neutral card, no strip and the worktree note', async ({ page, request }) => {
+test('a session that ends cleanly closes with a neutral card, no strip and the read-only note', async ({ page, request }) => {
   const session = await fakeSessions.create(request, { name: 'Finished' });
   await openSessionThatIsIdle(page, session);
 
@@ -64,10 +64,11 @@ test('a session that ends cleanly closes with a neutral card, no strip and the w
   await expect(sessionStateLabel(page)).toHaveText('closed · exit 0');
   await expect(page.getByTestId('session-details').getByTestId('state-chip')).not.toHaveAttribute('data-errblink', '1');
   await expect(page.getByTestId('session-closed-title')).toContainText('Closed · exit 0');
-  await expect(closedCard(page)).toContainText('Worktree kept · transcript is read-only.');
+  await expect(closedCard(page)).toContainText('Transcript is read-only.');
+  await expect(closedCard(page)).not.toContainText(/worktree/i);
   await expect(closedCard(page)).toHaveAttribute('data-variant', 'neutral');
   await expect(lifecycleStrip(page)).toHaveCount(0);
-  await expect(closedCard(page).getByRole('button', { name: /Resume in worktree/ })).toBeEnabled();
+  await expect(closedCard(page).getByRole('button', { name: '↻ Resume' })).toBeEnabled();
   await expectReopenFreshEnabled(page);
 });
 
@@ -140,8 +141,8 @@ test('a refused resume closes the session as conversation not found, explains it
   await expect(page.getByTestId('lifecycle-message')).toHaveText('The transcript for this session is gone; start a new session from its handoff.');
   await expect(page.getByTestId('lifecycle-copy-details')).toBeVisible();
   await expect(page.getByTestId('session-closed-title')).toHaveText(/Not running/);
-  await expect(closedCard(page)).not.toContainText('Worktree kept');
-  await expect(closedCard(page).getByRole('button', { name: /Resume in worktree/ })).toHaveCount(0);
+  await expect(closedCard(page)).not.toContainText(/worktree/i);
+  await expect(closedCard(page).getByRole('button', { name: /resume/i })).toHaveCount(0);
   await expectReopenFreshEnabled(page);
 });
 
@@ -154,14 +155,14 @@ test('a resume the daemon refuses shows the Resume failed strip and keeps the re
     await expect(sessionStateLabel(page)).toHaveText('closed · exit 0');
     rmSync(directory, { recursive: true, force: true });
 
-    await closedCard(page).getByRole('button', { name: /Resume in worktree/ }).click();
+    await closedCard(page).getByRole('button', { name: '↻ Resume' }).click();
 
     await expect(lifecycleStrip(page)).toHaveAttribute('role', 'alert');
     await expect(page.getByTestId('lifecycle-title')).toContainText('Resume failed');
     await expect(page.getByTestId('lifecycle-message')).toContainText('directory no longer exists');
     await expect(page.getByTestId('session-closed-title')).toHaveText(/Not running/);
     await expect(closedCard(page)).toHaveAttribute('data-variant', 'error');
-    await expect(closedCard(page).getByRole('button', { name: /Resume in worktree/ })).toBeEnabled();
+    await expect(closedCard(page).getByRole('button', { name: '↻ Resume' })).toBeEnabled();
     await expect(sessionStateLabel(page)).toHaveText('closed · exit 0');
   } finally {
     rmSync(directory, { recursive: true, force: true });

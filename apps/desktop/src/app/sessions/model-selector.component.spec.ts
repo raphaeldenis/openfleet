@@ -5,9 +5,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ModelSelectorComponent } from './model-selector.component';
 import { FleetApiService } from '../core/fleet-api.service';
 import { FleetEventsService } from '../core/fleet-events.service';
+import { fakeFleetEvents } from '../testing/fleet-events.testing';
 
 function fakeEvents(model?: string) {
-  return { sessions: signal([{ id: 's1', name: 'Gimli', emoji: '⚔️', model, state: 'idle' }]), approvals: signal([]), managers: signal([]) };
+  return fakeFleetEvents({ sessions: signal([{ id: 's1', name: 'Gimli', emoji: '⚔️', model, state: 'idle' }]) });
 }
 
 const modelButton = () => screen.getByRole('button', { name: /^Model:/ });
@@ -24,7 +25,7 @@ describe('ModelSelectorComponent', () => {
   describe('exact model id', () => {
     async function renderPicker({ model = 'sonnet', state = 'idle', updateModel = vi.fn().mockResolvedValue({ status: 'relaunching' }) } = {}) {
       const sessionId = signal('s1');
-      const events = { sessions: signal([{ id: 's1', name: 'Gimli', emoji: '⚔️', model, state }, { id: 's2', name: 'Legolas', emoji: '🏹', model: 'haiku', state: 'idle' }]), approvals: signal([]), managers: signal([]) };
+      const events = fakeFleetEvents({ sessions: signal([{ id: 's1', name: 'Gimli', emoji: '⚔️', model, state }, { id: 's2', name: 'Legolas', emoji: '🏹', model: 'haiku', state: 'idle' }]) });
       const api = { models: vi.fn().mockResolvedValue({ sonnet: 'mapped-sonnet' }), updateModel, saveModels: vi.fn() };
       const rendered = await render(ModelSelectorComponent, {
         bindings: [inputBinding('sessionId', sessionId)],
@@ -419,7 +420,7 @@ describe('ModelSelectorComponent', () => {
   describe('the switch status next to the model button', () => {
     async function renderWith({ status, state = 'idle' }: { status: 'relaunching' | 'deferred'; state?: string }) {
       const api = { updateModel: vi.fn().mockResolvedValue({ status }) };
-      const events = { sessions: signal([{ id: 's1', name: 'Gimli', emoji: '⚔️', model: 'claude-sonnet-5', state }]), approvals: signal([]), managers: signal([]) };
+      const events = fakeFleetEvents({ sessions: signal([{ id: 's1', name: 'Gimli', emoji: '⚔️', model: 'claude-sonnet-5', state }]) });
       const rendered = await render(ModelSelectorComponent, {
         bindings: [inputBinding('sessionId', () => 's1')],
         providers: [{ provide: FleetApiService, useValue: api }, { provide: FleetEventsService, useValue: events }],
@@ -509,7 +510,7 @@ describe('ModelSelectorComponent', () => {
       // Arrange — same instance reused across a `session/:sessionId` route param change (no destroy/recreate)
       const sessionId = signal('s1');
       const api = { updateModel: vi.fn().mockResolvedValue({ status: 'relaunching' }) };
-      const events = { sessions: signal([{ id: 's1', name: 'Gimli', emoji: '⚔️', model: 'claude-sonnet-5', state: 'idle' }, { id: 's2', name: 'Legolas', emoji: '🏹', model: 'claude-haiku-5-5', state: 'idle' }]), approvals: signal([]), managers: signal([]) };
+      const events = fakeFleetEvents({ sessions: signal([{ id: 's1', name: 'Gimli', emoji: '⚔️', model: 'claude-sonnet-5', state: 'idle' }, { id: 's2', name: 'Legolas', emoji: '🏹', model: 'claude-haiku-5-5', state: 'idle' }]) });
       await render(ModelSelectorComponent, {
         bindings: [inputBinding('sessionId', sessionId)],
         providers: [{ provide: FleetApiService, useValue: api }, { provide: FleetEventsService, useValue: events }],
@@ -526,7 +527,7 @@ describe('ModelSelectorComponent', () => {
 
     it('closes an open rung list when navigating to a different session', async () => {
       const sessionId = signal('s1');
-      const events = { sessions: signal([{ id: 's1', name: 'Gimli', emoji: '⚔️', model: 'sonnet', state: 'idle' }, { id: 's2', name: 'Legolas', emoji: '🏹', model: 'haiku', state: 'idle' }]), approvals: signal([]), managers: signal([]) };
+      const events = fakeFleetEvents({ sessions: signal([{ id: 's1', name: 'Gimli', emoji: '⚔️', model: 'sonnet', state: 'idle' }, { id: 's2', name: 'Legolas', emoji: '🏹', model: 'haiku', state: 'idle' }]) });
       const { fixture } = await render(ModelSelectorComponent, {
         bindings: [inputBinding('sessionId', sessionId)],
         providers: [{ provide: FleetApiService, useValue: { updateModel: vi.fn() } }, { provide: FleetEventsService, useValue: events }],
@@ -545,14 +546,12 @@ describe('ModelSelectorComponent', () => {
     async function renderSwitchedAwayFromAndBackTo() {
       const api = { updateModel: vi.fn().mockResolvedValue({ status: 'deferred' }) };
       const sessionId = signal('s1');
-      const events = {
+      const events = fakeFleetEvents({
         sessions: signal([
           { id: 's1', name: 'Gimli', emoji: '⚔️', model: 'claude-sonnet-5', state: 'generating' },
           { id: 's2', name: 'Legolas', emoji: '🏹', model: 'claude-haiku-5-5', state: 'idle' },
         ]),
-        approvals: signal([]),
-        managers: signal([]),
-      };
+      });
       const { fixture } = await render(ModelSelectorComponent, {
         bindings: [inputBinding('sessionId', sessionId)],
         providers: [{ provide: FleetApiService, useValue: api }, { provide: FleetEventsService, useValue: events }],
@@ -601,7 +600,7 @@ describe('ModelSelectorComponent', () => {
 
   describe('resolved model line', () => {
     async function renderWithSession(fields: Record<string, string>) {
-      const events = { sessions: signal([{ id: 's1', name: 'Gimli', emoji: '⚔️', model: 'opus', state: 'idle', ...fields }]), approvals: signal([]), managers: signal([]) };
+      const events = fakeFleetEvents({ sessions: signal([{ id: 's1', name: 'Gimli', emoji: '⚔️', model: 'opus', state: 'idle', ...fields }]) });
       await render(ModelSelectorComponent, {
         bindings: [inputBinding('sessionId', () => 's1')],
         providers: [{ provide: FleetApiService, useValue: { updateModel: vi.fn() } }, { provide: FleetEventsService, useValue: events }],

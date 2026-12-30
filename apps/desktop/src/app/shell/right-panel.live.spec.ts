@@ -9,8 +9,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FleetApiService } from '../core/fleet-api.service';
 import { FleetEventsService } from '../core/fleet-events.service';
 import { RightPanelComponent } from './right-panel.component';
-import { LiveSessionTodosSource } from './todos/live-session-todos-source';
-import { SESSION_TODOS_SOURCE } from './todos/session-todos-source';
 
 @Component({
   selector: 'test-host',
@@ -44,7 +42,6 @@ describe('Right panel wired to the daemon', () => {
       providers: [
         provideRouter(routes),
         { provide: FleetApiService, useValue: { getSessionTodos } },
-        { provide: SESSION_TODOS_SOURCE, useExisting: LiveSessionTodosSource },
       ],
     });
     const events = TestBed.inject(FleetEventsService);

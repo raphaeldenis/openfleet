@@ -3,13 +3,14 @@ import { render, screen } from '@testing-library/angular/zoneless';
 import { describe, expect, it, vi } from 'vitest';
 import { FleetApiService } from '../core/fleet-api.service';
 import { FleetEventsService } from '../core/fleet-events.service';
-import { fakeWorkingStateEvents, sessionOf, stateOf } from '../working-state/working-state-fixtures';
+import { fakeWorkingStateEvents } from '../testing/working-state-events.testing';
+import { sessionOf, stateOf } from '../working-state/working-state-fixtures';
 import { SessionTabComponent } from './session-tab.component';
 
-const connectedDaemon = () => ({ connected: signal(true), reconnectCount: signal(0), deliveredMessageIds: signal(new Set<string>()) });
+const connectedDaemonEvents = (options: Parameters<typeof fakeWorkingStateEvents>[0]) => Object.assign(fakeWorkingStateEvents(options), { connected: signal(true) });
 
 async function renderTab(sessionId: string | undefined) {
-  const events = { ...connectedDaemon(), ...fakeWorkingStateEvents({ sessions: [sessionOf({ id: 's1', name: 'Gimli' })], states: [stateOf({ plan: ['ship it'] })] }) };
+  const events = connectedDaemonEvents({ sessions: [sessionOf({ id: 's1', name: 'Gimli' })], states: [stateOf({ plan: ['ship it'] })] });
   const view = await render(SessionTabComponent, {
     bindings: [inputBinding('sessionId', () => sessionId)],
     providers: [{ provide: FleetApiService, useValue: {} }, { provide: FleetEventsService, useValue: events }],
@@ -43,13 +44,10 @@ describe('SessionTabComponent', () => {
 
   it('follows the watched session to another one', async () => {
     const watched = signal<string | undefined>('s1');
-    const events = {
-      ...connectedDaemon(),
-      ...fakeWorkingStateEvents({
-        sessions: [sessionOf({ id: 's1', name: 'Gimli' }), sessionOf({ id: 's2', name: 'Legolas' })],
-        states: [stateOf({ sessionId: 's1', plan: ['first plan'] }), stateOf({ sessionId: 's2', plan: ['second plan'] })],
-      }),
-    };
+    const events = connectedDaemonEvents({
+      sessions: [sessionOf({ id: 's1', name: 'Gimli' }), sessionOf({ id: 's2', name: 'Legolas' })],
+      states: [stateOf({ sessionId: 's1', plan: ['first plan'] }), stateOf({ sessionId: 's2', plan: ['second plan'] })],
+    });
     const { fixture } = await render(SessionTabComponent, {
       bindings: [inputBinding('sessionId', watched)],
       providers: [{ provide: FleetApiService, useValue: {} }, { provide: FleetEventsService, useValue: events }],

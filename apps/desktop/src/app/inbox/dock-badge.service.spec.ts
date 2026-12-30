@@ -5,7 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FleetEventsService } from '../core/fleet-events.service';
 import { NativeNotifications } from '../core/native-notifications.service';
 import { NotificationPrefsStore } from '../core/notification-prefs.store';
-import { silentWorkingStateSignals, sessionOf } from '../working-state/working-state-fixtures';
+import { fakeFleetEvents } from '../testing/fleet-events.testing';
+import { sessionOf } from '../working-state/working-state-fixtures';
 import { DockBadgeService } from './dock-badge.service';
 
 const STORAGE_KEY = 'openfleet.notifications.v1';
@@ -23,7 +24,7 @@ function startDockBadge(prefs: object = {}) {
   TestBed.configureTestingModule({
     providers: [
       { provide: NativeNotifications, useValue: notifications },
-      { provide: FleetEventsService, useValue: { sessions: signal([sessionOf()]), approvals, ...silentWorkingStateSignals() } },
+      { provide: FleetEventsService, useValue: fakeFleetEvents({ sessions: signal([sessionOf()]), approvals }) },
     ],
   });
   TestBed.inject(DockBadgeService);

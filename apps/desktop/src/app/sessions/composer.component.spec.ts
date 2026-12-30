@@ -5,9 +5,10 @@ import { describe, expect, it, vi } from 'vitest';
 import { ComposerComponent } from './composer.component';
 import { FleetApiService } from '../core/fleet-api.service';
 import { FleetEventsService } from '../core/fleet-events.service';
+import { fakeFleetEvents } from '../testing/fleet-events.testing';
 
 function fakeEvents(delivered: string[] = []) {
-  return { deliveredMessageIds: signal(new Set(delivered)), workingStates: signal(new Map()) };
+  return fakeFleetEvents({ deliveredMessageIds: signal(new Set(delivered)) });
 }
 
 describe('ComposerComponent', () => {

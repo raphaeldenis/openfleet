@@ -2,6 +2,7 @@ import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import type { Session } from '@openfleet/shared';
 import { describe, expect, it } from 'vitest';
+import { fakeFleetEvents } from '../testing/fleet-events.testing';
 import { FleetEventsService } from './fleet-events.service';
 import { SessionRequestsService } from './session-requests';
 
@@ -13,7 +14,7 @@ function sessionIn(state: Session['state'], patch: Partial<Session> = {}): Sessi
 
 function setup(initialSession: Session) {
   const sessions = signal([initialSession]);
-  TestBed.configureTestingModule({ providers: [{ provide: FleetEventsService, useValue: { sessions } }] });
+  TestBed.configureTestingModule({ providers: [{ provide: FleetEventsService, useValue: fakeFleetEvents({ sessions }) }] });
   const requests = TestBed.inject(SessionRequestsService);
   TestBed.tick();
   const fail = async (kind: Parameters<SessionRequestsService['errorOf']>[1]) => {

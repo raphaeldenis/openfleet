@@ -109,14 +109,18 @@ export async function sameGitRepository(pathA: string, pathB: string): Promise<b
   return commonDirA !== undefined && commonDirA === commonDirB;
 }
 
+/** Returns undefined for a path that is no git repository; throws `git_unavailable` when the git executable is not found. */
 async function gitCommonDir(cwd: string): Promise<string | undefined> {
+  // A missing cwd fails the spawn with the same ENOENT as a missing git binary.
+  if (!isDirectory(cwd)) return undefined;
   try {
     const { stdout } = await run(['rev-parse', '--git-common-dir'], { cwd });
     // realpathSync canonicalizes the result so two spellings of the same cwd (e.g. a raw session
     // directory vs. its realpath'd form) still compare equal — otherwise a caller stored with one
     // spelling could never match a repo_path/directory given with the other.
     return realpathSync(resolve(cwd, stdout.trim()));
-  } catch {
+  } catch (error) {
+    if (error instanceof WorktreeError) throw error;
     return undefined;
   }
 }

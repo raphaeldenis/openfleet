@@ -3,27 +3,20 @@ import userEvent from '@testing-library/user-event';
 import { inputBinding, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
-import { Subject } from 'rxjs';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { Session } from '@openfleet/shared';
 import { SessionViewComponent } from './session-view.component';
 import { FleetApiService } from '../core/fleet-api.service';
 import { FleetEventsService } from '../core/fleet-events.service';
 import { SidebarState } from '../core/sidebar-state';
-import { silentWorkingStateSignals } from '../working-state/working-state-fixtures';
+import { fakeFleetEvents } from '../testing/fleet-events.testing';
 
 const sessionOf = (id: string, name: string, patch: Partial<Session> = {}) =>
   ({ id, name, emoji: '🧪', directory: '/repo', harness: 'claude-cli', state: 'idle', stateSince: 't', createdAt: 't', ...patch }) as Session;
 
 async function openSessionView(sessions = [sessionOf('s1', 'Gimli'), sessionOf('s2', 'Nori')]) {
   const shownSessionId = signal('s1');
-  const events = {
-    ...silentWorkingStateSignals(),
-    sessions: signal(sessions),
-    approvals: signal([]), managers: signal([]), connected: signal(true), reconnectCount: signal(0),
-    deliveredMessageIds: signal(new Set<string>()),
-    output: () => new Subject<string>(), sendInput: vi.fn(), sendResize: vi.fn(), sendAttach: vi.fn(), dropQueuedSendsFor: vi.fn(),
-  };
+  const events = fakeFleetEvents({ sessions: signal(sessions), connected: signal(true) });
   const view = await render(SessionViewComponent, {
     bindings: [inputBinding('sessionId', shownSessionId)],
     providers: [{ provide: FleetApiService, useValue: {} }, { provide: FleetEventsService, useValue: events }],

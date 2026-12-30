@@ -8,6 +8,7 @@ import { SessionActionsComponent } from './session-actions.component';
 import { EarlyEscapeHintService } from '../core/early-escape-hint.service';
 import { ApiError, FleetApiService } from '../core/fleet-api.service';
 import { FleetEventsService } from '../core/fleet-events.service';
+import { fakeFleetEvents } from '../testing/fleet-events.testing';
 import { PendingSwitchesService } from '../core/pending-switches.service';
 import { deferred, settleRequests } from '../testing/session-view.testing';
 
@@ -182,7 +183,7 @@ describe('SessionActionsComponent', () => {
     describe('the pending model-switch warning', () => {
       async function renderWithAModelSwitchAnswered(status: 'deferred' | 'relaunching') {
         const api = { closeSession: vi.fn(), sendInput: vi.fn(), updateModel: vi.fn().mockResolvedValue({ status }) };
-        const fleet = { sessions: signal([{ id: 's1', name: 'Gimli', emoji: '⚔️', model: 'claude-sonnet-5', state: 'generating' }]), approvals: signal([]), managers: signal([]), connected: signal(true) };
+        const fleet = fakeFleetEvents({ sessions: signal([{ id: 's1', name: 'Gimli', emoji: '⚔️', model: 'claude-sonnet-5', state: 'generating' }]), connected: signal(true) });
         const { fixture } = await render(SessionActionsComponent, {
           bindings: bindingsFor('generating'),
           providers: [{ provide: FleetApiService, useValue: api }, { provide: FleetEventsService, useValue: fleet }],
@@ -246,7 +247,8 @@ describe('SessionActionsComponent', () => {
 
     it('states that the process stops while the worktree, branch and transcript are kept for later', async () => {
       const api = { closeSession: vi.fn(), sendInput: vi.fn() };
-      await render(SessionActionsComponent, { bindings: bindingsFor('idle'), providers: [{ provide: FleetApiService, useValue: api }] });
+      const bindings = [...bindingsFor('idle'), inputBinding('hasWorktree', () => true)];
+      await render(SessionActionsComponent, { bindings, providers: [{ provide: FleetApiService, useValue: api }] });
 
       await userEvent.click(screen.getByTestId('session-close'));
 

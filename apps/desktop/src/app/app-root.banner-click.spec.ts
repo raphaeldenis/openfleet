@@ -8,7 +8,7 @@ import { AppRoot } from './app-root';
 import { routes } from './app.routes';
 import { FleetEventsService } from './core/fleet-events.service';
 import { NativeNotifications } from './core/native-notifications.service';
-import { silentWorkingStateSignals } from './working-state/working-state-fixtures';
+import { fakeFleetEvents } from './testing/fleet-events.testing';
 
 // Black-box: a clicked system banner takes the user to the route it carried.
 
@@ -35,7 +35,7 @@ async function openAppWithBannerClicks() {
       { provide: NativeNotifications, useValue: notifications },
       {
         provide: FleetEventsService,
-        useValue: { connect: vi.fn(), sessions: signal([]), approvals: signal([]), managers: signal([]), notificationTriggers: triggers, connected: signal(true), snapshotReceived: signal(true), ...silentWorkingStateSignals() },
+        useValue: fakeFleetEvents({ notificationTriggers: triggers, connected: signal(true), snapshotReceived: signal(true) }),
       },
     ],
   });

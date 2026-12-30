@@ -1,5 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { inTransaction } from '../db/transaction.js';
+import { isLinkedWorktreeRoot } from '../git/linkedWorktree.js';
 import { configProfileOf } from './configDir.js';
 import { parseStoredReadDirectories } from './readDirectories.js';
 import { PERMISSION_MODES, parseReadinessFailureReason, parseSessionCloseReason, parseSessionReadiness, type ReadinessFailureReason, type SessionReadiness, type HarnessId, type PermissionMode, type Session, type SessionCloseReason, type SessionState } from '@openfleet/shared';
@@ -44,8 +45,11 @@ function exitCodeOf(r: Row): number | undefined {
   return isSentinelBesideItsReason ? undefined : r.exit_code;
 }
 
+/** A recorded worktree is claimed only while it is one on disk: removals happen through the daemon and by hand. */
+const worktreeStillThere = (recorded: string | null): string | undefined => (recorded !== null && isLinkedWorktreeRoot(recorded) ? recorded : undefined);
+
 const toSession = (r: Row): Session => ({
-  id: r.id, name: r.name, emoji: r.emoji, directory: r.directory, worktree: r.worktree ?? undefined,
+  id: r.id, name: r.name, emoji: r.emoji, directory: r.directory, worktree: worktreeStillThere(r.worktree),
   branch: r.branch ?? undefined,
   model: r.model ?? undefined,
   resolvedModel: r.resolved_model ?? undefined, cliVersion: r.cli_version ?? undefined, modelDriftedFrom: r.model_drifted_from ?? undefined,

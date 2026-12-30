@@ -7,7 +7,8 @@ import type { ManagerView, Session } from '@openfleet/shared';
 import { ManagerCardComponent } from './manager-card.component';
 import { FleetApiService, ApiError } from '../core/fleet-api.service';
 import { FleetEventsService } from '../core/fleet-events.service';
-import { fakeWorkingStateEvents } from '../working-state/working-state-fixtures';
+import { fakeFleetEvents } from '../testing/fleet-events.testing';
+import { fakeWorkingStateEvents } from '../testing/working-state-events.testing';
 
 function manager(patch: Partial<ManagerView> = {}): ManagerView {
   return {
@@ -245,7 +246,7 @@ describe('ManagerCardComponent', () => {
     const sessions = signal([session({ id: 'c1', parentId: 'm1', role: undefined }), session({ id: 'c2', parentId: 'm1', role: undefined, state: 'closed' })]);
     await render(ManagerCardComponent, {
       bindings: [inputBinding('manager', () => manager({ childrenCount: 2, childrenCap: 2 }))],
-      providers: [{ provide: FleetEventsService, useValue: { sessions } }],
+      providers: [{ provide: FleetEventsService, useValue: fakeFleetEvents({ sessions }) }],
     });
     expect(screen.getByTestId('manager-m1-children')).toHaveTextContent('1/2');
   });

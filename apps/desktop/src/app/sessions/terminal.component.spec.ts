@@ -1,32 +1,12 @@
 import { render, waitFor } from '@testing-library/angular/zoneless';
 import { inputBinding, signal, type WritableSignal } from '@angular/core';
 import type { Terminal } from '@xterm/xterm';
-import { Subject } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 import { TerminalComponent } from './terminal.component';
 import { FleetEventsService } from '../core/fleet-events.service';
+import { fakeFleetEvents } from '../testing/fleet-events.testing';
 
-function fakeEventsService() {
-  const subjects = new Map<string, Subject<string>>();
-  const output = (sessionId: string) => {
-    const existing = subjects.get(sessionId);
-    if (existing) return existing;
-    const subject = new Subject<string>();
-    subjects.set(sessionId, subject);
-    return subject;
-  };
-  return {
-    output,
-    sendInput: vi.fn(),
-    sendResize: vi.fn(),
-    sendAttach: vi.fn(),
-    dropQueuedSendsFor: vi.fn(),
-    sessions: signal([]),
-    approvals: signal([]),
-    connected: signal(true),
-    reconnectCount: signal(0),
-  };
-}
+const fakeEventsService = () => fakeFleetEvents({ connected: signal(true) });
 
 const visibleText = (terminal: Terminal): string => {
   const lines = Array.from({ length: terminal.rows }, (_, row) => terminal.buffer.active.getLine(row)?.translateToString(true) ?? '');

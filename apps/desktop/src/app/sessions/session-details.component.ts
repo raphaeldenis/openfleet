@@ -54,8 +54,8 @@ const SUPERVISED_TEXT = 'No - supervised: its questions go through the escalatio
         }
         <div class="chips-row">
           <of-state-chip [state]="session().state" [since]="runningSince()" [detail]="exitDetail()" [isFailure]="isClosedOnError()" />
-          @if (closedMeta(); as meta) {
-            <span class="closed-meta" data-testid="session-exit-code">{{ meta }}</span>
+          @if (closedAt(); as time) {
+            <span class="closed-meta" data-testid="session-closed-at">{{ time }}</span>
           }
           @if (session().modelDriftedFrom; as previousModel) {
             <span class="drift-chip" data-testid="session-drift-chip" [attr.title]="'The model changed under this session; it was ' + previousModel"><span class="drift-glyph" aria-hidden="true">⇄</span> drift</span>
@@ -119,6 +119,7 @@ const SUPERVISED_TEXT = 'No - supervised: its questions go through the escalatio
           [stateSince]="session().stateSince"
           [sessionName]="session().name"
           [interruptVisible]="false"
+          [hasWorktree]="session().worktree !== undefined"
         />
       </div>
       @if (isHandoffOpen()) {
@@ -183,12 +184,7 @@ export class SessionDetailsComponent {
     const { state, exitCode, closeReason } = this.session();
     return state === 'closed' && closedSessionPresentationFor({ exitCode, reason: closeReason }).cardTone === 'error';
   });
-  protected readonly closedMeta = computed(() => {
-    const exitDetail = this.exitDetail();
-    if (!exitDetail) return undefined;
-    const closedAt = clockTimeOf(this.session().stateSince);
-    return closedAt ? `${exitDetail} · ${closedAt}` : exitDetail;
-  });
+  protected readonly closedAt = computed(() => (this.session().state === 'closed' ? clockTimeOf(this.session().stateSince) : ''));
   protected readonly isResuming = computed(() => this.requests.isBusy(this.sessionId(), 'resume'));
   protected readonly isResumeOffered = computed(() => {
     const { state, exitCode, closeReason } = this.session();

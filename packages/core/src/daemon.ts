@@ -662,8 +662,12 @@ export async function startDaemon(config: Config, options: DaemonOptions = {}): 
     server.beginShutdown();
     clearInterval(expirySweep);
     unwatchDatabase();
-    // Before the bounded stops: a restart they leave time for relaunches a child that closeAll() closes at once.
+    // Before the bounded stops, which leave them time to act: a restart or an arbiter launched then is closed at once by
+    // closeAll(), and a manager woken then is about to be closed.
     childAutoRestarter.stop();
+    childSilence.stop();
+    arbiters.stop();
+    idleChildWatcher.stop();
     pulseScheduler.stop();
     scheduledEvents.stop();
     sessionStateSource.stop();
@@ -678,9 +682,6 @@ export async function startDaemon(config: Config, options: DaemonOptions = {}): 
       onUnfinished: (names) => log('warn', `shutdown: ${names.join(', ')} still running after ${AWAITED_STOPS_CEILING_MS} ms, the sessions are closed without waiting for them`),
     });
     fireRetention.stop();
-    childSilence.stop();
-    arbiters.stop();
-    idleChildWatcher.stop();
     contextNotice.stop();
     silentBlocks.stop();
     stopHandoffOnClose();

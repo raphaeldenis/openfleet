@@ -7,17 +7,14 @@ import { SessionListComponent } from './session-list.component';
 import { SHOW_CLOSED_STORAGE_KEY } from './session-filter';
 import { FleetApiService } from '../core/fleet-api.service';
 import { FleetEventsService } from '../core/fleet-events.service';
+import { fakeFleetEvents } from '../testing/fleet-events.testing';
 
 function fakeEvents(overrides: { sessions?: unknown[]; managers?: unknown[]; workingStatesReported?: boolean } = {}) {
-  return {
+  return fakeFleetEvents({
     sessions: signal(overrides.sessions ?? []),
-    approvals: signal([]),
     managers: signal(overrides.managers ?? []),
-    workingStates: signal(new Map()),
     workingStatesReported: signal(overrides.workingStatesReported ?? false),
-    workingStateMaxAgeMinutes: signal<number | undefined>(30),
-    workingStateMaxBytes: signal<number | undefined>(6144),
-  };
+  });
 }
 
 function listNestingDepthOf(element: HTMLElement) {

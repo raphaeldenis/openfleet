@@ -8,6 +8,7 @@ import { FILE_DOWNLOAD, type TextFile } from '../core/file-download';
 import type { ActivityQueryParams } from '../core/fleet-api.service';
 import { FleetApiService } from '../core/fleet-api.service';
 import { FleetEventsService } from '../core/fleet-events.service';
+import { fakeFleetEvents } from '../testing/fleet-events.testing';
 import { AuditViewComponent } from './audit-view.component';
 
 const NOW = new Date('2026-11-01T15:00:00.000Z');
@@ -40,7 +41,7 @@ async function renderAudit(listActivity: ListActivity) {
     providers: [
       provideRouter([]),
       { provide: FleetApiService, useValue: api },
-      { provide: FleetEventsService, useValue: { sessions: signal(SESSIONS), managers: signal(MANAGERS) } },
+      { provide: FleetEventsService, useValue: fakeFleetEvents({ sessions: signal(SESSIONS), managers: signal(MANAGERS) }) },
       { provide: FILE_DOWNLOAD, useValue: (file: TextFile) => downloads.push(file) },
     ],
   });

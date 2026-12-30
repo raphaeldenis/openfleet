@@ -1,5 +1,5 @@
 import { MANAGER_ROLE, type Session, type SessionState, type TodoSummary } from '@openfleet/shared';
-import type { ChildProgress } from './session-todos-source';
+import type { ChildProgress } from './session-todos-port';
 
 export const CLOSED_STATE: SessionState = 'closed';
 const UNREADABLE_DATE_SORTS_LAST = Number.MAX_SAFE_INTEGER;

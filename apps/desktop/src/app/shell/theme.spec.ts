@@ -5,7 +5,7 @@ import { RouterTestingHarness } from '@angular/router/testing';
 import { screen, within } from '@testing-library/angular/zoneless';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FleetEventsService } from '../core/fleet-events.service';
-import { silentWorkingStateSignals } from '../working-state/working-state-fixtures';
+import { fakeFleetEvents } from '../testing/fleet-events.testing';
 import { AppShellComponent } from './app-shell.component';
 
 @Component({ selector: 'stub-home', template: '' })
@@ -24,7 +24,7 @@ async function mountShell(): Promise<RouterTestingHarness> {
   TestBed.configureTestingModule({
     providers: [
       provideRouter(routes),
-      { provide: FleetEventsService, useValue: { sessions: signal([]), approvals: signal([]), managers: signal([]), connected: signal(true), ...silentWorkingStateSignals() } },
+      { provide: FleetEventsService, useValue: fakeFleetEvents({ connected: signal(true) }) },
     ],
   });
   return RouterTestingHarness.create('');

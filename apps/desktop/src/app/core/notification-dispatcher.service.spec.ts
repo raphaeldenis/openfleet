@@ -4,7 +4,8 @@ import { Router } from '@angular/router';
 import type { NotificationTrigger, Session } from '@openfleet/shared';
 import { Subject } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { sessionOf, silentWorkingStateSignals } from '../working-state/working-state-fixtures';
+import { fakeFleetEvents } from '../testing/fleet-events.testing';
+import { sessionOf } from '../working-state/working-state-fixtures';
 import { FleetApiService } from './fleet-api.service';
 import { FleetEventsService } from './fleet-events.service';
 import { NativeNotifications, type NativeNotificationOutcome } from './native-notifications.service';
@@ -43,7 +44,7 @@ function startDispatcher({ sessions = [sessionOf()], prefs = {}, currentUrl = '/
       { provide: NativeNotifications, useValue: notifications },
       { provide: Router, useValue: { url: currentUrl } },
       { provide: FleetApiService, useValue: { getTrigger: vi.fn(async (id: string) => (triggerTitle instanceof Error ? Promise.reject(triggerTitle) : { id, title: triggerTitle })) } },
-      { provide: FleetEventsService, useValue: { notificationTriggers: triggers, sessions: signal(sessions), approvals: signal([]), ...silentWorkingStateSignals() } },
+      { provide: FleetEventsService, useValue: fakeFleetEvents({ notificationTriggers: triggers, sessions: signal(sessions) }) },
     ],
   });
   const dispatcher = TestBed.inject(NotificationDispatcher);

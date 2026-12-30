@@ -1,4 +1,3 @@
-import { signal } from '@angular/core';
 import { provideRouter } from '@angular/router';
 import { render, screen, within } from '@testing-library/angular/zoneless';
 import { describe, expect, it } from 'vitest';
@@ -6,6 +5,7 @@ import { FILE_DOWNLOAD } from '../core/file-download';
 import { FleetApiService } from '../core/fleet-api.service';
 import { FleetEventsService } from '../core/fleet-events.service';
 import { barPaintOf, ERROR_BAR_PAINT, ringIn, ringPaintOf, wordsColourOf } from '../design/painted-colours.spec-support';
+import { fakeFleetEvents } from '../testing/fleet-events.testing';
 import { AuditViewComponent } from './audit-view.component';
 
 const rowOf = (outcome: 'ok' | 'denied' | 'error', { id = 7, action = 'create_note' } = {}) => ({ id, at: '2026-11-01T14:10:03.250Z', actorKind: 'agent', actorLabel: 'gimli', source: 'mcp', action, outcome });
@@ -15,7 +15,7 @@ const renderAudit = (...items: ReturnType<typeof rowOf>[]) =>
     providers: [
       provideRouter([]),
       { provide: FleetApiService, useValue: { listActivity: () => Promise.resolve({ items }) } },
-      { provide: FleetEventsService, useValue: { sessions: signal([]), managers: signal([]) } },
+      { provide: FleetEventsService, useValue: fakeFleetEvents() },
       { provide: FILE_DOWNLOAD, useValue: () => undefined },
     ],
   });

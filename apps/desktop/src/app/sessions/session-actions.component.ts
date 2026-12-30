@@ -7,8 +7,9 @@ import { FleetApiService } from '../core/fleet-api.service';
 import { PendingSwitchesService } from '../core/pending-switches.service';
 import { SessionRequestsService } from '../core/session-requests';
 
-const CLOSE_CONFIRM_BODY =
-  'The process stops. The worktree, branch and transcript are kept; you can reopen it later with its history.';
+const closeConfirmBodyKeeping = (kept: string): string => `The process stops. ${kept} kept; you can reopen it later with its history.`;
+const CLOSE_CONFIRM_BODY_WITH_WORKTREE = closeConfirmBodyKeeping('The worktree, branch and transcript are');
+const CLOSE_CONFIRM_BODY_WITHOUT_WORKTREE = closeConfirmBodyKeeping('The transcript is');
 const CLOSE_CONFIRM_RUNNING_TURN_WARNING = 'A turn is running. Closing interrupts it.';
 const CLOSE_CONFIRM_PENDING_SWITCH_WARNING = 'Closing cancels the pending model switch.';
 const ESCAPE_KEY = '\x1b';
@@ -69,7 +70,7 @@ const unavailableReasonOf = (target: HandoffTarget): string =>
       <div class="close-confirm-overlay" tabindex="-1" data-testid="close-confirm-overlay" (mousedown)="keepFocusOnDialogWhenScrimPressed($event)" (keydown.escape)="cancelClose($event)" (keydown)="trapTabFocus($event)">
         <div #dialog class="close-confirm" role="dialog" aria-modal="true" aria-labelledby="close-confirm-title" data-testid="close-confirm-dialog">
           <span id="close-confirm-title" class="close-confirm-title">Close {{ sessionName() }}?</span>
-          <p class="close-confirm-body">{{ closeConfirmBody }}</p>
+          <p class="close-confirm-body">{{ closeConfirmBody() }}</p>
           @if (busy()) {
             <p class="close-confirm-warning" data-testid="close-confirm-running-turn"><span class="warning-glyph" aria-hidden="true">!</span> {{ closeConfirmRunningTurnWarning }}</p>
           }
@@ -143,6 +144,8 @@ export class SessionActionsComponent {
   readonly sessionName = input.required<string>();
   readonly closeVisible = input(true);
   readonly interruptVisible = input(true);
+  /** The close dialog promises to keep a worktree and its branch only when the session has them. */
+  readonly hasWorktree = input(false);
   /** Draws Interrupt on the 24px line the terminal tab bar uses. */
   readonly isCompact = input(false);
   private readonly api = inject(FleetApiService);
@@ -152,7 +155,7 @@ export class SessionActionsComponent {
   private readonly injector = inject(Injector);
   private readonly destroyRef = inject(DestroyRef);
 
-  protected readonly closeConfirmBody = CLOSE_CONFIRM_BODY;
+  protected readonly closeConfirmBody = computed(() => (this.hasWorktree() ? CLOSE_CONFIRM_BODY_WITH_WORKTREE : CLOSE_CONFIRM_BODY_WITHOUT_WORKTREE));
   protected readonly closeConfirmRunningTurnWarning = CLOSE_CONFIRM_RUNNING_TURN_WARNING;
   protected readonly closeConfirmPendingSwitchWarning =CLOSE_CONFIRM_PENDING_SWITCH_WARNING;
 

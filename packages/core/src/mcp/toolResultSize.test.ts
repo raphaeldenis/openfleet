@@ -1,12 +1,15 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { startServer } from '../api/server.js';
 import { openDatabase } from '../db/database.js';
 import { EventBus } from '../events/eventBus.js';
+import { makeRepo } from '../git/testRepo.js';
+import { createWorktree } from '../git/worktrees.js';
 import { ApprovalService } from '../governance/approvalService.js';
 import { FakeHarness } from '../harness/fakeHarness.js';
 import { ManagerRepository } from '../managers/managerRepository.js';
@@ -55,6 +58,14 @@ let harness: FakeHarness;
 let client: Client;
 let createdDirectories: string[] = [];
 let parentId: string;
+
+async function linkedWorktreeOfARealRepository(branchName: string): Promise<string> {
+  const repoPath = makeRepo();
+  const worktreesRoot = mkdtempSync(join(tmpdir(), 'of-wt-linked-'));
+  createdDirectories.push(repoPath, worktreesRoot);
+  const { path } = await createWorktree({ repoPath, branchName, worktreesRoot });
+  return path;
+}
 
 function existingWorktreeDir(name: string): string {
   mkdirSync(WORKTREES_ROOT, { recursive: true });
@@ -165,12 +176,13 @@ describe('MCP tool results are compact', () => {
 
     it('agent reads the resolved model, the model it drifted from, the worktree and the branch of a child that has them', async () => {
       const created = parsed(await call('create_session', { directory: existingWorktreeDir('resolved'), name: 'Gimli' }));
+      const worktree = await linkedWorktreeOfARealRepository('resolved');
       db.prepare('UPDATE sessions SET resolved_model = ?, model_drifted_from = ?, worktree = ?, branch = ? WHERE id = ?')
-        .run('claude-sonnet-x', 'claude-sonnet-w', '/tmp/of-worktrees/resolved', 'feature/resolved', created.id);
+        .run('claude-sonnet-x', 'claude-sonnet-w', worktree, 'feature/resolved', created.id);
 
       const status = parsed(await call('get_session_status', { session_id: created.id }));
 
-      expect(status).toMatchObject({ resolvedModel: 'claude-sonnet-x', modelDriftedFrom: 'claude-sonnet-w', worktree: '/tmp/of-worktrees/resolved', branch: 'feature/resolved' });
+      expect(status).toMatchObject({ resolvedModel: 'claude-sonnet-x', modelDriftedFrom: 'claude-sonnet-w', worktree, branch: 'feature/resolved' });
     });
 
     it('agent can list ten children within the byte budget, each with id, name and state', async () => {

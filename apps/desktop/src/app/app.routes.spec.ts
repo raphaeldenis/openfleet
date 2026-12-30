@@ -3,10 +3,9 @@ import userEvent from '@testing-library/user-event';
 import { provideRouter, withComponentInputBinding } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { signal } from '@angular/core';
-import { Subject } from 'rxjs';
 import { routes } from './app.routes';
 import { FleetEventsService } from './core/fleet-events.service';
-import { silentWorkingStateSignals } from './working-state/working-state-fixtures';
+import { fakeFleetEvents } from './testing/fleet-events.testing';
 import { FleetApiService } from './core/fleet-api.service';
 
 function configureTestBed() {
@@ -18,24 +17,11 @@ function configureTestBed() {
       provideRouter(routes, withComponentInputBinding()),
       {
         provide: FleetEventsService,
-        useValue: {
+        useValue: fakeFleetEvents({
           sessions: signal([managerSession, workerSession, secondWorkerSession]),
-          approvals: signal([]),
-          managers: signal([]),
-          ...silentWorkingStateSignals(),
-          connect: () => {},
           connected: signal(true),
           snapshotReceived: signal(true),
-          reconnectCount: signal(0),
-          noteChanges: new Subject(),
-          lawChanges: new Subject(),
-          deliveredMessageIds: signal(new Set()),
-          output: () => ({ subscribe: () => ({ unsubscribe: () => {} }) }),
-          sendInput: () => {},
-          sendResize: () => {},
-          sendAttach: () => {},
-          dropQueuedSendsFor: () => {},
-        },
+        }),
       },
     ],
   }).compileComponents();

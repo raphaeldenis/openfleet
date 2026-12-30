@@ -6,6 +6,7 @@ import type { HandoffPreview, Session } from '@openfleet/shared';
 import { SessionDetailsComponent } from './session-details.component';
 import { ApiError, FleetApiService } from '../core/fleet-api.service';
 import { FleetEventsService } from '../core/fleet-events.service';
+import { fakeFleetEvents } from '../testing/fleet-events.testing';
 
 function aSession(patch: Partial<Session> = {}): Session {
   return {
@@ -50,7 +51,7 @@ async function renderDetails(
     bindings: [inputBinding('session', currentSession)],
     providers: [
       { provide: FleetApiService, useValue: api },
-      { provide: FleetEventsService, useValue: { sessions: signal([session]), approvals: signal([]), managers: signal([]), connected: signal(true) } },
+      { provide: FleetEventsService, useValue: fakeFleetEvents({ sessions: signal([session]), connected: signal(true) }) },
     ],
   });
   return { session: currentSession, getHandoffPreview };

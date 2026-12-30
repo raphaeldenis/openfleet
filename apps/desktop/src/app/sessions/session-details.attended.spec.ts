@@ -5,6 +5,7 @@ import type { Session } from '@openfleet/shared';
 import { SessionDetailsComponent } from './session-details.component';
 import { FleetApiService } from '../core/fleet-api.service';
 import { FleetEventsService } from '../core/fleet-events.service';
+import { fakeFleetEvents } from '../testing/fleet-events.testing';
 
 const ATTENDED_TEXT = 'Yes - you sit beside this manager';
 const SUPERVISED_TEXT = 'No - supervised: its questions go through the escalation ladder';
@@ -24,7 +25,7 @@ async function renderDetails(session: Session | ReturnType<typeof signal<Session
     bindings: [inputBinding('session', current)],
     providers: [
       { provide: FleetApiService, useValue: api },
-      { provide: FleetEventsService, useValue: { sessions: signal([current()]), approvals: signal([]), managers: signal([]), connected: signal(true) } },
+      { provide: FleetEventsService, useValue: fakeFleetEvents({ sessions: signal([current()]), connected: signal(true) }) },
     ],
   });
 }
