@@ -1,4 +1,4 @@
-import { afterNextRender, ChangeDetectionStrategy, Component, computed, effect, inject, Injector, input, signal, untracked } from '@angular/core';
+import { afterNextRender, ChangeDetectionStrategy, Component, computed, effect, ElementRef, inject, Injector, input, signal, untracked } from '@angular/core';
 import type { ManagerProfile, ManagerView, ScapeImportStatus, Session } from '@openfleet/shared';
 import { copyFor } from '../core/error-copy';
 import { FleetApiService } from '../core/fleet-api.service';
@@ -20,6 +20,15 @@ const IMPORT_LINE_BY_STATUS: Record<ScapeImportStatus, string | undefined> = {
   as_imported: 'Imported from Scape and not edited here — a re-import can update it.',
   edited_in_openfleet: 'Edited here — a Scape re-import will not overwrite it.',
 };
+
+const SCROLLING_OVERFLOWS = ['auto', 'scroll'];
+
+function scrollingAncestorOf(element: HTMLElement): HTMLElement | undefined {
+  for (let ancestor = element.parentElement; ancestor; ancestor = ancestor.parentElement) {
+    if (SCROLLING_OVERFLOWS.includes(getComputedStyle(ancestor).overflowY)) return ancestor;
+  }
+  return undefined;
+}
 
 /** What a manager is: its facts, its mission as read-only text, and the always-open form that edits them. */
 @Component({
@@ -82,7 +91,7 @@ const IMPORT_LINE_BY_STATUS: Record<ScapeImportStatus, string | undefined> = {
               <span class="card-hint">only changed fields are sent</span>
             </div>
             <div class="card-body">
-              <of-manager-profile-editor [sessionId]="session().id" [manager]="current.manager" [currentModel]="session().model" (saved)="applySaved($event)" (reloaded)="profile.set($event)" />
+              <of-manager-profile-editor [sessionId]="session().id" [manager]="current.manager" [currentModel]="session().model" (saved)="applySaved($event)" (reloaded)="showProfile($event)" />
             </div>
           </section>
         }
@@ -118,6 +127,7 @@ export class ManagerProfileComponent {
 
   private readonly api = inject(FleetApiService);
   private readonly injector = inject(Injector);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
 
   protected readonly observedModelLabelOf = observedModelLabelOf;
   protected readonly modelHintOf = modelHintOf;
@@ -157,7 +167,7 @@ export class ManagerProfileComponent {
     const shown = this.profile();
     if (!announced || !shown) return;
     const isNewerProfile = (announced.profileRev ?? 0) > (shown.manager.profileRev ?? 0);
-    if (isNewerProfile) this.profile.set({ ...shown, manager: announced });
+    if (isNewerProfile) this.showProfile({ ...shown, manager: announced });
   }
 
   protected async load(): Promise<void> {
@@ -167,8 +177,7 @@ export class ManagerProfileComponent {
       const loaded = await this.api.getManagerProfile(sessionId);
       const isStillShown = this.sessionId() === sessionId;
       if (!isStillShown) return;
-      this.keepFocusInView();
-      this.profile.set(loaded);
+      this.showProfile(loaded);
       this.status.set('ready');
     } catch (error) {
       const isStillShown = this.sessionId() === sessionId;
@@ -179,25 +188,26 @@ export class ManagerProfileComponent {
     }
   }
 
-  /** The answer changes this block's height and moves what follows: a focused element the reader sees stays on screen. */
+  protected showProfile(profile: ManagerProfile): void {
+    this.keepFocusInView();
+    this.profile.set(profile);
+  }
+
+  /** A new answer changes this block's height and moves what follows: a focused element the reader sees stays on screen. */
   private keepFocusInView(): void {
     const focused = document.activeElement;
-    if (!focused || focused === document.body) return;
-    const boxBefore = focused.getBoundingClientRect();
-    const isSeenByReader = boxBefore.bottom > 0 && boxBefore.top < window.innerHeight;
+    const scroller = scrollingAncestorOf(this.host.nativeElement);
+    if (!focused || !scroller?.contains(focused)) return;
+    const focusedBox = focused.getBoundingClientRect();
+    const scrollerBox = scroller.getBoundingClientRect();
+    const isSeenByReader = focusedBox.bottom > scrollerBox.top && focusedBox.top < scrollerBox.bottom;
     if (!isSeenByReader) return;
-    afterNextRender(
-      () => {
-        const box = focused.getBoundingClientRect();
-        const isPushedOut = box.top < 0 || box.bottom > window.innerHeight;
-        if (isPushedOut) focused.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-      },
-      { injector: this.injector },
-    );
+    afterNextRender(() => focused.scrollIntoView({ block: 'nearest', inline: 'nearest' }), { injector: this.injector });
   }
 
   protected async applySaved(saved: ManagerView): Promise<void> {
-    this.profile.update((current) => current && { ...current, manager: saved });
+    const shown = this.profile();
+    if (shown) this.showProfile({ ...shown, manager: saved });
     await this.refreshProfileQuietly();
   }
 
@@ -205,7 +215,7 @@ export class ManagerProfileComponent {
     const sessionId = this.sessionId();
     try {
       const refreshed = await this.api.getManagerProfile(sessionId);
-      if (this.sessionId() === sessionId) this.profile.set(refreshed);
+      if (this.sessionId() === sessionId) this.showProfile(refreshed);
     } catch {
       // The saved values are already shown; the import line catches up at the next load.
     }

@@ -4,7 +4,7 @@ The MCP tool contract of the OpenFleet server. One section per `contract_version
 
 ## Unreleased — no contract_version change
 
-- UI-MANAGER-PROFILE-LATE-SHIFT01 (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: on the manager screen, a profile that arrives late no longer pushes the keyboard-focused element out of sight; the page scrolls just enough to keep it on screen.
+- UI-MANAGER-PROFILE-LATE-SHIFT01 (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: on the manager screen, when the profile arrives late or changes, a focused element that is on screen at that moment stays on screen; the page scrolls just enough to show it.
 
 - TEST-SHUTDOWN-LATE-STOPS-HOLD-FLAKE01 (tests only; no tool, route, input schema, migration, error code or `contract_version` change): Fixed: `daemon.shutdownLateStops.test.ts` gives the shutdown's bounded stops a ceiling no test reaches, and still holds the shutdown in the integration poller's stop. The 2200 ms ceiling abandoned that stop, so a slow machine lost the hold.
 

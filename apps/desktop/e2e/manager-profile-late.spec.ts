@@ -1,5 +1,5 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
-import { interceptDaemonGet, proxyDaemonSocket, signInAsAdmin, uniqueName, useFakeSessions, waitForManagerProfile } from './support/daemon';
+import { adminHeaders, api, interceptDaemonGet, proxyDaemonSocket,signInAsAdmin, uniqueName, useFakeSessions, waitForManagerProfile } from './support/daemon';
 import { tabTo } from './support/keyboard';
 
 const fakeSessions = useFakeSessions();
@@ -29,7 +29,7 @@ async function openWithLateProfile(page: Page, request: APIRequestContext) {
   await expect(row.getByTestId('state-chip')).toBeVisible();
   await socket.pushToPage({ type: 'session.working_state', state: { sessionId: child.id, updatedAt: new Date().toISOString(), plan: [], todo: [], remaining: [], questionsForHuman: [QUESTION], internalQuestions: [], blockers: [] } });
   const questionLine = row.getByRole('group', { name: `${name}: ${QUESTION}` });
-  return { questionLine, answerProfile };
+  return { managerId: manager.id, questionLine, answerProfile };
 }
 
 test('a child line focused by keyboard stays in view when the profile answers late', async ({ page, request }) => {
@@ -48,12 +48,31 @@ test('a late profile does not pull the reader back to a focused line they scroll
   const { questionLine, answerProfile } = await openWithLateProfile(page, request);
   await page.setViewportSize({ width: 1200, height: 400 });
   await tabTo(page, questionLine);
-  const header = page.getByTestId('manager-dashboard');
-  await header.scrollIntoViewIfNeeded();
+  const outlet = page.getByTestId('app-outlet');
+  await outlet.evaluate((element) => (element.scrollTop = 0));
   await expect(questionLine).not.toBeInViewport();
 
   answerProfile();
   await waitForManagerProfile(page);
 
-  await expect(header).toBeInViewport();
+  expect(await outlet.evaluate((element) => element.scrollTop)).toBe(0);
+  await expect(questionLine).not.toBeInViewport();
+});
+
+test('a focused child line stays in view when the manager rewrites its own profile and the profile grows', async ({ page, request }) => {
+  const { managerId, questionLine, answerProfile } = await openWithLateProfile(page, request);
+  answerProfile();
+  await waitForManagerProfile(page);
+  await page.setViewportSize({ width: 1200, height: 2400 });
+  await tabTo(page, questionLine);
+  const lineBox = (await questionLine.boundingBox())!;
+  await page.setViewportSize({ width: 1200, height: Math.ceil(lineBox.y + lineBox.height) + 20 });
+  await expect(questionLine).toBeInViewport({ ratio: 1 });
+
+  const pulseActions = Array.from({ length: 12 }, (_, index) => `Check the quenthira queue ${index + 1}`);
+  await request.patch(`${api}/api/managers/${managerId}`, { headers: adminHeaders, data: { pulseActions } });
+  await expect(page.getByRole('textbox', { name: 'Pulse action 12' })).toBeAttached();
+
+  await expect(questionLine).toBeFocused();
+  await expect(questionLine).toBeInViewport({ ratio: 1 });
 });
