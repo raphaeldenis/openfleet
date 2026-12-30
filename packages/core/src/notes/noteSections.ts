@@ -176,7 +176,7 @@ function replaceLocated(bodyMd: string, parsed: ParsedBody, located: LocatedSect
 
   const hasNewContent = newContent !== '';
   const headingLineBreak = headingLine.lineBreak || (hasNewContent ? lineBreak : '');
-  const contentLineBreak = lastContentLine?.lineBreak ?? (followingLines.length > 0 ? lineBreak : '');
+  const contentLineBreak = lastContentLine?.lineBreak ?? (followingLines.length > 0 ? lineBreak : headingLine.lineBreak);
   const newBlock = hasNewContent ? normalizeLineBreaks(newContent, lineBreak) + contentLineBreak : '';
 
   const replaced = joinLines(lines.slice(0, section.startLine)) + headingLine.text + headingLineBreak + newBlock + joinLines(followingLines);
