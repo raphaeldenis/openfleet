@@ -16,6 +16,7 @@ import { restoreFocusWhenFree } from '../sessions/handoff/handoff-focus';
 import { HandoffPreviewHostComponent } from '../sessions/handoff/handoff-preview-host.component';
 import { OverdueChipComponent } from '../working-state/overdue-chip.component';
 import { modelHintOf, observedModelLabelOf } from '../sessions/session-model-label';
+import { closedSessionPresentationFor } from '../sessions/closed-session-presentation';
 import { countdownLabel, countdownSecondsUntil } from './manager-countdown';
 import { ManagerGovernanceComponent } from './manager-governance.component';
 import { ManagerJournalComponent } from './manager-journal.component';
@@ -199,8 +200,18 @@ const STATES_NEEDING_ATTENTION: readonly Session['state'][] = ['waiting_permissi
                     </div>
                     @for (child of children(); track child.id) {
                       <div class="row" [attr.data-testid]="'manager-dashboard-child-' + child.id">
-                        <span class="col-name">{{ child.emoji }} {{ visibleNameOf(child) }}</span>
-                        <span class="col-state"><of-state-chip [state]="child.state" /></span>
+                        <span class="col-name">
+                          {{ child.emoji }} {{ visibleNameOf(child) }}
+                          @if (needsAttention(child)) {
+                            <span class="attention-dot" role="img" aria-label="Needs attention" title="Needs attention">●</span>
+                          }
+                        </span>
+                        <span class="col-state">
+                          <of-state-chip [state]="child.state" />
+                          @if (timeInStateOf(child); as timeInState) {
+                            <span class="time-in-state">{{ timeInState }}</span>
+                          }
+                        </span>
                         <span class="col-cost mono" title="Cost tracking is not implemented yet">—</span>
                       </div>
                     }
@@ -279,7 +290,9 @@ const STATES_NEEDING_ATTENTION: readonly Session['state'][] = ['waiting_permissi
     .row { display: flex; align-items: center; gap: .5rem; padding: .5rem .875rem; border-bottom: 1px solid var(--line); font-size: .75rem }
     .row.head { color: var(--mut); font-size: .6875rem }
     .col-name { flex: 1.5; display: flex; align-items: center; gap: .375rem; font-weight: 500 }
-    .col-state { flex: 1 }
+    .col-state { flex: 1; display: flex; flex-direction: column; align-items: flex-start }
+    .time-in-state { font-size: .6875rem; color: var(--mut) }
+    .attention-dot { color: var(--state-waiting-permission) }
     .col-cost { width: 4rem; text-align: right }
     .empty { display: flex; flex-direction: column; align-items: center; gap: .5rem; padding: 2rem; text-align: center; color: var(--mut) }
     .empty-headline { color: var(--fg); font-weight: 500 }
@@ -361,7 +374,7 @@ export class ManagerDashboardComponent {
   );
 
   protected readonly attentionNote = computed(() => {
-    const count = this.children().filter((child) => STATES_NEEDING_ATTENTION.includes(child.state)).length;
+    const count = this.children().filter((child) => this.needsAttention(child)).length;
     if (count === 0) return '';
     return count === 1 ? '1 needs attention' : `${count} need attention`;
   });
@@ -392,10 +405,19 @@ export class ManagerDashboardComponent {
   protected readonly projectName = computed(() => this.projects().find((project) => project.id === this.session()?.projectId)?.name);
 
   protected readonly lastActivityLabel = computed(() => {
-    const stateSince = this.session()?.stateSince;
-    const elapsed = stateSince === undefined ? null : compactElapsedLabel(elapsedSecondsSince(stateSince, this.now()));
+    const session = this.session();
+    const elapsed = session ? this.timeInStateOf(session) : null;
     return elapsed === null ? '—' : `${elapsed} ago`;
   });
+
+  protected needsAttention({ state, exitCode, closeReason }: Session): boolean {
+    const isClosedOnError = state === 'closed' && closedSessionPresentationFor({ exitCode, reason: closeReason }).cardTone === 'error';
+    return isClosedOnError || STATES_NEEDING_ATTENTION.includes(state);
+  }
+
+  protected timeInStateOf({ stateSince }: Session): string | null {
+    return stateSince === undefined ? null : compactElapsedLabel(elapsedSecondsSince(stateSince, this.now()));
+  }
 
   protected readonly isSessionClosed = computed(() => this.session()?.state === 'closed');
 

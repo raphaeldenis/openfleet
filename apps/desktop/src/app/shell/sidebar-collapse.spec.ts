@@ -30,7 +30,12 @@ const sessions = [
 
 const pendingGate = { id: 'a1', sessionId: 's1', toolName: 'Bash', toolInput: {}, status: 'pending', createdAt: 't' };
 
-async function openShell({ approvals = [] as unknown[], backgroundFailures = [] as unknown[] } = {}) {
+const sessionsWithGatedChild = [
+  { id: 'p1', name: 'Thorin', emoji: '👑', state: 'generating' },
+  { id: 'c1', name: 'Nori', emoji: '🗝️', parentId: 'p1', state: 'waiting_permission' },
+];
+
+async function openShell({ approvals = [] as unknown[], backgroundFailures = [] as unknown[], shownSessions = sessions as unknown[] } = {}) {
   const pendingApprovals = signal(approvals);
   TestBed.configureTestingModule({
     providers: [
@@ -38,7 +43,7 @@ async function openShell({ approvals = [] as unknown[], backgroundFailures = [] 
       {
         provide: FleetEventsService,
         useValue: {
-          sessions: signal(sessions),
+          sessions: signal(shownSessions),
           managers: signal([]),
           approvals: pendingApprovals,
           connected: signal(true),
@@ -153,6 +158,30 @@ describe('Sidebar collapse', () => {
     await settle();
 
     expect(shell.getByRole('button', { name: 'Expand sidebar' })).toHaveFocus();
+  });
+
+  it('user collapsing from the "!" mark of a session row lands on the toggle', async () => {
+    const { shell, settle } = await openShell({ shownSessions: sessionsWithGatedChild });
+    await userEvent.click(shell.getByRole('button', { name: 'Collapse children of Thorin' }));
+    await settle();
+    shell.getByRole('button', { name: 'Nori needs permission' }).focus();
+
+    pressCommandB();
+    await settle();
+
+    expect(shell.getByRole('button', { name: 'Expand sidebar' })).toHaveFocus();
+  });
+
+  it('user expanding from a rail tile lands on the toggle', async () => {
+    const { shell, settle } = await openShell();
+    pressCommandB();
+    await settle();
+    shell.getByRole('button', { name: 'Gimli: generating' }).focus();
+
+    pressCommandB();
+    await settle();
+
+    expect(shell.getByRole('button', { name: 'Collapse sidebar' })).toHaveFocus();
   });
 
   it.each([
