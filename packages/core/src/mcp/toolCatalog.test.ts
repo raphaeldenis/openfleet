@@ -49,6 +49,7 @@ describe('the tool catalog', () => {
       'delete_data_store_row',
       'delete_data_store_view',
       'delete_note',
+      'delete_note_section', // the version history keeps the text, like delete_data_store_row
       'delete_playbook',
       'delete_playbook_cell',
       'delete_trigger',

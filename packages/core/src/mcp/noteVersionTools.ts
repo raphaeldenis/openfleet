@@ -2,7 +2,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { OpenFleetError, type Note } from '@openfleet/shared';
 import { z } from 'zod';
 import { StaleRevisionError, VersionNotFoundError } from '../notes/noteService.js';
-import { planStaleSectionWrite, replaceSection,replaceSectionById, type StaleSectionWritePlan } from '../notes/noteSections.js';
+import { addSection, deleteSectionById, planStaleSectionWrite, replaceSection, replaceSectionById, type StaleSectionWritePlan } from '../notes/noteSections.js';
 import { noteSectionPage } from './noteSectionPage.js';
 import { createNoteToolSupport, type NoteToolDeps } from './noteToolSupport.js';
 import { guardedFor, refuse } from './toolResults.js';
@@ -112,6 +112,34 @@ export function registerNoteVersionTools(server: McpServer, deps: RegisterNoteVe
     if (!namesExactlyOneTarget) return refuse('invalid_body', 'pass exactly one of heading or section_id');
     const edit = section_id === undefined ? editByHeading(heading!, content) : editById(section_id, content);
     return guarded(() => writeSectionAgainstExpectedRev(scope.projectId, { note, edit, expectedRev: expected_rev }));
+  });
+
+  server.registerTool('add_note_section', {
+    description: 'Add a new `##` section at the end of a note (send content without the heading line), even when a section already has that title; use append_to_note or update_note_section to write into an existing one. '
+      + 'Needs no rev; content that would change the section structure is refused. Returns the new rev (id, title, folder, rev, shared, fileBacked), not the body',
+    inputSchema: { note: z.string().min(1), heading: z.string().min(1), content: z.string() },
+  }, async ({ note, heading, content }) => {
+    const scope = requireProject();
+    if (!scope) return refuse('project_not_found', 'this session has no project');
+    return guarded(() => {
+      const current = requireWritableNote(scope.projectId, note);
+      return noteSummary(writeBody(current, { bodyMd: addSection(current.bodyMd, heading, content), expectedRev: current.rev }));
+    });
+  });
+
+  server.registerTool('delete_note_section', {
+    description: 'Delete one `##` section of a note, named by section_id (from list_note_sections): its heading line and everything up to the next `#` or `##`, deeper headings included. Every other byte stays. '
+      + 'Never merges: any expected_content_rev other than the current rev is rejected with stale_revision, and an id of another revision is refused, both with nothing written; call list_note_sections again. '
+      + 'The deleted text stays in the note\'s version history. Returns the new rev (id, title, folder, rev, shared, fileBacked), not the body',
+    inputSchema: { note: z.string().min(1), section_id: z.string().min(1), expected_content_rev: z.number().int() },
+  }, async ({ note, section_id, expected_content_rev }) => {
+    const scope = requireProject();
+    if (!scope) return refuse('project_not_found', 'this session has no project');
+    return guarded(() => {
+      const current = requireWritableNote(scope.projectId, note);
+      if (current.rev !== expected_content_rev) throw refusedStaleIdWrite(current.rev);
+      return noteSummary(writeBody(current, { bodyMd: deleteSectionById(current, section_id), expectedRev: expected_content_rev }));
+    });
   });
 
   server.registerTool('get_note_version', {

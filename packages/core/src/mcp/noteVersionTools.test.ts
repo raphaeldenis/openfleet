@@ -17,6 +17,7 @@ import { PulseScheduler } from '../managers/pulseScheduler.js';
 import { DEFAULT_MODEL_TABLE } from '../models.js';
 import { DocsFolderService } from '../notes/docsFolderService.js';
 import { expandMentions } from '../notes/mentionExpander.js';
+import { identifySections } from '../notes/noteSections.js';
 import { nodeDocsFolderFs } from '../notes/nodeDocsFolderFs.js';
 import { NoteRepository } from '../notes/noteRepository.js';
 import { NoteService } from '../notes/noteService.js';
@@ -37,6 +38,7 @@ let docs: DocsFolderService;
 let scopedToken: string;
 let otherToken: string;
 let fileBackedToken: string;
+let unscopedToken: string;
 let fileBackedProjectId: string;
 
 function assignProject(sessionId: string, projectId: string): void {
@@ -95,6 +97,8 @@ beforeEach(async () => {
   scopedToken = harness.launches[0]!.mcpToken;
   otherToken = harness.launches[1]!.mcpToken;
   fileBackedToken = harness.launches[2]!.mcpToken;
+  await sessions.create({ directory: '/tmp', name: 'Gollum', harness: 'fake', emoji: '💧' });
+  unscopedToken = harness.launches[3]!.mcpToken;
 });
 afterEach(() => server.close());
 
@@ -250,6 +254,8 @@ describe('note version tools', () => {
       { tool: 'update_note', args: (note: { id: string; rev: number }) => ({ note: note.id, body_md: 'new body', expected_rev: note.rev }) },
       { tool: 'update_note_section', args: (note: { id: string; rev: number }) => ({ note: note.id, heading: 'Log', content: 'new entry', expected_rev: note.rev }) },
       { tool: 'restore_note_version', args: (note: { id: string; rev: number }) => ({ note: note.id, rev: 1, expected_rev: note.rev }) },
+      { tool: 'add_note_section', args: (note: { id: string; rev: number }) => ({ note: note.id, heading: 'Added', content: 'new entry' }) },
+      { tool: 'delete_note_section', args: (note: { id: string; rev: number }) => ({ note: note.id, section_id: identifySections({ ...note, bodyMd: OLD_BODY })[0]!.sectionId, expected_content_rev: note.rev }) },
     ];
     const strayTempFiles = (note: { filePath: string | null }) => readdirSync(dirname(note.filePath!)).filter((entry) => entry.includes('.tmp') || entry.startsWith('.'));
 
@@ -733,6 +739,121 @@ describe('note version tools', () => {
       await writeById(client, { note: note.id, section_id: sectionId, content: `${sectionContent}\nadded`, expected_rev: note.rev });
 
       expect(await bodyOf(client, note.id)).toBe(`${before}${sectionContent}\nadded${after}`);
+    });
+  });
+
+  const NO_PROJECT_REFUSAL = 'error project_not_found: this session has no project';
+
+  describe('add_note_section', () => {
+    const addTo = (client: Client, note: string, content = 'two') =>
+      client.callTool({ name: 'add_note_section', arguments: { note, heading: 'Log', content } });
+
+    it('adds a new ## section at the end, under an existing title too', async () => {
+      const client = await connect(scopedToken);
+      const note = await createNote(client, { body_md: '## Log\none' });
+
+      const updated = text(await addTo(client, note.id));
+
+      expect(updated.rev).toBe(note.rev + 1);
+      expect(await bodyOf(client, note.id)).toBe('## Log\none\n\n## Log\ntwo');
+    });
+
+    it('refuses content that would change the section structure', async () => {
+      const client = await connect(scopedToken);
+      const note = await createNote(client);
+
+      const result = await addTo(client, note.id, 'x\n## Another');
+
+      expect(errorText(result)).toBe('error invalid_body: content would change the section structure (retry: never)');
+      expect(await bodyOf(client, note.id)).toBe('## Log\nentry 1');
+    });
+
+    it('refuses another project\'s note exactly like a missing one', async () => {
+      const owner = await connect(scopedToken);
+      const note = await createNote(owner);
+      const stranger = await connect(otherToken);
+
+      const strangerResult = await addTo(stranger, note.id);
+      const missingResult = await addTo(stranger, 'does-not-exist');
+
+      expect(errorText(strangerResult)).toContain('error note_not_found:');
+      expect(errorText(strangerResult)).toBe(errorText(missingResult));
+      expect(await bodyOf(owner, note.id)).toBe('## Log\nentry 1');
+    });
+
+    it('refuses a session with no project', async () => {
+      const owner = await connect(scopedToken);
+      const note = await createNote(owner);
+
+      const result = await addTo(await connect(unscopedToken), note.id);
+
+      expect(errorText(result)).toContain(NO_PROJECT_REFUSAL);
+      expect(await bodyOf(owner, note.id)).toBe('## Log\nentry 1');
+    });
+  });
+
+  describe('delete_note_section', () => {
+    const deleteFrom = (client: Client, args: { note: string; section_id: string; expected_content_rev: number }) =>
+      client.callTool({ name: 'delete_note_section', arguments: args });
+    const firstSectionIdOf = async (client: Client, note: string): Promise<string> => (await listSectionsOf(client, note)).sections[0].section_id;
+
+    it('removes one section and nothing else', async () => {
+      const client = await connect(scopedToken);
+      const note = await createNote(client, { body_md: '## A\none\n\n## B\ntwo' });
+
+      const updated = text(await deleteFrom(client, { note: note.id, section_id: await firstSectionIdOf(client, note.id), expected_content_rev: note.rev }));
+
+      expect(updated.rev).toBe(note.rev + 1);
+      expect(await bodyOf(client, note.id)).toBe('## B\ntwo');
+    });
+
+    it('never merges a stale delete, even when its section is untouched', async () => {
+      const client = await connect(scopedToken);
+      const note = await createNote(client, { body_md: '## A\none\n\n## B\ntwo' });
+      const sectionId = await firstSectionIdOf(client, note.id);
+      await client.callTool({ name: 'update_note', arguments: { note: note.id, body_md: '## A\none\n\n## B\nchanged', expected_rev: note.rev } });
+
+      const result = await deleteFrom(client, { note: note.id, section_id: sectionId, expected_content_rev: note.rev });
+
+      expect(errorText(result)).toBe('error stale_revision: the note revision is stale, current rev: 2. Call list_note_sections again, then write with its section_id and contentRev. (retry: after_refresh)');
+      expect(await bodyOf(client, note.id)).toBe('## A\none\n\n## B\nchanged');
+    });
+
+    it('refuses an id that is not of the current revision', async () => {
+      const client = await connect(scopedToken);
+      const note = await createNote(client);
+      const oldId = await firstSectionIdOf(client, note.id);
+      const appended = text(await client.callTool({ name: 'append_to_note', arguments: { note: note.id, content: 'entry 2' } }));
+
+      const result = await deleteFrom(client, { note: note.id, section_id: oldId, expected_content_rev: appended.rev });
+
+      expect(errorText(result)).toContain('error invalid_body: section_id matches no section');
+      expect(await bodyOf(client, note.id)).toContain('entry 2');
+    });
+
+    it('refuses another project\'s note exactly like a missing one', async () => {
+      const owner = await connect(scopedToken);
+      const note = await createNote(owner);
+      const sectionId = await firstSectionIdOf(owner, note.id);
+      const stranger = await connect(otherToken);
+
+      const strangerResult = await deleteFrom(stranger, { note: note.id, section_id: sectionId, expected_content_rev: note.rev });
+      const missingResult = await deleteFrom(stranger, { note: 'does-not-exist', section_id: sectionId, expected_content_rev: 1 });
+
+      expect(errorText(strangerResult)).toContain('error note_not_found:');
+      expect(errorText(strangerResult)).toBe(errorText(missingResult));
+      expect(await bodyOf(owner, note.id)).toBe('## Log\nentry 1');
+    });
+
+    it('refuses a session with no project', async () => {
+      const owner = await connect(scopedToken);
+      const note = await createNote(owner);
+      const sectionId = await firstSectionIdOf(owner, note.id);
+
+      const result = await deleteFrom(await connect(unscopedToken), { note: note.id, section_id: sectionId, expected_content_rev: note.rev });
+
+      expect(errorText(result)).toContain(NO_PROJECT_REFUSAL);
+      expect(await bodyOf(owner, note.id)).toBe('## Log\nentry 1');
     });
   });
 });

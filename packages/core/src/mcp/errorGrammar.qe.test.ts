@@ -165,6 +165,8 @@ const hostileCallByTool = (w: World): Record<string, { client: Client; args: Rec
   update_note_section: { client: w.lead, args: { note: UNKNOWN, heading: 'h', content: 'c', expected_rev: 1 }, code: 'note_not_found' },
   get_note_version: { client: w.lead, args: { note: UNKNOWN, rev: 1 }, code: 'note_not_found' },
   list_note_sections: { client: w.lead, args: { note: UNKNOWN }, code: 'note_not_found' },
+  add_note_section: { client: w.lead, args: { note: UNKNOWN, heading: 'h', content: 'c' }, code: 'note_not_found' },
+  delete_note_section: { client: w.lead, args: { note: UNKNOWN, section_id: 's', expected_content_rev: 1 }, code: 'note_not_found' },
   list_note_versions: { client: w.lead, args: { note: UNKNOWN }, code: 'note_not_found' },
   restore_note_version: { client: w.lead, args: { note: UNKNOWN, rev: 1 }, code: 'note_not_found' },
   create_data_store: { client: w.stranger, args: { display_name: 'x' }, code: 'project_not_found' },

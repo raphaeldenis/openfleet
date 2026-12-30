@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { expectBestCpuUnder } from '../__testing__/linearGrowth.js';
-import { appendSection, getSection, listSections, planStaleSectionWrite, replaceSection, SectionError, identifySections, replaceSectionById } from './noteSections.js';
+import { cpuMillisecondsToRun, expectBestCpuUnder, expectLinearGrowth } from '../__testing__/linearGrowth.js';
+import { addSection, appendSection, deleteSectionById, getSection, hasContentOutsideSections, listSections, planStaleSectionWrite, replaceSection, SectionError, identifySections, replaceSectionById } from './noteSections.js';
 
 describe('planStaleSectionWrite', () => {
   const base = '## Mission\nm1\n\n## Expertise\ne1';
@@ -528,18 +528,117 @@ describe('appendSection', () => {
   });
 });
 
-describe('replaceSectionById: bytes outside the target section', () => {
-  const FRAGMENTS = [
-    '## Log', '## Log (2)', '## Plan ##', '# Top', '### Deeper', '  # Indented', '```', '~~~', '```ts', '', '', '- item', '1. Step',
-    'a | b', '--- | ---', '> quote', '[x]:', 'text', 'é 🚀', '    code',
-  ];
-  const CONTENTS = ['', 'new', 'one\ntwo', '- x\n\n1. y', 'a | b\n--- | ---', '### sub\nbody', '```\n## fenced\n```', 'trailing\n\n'];
+const FRAGMENTS = [
+  '## Log', '## Log (2)', '## Plan ##', '# Top', '### Deeper', '  # Indented', '```', '~~~', '```ts', '', '', '- item', '1. Step',
+  'a | b', '--- | ---', '> quote', '[x]:', 'text', 'é 🚀', '    code',
+];
+const CONTENTS = ['', 'new', 'one\ntwo', '- x\n\n1. y', 'a | b\n--- | ---', '### sub\nbody', '```\n## fenced\n```', 'trailing\n\n'];
 
-  const seededRandom = (seed: number) => () => {
-    seed = (seed * 48271) % 2147483647;
-    return seed / 2147483647;
+const seededRandom = (seed: number) => () => {
+  seed = (seed * 48271) % 2147483647;
+  return seed / 2147483647;
+};
+
+const randomBodies = (runs: number, seed: number) => {
+  const random = seededRandom(seed);
+  const pick = <T>(items: T[]): T => items[Math.floor(random() * items.length)]!;
+  const bodies = Array.from({ length: runs }, () => {
+    const lineBreak = pick(['\n', '\r\n']);
+    const byteOrderMark = pick(['', '', '', '\uFEFF']);
+    return byteOrderMark + Array.from({ length: 1 + Math.floor(random() * 14) }, () => pick(FRAGMENTS)).join(lineBreak) + pick(['', lineBreak]);
+  });
+  return { bodies, pick, random };
+};
+
+describe('hasContentOutsideSections', () => {
+  it('grows linearly with the number of sections', () => {
+    const measure = cpuMillisecondsToRun((size) => '## A\n'.repeat(size), hasContentOutsideSections);
+
+    expectLinearGrowth(measure, { smallSize: 5_000, largeSize: 20_000 });
+  });
+});
+
+describe('addSection', () => {
+  it('creates a new ## section at the end, even when the title exists', () => {
+    expect(addSection('## Log\none', 'Log', 'two')).toBe('## Log\none\n\n## Log\ntwo');
+  });
+
+  it('refuses content that would change the section structure', () => {
+    expect(() => addSection('## Log\none', 'Plan', 'x\n## Other')).toThrow('content would change the section structure');
+  });
+
+  it('keeps every existing byte after every accepted add', () => {
+    const { bodies, pick } = randomBodies(2000, 20261230);
+    let acceptedAdds = 0;
+
+    for (const body of bodies) {
+      let written: string;
+      try {
+        written = addSection(body, 'Added', pick(CONTENTS));
+      } catch (error) {
+        expect(error).toBeInstanceOf(SectionError);
+        continue;
+      }
+      acceptedAdds++;
+
+      expect(written.startsWith(body), JSON.stringify({ body, written })).toBe(true);
+      expect(listSections(written)).toHaveLength(listSections(body).length + 1);
+    }
+
+    expect(acceptedAdds).toBeGreaterThan(500);
+  });
+});
+
+describe('deleteSectionById', () => {
+  const deleteAt = (bodyMd: string, index: number) => {
+    const note = { id: 'note', rev: 1, bodyMd };
+    return deleteSectionById(note, identifySections(note)[index]!.sectionId);
   };
 
+  it.each([
+    ['a middle section', '# T\n## A\na\n\n## B\nb\n\n## C\nc', 1, '# T\n## A\na\n\n## C\nc'],
+    ['the last section', '## A\na\n\n## B\nb', 1, '## A\na\n\n'],
+    ['the only section', '## A\na', 0, ''],
+    ['a section before a # heading', '## A\na\n# End\nkeep', 0, '# End\nkeep'],
+    ['the first section of a body with a byte order mark', '\uFEFF## A\na\n## B\nb', 0, '\uFEFF## B\nb'],
+  ])('removes %s and nothing else', (_label, body, index, expected) => {
+    expect(deleteAt(body, index)).toBe(expected);
+  });
+
+  it('refuses an id that matches no section', () => {
+    expect(() => deleteSectionById({ id: 'note', rev: 1, bodyMd: '## A\na' }, 'nope')).toThrow(SectionError);
+  });
+
+  it('keeps every byte outside the target after every accepted delete', () => {
+    const { bodies, random } = randomBodies(3000, 30122026);
+    let acceptedDeletes = 0;
+
+    for (const body of bodies) {
+      const sections = listSections(body);
+      if (sections.length === 0) continue;
+      const targetIndex = Math.floor(random() * sections.length);
+
+      let written: string;
+      try {
+        written = deleteAt(body, targetIndex);
+      } catch (error) {
+        expect(error).toBeInstanceOf(SectionError);
+        continue;
+      }
+      acceptedDeletes++;
+
+      const lines = body.split(/(?<=\n)/);
+      const { startLine, endLine } = sections[targetIndex]!;
+      const before = lines.slice(0, startLine).join('');
+      const keptByteOrderMark = startLine === 0 && body.startsWith('\uFEFF') ? '\uFEFF' : '';
+      expect(written, JSON.stringify({ body })).toBe(before + keptByteOrderMark + lines.slice(endLine + 1).join(''));
+    }
+
+    expect(acceptedDeletes).toBeGreaterThan(500);
+  });
+});
+
+describe('replaceSectionById: bytes outside the target section', () => {
   it('are identical after every accepted write', () => {
     const random = seededRandom(20261230);
     const pick = <T>(items: T[]): T => items[Math.floor(random() * items.length)]!;

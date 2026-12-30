@@ -128,6 +128,13 @@ Migrations: `054_project_shared_repo`: `projects.shared_repo`. `058_session_atte
 
 One page gathers the changes of contract 15, the BREAKING entries vs 14, the new variables and the migrations: [docs/contract-15.md](docs/contract-15.md). Several contract 15 entries sit in the section "Unreleased" above; the entries below and above stay the record.
 
+PARITY-NOTE-02, add and delete a note section (additive; contract 15 is untagged, so the tools below join it and the pin goes from 119 to 121 tools; `contract_version` stays 15; no migration, no new error code):
+
+- `add_note_section` added: `{ note, heading, content }` adds a new `##` section at the end of the note, even when a section already has that title. It needs no rev. Every existing byte stays; content that would change the section structure is refused with `invalid_body`.
+- `delete_note_section` added: `{ note, section_id, expected_content_rev }` removes one `##` section, heading line up to the next `#` or `##`, and no other byte. It never merges: an `expected_content_rev` other than the current rev is `stale_revision`, an id of another revision is `invalid_body`, nothing written either way. The deleted text stays in the version history.
+- Both refuse what `update_note_section` refuses: a note of another project (`note_not_found`), a session with no project (`project_not_found`), a mission note (`unauthorized`), a file-backed note whose file cannot be read or written. Not in the reviewer and arbiter sets.
+- NOTE-SECTIONS-OUTSIDE-QUADRATIC01: `list_note_sections` answers in linear time on a note with many sections (computing `hasContentOutsideSections` was quadratic and blocked the daemon).
+
 PARITY-NOTE-01, note sections by id (additive; contract 15 is untagged, so the tool below joins it and the pin goes from 118 to 119 tools; `contract_version` stays 15; no migration, no new error code):
 
 - `list_note_sections` added (read only): `{ note, offset? }`, answers `{ contentRev, hasContentOutsideSections, sections: [{ section_id, kind: 'heading', title, preview, size }] }` for the `##` sections in order. `size` counts the characters of the section, heading line included; `title` is cut at 200 characters and `preview` at 120. `hasContentOutsideSections` announces text before the first section or under a `#` heading, which no section write reaches. The answer stays within 24 KiB; a longer list carries `truncated` and `nextOffset`. Not in the reviewer and arbiter sets.

@@ -109,15 +109,44 @@ export function identifySections(note: NoteRevision): IdentifiedSection[] {
 export function hasContentOutsideSections(bodyMd: string): boolean {
   const { lines, headings } = parse(bodyMd);
   const sections = sectionsOf(headings, lines.length);
-  return lines.some((line, lineIndex) => !isBlank(line) && !sections.some(({ startLine, endLine }) => lineIndex >= startLine && lineIndex <= endLine));
+  let cursor = 0;
+  return lines.some((line, lineIndex) => {
+    while (cursor < sections.length && sections[cursor]!.endLine < lineIndex) cursor++;
+    const isInSection = cursor < sections.length && sections[cursor]!.startLine <= lineIndex;
+    return !isInSection && !isBlank(line);
+  });
+}
+
+/** Creates a new `##` section at the end of the body, whether or not the title exists; existing bytes stay as they are. */
+export function addSection(bodyMd: string, heading: string, content: string): string {
+  const wantedHeading = requireSingleLineHeading(heading);
+  const lineBreak = firstLineBreakOf(bodyMd);
+  return withNewSection(bodyMd, parse(bodyMd), { heading: wantedHeading, content: normalizeLineBreaks(content, lineBreak), lineBreak });
+}
+
+/** Removes the section `sectionId` names, heading line through the line before the next `#` or `##`; every other byte stays. */
+export function deleteSectionById(note: NoteRevision, sectionId: string): string {
+  const parsed = parse(note.bodyMd);
+  const { section, sectionIndex, lines } = requireIdentified(note, parsed, sectionId);
+  const isFirstLine = section.startLine === 0;
+  const keptByteOrderMark = isFirstLine ? (BYTE_ORDER_MARK_PATTERN.exec(note.bodyMd)?.[0] ?? '') : '';
+  const remaining = joinLines(lines.slice(0, section.startLine)) + keptByteOrderMark + joinLines(lines.slice(section.endLine + 1));
+  return ensureStructure(remaining, {
+    outline: outlineOf(parsed.headings.filter((heading) => heading.lineIndex !== section.startLine)),
+    sectionTexts: sectionTexts(parsed).filter((_text, index) => index !== sectionIndex),
+  });
 }
 
 /** Replaces the content of the section `sectionId` names, under the same rules as `replaceSection`. */
 export function replaceSectionById(note: NoteRevision, sectionId: string, newContent: string): string {
   const parsed = parse(note.bodyMd);
+  return replaceLocated(note.bodyMd, parsed, requireIdentified(note, parsed, sectionId), newContent);
+}
+
+function requireIdentified(note: NoteRevision, parsed: ParsedBody, sectionId: string): LocatedSection {
   const target = identified(note, parsed).find((section) => section.sectionId === sectionId);
   if (!target) throw new SectionError(UNKNOWN_SECTION_ID_MESSAGE);
-  return replaceLocated(note.bodyMd, parsed, target.located, newContent);
+  return target.located;
 }
 
 function identified({ id, rev }: NoteRevision, parsed: ParsedBody): (IdentifiedSection & { located: LocatedSection })[] {
@@ -126,7 +155,7 @@ function identified({ id, rev }: NoteRevision, parsed: ParsedBody): (IdentifiedS
 
   return sectionsOf(headings, lines.length).map((section, sectionIndex) => {
     const located = { section, sectionIndex, lines, contentEnd: endOfContent(lines, section) };
-    const text = texts[sectionIndex]!.replace(BYTE_ORDER_MARK_PATTERN, '');
+    const text = texts[sectionIndex]!;
     const sectionId = createHash('sha256').update(JSON.stringify([id, rev, sectionIndex, text])).digest('hex').slice(0, SECTION_ID_HEX_CHARS);
     return { sectionId, title: section.heading, text, content: contentOf(located), located };
   });
@@ -148,7 +177,7 @@ function replaceLocated(bodyMd: string, parsed: ParsedBody, located: LocatedSect
   const newBlock = hasNewContent ? normalizeLineBreaks(newContent, lineBreak) + contentLineBreak : '';
 
   const replaced = joinLines(lines.slice(0, section.startLine)) + headingLine.text + headingLineBreak + newBlock + joinLines(followingLines);
-  return ensureStructure(replaced, parsed, sectionIndex, outlineOf(parsed.headings));
+  return ensureStructure(replaced, { outline: outlineOf(parsed.headings), sectionTexts: anyTextAt(sectionTexts(parsed), sectionIndex) });
 }
 
 export interface StaleSectionWriteInput {
@@ -194,12 +223,11 @@ export function appendSection(bodyMd: string, heading: string, content: string):
   const newContent = normalizeLineBreaks(content, lineBreak);
   if (located && newContent === '') return bodyMd;
 
-  if (!located) {
-    const appended = appendNewSection(bodyMd, parsed.lines, wantedHeading, newContent, lineBreak);
-    const outlineWithNewSection = [...outlineOf(parsed.headings), outlineEntry(SECTION_LEVEL, wantedHeading)];
-    return ensureStructure(appended, parsed, undefined, outlineWithNewSection);
-  }
-  return ensureStructure(insertAtContentEnd(located, newContent, lineBreak), parsed, located.sectionIndex, outlineOf(parsed.headings));
+  if (!located) return withNewSection(bodyMd, parsed, { heading: wantedHeading, content: newContent, lineBreak });
+  return ensureStructure(insertAtContentEnd(located, newContent, lineBreak), {
+    outline: outlineOf(parsed.headings),
+    sectionTexts: anyTextAt(sectionTexts(parsed), located.sectionIndex),
+  });
 }
 
 function insertAtContentEnd({ lines, contentEnd }: LocatedSection, newContent: string, lineBreak: string): string {
@@ -209,9 +237,19 @@ function insertAtContentEnd({ lines, contentEnd }: LocatedSection, newContent: s
   return joinLines(lines.slice(0, contentEnd)) + insertion + joinLines(lines.slice(contentEnd));
 }
 
-function appendNewSection(bodyMd: string, lines: Line[], heading: string, newContent: string, lineBreak: string): string {
-  const separator = separatorBeforeNewSection(lines, lineBreak);
-  return bodyMd + separator + `## ${heading}` + lineBreak + newContent;
+interface NewSection {
+  heading: string;
+  content: string;
+  lineBreak: string;
+}
+
+function withNewSection(bodyMd: string, parsed: ParsedBody, { heading, content, lineBreak }: NewSection): string {
+  const separator = separatorBeforeNewSection(parsed.lines, lineBreak);
+  const appended = bodyMd + separator + `## ${heading}` + lineBreak + content;
+  return ensureStructure(appended, {
+    outline: [...outlineOf(parsed.headings), outlineEntry(SECTION_LEVEL, heading)],
+    sectionTexts: [...sectionTexts(parsed), undefined],
+  });
 }
 
 function separatorBeforeNewSection(lines: Line[], lineBreak: string): string {
@@ -241,34 +279,30 @@ function outlineEntry(level: number, text: string): string {
   return `${level} ${text}`;
 }
 
+/** What an edit leaves behind: the level 1 and 2 headings, and each `##` section's text (`undefined` for the one it writes). */
+interface ExpectedStructure {
+  outline: string[];
+  sectionTexts: (string | undefined)[];
+}
+
+const anyTextAt = (texts: string[], writtenIndex: number) => texts.map((text, index) => (index === writtenIndex ? undefined : text));
+
 /**
  * Guards against both ways a section edit can corrupt structure: the outline (levels 1 and 2)
- * no longer matching `expectedOutline` — an old, cheap check, still needed since sections only
- * ever track `##` siblings, so it's the only guard left for a level-1 heading — and a `##`
+ * no longer matching the expected one — the only guard for a level-1 heading — and a `##`
  * sibling's own bytes changing, which a fence a splice opens or closes can cause by hiding or
  * revealing a sibling's heading while its heading TEXT coincidentally stays the same, something
  * outline comparison alone would miss (see the "structure invariant" fence repros in
- * noteSections.test.ts). `expectedOutline` is the caller's own outline, grown by one entry when
- * the edit creates a new section.
+ * noteSections.test.ts).
  */
-function ensureStructure(newBodyMd: string, oldParsed: ParsedBody, targetIndex: number | undefined, expectedOutline: string[]): string {
+function ensureStructure(newBodyMd: string, expected: ExpectedStructure): string {
   const newParsed = parse(newBodyMd);
-  const outlineIsUnchanged = outlineOf(newParsed.headings).join('\n') === expectedOutline.join('\n');
-  const siblingsAreUnchanged = siblingSectionsMatch(sectionTexts(oldParsed), sectionTexts(newParsed), targetIndex);
-  if (!outlineIsUnchanged || !siblingsAreUnchanged) throw new SectionError(STRUCTURE_CHANGE_MESSAGE);
+  const newTexts = sectionTexts(newParsed);
+  const outlineIsAsExpected = outlineOf(newParsed.headings).join('\n') === expected.outline.join('\n');
+  const hasExpectedSectionCount = newTexts.length === expected.sectionTexts.length;
+  const siblingsAreUnchanged = expected.sectionTexts.every((text, index) => text === undefined || newTexts[index] === text);
+  if (!outlineIsAsExpected || !hasExpectedSectionCount || !siblingsAreUnchanged) throw new SectionError(STRUCTURE_CHANGE_MESSAGE);
   return newBodyMd;
-}
-
-/**
- * Every section other than the one at `targetIndex` must be byte-identical, in the same order.
- * `targetIndex` is `undefined` when the edit creates a brand new section: every old section must
- * then be unchanged and the new body must have exactly one more section (the created one, last).
- */
-function siblingSectionsMatch(oldSectionTexts: string[], newSectionTexts: string[], targetIndex: number | undefined): boolean {
-  const isNewSection = targetIndex === undefined;
-  const expectedSectionCount = oldSectionTexts.length + (isNewSection ? 1 : 0);
-  if (newSectionTexts.length !== expectedSectionCount) return false;
-  return oldSectionTexts.every((oldText, index) => index === targetIndex || newSectionTexts[index] === oldText);
 }
 
 /**
@@ -276,10 +310,11 @@ function siblingSectionsMatch(oldSectionTexts: string[], newSectionTexts: string
  * Trailing blank lines are trimmed (as `contentOf` already does for one section's own content), and
  * so is the one trailing line break past that: without it, the section that used to be last in a
  * body with no final line break would register as changed once appending a new section adds one.
+ * A byte order mark is no part of a section: the first section stays the same text wherever it starts.
  */
 function sectionTexts({ lines, headings }: ParsedBody): string[] {
   return sectionsOf(headings, lines.length).map((section) =>
-    joinLines(lines.slice(section.startLine, endOfContent(lines, section))).replace(/\r?\n$/, ''),
+    joinLines(lines.slice(section.startLine, endOfContent(lines, section))).replace(/\r?\n$/, '').replace(BYTE_ORDER_MARK_PATTERN, ''),
   );
 }
 
