@@ -6,6 +6,7 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { E2E_FLAG_ENV, E2E_FLAG_ON } from '@openfleet/shared';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { loadConfig } from './config.js';
+import { LONG_WALL_CLOCK_WAIT_MS } from './__testing__/wallClockWait.js';
 import { startDaemon, type Daemon } from './daemon.js';
 import { openDatabase } from './db/database.js';
 import { FakeHarness } from './harness/fakeHarness.js';
@@ -120,7 +121,7 @@ const aDaemonWithAnArbiter = async () => {
   const note = await createPlanNote(fleet);
   const submitted = await fleet.callTool(fleet.manager, 'submit_plan_questions', { ticket: 'CCM-123', plan_note_id: note, questions: [{ id: 'q1', text: 'how to name the helper', class: 'technical' }] });
   const { batch_id: batchId } = JSON.parse(submitted) as { batch_id: string };
-  await vi.waitFor(() => expect(fleet.arbiterTimers).toHaveLength(1), { timeout: 5000 });
+  await vi.waitFor(() => expect(fleet.arbiterTimers).toHaveLength(1), { timeout: LONG_WALL_CLOCK_WAIT_MS });
   const { id: arbiterId } = fleet.daemon.db.prepare("SELECT id FROM sessions WHERE role = 'arbiter'").get() as { id: string };
   return { ...fleet, batchId, arbiter: await fleet.connect(arbiterId) };
 };
