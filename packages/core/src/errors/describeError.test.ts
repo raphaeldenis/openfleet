@@ -157,10 +157,11 @@ describe('describeError: every Error subclass of core is mapped or internal on p
   // LiveRefusal is the fixed-message error of the live Gemini test (geminiLiveHome.testkit.ts): a testkit of the real test, never reached by a client.
   // SessionInsertRefusedError is thrown by create() only for a caller that passes assertCanInsert: create_session, which catches it and answers its own refusal.
   // Unconvertible is thrown and caught inside playbookConversion.ts: convertPlaybook answers its message as notConvertedBecause.
+  // RestartCalledOff is thrown through reopen() and caught by the automatic child restart that asked for it (childAutoRestarter.ts).
   const INTERNAL_ON_PURPOSE = [
     'Refusal', 'ConfigFileError', 'DatabaseOpenError', 'PortInUseError', 'DataStoreWriteError', 'BackupFailedError', 'MigrationFailedError', 'SchemaNewerThanCodeError', 'ScapeImportError', 'KernelError',
     'NaturalKeyMismatchError', 'ReadBudgetExceededError', 'SettingsFileNotRemovedError', 'SettingsFileNotInPlaceError', 'LiveRefusal',
-    'SessionInsertRefusedError', 'Unconvertible',
+    'SessionInsertRefusedError', 'Unconvertible', 'RestartCalledOff',
   ];
 
   const declaredErrorClasses = (): string[] =>
