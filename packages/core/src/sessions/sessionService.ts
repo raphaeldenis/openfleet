@@ -1028,7 +1028,10 @@ export class SessionService {
       outcome = this.resumeOne(session, { isConversationFresh: isFresh });
     } catch (err) {
       const isStillClosed = this.repo.get(sessionId)?.state === 'closed';
-      if (isStillClosed) this.removeReopenRecord({ sessionId, reopenEventId });
+      if (isStillClosed) {
+        this.killLaunchOfClosedSession(sessionId);
+        this.removeReopenRecord({ sessionId, reopenEventId });
+      }
       throw err;
     }
     if (!outcome.launched) {
@@ -1056,6 +1059,18 @@ export class SessionService {
     if (!existsSync(session.directory)) throw new SessionReopenError('directory_missing', `session ${session.id} directory no longer exists: ${session.directory}`);
     this.assertDirectoryUnchanged(session);
     this.assertDirectoryAccessible(session);
+  }
+
+  // A closed row runs no agent. The handle is forgotten before the kill, so its exit closes nothing.
+  private killLaunchOfClosedSession(sessionId: string): void {
+    const handle = this.handles.get(sessionId);
+    if (!handle) return;
+    this.clearResumeTimer(sessionId);
+    this.dropPendingRecording(sessionId);
+    this.handles.delete(sessionId);
+    activeHandleBySessionId.delete(sessionId);
+    this.killWithEscalation({ handle, escalateAfterMs: DEFAULT_CLOSE_ESCALATE_MS, sessionId })
+      .catch((err) => log('error', `reopen: session ${sessionId} could not kill its process after a failed reopen`, err));
   }
 
   // The child stays closed with its old closed_at after a failed launch, so the reopen it announced must not stay.

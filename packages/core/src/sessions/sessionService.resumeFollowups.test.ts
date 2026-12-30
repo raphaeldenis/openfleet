@@ -71,6 +71,19 @@ describe('resume on boot, review follow-ups', () => {
     expect(reopenRecordsOf(db, session.id)).toBe(0);
   });
 
+  it('kills the launched process and holds no live launch when a reopen leaves the session closed', async () => {
+    const db = openDatabase(':memory:');
+    const daemon = bootDaemon(db);
+    const session = await newSession(daemon.service);
+    daemon.harness.handles[0]!.emitExit(0);
+    db.exec("CREATE TRIGGER fail_start BEFORE UPDATE OF state ON sessions WHEN NEW.state = 'starting' BEGIN SELECT RAISE(ABORT, 'injected starting failure'); END");
+
+    expect(() => daemon.service.reopen(session.id)).toThrow('injected starting failure');
+
+    expect(daemon.harness.handles[1]!.killed).toBe(true);
+    expect(daemon.service.hasLiveLaunch(session.id)).toBe(false);
+  });
+
   it('leaves no reopened record when the reopen of a shutdown-closed session fails to launch', async () => {
     const db = openDatabase(':memory:');
     const first = bootDaemon(db);

@@ -4,6 +4,8 @@ The MCP tool contract of the OpenFleet server. One section per `contract_version
 
 ## Unreleased — no contract_version change
 
+- REOPEN-ORPHAN-PROCESS01 (core only; no tool, route, input schema, migration, error code or `contract_version` change; behaviour change): a reopen that throws after its launch, and leaves the session closed, kills the process it launched; that process kept running behind the closed session.
+
 - BUG-RESUME-ON-BOOT-FOLLOWUP01 close reason (core only; no tool, route, input schema, migration, error code or `contract_version` change; behaviour change): a session the user or its parent asked to close reads `closed_by_user`, on the websocket and in the stored row, when the daemon shutdown overlaps that close; it read `daemon_shutdown`.
 
 - BUG-RESUME-ON-BOOT-FOLLOWUP01 reopen record (core only; no tool, route, input schema, migration, error code or `contract_version` change; behaviour change): a reopen that throws while writing the `starting` state, and leaves the session closed, records no reopen, so its manager sees no `(reopened)` fleet change for it.
