@@ -521,6 +521,50 @@ describe('TablesViewComponent', () => {
       expect(await screen.findByTestId('tables-schema-mismatch')).toBeTruthy();
     });
 
+    it('user who chose to view mismatched rows keeps viewing them after adding a row', async () => {
+      const staleRows = [row('r1', { 'c-title': 'Stale', 'c-status': 'archived' })];
+      const api = fakeApi({ rows: staleRows });
+      const { fixture } = await renderView(api);
+      await userEvent.click(await screen.findByTestId('tables-view-rows'));
+
+      await userEvent.click(screen.getByTestId('tables-add-row'));
+      await settle(fixture);
+
+      expect(api.queryDataStore).toHaveBeenCalledTimes(2);
+      expect(screen.getByTestId('table-grid')).toBeTruthy();
+      expect(screen.queryByTestId('tables-schema-mismatch')).toBeNull();
+    });
+
+    it.each([
+      { origin: 'the mismatch card', opensRowsFirst: false },
+      { origin: 'the mismatch banner', opensRowsFirst: true },
+    ])('keyboard user lands on the first row after clearing values from $origin', async ({ opensRowsFirst }) => {
+      const api = fakeApi();
+      api.queryDataStore
+        .mockResolvedValueOnce(page([row('r1', { 'c-title': 'Stale', 'c-status': 'archived' })]))
+        .mockResolvedValue(page([row('r1', { 'c-title': 'Stale', 'c-status': null }, 2)]));
+      await renderView(api);
+      if (opensRowsFirst) await userEvent.click(await screen.findByTestId('tables-view-rows'));
+
+      await userEvent.click(await screen.findByTestId('tables-clear-mismatches'));
+
+      await vi.waitFor(() => expect(screen.getByTestId('grid-row-r1')).toHaveFocus());
+    });
+
+    it('keyboard user stays on the clear button when clearing the values fails', async () => {
+      const api = fakeApi({ rows: [row('r1', { 'c-title': 'Stale', 'c-status': 'archived' })] });
+      api.updateRows.mockRejectedValue(new ApiError(500, 'Refused'));
+      const { fixture } = await renderView(api);
+      const clearButton = await screen.findByTestId('tables-clear-mismatches');
+      clearButton.focus();
+      clearButton.addEventListener('click', () => clearButton.blur());
+
+      await userEvent.click(clearButton);
+      await settle(fixture);
+
+      await vi.waitFor(() => expect(screen.getByTestId('tables-clear-mismatches')).toHaveFocus());
+    });
+
     it('user sees the new table among the pills and opens it', async () => {
       const api = fakeApi({ rows: twoRows });
       await renderView(api);
