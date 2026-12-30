@@ -556,3 +556,21 @@ describe('a tree of runs shares one budget, carried by its root', () => {
     expect(f.db.prepare("SELECT COUNT(*) AS n FROM playbook_run_steps WHERE error_code = 'step_limit_exceeded'").get()).toEqual({ n: 0 });
   });
 });
+
+describe('a child is checked as a whole before its own first step', () => {
+  it('fails the step of the parent, and starts no child run, when a later cell of the child breaks a rule', async () => {
+    const f = await boot();
+    writeScript('first.sh', `touch "${join(markers, 'child-ran')}"`);
+    const cells = (lastArgs: string[]) => [{ id: 'one', kind: 'script', program: 'first.sh', args: [], env: {} }, { id: 'two', kind: 'script', program: 'noop.sh', args: lastArgs, env: {} }];
+    const child = await createPlaybook(f, cells([]));
+    f.db.prepare('UPDATE playbooks SET flow_json = ? WHERE id = ?').run(JSON.stringify({ cells: cells(['{{inputs.who}']) }), child.id);
+    await approve(f, child.id);
+    const parent = await createApprovedPlaybook(f, [subCell(child.id)]);
+
+    const parentRun = await runToTheEnd(f, parent.id);
+
+    expect(parentRun).toMatchObject({ status: 'failed', steps: [{ stepId: 'sub', status: 'failed', errorCode: 'unknown_token' }] });
+    expect(runsOf(f, child.id)).toEqual([]);
+    expect(existsSync(join(markers, 'child-ran'))).toBe(false);
+  });
+});

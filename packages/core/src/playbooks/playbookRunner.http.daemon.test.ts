@@ -1,12 +1,15 @@
 import { randomUUID } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { OWN_PROJECT_ID, startGovernanceFixture, type GovernanceFixture } from '../governance/governanceQueue.testkit.js';
 import { createInMemorySecretStore, type InMemorySecretStore } from '../secrets/inMemorySecretStore.js';
 import { SecretRefRepository } from '../secrets/secretRefRepository.js';
 import { createTempDirTracker } from '../tempDirTracker.js';
 import { REAL_HTTP_STEP_NETWORK, type HttpStepNetwork } from './httpStepRequest.js';
 import { PlaybookRepository } from './playbookRepository.js';
+import { turnOffTheStartCheck } from './startCheck.testkit.js';
+
+vi.mock('./playbookRunner.js', async (importOriginal) => (await import('./startCheck.testkit.js')).runnerWithSwitchableStartCheck(await importOriginal<typeof import('./playbookRunner.js')>()));
 
 /*
  * Guards of the http cell, each with the test that fails when the guard is removed (replay: break the line, run this file and httpStepRequest.test.ts, restore).
@@ -445,6 +448,7 @@ describe('what a request may carry', () => {
     ['the path of the url', (origin: string) => ({ url: `${origin}/items/{{secret:${SECRET_NAME}}}`, extra: { method: 'GET' } })],
     ['the query of the url', (origin: string) => ({ url: `${origin}/items?key={{secret:${SECRET_NAME}}}`, extra: { method: 'GET' } })],
   ])('refuses a secret in %s for a flow stored outside the save path, and sends nothing', async (_label, cellOf) => {
+    turnOffTheStartCheck(); // this test proves the check of each step
     const f = await boot();
     const server = await listenFakeServer(answer(200, 'x'));
     const { url, extra } = cellOf(server.origin);
@@ -468,6 +472,7 @@ describe('what a request may carry', () => {
     ['a header', (origin: string, _port: number) => ({ url: `${origin}/`, extra: { headers: { 'X-From': '{{steps.first.output}}' } } })],
     ['the bearer token of the authentication', (origin: string, _port: number) => ({ url: `${origin}/`, extra: { auth: { type: 'bearer', token: '{{steps.first.output}}' } } })],
   ])('never lets the output of a step into %s, for a flow stored outside the save path', async (_label, secondCellOf) => {
+    turnOffTheStartCheck(); // this test proves the check of each step
     const f = await boot();
     const server = await listenFakeServer(answer(200, '127.0.0.1'));
     const { url, extra } = secondCellOf(server.origin, server.port);

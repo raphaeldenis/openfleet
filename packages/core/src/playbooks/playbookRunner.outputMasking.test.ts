@@ -42,7 +42,7 @@ const runPrintingSecret = async ({ secretValue, printed, stream }: { secretValue
   const playbook = {
     id: 'pb1', contentRev: 1, name: 'P', inputs: [], policy: { maxRunsToKeep: 50 },
     flow: { cells: [
-      { id: 'prints', kind: 'script', program: 'step.sh', args: [], env: {}, next: [] },
+      { id: 'prints', kind: 'script', program: 'step.sh', args: [], env: {}, next: [{ to: 'holdsTheSecret', when: [{ lhs: 'inputs.reach', op: 'eq', rhs: 'never' }] }] },
       { id: 'holdsTheSecret', kind: 'script', program: 'step.sh', args: [], env: { HELD: `{{secret:${SECRET_NAME}}}` } },
     ] },
   };

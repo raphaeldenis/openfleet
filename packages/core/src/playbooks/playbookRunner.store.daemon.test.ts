@@ -1,8 +1,11 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { OTHER_PROJECT_ID, OWN_PROJECT_ID, startGovernanceFixture, type GovernanceFixture } from '../governance/governanceQueue.testkit.js';
 import { createInMemorySecretStore, type InMemorySecretStore } from '../secrets/inMemorySecretStore.js';
 import { SecretRefRepository } from '../secrets/secretRefRepository.js';
 import { PlaybookRepository } from './playbookRepository.js';
+import { turnOffTheStartCheck } from './startCheck.testkit.js';
+
+vi.mock('./playbookRunner.js', async (importOriginal) => (await import('./startCheck.testkit.js')).runnerWithSwitchableStartCheck(await importOriginal<typeof import('./playbookRunner.js')>()));
 
 /*
  * Guards of the store cells, each with the test that fails when the guard is removed (replay: break the line, run this file, restore).
@@ -344,6 +347,7 @@ describe('a table or a column is never named by the output of a step', () => {
     ['the table of a write', (table: { storeId: string; nameId: string }) => writeCell('second', '{{steps.first.output}}', { [table.nameId]: 'x' })],
     ['a column of a write', (table: { storeId: string }) => writeCell('second', table.storeId, { '{{steps.first.output}}': 'x' })],
   ])('never lets the output of a step into %s, for a flow stored outside the save path', async (_label, secondCellOf) => {
+    turnOffTheStartCheck(); // this test proves the check of each step
     const f = await boot();
     const table = await makeTable(f);
     new PlaybookRepository(f.db).insert({

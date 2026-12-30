@@ -19,7 +19,7 @@ import type { ManualResumeProof } from './manualResumeProof.js';
 import type { PlaybookApprovals } from './playbookApprovals.js';
 import { manualAnswerOutput, type PlaybookManualRequestRepository } from './playbookManualRequestRepository.js';
 import type { PlaybookRecord } from './playbookRepository.js';
-import { secretNamesReferencedBy, wireErrorOf } from './playbookRules.js';
+import { assertPlaybookIsSound, secretNamesReferencedBy, wireErrorOf } from './playbookRules.js';
 import type { PlaybookRunRecord, PlaybookRunRepository, SettledStatus } from './playbookRunRepository.js';
 import type { PlaybookService } from './playbookService.js';
 import { readStoreRows, writeStoreRow, type PlaybookStores, type StoreOutcome } from './playbookStoreCells.js';
@@ -290,7 +290,11 @@ export class PlaybookRunner {
   /** The tree of every run that runs in this process, by the id of each of its runs. */
   private readonly liveTrees = new Map<string, LiveTree>();
 
-  constructor(private readonly deps: PlaybookRunnerDeps) {}
+  /**
+   * `checkBeforeFirstStep` refuses a playbook before any of its steps runs. It defaults to the check of a save, and the daemon keeps that default: no daemon option, environment variable, configuration key or route turns it off.
+   * A test of the check of each step passes another one.
+   */
+  constructor(private readonly deps: PlaybookRunnerDeps, private readonly checkBeforeFirstStep: (playbook: PlaybookRecord) => unknown = assertPlaybookIsSound) {}
 
   /** At boot: every run and step left running by a daemon that stopped is marked needs_review. Returns how many runs it marked. */
   recover(): number {
@@ -316,6 +320,7 @@ export class PlaybookRunner {
   /**
    * Validates the run, journals it as running, and starts executing it in the background: the answer is the run as journaled, not its result.
    * With `projectId`, a playbook of another project is refused with playbook_not_found, before the secrets are read and again right before the journal.
+   * The whole stored playbook is checked with the rules of a save before anything runs, and refused with the code and message of the first rule it breaks.
    * Nothing is written when the run is refused. The stop of the daemon and the approval of the playbook are checked again once the secrets are read, and an edit during that wait refuses the run.
    * Throws playbook_not_found, playbook_not_runnable, playbook_unapproved, playbook_conflict (the playbook was edited while the run started), script_changed, invalid_body,
    * secret_not_connected_on_this_device (this device holds no value for a secret the playbook uses), playbook_run_busy or playbook_review_backlog (the runs awaiting a review reach their cap).
@@ -428,6 +433,7 @@ export class PlaybookRunner {
     assertCellsCanRun(playbook);
     if (input.soloCellId !== undefined) this.assertCellCanRunAlone(playbook, input.soloCellId);
     const pinnedScripts = this.deps.approvals.assertStillApproved(playbook);
+    this.checkBeforeFirstStep(playbook);
     const inputs = resolveRunInputs(playbook.inputs, input.inputs);
     const secretValues = await this.resolveSecretsOf(playbook, input.liveTree?.signal);
     this.assertStillStartableAfterTheWait(playbook);

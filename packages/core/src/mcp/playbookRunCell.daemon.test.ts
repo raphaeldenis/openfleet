@@ -394,3 +394,20 @@ describe('run_playbook_cell runs one cell of an approved playbook', () => {
     expect(existsSync(join(markers, 'plain'))).toBe(false);
   });
 });
+
+describe('the whole stored playbook is checked before one cell runs', () => {
+  it.each(['run_playbook', 'run_playbook_cell'])('%s refuses a playbook whose later cell breaks a rule, and runs nothing', async (toolName) => {
+    await boot();
+    const playbook = await createPlaybook([markCell('first'), markCell('second')]);
+    fixture!.db.prepare('UPDATE playbooks SET flow_json = ? WHERE id = ?').run(JSON.stringify({ cells: [markCell('first'), markCell('second', { args: ['{{inputs.who}'] })] }), playbook.id);
+    await approve(playbook.id);
+
+    const refused = await tool(lead, toolName, { playbook: playbook.id, ...(toolName === 'run_playbook_cell' && { step_id: 'first' }) });
+
+    expect(refused.isError).toBe(true);
+    expect(refused.text).toContain('unknown_token');
+    expect(refused.text).toContain('cell second, field args');
+    expect(runRows()).toEqual([]);
+    expect(existsSync(join(markers, 'first'))).toBe(false);
+  });
+});
