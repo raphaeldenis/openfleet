@@ -10,9 +10,16 @@ const { webPort, daemonPort } = resolveE2ePorts();
 const daemonUrl = process.env[E2E_API_ENV]!;
 const webUrl = process.env[E2E_WEB_URL_ENV]!;
 
+/** The daemon holds one command policy for all specs: the specs that write it share a single worker. */
+const COMMAND_POLICY_SPECS = ['**/command-policy.spec.ts', '**/manager-children-layout.spec.ts'];
+
 export default defineConfig({
   testDir: './e2e',
   use: { baseURL: webUrl },
+  projects: [
+    { name: 'command-policy-writers', testMatch: COMMAND_POLICY_SPECS, workers: 1 },
+    { name: 'isolated', testIgnore: COMMAND_POLICY_SPECS },
+  ],
   webServer: [
     {
       command: 'pnpm --filter @openfleet/core exec tsx src/main.ts',

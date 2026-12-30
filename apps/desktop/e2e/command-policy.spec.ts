@@ -196,12 +196,13 @@ test('the recent refusals list the refusal of a child with its rule, its excerpt
   await expect(page.getByTestId(POLICY_STATUS)).toContainText('Saved');
 
   await hookAnswerOf(request, child.hookToken, 'rm -rf build-e2e-marker');
+  const denial = page.getByTestId('policy-denial').filter({ hasText: `session ${child.id.slice(0, 8)}` });
   await expect(async () => {
     await page.getByTestId('policy-denials-refresh').click();
-    await expect(page.getByTestId('policy-denial').filter({ hasText: 'rm -rf build-e2e-marker' })).toBeVisible({ timeout: 1000 });
+    await expect(denial).toBeVisible({ timeout: 1000 });
   }).toPass({ timeout: 10_000 });
 
-  const denial = page.getByTestId('policy-denial').filter({ hasText: 'rm -rf build-e2e-marker' }).first();
+  await expect(denial).toContainText('rm -rf build-e2e-marker');
   await expect(denial).toContainText('Refused');
   await expect(denial).toContainText('no-forced-recursive-rm');
   await expect(denial).toContainText('Alternative: Use `rm -r <path>`');
