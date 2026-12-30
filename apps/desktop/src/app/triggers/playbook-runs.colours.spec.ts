@@ -48,6 +48,15 @@ describe('Playbook runs: colours of the state words', () => {
     expect(errorLinePaintOf(cell!)).toEqual(ERROR_LINE_PAINT);
   });
 
+  it('sets the error code of a cell apart from its status ring', async () => {
+    await openPlaybook({ listPlaybookRuns: vi.fn(() => Promise.resolve([run('failed')])), getPlaybookRun: vi.fn(() => Promise.resolve(run('failed'))) });
+
+    await userEvent.click(await screen.findByTestId('run-r1'));
+    const [cell] = within(await screen.findByRole('list', { name: 'Cell results' })).getAllByRole('listitem');
+
+    expect(getComputedStyle(cell!.querySelector('of-error-line')!).marginLeft).toBe('0.5rem');
+  });
+
   it('says why a run was refused in an error line', async () => {
     await openPlaybook({ runPlaybook: vi.fn(() => Promise.reject(new ApiError(409, 'not approved', 'playbook_unapproved'))) });
 

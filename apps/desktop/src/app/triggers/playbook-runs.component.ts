@@ -74,6 +74,7 @@ import { cellResultsOf } from './playbook-run-cells';
     .muted { color: var(--mut); font-size: .8125rem; }
     [data-status='failed'], [data-status='needs_review'] { padding: 0 .3125rem; border-radius: .1875rem; color: var(--fg); box-shadow: inset 0 0 0 1px var(--state-error); }
     .cells { margin: 0; padding-left: 1.25rem; }
+    .cells of-error-line { margin-left: .5rem; }
     pre { margin: .25rem 0; max-height: 16rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: .75rem; }
   `,
 })
