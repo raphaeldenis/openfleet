@@ -68,6 +68,18 @@ describe('the findings gate rule delivered with the command policy', () => {
     expect(matchesTheGateRule(command)).toBe(false);
   });
 
+  const commitWithMessageHeredoc = `git commit -m "$(cat <<'EOF'\nfix: don't drop the last row\nEOF\n)"`;
+  const createWithBodyHeredoc = `gh pr create --title "fix: rows" --body "$(cat <<'EOF'\nThe table doesn't drop rows.\nEOF\n)"`;
+
+  it('matches a pull request creation after a commit whose message heredoc holds an apostrophe', () => {
+    expect(matchesTheGateRule(`${commitWithMessageHeredoc} && gh pr create --fill`)).toBe(true);
+  });
+
+  it('matches the pull request creation of an ordinary commit, push and create flow', () => {
+    expect(matchesTheGateRule(`${commitWithMessageHeredoc} && git push -u origin HEAD && ${createWithBodyHeredoc}`)).toBe(true);
+    expect(matchesTheGateRule(`${commitWithMessageHeredoc}\ngit push\n${createWithBodyHeredoc}`)).toBe(true);
+  });
+
   it('does not see through a script file (documented limit)', () => {
     expect(matchesTheGateRule('bash ./open-pr.sh')).toBe(false);
   });

@@ -11,7 +11,7 @@ export type ShellToken = WordToken | OperatorToken | RedirectToken;
 export interface ScanResult { tokens: ShellToken[]; isPartial: boolean }
 export interface SubstitutionScan { scripts: string[]; isPartial: boolean }
 
-type NestingFrame = 'paren' | 'brace' | 'double';
+type NestingFrame = 'paren' | 'arithmetic' | 'brace' | 'double';
 interface PendingHeredoc { token: RedirectToken; delimiter: string; expandsSubstitutions: boolean; stripsTabs: boolean }
 interface WordUnderConstruction { isStarted: boolean; isQuoted: boolean; text: string; substitutions: string[] }
 
@@ -23,6 +23,9 @@ const ANSI_SIMPLE_ESCAPES = new Map([
 ]);
 const BLANK_CHARACTERS = new Set([' ', '\t', '\r']);
 const CONTROL_CHARACTERS = new Set([';', '&', '|', '(', ')']);
+const DELIMITER_TERMINATORS = new Set([...BLANK_CHARACTERS, ...CONTROL_CHARACTERS, '\n', '<', '>']);
+/** A `#` after one of these starts a word, hence a comment. `)` is left out: it also ends a `$(…)` in the middle of a word. */
+const COMMENT_PREDECESSORS = new Set([...BLANK_CHARACTERS, '\n', ';', '&', '|', '(']);
 
 const isDigits = (text: string): boolean => text.length > 0 && [...text].every((character) => character >= '0' && character <= '9');
 const isOctalDigit = (character: string | undefined): boolean => character !== undefined && character >= '0' && character <= '7';
@@ -41,12 +44,75 @@ function findClosingBacktick(source: string, openIndex: number): number {
 
 const unescapeBackticks = (script: string): string => script.replace(/\\([`\\$])/g, '$1');
 
+interface HeredocDelimiter { delimiter: string; stripsTabs: boolean }
+
+/**
+ * Reads one here-document body starting at `from`. `end` is where the shell text resumes.
+ * Inside a substitution, the `)` closing it may follow the delimiter on the same line.
+ */
+function readHeredocBody(source: string, from: number, { delimiter, stripsTabs, isInsideSubstitution }: HeredocDelimiter & { isInsideSubstitution: boolean }): { lines: string[]; end: number; isTerminated: boolean } {
+  const lines: string[] = [];
+  let position = from;
+  while (position < source.length) {
+    const newline = source.indexOf('\n', position);
+    const lineEnd = newline === -1 ? source.length : newline;
+    const line = source.slice(position, lineEnd);
+    const comparable = stripsTabs ? line.replace(/^\t+/, '') : line;
+    const nextLine = newline === -1 ? source.length : newline + 1;
+    if (comparable === delimiter) return { lines, end: nextLine, isTerminated: true };
+    const closesSubstitution = isInsideSubstitution && comparable.startsWith(`${delimiter})`);
+    if (closesSubstitution) return { lines, end: lineEnd - comparable.length + delimiter.length, isTerminated: true };
+    lines.push(line);
+    position = nextLine;
+  }
+  return { lines, end: position, isTerminated: false };
+}
+
+/** Reads the delimiter word that follows `<<` or `<<-`, quotes removed. `delimiter` is absent when no word follows. */
+function readHeredocDelimiter(source: string, from: number): { delimiter: string | undefined; end: number } {
+  let position = from;
+  while (source[position] === ' ' || source[position] === '\t') position += 1;
+  const start = position;
+  let delimiter = '';
+  while (position < source.length && !DELIMITER_TERMINATORS.has(source[position] as string)) {
+    const character = source[position] as string;
+    if (character === "'" || character === '"') {
+      const closing = source.indexOf(character, position + 1);
+      const end = closing === -1 ? source.length : closing;
+      delimiter += source.slice(position + 1, end);
+      position = end + 1;
+    } else if (character === '\\') {
+      delimiter += source[position + 1] ?? '';
+      position += 2;
+    } else {
+      delimiter += character;
+      position += 1;
+    }
+  }
+  return { delimiter: position === start ? undefined : delimiter, end: position };
+}
+
+/** Returns where the shell text resumes after the bodies of the pending here-documents, or -1 when one never ends. */
+function skipHeredocBodies(source: string, from: number, heredocs: HeredocDelimiter[]): number {
+  let position = from;
+  for (const heredoc of heredocs) {
+    const body = readHeredocBody(source, position, { ...heredoc, isInsideSubstitution: true });
+    if (!body.isTerminated) return -1;
+    position = body.end;
+  }
+  return position;
+}
+
+const isCommentStart = (source: string, index: number): boolean =>
+  source[index] === '#' && COMMENT_PREDECESSORS.has(source[index - 1] as string) && source[index - 2] !== '\\';
+
 /**
  * Returns the index of the delimiter closing a `$(` or `${` whose content starts at `from`, or -1 when it never closes.
- * One pass with an explicit stack: quotes and nested substitutions are skipped, and nothing recurses.
+ * One pass with an explicit stack: quotes, comments, here-document bodies and nested substitutions are skipped, and nothing recurses.
  */
 export function findClosingIndex(source: string, from: number, opener: 'paren' | 'brace'): number {
   const frames: NestingFrame[] = [opener];
+  const pendingHeredocs: HeredocDelimiter[] = [];
   let index = from;
   while (index < source.length) {
     const character = source[index];
@@ -83,9 +149,35 @@ export function findClosingIndex(source: string, from: number, opener: 'paren' |
       index = closing + 1;
       continue;
     }
+    const isCommandText = innermost === 'paren';
+    const isParenthesised = isCommandText || innermost === 'arithmetic';
+    // A comment without a newline after it is read as text, so the closing `)` on its line is still found.
+    const commentEnd = isCommandText && isCommentStart(source, index) ? source.indexOf('\n', index) : -1;
+    if (commentEnd !== -1) {
+      index = commentEnd;
+      continue;
+    }
+    if (isCommandText && source.startsWith('<<<', index)) {
+      index += 3;
+      continue;
+    }
+    if (isCommandText && source.startsWith('<<', index)) {
+      const stripsTabs = source[index + 2] === '-';
+      const { delimiter, end } = readHeredocDelimiter(source, index + (stripsTabs ? 3 : 2));
+      if (delimiter !== undefined) pendingHeredocs.push({ delimiter, stripsTabs });
+      index = end;
+      continue;
+    }
+    if (isCommandText && character === '\n') {
+      index = skipHeredocBodies(source, index + 1, pendingHeredocs.splice(0));
+      if (index === -1) return -1;
+      continue;
+    }
     if (character === '"') frames.push('double');
-    else if (character === '(' && innermost === 'paren') frames.push('paren');
-    else if ((character === ')' && innermost === 'paren') || (character === '}' && innermost === 'brace')) {
+    else if (character === '(' && isParenthesised) {
+      const isArithmeticOpening = innermost === 'arithmetic' || source[index - 1] === '(';
+      frames.push(isArithmeticOpening ? 'arithmetic' : 'paren');
+    } else if ((character === ')' && isParenthesised) || (character === '}' && innermost === 'brace')) {
       frames.pop();
       if (frames.length === 0) return index;
     }
@@ -260,17 +352,8 @@ class ShellScanner {
 
   private readPendingHeredocBodies(): void {
     for (const pending of this.pendingHeredocs.splice(0)) {
-      const lines: string[] = [];
-      let isTerminated = false;
-      while (this.position < this.source.length && !isTerminated) {
-        const lineEnd = this.source.indexOf('\n', this.position);
-        const end = lineEnd === -1 ? this.source.length : lineEnd;
-        const line = this.source.slice(this.position, end);
-        this.position = lineEnd === -1 ? this.source.length : lineEnd + 1;
-        const comparable = pending.stripsTabs ? line.replace(/^\t+/, '') : line;
-        isTerminated = comparable === pending.delimiter;
-        if (!isTerminated) lines.push(line);
-      }
+      const { lines, end, isTerminated } = readHeredocBody(this.source, this.position, { ...pending, isInsideSubstitution: false });
+      this.position = end;
       if (!isTerminated) this.isPartial = true;
       pending.token.heredoc = { body: lines.join('\n'), expandsSubstitutions: pending.expandsSubstitutions };
     }

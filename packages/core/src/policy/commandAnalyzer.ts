@@ -59,7 +59,9 @@ const TRANSPARENT_WRAPPERS: ReadonlyMap<string, WrapperSpec> = new Map([
 ]);
 const LEADING_KEYWORDS: ReadonlySet<string> = new Set(['if', 'then', 'elif', 'else', 'fi', 'while', 'until', 'do', 'done', '!', '{', '}']);
 const SHELL_PROGRAMS: ReadonlySet<string> = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh']);
-const SHELL_OPTIONS_WITH_VALUE: ReadonlySet<string> = new Set(['-o', '+o', '-O', '+O', '--rcfile', '--init-file']);
+const SHELL_LONG_OPTIONS_WITH_VALUE: ReadonlySet<string> = new Set(['--rcfile', '--init-file']);
+/** A short option or cluster of them ending in `o` or `O` (`-o`, `-eo`, `+O`) names its value in the next argument. */
+const SHELL_CLUSTER_TAKING_A_VALUE = /[oO]$/;
 const FIND_EXEC_OPTIONS: ReadonlySet<string> = new Set(['-exec', '-execdir', '-ok', '-okdir']);
 const FIND_EXEC_TERMINATORS: ReadonlySet<string> = new Set([';', '+']);
 /** Stands for the program of a line that only redirects (`> f`, `{ …; } > f`, `done > f`, `exec > f`): the shell's `:` no-op. */
@@ -86,7 +88,8 @@ function parseShellInvocation(args: string[]): ShellInvocation {
       hasCommandOption = hasCommandOption || arg.includes('c');
       hasStdinOption = hasStdinOption || arg.includes('s');
     }
-    index += SHELL_OPTIONS_WITH_VALUE.has(arg) ? 2 : 1;
+    const takesNextArgument = isLongOption ? SHELL_LONG_OPTIONS_WITH_VALUE.has(arg) : SHELL_CLUSTER_TAKING_A_VALUE.test(arg);
+    index += takesNextArgument ? 2 : 1;
   }
   if (hasCommandOption) return { inlineScript: args[index], readsStdin: false };
   const hasScriptFile = index < args.length;

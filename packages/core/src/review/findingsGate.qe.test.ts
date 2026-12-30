@@ -98,6 +98,17 @@ describe('QE — the findings gate on gh pr create, enforcing', () => {
     expect(await journaledGateRows()).toEqual([{ ruleId: FINDINGS_GATE_RULE_ID, outcome: 'denied' }]);
   });
 
+  it('refuses the creation of an ordinary commit, push and create flow with heredoc texts', async () => {
+    const { directory, sessionId } = await bootInEnforce();
+    const commit = `git commit -m "$(cat <<'EOF'\nfix: don't drop the last row\nEOF\n)"`;
+    const create = `gh pr create --title "fix: rows" --body "$(cat <<'EOF'\nThe table doesn't drop rows.\nEOF\n)"`;
+
+    const answer = await runCommand(sessionId, directory, `${commit} && git push -u origin HEAD && ${create}`);
+
+    expect(answer.hookSpecificOutput?.permissionDecision).toBe('deny');
+    expect(answer.hookSpecificOutput?.permissionDecisionReason).toContain('findings_required');
+  });
+
   it('opens when qe, qa and adversarial go sit at the head and ponytail somewhere on the branch', async () => {
     const { directory, sessionId } = await bootInEnforce();
     line('CCM-7', 'ponytail', 'clean', 'b'.repeat(40));
