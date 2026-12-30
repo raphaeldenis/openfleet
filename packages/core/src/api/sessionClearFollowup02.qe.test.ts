@@ -321,7 +321,7 @@ describe('QE: a session with a message queued behind a /clear, closed inside the
 });
 
 describe('QE: a user closing over HTTP while a flush grace runs', () => {
-  it('sees /close answer 200 only after the grace, and a second /close of the closed session answer 200 at once', async () => {
+  it('sees /close answer 200 only after the grace, and a second /close of the closed session answer 200 while the clock stands still', async () => {
     await server.close();
     await bootDaemon({ clearInFlightTimeoutMs: 600, clearFlushGraceMs: 300 });
     const id = await runningSession();
@@ -331,14 +331,12 @@ describe('QE: a user closing over HTTP while a flush grace runs', () => {
     const startedAt = Date.now();
     const first = await postJson(`/api/sessions/${id}/close`);
     const firstTookMs = Date.now() - startedAt;
-    const secondStartedAt = Date.now();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const second = await postJson(`/api/sessions/${id}/close`);
-    const secondTookMs = Date.now() - secondStartedAt;
 
     expect(first.status).toBe(200);
     expect(firstTookMs).toBeGreaterThanOrEqual(250);
     expect(second.status).toBe(200);
-    expect(secondTookMs).toBeLessThan(150);
   });
 });
 

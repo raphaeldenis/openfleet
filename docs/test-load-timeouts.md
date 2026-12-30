@@ -35,6 +35,12 @@ Sweep of `packages/core/src`, `packages/shared/src`, `apps/desktop/src` and `scr
 | `bootFailure.test.ts` (boots a real daemon under tsx) | spawn `30 s`, spec 20 s | a refused boot exits non-zero with one line, and a boot that never exits is cut | named ceilings 120 s (spawn) and 150 s (spec); no assertion changes |
 | `mcp/findingItems.qe.test.ts` (daemon + git worktrees per spec) | 20 s config default, 8.4 s measured under load | the reports create the expected rows | named 120 s ceiling for a spec that never ends |
 | `triggers/silentRunSource.daemon.test.ts` (30 s poll steps on the injected clock) | 20 s config default, measured 8.6 s | fires once after the silent minutes, not before | the clock is already injected; a named 120 s ceiling for a spec that never ends |
+| `api/sessionClearFollowup02.qe.test.ts` "a second /close of the closed session" | wall `< 150 ms` | a closed session answers without waiting on the flush grace | `setTimeout` faked after the first close and never advanced: a `/close` that waits on the grace never answers; no duration assertion |
+| `api/sessionMissingConversation.test.ts` "flush ... before a daemon shutdown" | 300 ms real grace holding four requests and a 100 ms sleep | the shutdown keeps the process until the flush grace ends | fake `setTimeout`: alive at 299 ms, killed after 300 ms |
+| `api/sessionClearInFlight.test.ts`, the 5 tests of a switch between SessionEnd and SessionStart | real 400 ms and 300 ms holds that several requests had to fit in | the relaunch stays held until the hold ends | fake clock (`rebootOnFakeClock`, `advance`): only the test moves the holds |
+| `api/sessionClearInFlight.test.ts` "a /clear finished long ago" | `expect.poll` ceiling 200 ms of wall clock | a switch after the holds ended relaunches without a new hold | fake clock left frozen after the switch; the poll ceiling is `LONG_WALL_CLOCK_WAIT_MS` |
+| `managers/baseDrift.test.ts` (2 tests on large inputs) | best of 3 wall `< 2400 ms` | linear drift check | best of 3 CPU time `< 2400 ms` (`expectBestCpuUnder`) |
+| `harness/geminiCli/geminiCliHarness.sessionGate.test.ts` "does not serialise two different sessions" | two fake turns of 800 ms that had to overlap | two sessions run their turns at the same time | turns of 5 s: a second spawn delayed by load still overlaps |
 | `apps/desktop/src/test-setup.ts`, covering `settings.command-policy.spec.ts` and `escalation-cards.component.spec.ts` (focus) | Testing Library `asyncUtilTimeout` 1 000 ms, Vitest 5 000 ms | the awaited state appears | `waitFor` and `findBy*` ceiling 15 s, spec ceiling 30 s: both return as soon as the condition holds, they only bound one that never holds |
 
 ### Remaining, by decreasing fragility
@@ -43,7 +49,6 @@ Wall-clock upper bounds that still stand (replace by CPU time, a counter, an eve
 
 | Where | Threshold | Guarantee | Proposed fix |
 | --- | --- | --- | --- |
-| `api/sessionClearFollowup02.qe.test.ts:341` | second `/close` wall `< 150 ms` | a closed session answers at once, without waiting on the flush grace | boot on the fake clock and assert the answer arrives with no timer advance (bounded by a named ceiling) |
 | `escalation/floorClasses.test.ts:137` | wall `< 500 ms` | classification does not blow up | `expectBestCpuUnder` |
 | `import/lexicalToMarkdown.test.ts:489` | wall `< 500 ms` | linear conversion | `expectLinearGrowth` |
 | `policy/commandAnalyzer.robustness.test.ts:86` | wall `< 2000 ms` | hostile commands cost bounded work | `expectBestCpuUnder` |
@@ -54,7 +59,6 @@ Wall-clock upper bounds that still stand (replace by CPU time, a counter, an eve
 | `policy/policyEvaluator.test.ts:459` | median wall `< LENIENT_BOUND_MS` | bounded evaluation cost | `bestCpuMillisecondsOf` |
 | `activity/activityMasking.test.ts:158` | wall `< MAX_MILLISECONDS` | masking cost | `expectBestCpuUnder` |
 | `activity/activityRecorder.latency.test.ts:30` | mean wall per call | recording cost | CPU time per call |
-| `managers/baseDrift.test.ts:126,144` | best pass wall `< LINEAR_TIME_BUDGET_MS` | linear drift check | `cpuMillisecondsToRun` |
 | `usage/transcriptUsageIngestion.test.ts:315` | best wall `< BOUNDED_STOP_BUDGET_MS` | a stop is bounded | CPU time or a call counter |
 | `usage/usageLedgerService.test.ts:246` | wall `< WORST_CASE_BUDGET_MS` | worst case is bounded | CPU time |
 | `api/todos.test.ts:688,709` | ratio against a reference plus 100 ms | history does not slow listing | CPU time on both sides |

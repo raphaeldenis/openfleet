@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { expectBestCpuUnder } from '../__testing__/linearGrowth.js';
 import { checkBaseDrift, MIN_RULE_SENTENCE_LENGTH } from './baseDrift.js';
 
 const RULE = 'Never spawn a child before the plan questions are submitted to the arbiter.';
@@ -106,14 +107,6 @@ describe('checkBaseDrift', () => {
       const SENTENCE_COUNT = 40_000;
       const LINEAR_TIME_BUDGET_MS = 2_400;
       const MEASURED_PASSES = 3;
-      const bestPassMs = (run: () => unknown): number => {
-        const passDurations = Array.from({ length: MEASURED_PASSES }, () => {
-          const startedAt = performance.now();
-          run();
-          return performance.now() - startedAt;
-        });
-        return Math.min(...passDurations);
-      };
       const LONG_COMMON_PREFIX = 'every generated sentence starts with the same long prefix so that a comparison reads far before it differs'.repeat(2);
       const distinctSentences = (ownWord: string) => Array.from({ length: SENTENCE_COUNT }, (_, index) => `${LONG_COMMON_PREFIX} ${ownWord} ${String(index).padStart(6, '0')}`);
 
@@ -123,7 +116,7 @@ describe('checkBaseDrift', () => {
         const check = () => checkBaseDrift({ base: largeBase, missions: [largeMission] });
 
         expect(check()).toEqual([]);
-        expect(bestPassMs(check)).toBeLessThan(LINEAR_TIME_BUDGET_MS);
+        expectBestCpuUnder(check, LINEAR_TIME_BUDGET_MS, MEASURED_PASSES);
       });
 
       it('scans a 64 KiB mission of thousands of distinct sentences against a large base in linear time', () => {
@@ -141,7 +134,7 @@ describe('checkBaseDrift', () => {
         const check = () => checkBaseDrift({ base: largeBase, missions: [mission] });
 
         expect(check()).toEqual([]);
-        expect(bestPassMs(check)).toBeLessThan(LINEAR_TIME_BUDGET_MS);
+        expectBestCpuUnder(check, LINEAR_TIME_BUDGET_MS, MEASURED_PASSES);
       });
     });
   });
