@@ -31,6 +31,14 @@ When it is older, the daemon reads the body of revision `expected_rev` from `not
 
 Sections are the `##` blocks. Nothing is merged inside a section.
 
+## Writing a section by id
+
+`list_note_sections { note }` answers `contentRev` (the note's `rev`, to pass as `expected_rev`), `hasContentOutsideSections` and one entry per `##` section: `section_id`, `kind: "heading"`, `title`, `preview`, `size`. A section runs from a `##` heading to the next `#` or `##`, and replacing it replaces all of that; `###` and deeper stay inside. Text before the first section or under a `#` heading is announced by `hasContentOutsideSections` and is not editable by section.
+
+`section_id` is derived from the section (heading line to last non-blank line) and its rank among same-titled sections; nothing is stored. Two same-titled sections have two ids.
+
+`update_note_section` takes exactly one of `heading` or `section_id`. An id that matches no section (unknown, or the section changed since it was read) is `invalid_body` on the current revision and `stale_revision` when `expected_rev` is stale. A stale write by id merges when the id names a section in both revisions and they hold as many sections of that title.
+
 ## `restore_note_version`
 
 `expected_rev` is required: call `get_note`, then pass its `rev`. A rev different from the current one is refused with `stale_revision`; no gap is tolerated.

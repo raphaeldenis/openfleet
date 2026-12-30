@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 export interface Section {
   heading: string;
   level: number;
@@ -46,6 +48,8 @@ const BYTE_ORDER_MARK_PATTERN = /^\uFEFF/;
 const LINE_BREAK_PATTERN = /\r?\n/;
 const DEFAULT_LINE_BREAK = '\n';
 const STRUCTURE_CHANGE_MESSAGE = 'content would change the section structure';
+const UNKNOWN_SECTION_ID_MESSAGE = 'section_id matches no section: it is unknown or the section changed since it was read; call list_note_sections';
+const SECTION_ID_HEX_CHARS = 16;
 
 /** A section edit the caller can fix by changing its input; its message names only that input. */
 export class SectionError extends Error {}
@@ -75,6 +79,57 @@ export function replaceSection(bodyMd: string, heading: string, newContent: stri
   const parsed = parse(bodyMd);
   const located = locateSection(parsed, wantedHeading);
   if (!located) throw new SectionError(`section "${heading}" not found`);
+  return replaceLocated(bodyMd, parsed, located, newContent);
+}
+
+export interface IdentifiedSection {
+  sectionId: string;
+  title: string;
+  /** Heading line through the last non-blank line. */
+  text: string;
+  content: string;
+}
+
+/**
+ * Lists the `##` sections in order, each with an id derived from its bytes and its rank among same-titled sections:
+ * the id holds while both are unchanged.
+ */
+export function identifySections(bodyMd: string): IdentifiedSection[] {
+  return identified(parse(bodyMd)).map(({ located: _located, ...section }) => section);
+}
+
+/** Tells whether a non-blank line sits outside every `##` section: before the first one, or under a `#` heading. */
+export function hasContentOutsideSections(bodyMd: string): boolean {
+  const { lines, headings } = parse(bodyMd);
+  const sections = sectionsOf(headings, lines.length);
+  return lines.some((line, lineIndex) => !isBlank(line) && !sections.some(({ startLine, endLine }) => lineIndex >= startLine && lineIndex <= endLine));
+}
+
+/** Replaces the content of the section `sectionId` names, under the same rules as `replaceSection`. */
+export function replaceSectionById(bodyMd: string, sectionId: string, newContent: string): string {
+  const parsed = parse(bodyMd);
+  const target = identified(parsed).find((section) => section.sectionId === sectionId);
+  if (!target) throw new SectionError(UNKNOWN_SECTION_ID_MESSAGE);
+  return replaceLocated(bodyMd, parsed, target.located, newContent);
+}
+
+function identified(parsed: ParsedBody): (IdentifiedSection & { located: LocatedSection })[] {
+  const { lines, headings } = parsed;
+  const texts = sectionTexts(parsed);
+  const seenByTitle = new Map<string, number>();
+
+  return sectionsOf(headings, lines.length).map((section, sectionIndex) => {
+    const comparableTitle = comparableHeading(section.heading);
+    const rank = seenByTitle.get(comparableTitle) ?? 0;
+    seenByTitle.set(comparableTitle, rank + 1);
+    const located = { section, sectionIndex, lines, contentEnd: endOfContent(lines, section) };
+    const text = texts[sectionIndex]!.replace(BYTE_ORDER_MARK_PATTERN, '');
+    const sectionId = createHash('sha256').update(`${rank}\n${text}`).digest('hex').slice(0, SECTION_ID_HEX_CHARS);
+    return { sectionId, title: section.heading, text, content: contentOf(located), located };
+  });
+}
+
+function replaceLocated(bodyMd: string, parsed: ParsedBody, located: LocatedSection, newContent: string): string {
   if (newContent === contentOf(located)) return bodyMd;
 
   const { section, sectionIndex, lines, contentEnd } = located;
@@ -117,6 +172,26 @@ export function planStaleSectionWrite({ baseBodyMd, currentBodyMd, heading, cont
   const isTargetUntouched = isUniqueInBase && isUniqueInCurrent && hasSameContent;
   if (!isTargetUntouched) return { outcome: 'conflict', conflictingSections: [wantedHeading] };
   return { outcome: 'merge', bodyMd: replaceSection(currentBodyMd, wantedHeading, content) };
+}
+
+export interface StaleSectionIdWriteInput {
+  baseBodyMd: string;
+  currentBodyMd: string;
+  sectionId: string;
+  content: string;
+}
+
+/**
+ * The by-id counterpart of `planStaleSectionWrite`: it merges when the id names a section in both bodies
+ * and they hold as many sections of that title, so an identical twin added or removed never takes the write.
+ */
+export function planStaleSectionWriteById({ baseBodyMd, currentBodyMd, sectionId, content }: StaleSectionIdWriteInput): StaleSectionWritePlan {
+  const readSection = identifySections(baseBodyMd).find((section) => section.sectionId === sectionId);
+  const currentSection = identifySections(currentBodyMd).find((section) => section.sectionId === sectionId);
+  const isTargetUntouched = readSection !== undefined && currentSection !== undefined
+    && countSectionsTitled(baseBodyMd, readSection.title) === countSectionsTitled(currentBodyMd, readSection.title);
+  if (!isTargetUntouched) return { outcome: 'conflict', conflictingSections: [readSection?.title ?? sectionId] };
+  return { outcome: 'merge', bodyMd: replaceSectionById(currentBodyMd, sectionId, content) };
 }
 
 function countSectionsTitled(bodyMd: string, heading: string): number {

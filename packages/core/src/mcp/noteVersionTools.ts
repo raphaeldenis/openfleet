@@ -2,7 +2,8 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { OpenFleetError } from '@openfleet/shared';
 import { z } from 'zod';
 import { StaleRevisionError, VersionNotFoundError } from '../notes/noteService.js';
-import { planStaleSectionWrite, replaceSection } from '../notes/noteSections.js';
+import { planStaleSectionWrite, planStaleSectionWriteById, replaceSection, replaceSectionById, type StaleSectionWritePlan } from '../notes/noteSections.js';
+import { noteSectionPage } from './noteSectionPage.js';
 import { createNoteToolSupport, type NoteToolDeps } from './noteToolSupport.js';
 import { guardedFor, refuse } from './toolResults.js';
 
@@ -15,6 +16,22 @@ const MISSING_EXPECTED_REV_MESSAGE = 'expected_rev is required to restore a note
 // One first try plus three retries after losing the CAS to a concurrent writer, as for append.
 const MAX_MERGE_ATTEMPTS = 4;
 
+/** One section write, however the caller names the section. */
+interface SectionEdit {
+  apply: (bodyMd: string) => string;
+  planStale: (bodies: { baseBodyMd: string; currentBodyMd: string }) => StaleSectionWritePlan;
+}
+
+const editByHeading = (heading: string, content: string): SectionEdit => ({
+  apply: (bodyMd) => replaceSection(bodyMd, heading, content),
+  planStale: (bodies) => planStaleSectionWrite({ ...bodies, heading, content }),
+});
+
+const editById = (sectionId: string, content: string): SectionEdit => ({
+  apply: (bodyMd) => replaceSectionById(bodyMd, sectionId, content),
+  planStale: (bodies) => planStaleSectionWriteById({ ...bodies, sectionId, content }),
+});
+
 export function registerNoteVersionTools(server: McpServer, deps: RegisterNoteVersionToolsDeps): void {
   const { notes, noteRepo } = deps;
   const guarded = guardedFor(deps.caller);
@@ -26,19 +43,19 @@ export function registerNoteVersionTools(server: McpServer, deps: RegisterNoteVe
     return version;
   }
 
-  interface SectionWrite { note: string; heading: string; content: string; expectedRev: number }
+  interface SectionWrite { note: string; edit: SectionEdit; expectedRev: number }
 
   /** Writes on the expected revision; when the note moved on, merges into the current revision if the target section is untouched, else refuses naming the conflicting sections. */
-  function writeSectionAgainstExpectedRev(projectId: string, { note, heading, content, expectedRev }: SectionWrite) {
+  function writeSectionAgainstExpectedRev(projectId: string, { note, edit, expectedRev }: SectionWrite) {
     let lastRefusal: StaleRevisionError | undefined;
     for (let attempt = 0; attempt < MAX_MERGE_ATTEMPTS; attempt++) {
       const current = requireWritableNote(projectId, note);
       const isOnExpectedRev = current.rev === expectedRev;
-      if (isOnExpectedRev) return noteSummary(writeBody(current, { bodyMd: replaceSection(current.bodyMd, heading, content), expectedRev }));
+      if (isOnExpectedRev) return noteSummary(writeBody(current, { bodyMd: edit.apply(current.bodyMd), expectedRev }));
 
       const base = noteRepo.getVersion(note, expectedRev);
       if (!base) throw new StaleRevisionError(current.rev);
-      const plan = planStaleSectionWrite({ baseBodyMd: base.bodyMd, currentBodyMd: current.bodyMd, heading, content });
+      const plan = edit.planStale({ baseBodyMd: base.bodyMd, currentBodyMd: current.bodyMd });
       if (plan.outcome === 'conflict') throw new StaleRevisionError(current.rev, plan.conflictingSections);
       try {
         return { ...noteSummary(writeBody(current, { bodyMd: plan.bodyMd, expectedRev: current.rev })), merged: true };
@@ -62,13 +79,32 @@ export function registerNoteVersionTools(server: McpServer, deps: RegisterNoteVe
     });
   });
 
-  server.registerTool('update_note_section', {
-    description: 'Replace the content of a `##` section (send content without the heading line); if expected_rev is stale but this section is unchanged since that rev, the write is merged onto the current revision (reply has merged: true); otherwise rejected with stale_revision, the current rev and the conflicting section titles; returns the new rev (id, title, folder, rev, shared, fileBacked), not the body',
-    inputSchema: { note: z.string().min(1), heading: z.string().min(1), content: z.string(), expected_rev: z.number().int() },
-  }, async ({ note, heading, content, expected_rev }) => {
+  server.registerTool('list_note_sections', {
+    description: 'The `##` sections of a note in order: {contentRev, hasContentOutsideSections, sections:[{section_id, kind, title, preview, size}]}. '
+      + 'A section runs from a `##` heading to the next `#` or `##`; deeper headings stay inside it. size counts its characters, heading line included; title and preview are cut. '
+      + 'hasContentOutsideSections is true when the note has content before the first section or under a `#` heading: that content is not editable by section. '
+      + 'A section_id holds while the section and its rank among same-titled sections are unchanged. Pass contentRev as expected_rev of update_note_section. '
+      + 'A long list is paged: when truncated is true, call again with offset=nextOffset',
+    inputSchema: { note: z.string().min(1), offset: z.number().int().min(0).optional() },
+  }, async ({ note, offset }) => {
     const scope = requireProject();
     if (!scope) return refuse('project_not_found', 'this session has no project');
-    return guarded(() => writeSectionAgainstExpectedRev(scope.projectId, { note, heading, content, expectedRev: expected_rev }));
+    return guarded(() => noteSectionPage(requireOwnNote(scope.projectId, note), { offset: offset ?? 0 }));
+  });
+
+  server.registerTool('update_note_section', {
+    description: 'Replace the content of a `##` section (send content without the heading line), named by exactly one of heading (the first section with that title) or section_id (from list_note_sections). '
+      + 'A section runs from a `##` heading to the next `#` or `##`; replacing it replaces all of that, deeper headings included. '
+      + 'A section_id that is unknown, or whose section changed since it was read, is refused. '
+      + 'If expected_rev is stale but this section is unchanged since that rev, the write is merged onto the current revision (reply has merged: true); otherwise rejected with stale_revision, the current rev and the conflicting section titles; returns the new rev (id, title, folder, rev, shared, fileBacked), not the body',
+    inputSchema: { note: z.string().min(1), heading: z.string().min(1).optional(), section_id: z.string().min(1).optional(), content: z.string(), expected_rev: z.number().int() },
+  }, async ({ note, heading, section_id, content, expected_rev }) => {
+    const scope = requireProject();
+    if (!scope) return refuse('project_not_found', 'this session has no project');
+    const namesExactlyOneTarget = (heading === undefined) !== (section_id === undefined);
+    if (!namesExactlyOneTarget) return refuse('invalid_body', 'pass exactly one of heading or section_id');
+    const edit = section_id === undefined ? editByHeading(heading!, content) : editById(section_id, content);
+    return guarded(() => writeSectionAgainstExpectedRev(scope.projectId, { note, edit, expectedRev: expected_rev }));
   });
 
   server.registerTool('get_note_version', {
