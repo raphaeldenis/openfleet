@@ -2,12 +2,13 @@ import { render, screen } from '@testing-library/angular/zoneless';
 import userEvent from '@testing-library/user-event';
 import { signal } from '@angular/core';
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
-import { EMPTY, of } from 'rxjs';
+import { of } from 'rxjs';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { Approval, WorkingState } from '@openfleet/shared';
 import { ManagerDashboardComponent } from './manager-dashboard.component';
 import { FleetApiService } from '../core/fleet-api.service';
 import { FleetEventsService } from '../core/fleet-events.service';
+import { fakeFleetEvents } from '../testing/fleet-events.testing';
 import { stateOf } from '../working-state/working-state-fixtures';
 
 const MANAGER = { id: 'm1', name: 'Zorbulax', emoji: '🧭', role: 'manager', state: 'idle', harness: 'claude-cli' };
@@ -18,23 +19,15 @@ const MAX_TAB_PRESSES = 100;
 const childState = (patch: Partial<WorkingState>) => new Map([[CHILD.id, stateOf({ sessionId: CHILD.id, ...patch })]]);
 
 async function renderDashboard(patch: Partial<WorkingState>) {
-  const events = {
+  const events = fakeFleetEvents({
     sessions: signal([MANAGER, CHILD]),
     approvals: signal<Approval[]>([]),
-    proposals: signal([]),
-    escalations: signal([]),
-    knownEscalationIds: signal<ReadonlySet<string>>(new Set()),
-    queuedCountOf: () => 0,
-    reconnectCount: signal(0),
-    lawChanges: EMPTY,
-    managers: signal([]),
     snapshotReceived: signal(true),
     workingStates: signal(childState(patch)),
     workingStatesReported: signal(true),
     workingStateMaxAgeMinutes: signal<number | undefined>(30),
     workingStateMaxBytes: signal<number | undefined>(6144),
-    deliveredMessageIds: signal<ReadonlySet<string>>(new Set()),
-  };
+  });
   const api = { getManagerGovernance: () => Promise.resolve({ resourceGrants: [], pending: [], queued: [], denied: [], history: [], governanceEvictedDenials: 0 }) };
   const { fixture } = await render(ManagerDashboardComponent, {
     providers: [
