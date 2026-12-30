@@ -686,7 +686,8 @@ export class PlaybookRunner {
       const hasPassedTheEmptyTransitions = state.emptyTransitions > this.deps.limits.maxEmptyTransitions;
       if (hasPassedTheEmptyTransitions) return { status: 'failed', errorCode: FOR_EACH_LIMIT_EXCEEDED };
       await new Promise<void>((resume) => setImmediate(resume));
-      return undefined;
+      const isStoppedDuringTheTurn = context.liveTree.signal.aborted;
+      return isStoppedDuringTheTurn ? this.interruptionOf(context) : undefined;
     }
     state.iterations += items.length;
 

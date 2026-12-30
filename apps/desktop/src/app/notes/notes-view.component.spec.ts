@@ -103,8 +103,108 @@ describe('NotesViewComponent', () => {
       expect(await editorTitle()).toHaveTextContent('voice');
     });
 
-    it('a noteId that is not a note of the project opens the first note', async () => {
-      await renderView({ queryParams: { projectId: 'p1', noteId: 'n9' } });
+    it('a noteId that is not a note of the project says the note is not found and opens nothing', async () => {
+      const { api } = await renderView({ queryParams: { projectId: 'p1', noteId: 'n9' } });
+
+      expect(await screen.findByTestId('note-not-found')).toBeInTheDocument();
+      expect(screen.queryByTestId('note-editor-title')).not.toBeInTheDocument();
+      expect(api.getNote).not.toHaveBeenCalled();
+    });
+
+    it('labels an unknown note "Note not found" after reloading the list once', async () => {
+      const { api } = await renderView({ queryParams: { projectId: 'p1', noteId: 'gone' } });
+
+      expect(await screen.findByText('Note not found', { exact: true })).toBeVisible();
+      expect(api.listNotes).toHaveBeenCalledTimes(2);
+    });
+
+    it('opens a linked note that was created while the view was open', async () => {
+      const api = fakeApi();
+      const { navigateTo } = await renderView({ api, queryParams: { projectId: 'p1' } });
+      expect(await editorTitle()).toHaveTextContent('daemon-protocol');
+      api.listNotes.mockResolvedValue(page([...NOTE_SUMMARIES['p1']!, aNoteSummary({ id: 'n3', title: 'fresh' })]));
+      api.getNote.mockResolvedValue(aNoteView({ id: 'n3', title: 'fresh' }));
+
+      navigateTo({ projectId: 'p1', noteId: 'n3' });
+
+      await waitFor(() => expect(screen.getByTestId('note-editor-title')).toHaveTextContent('fresh'));
+      expect(screen.queryByTestId('note-not-found')).not.toBeInTheDocument();
+    });
+
+    it('opens a linked note that the first list does not hold yet', async () => {
+      const api = fakeApi();
+      api.listNotes.mockResolvedValueOnce(page([NOTE_SUMMARIES['p1']![0]!]));
+
+      await renderView({ api, queryParams: { projectId: 'p1', noteId: 'n2' } });
+
+      expect(await editorTitle()).toHaveTextContent('voice');
+    });
+
+    it('ignores the answer of an earlier visit to the same link', async () => {
+      const api = fakeApi();
+      const { navigateTo } = await renderView({ api, queryParams: { projectId: 'p1' } });
+      expect(await editorTitle()).toHaveTextContent('daemon-protocol');
+      const answers: ((value: unknown) => void)[] = [];
+      api.listNotes.mockImplementation(() => new Promise((resolve) => answers.push(resolve as (value: unknown) => void)));
+      for (const [visit, noteId] of ['n3', 'gone', 'n3'].entries()) {
+        navigateTo({ projectId: 'p1', noteId });
+        await waitFor(() => expect(answers).toHaveLength(visit + 1));
+      }
+      api.getNote.mockResolvedValue(aNoteView({ id: 'n3', title: 'fresh' }));
+
+      answers[0]!(page(NOTE_SUMMARIES['p1']!));
+      await new Promise((resolve) => setTimeout(resolve));
+      answers[2]!(page([...NOTE_SUMMARIES['p1']!, aNoteSummary({ id: 'n3', title: 'fresh' })]));
+
+      await waitFor(() => expect(screen.getByTestId('note-editor-title')).toHaveTextContent('fresh'));
+      expect(screen.queryByTestId('note-not-found')).not.toBeInTheDocument();
+    });
+
+    it('opens a valid link after the list could not be reloaded for another one', async () => {
+      const api = fakeApi();
+      const { navigateTo } = await renderView({ api, queryParams: { projectId: 'p1' } });
+      expect(await editorTitle()).toHaveTextContent('daemon-protocol');
+      api.listNotes.mockRejectedValueOnce(new Error('offline'));
+      navigateTo({ projectId: 'p1', noteId: 'gone' });
+      await screen.findByTestId('note-error');
+
+      navigateTo({ projectId: 'p1', noteId: 'n2' });
+
+      await waitFor(() => expect(screen.getByTestId('note-editor-title')).toHaveTextContent('voice'));
+      expect(screen.queryByTestId('note-error')).not.toBeInTheDocument();
+    });
+
+    it('a noteId of a project that holds no note says the note is not found', async () => {
+      await renderView({ api: fakeApi({ listNotes: vi.fn().mockResolvedValue(page([])) }), queryParams: { projectId: 'p1', noteId: 'n9' } });
+
+      expect(await screen.findByTestId('note-not-found')).toBeInTheDocument();
+    });
+
+    it('user picks another note from the list and leaves the not-found state', async () => {
+      await renderView({ queryParams: { projectId: 'p1', noteId: 'gone' } });
+      await screen.findByTestId('note-not-found');
+
+      await userEvent.click(screen.getByTestId('note-list-item-n2'));
+
+      expect(await editorTitle()).toHaveTextContent('voice');
+      expect(screen.queryByTestId('note-not-found')).not.toBeInTheDocument();
+    });
+
+    it('user switches project after a not-found link and sees that project’s first note', async () => {
+      await renderView({ queryParams: { projectId: 'p1', noteId: 'gone' } });
+      await screen.findByTestId('note-not-found');
+
+      await userEvent.selectOptions(screen.getByTestId('notes-project-select'), 'p2');
+
+      expect(await editorTitle()).toHaveTextContent('other-note');
+      expect(screen.queryByTestId('note-not-found')).not.toBeInTheDocument();
+    });
+
+    it('the first note opens when the URL no longer names the missing note', async () => {
+      const { navigateTo } = await renderView({ queryParams: { projectId: 'p1', noteId: 'gone' } });
+      await screen.findByTestId('note-not-found');
+
+      navigateTo({ projectId: 'p1' });
 
       expect(await editorTitle()).toHaveTextContent('daemon-protocol');
     });
@@ -118,13 +218,14 @@ describe('NotesViewComponent', () => {
       await waitFor(() => expect(screen.getByTestId('note-editor-title')).toHaveTextContent('voice'));
     });
 
-    it('a noteId that is not a note of the shown project leaves the open note in place', async () => {
+    it('a noteId that is not a note of the shown project replaces the open note with the not-found state', async () => {
       const { api, navigateTo } = await renderView({ queryParams: { projectId: 'p1' } });
       expect(await editorTitle()).toHaveTextContent('daemon-protocol');
 
       navigateTo({ projectId: 'p1', noteId: 'n9' });
 
-      await waitFor(() => expect(screen.getByTestId('note-editor-title')).toHaveTextContent('daemon-protocol'));
+      expect(await screen.findByTestId('note-not-found')).toBeInTheDocument();
+      expect(screen.queryByTestId('note-editor-title')).not.toBeInTheDocument();
       expect(api.getNote).not.toHaveBeenCalledWith('p1', 'n9');
     });
 

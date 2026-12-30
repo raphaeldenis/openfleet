@@ -35,7 +35,6 @@ const WALL_CLOCK_EXCEPTIONS: readonly WallClockException[] = [
   { file: 'packages/core/src/escalation/resolutionSanitization.qe.test.ts', form: 'poll option', expectedUses: 1, reason: SHORT_POLL_OF_A_BOOTED_DAEMON },
   { file: 'packages/core/src/managers/managerBase.reading.test.ts', form: 'poll option', expectedUses: 1, reason: SHORT_POLL_OF_A_BOOTED_DAEMON },
   { file: 'packages/core/src/playbooks/playbookRunner.daemon.test.ts', form: 'wait helper default', expectedUses: 1, reason: SHORT_DEFAULT_OF_A_PLAYBOOK_WAIT_HELPER },
-  { file: 'packages/core/src/playbooks/playbookRunner.forEach.daemon.test.ts', form: 'wait helper default', expectedUses: 1, reason: SHORT_DEFAULT_OF_A_PLAYBOOK_WAIT_HELPER },
   { file: 'packages/core/src/playbooks/playbookRunner.http.daemon.test.ts', form: 'wait helper default', expectedUses: 1, reason: SHORT_DEFAULT_OF_A_PLAYBOOK_WAIT_HELPER },
   { file: 'packages/core/src/playbooks/playbookRunner.retry.daemon.test.ts', form: 'wait helper default', expectedUses: 1, reason: SHORT_DEFAULT_OF_A_PLAYBOOK_WAIT_HELPER },
   { file: 'packages/core/src/playbooks/playbookRunner.store.daemon.test.ts', form: 'wait helper default', expectedUses: 1, reason: SHORT_DEFAULT_OF_A_PLAYBOOK_WAIT_HELPER },

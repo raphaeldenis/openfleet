@@ -2,7 +2,7 @@ import {
   ERROR_CODES, MAX_FLOW_BYTES, MAX_PLAYBOOK_CELLS, OpenFleetError, type ErrorCode, type PlaybookCell, type PlaybookFlow, type PlaybookInputDeclaration,
 } from '@openfleet/shared';
 import { KernelError } from './kernel/kernelError.js';
-import { assertEveryOpeningIsAToken, findTemplateViolations, firstUndeclaredInputOf, type TemplateSlot, type UntrustedSources } from './kernel/tokenResolver.js';
+import { assertEveryOpeningIsAToken, findTemplateViolations, firstUndeclaredInputOf, inputNamesReadByTemplate, type TemplateSlot, type UntrustedSources } from './kernel/tokenResolver.js';
 
 type PathStep = string | number;
 type Leaf = { text: string; path: readonly PathStep[]; isObjectKey: boolean };
@@ -48,7 +48,7 @@ const slotOf = (kind: string, leaf: Leaf): TemplateSlot => {
   return SLOT_BY_FIELD[kind]?.[String(field)] ?? 'text';
 };
 
-/** The fields of a cell a run substitutes tokens in; a label, an edge, a predicate or a retry is read as written. */
+/** The fields of a cell a run substitutes tokens in; a label, an edge, a predicate or a retry is read as written, and so is a key, except a column of `rowMappings`. */
 const SUBSTITUTED_FIELDS: Readonly<Record<string, readonly string[]>> = {
   script: ['args', 'env'],
   http: ['url', 'headers', 'auth', 'body'],
@@ -58,7 +58,10 @@ const SUBSTITUTED_FIELDS: Readonly<Record<string, readonly string[]>> = {
   subPlaybook: ['inputs'],
 };
 
-const isSubstituted = (kind: string, leaf: Leaf): boolean => (SUBSTITUTED_FIELDS[kind] ?? []).includes(String(leaf.path[0]));
+const isSubstituted = (kind: string, leaf: Leaf): boolean => {
+  const isFreeTextKey = leaf.isObjectKey && !isRowMappingColumn(kind, leaf);
+  return !isFreeTextKey && (SUBSTITUTED_FIELDS[kind] ?? []).includes(String(leaf.path[0]));
+};
 
 /** A substituted field holds no "{{" outside a token and reads only declared inputs. The message copies no text of the cell: the field name comes from the schema and an input name holds only the characters of a token path. */
 function assertSubstitutedLeafIsSound({ cellId, leaf, declaredInputs }: { cellId: string; leaf: Leaf; declaredInputs: ReadonlySet<string> }): void {
@@ -115,6 +118,42 @@ function assertTemplatesAreAllowed({ inputs, flow }: SoundDocument, writtenCellI
       assertLeafIsAllowed(`cell ${cell.id}`, leaf, slotOf(cell.kind, leaf), untrusted);
     }
   }
+}
+
+/** The input a path of a condition or of a forEach reads: `inputs.<name>` and what lies under it. */
+const inputNameOfPath = (path: string): string | undefined => {
+  const [root, name] = path.split('.');
+  return root === 'inputs' ? name : undefined;
+};
+
+/** Every read of an input by a cell, with the field that holds it: the tokens of the substituted fields, and the paths of its edges, its retry and its predicate. */
+const inputReadsOf = (cell: PlaybookCell): { field: string; name: string | undefined }[] => {
+  const tokenReads = [...leavesOf(cell)]
+    .filter((leaf) => isSubstituted(cell.kind, leaf))
+    .flatMap((leaf) => inputNamesReadByTemplate(leaf.text).map((name) => ({ field: String(leaf.path[0]), name })));
+  const edgePaths = (cell.next ?? []).flatMap((edge) => [...(edge.when ?? []).map(({ lhs }) => lhs), ...(edge.forEach === undefined ? [] : [edge.forEach])]);
+  const pathsByField = {
+    next: edgePaths,
+    retry: (cell.retry?.until ?? []).map(({ lhs }) => lhs),
+    predicate: cell.kind === 'waitFor' ? cell.predicate.map(({ lhs }) => lhs) : [],
+  };
+  const pathReads = Object.entries(pathsByField).flatMap(([field, paths]) => paths.map((path) => ({ field, name: inputNameOfPath(path) })));
+  return [...tokenReads, ...pathReads];
+};
+
+/**
+ * Refuses a write that removes a declared input a cell of the written document still reads, and names each such cell and field.
+ * An input the playbook did not declare before the write is not removed by it, so a cell that already reads one blocks nothing.
+ */
+export function assertNoRemovedInputIsRead(previousInputs: readonly PlaybookInputDeclaration[], { inputs, flow }: SoundDocument): void {
+  const declared = new Set(inputs.map((input) => input.name));
+  const removed = previousInputs.map((input) => input.name).filter((name) => !declared.has(name));
+  const stillRead = removed.flatMap((removedName) => {
+    const readers = flow.cells.flatMap((cell) => [...new Set(inputReadsOf(cell).filter((read) => read.name === removedName).map((read) => `cell ${cell.id}, field ${read.field}`))]);
+    return readers.length === 0 ? [] : [`"${removedName}" (read by ${readers.join('; ')})`];
+  });
+  if (stillRead.length === 0) return;
+  throw new OpenFleetError('unknown_token', `this write removes inputs that cells still read: ${stillRead.join(', ')}. Keep the input, or change those cells first. To rename an input, declare the new name first, then change those cells, then remove the old name.`);
 }
 
 /** The names of the secrets the playbook references, sorted; a name is referenced when a token `{{secret:NAME}}` stands in a value. */

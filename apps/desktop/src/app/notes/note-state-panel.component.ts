@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, input, output } from '@angular/core';
 import { ErrorLineComponent } from '../design/error-line.component';
 
-export type NotePaneState = 'loading' | 'error' | 'empty';
+export type NotePaneState = 'loading' | 'error' | 'empty' | 'not-found';
 
 const SKELETON_BAR_WIDTHS = ['40%', '90%', '85%', '60%', '95%', '70%'];
 
@@ -28,6 +28,12 @@ const SKELETON_BAR_WIDTHS = ['40%', '90%', '85%', '60%', '95%', '70%'];
             }
             <button type="button" class="of-btn of-btn--secondary" data-testid="note-error-retry" (click)="retry.emit()">Retry</button>
           </div>
+        </div>
+      }
+      @case ('not-found') {
+        <div class="empty" role="status" data-testid="note-not-found">
+          <span class="empty-headline">Note not found</span>
+          <span>It may have been deleted. Pick another note from the list.</span>
         </div>
       }
       @case ('empty') {

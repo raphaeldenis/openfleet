@@ -535,6 +535,7 @@ describe('GovernanceProposalsComponent', () => {
       const view = await approveAfterSomeoneElseDecided();
       view.proposeOnDaemon(lawProposal({ id: 'next', payload: { text: 'Next law' } }));
       await view.fixture.whenStable();
+      expect(liveRegion()).toHaveTextContent('Already decided elsewhere');
 
       await view.user.click(screen.getByRole('button', { name: lawName('Deny', 'Next law') }));
       await view.fixture.whenStable();
