@@ -4,6 +4,8 @@ The MCP tool contract of the OpenFleet server. One section per `contract_version
 
 ## Unreleased — no contract_version change
 
+- CMD-POLICY-HEREDOC-SCANNER01 (core only; no tool, route, input schema, migration or config format change): the command policy and the findings gate read a here-document body inside a command substitution both as data and as shell text, and judge the commands of both readings; a shell option cluster ending in `o` or `O` takes its argument.
+
 - STATE-01e-FOLLOWUP03 (core only; no tool, route, event, input schema, migration, error code or `contract_version` change; behaviour change, output): on a reopen the daemon sends `session.working_state` for the reopened session when it has a stored state, after `session.reopened`, besides the one of its manager. A client that connected while the session was closed no longer shows its state as missing until the next update.
 
 - STATE-01j-FOLLOWUP02 (core only; no tool, route, input schema, migration, error code or `contract_version` change; behaviour change): a `contextNotice.models` override applies whether it is keyed by alias or by full model id. The first key present wins: the session's model, then its resolved model, then the family alias of a `claude-<family>-…` id. For a session on a `[1m]` model, the resolved model and the family alias are looked up with the `[1m]` suffix (`opus[1m]`, never `opus`).
