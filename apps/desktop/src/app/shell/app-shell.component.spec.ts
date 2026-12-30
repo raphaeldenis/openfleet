@@ -676,7 +676,7 @@ describe('AppShellComponent', () => {
 
   it.each([
     { where: 'a text field has the focus', markup: '<input data-focused />' },
-    { where: 'a dialog is open', markup: '<div role="dialog"><button data-focused></button></div>' },
+    { where: 'a modal dialog is open', markup: '<div role="dialog" aria-modal="true"><button data-focused></button></div>' },
   ])('stays where it is on ⌘T while $where', async ({ markup }) => {
     const { harness } = await setUp();
     const host = document.createElement('div');

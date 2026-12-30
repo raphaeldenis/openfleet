@@ -179,7 +179,7 @@ describe('Open session tab bar', () => {
   it.each([
     { where: 'typing in a text field', markup: '<input data-focused />' },
     { where: 'typing in a text area', markup: '<textarea data-focused></textarea>' },
-    { where: 'a dialog open', markup: '<div role="dialog"><button data-focused></button></div>' },
+    { where: 'a modal dialog open', markup: '<div role="dialog" aria-modal="true"><button data-focused></button></div>' },
     { where: 'an alert dialog open', markup: '<div role="alertdialog"><button data-focused></button></div>' },
   ])('user keeps the tab on ⌘W with $where', async ({ markup }) => {
     const { navigate } = await openSessionView();
@@ -190,6 +190,16 @@ describe('Open session tab bar', () => {
 
     expect(navigate).not.toHaveBeenCalled();
     expect(wasLeftToTheApp).toBe(false);
+  });
+
+  it('user closes the tab with ⌘W while a non-modal dialog is open', async () => {
+    const { navigate } = await openSessionView();
+    const focused = addToPage('<div role="dialog" aria-modal="false"><button data-focused></button></div>');
+    focused.focus();
+
+    fireEvent.keyDown(focused, { key: 'w', metaKey: true });
+
+    expect(navigate).toHaveBeenLastCalledWith(['/']);
   });
 
   it('user typing in the terminal closes the tab with ⌘W', async () => {
