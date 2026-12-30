@@ -127,7 +127,7 @@ export class GitReadFailure extends WorktreeError {
   }
 }
 
-export const isOutsideAnyRepository =(error: unknown): boolean => NOT_A_REPOSITORY.test((error as { stderr?: string }).stderr ?? '');
+export const isOutsideAnyRepository = (error: unknown): boolean => NOT_A_REPOSITORY.test((error as { stderr?: string }).stderr ?? '');
 
 /** Returns the sha the revision names, or undefined when it names nothing; throws `git_unavailable` when git fails to answer. */
 async function findRevision(input: { repoPath: string; revision: string; env?: NodeJS.ProcessEnv; timeoutMs?: number }): Promise<string | undefined> {
