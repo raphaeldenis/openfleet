@@ -1,12 +1,15 @@
 import { randomUUID } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { recentLogLines } from '../logger.js';
 import { OWN_PROJECT_ID, startGovernanceFixture, type GovernanceFixture } from '../governance/governanceQueue.testkit.js';
 import { createInMemorySecretStore, type InMemorySecretStore } from '../secrets/inMemorySecretStore.js';
 import { createTempDirTracker } from '../tempDirTracker.js';
 import { PlaybookRepository } from './playbookRepository.js';
+import { turnOffTheStartCheck } from './startCheck.testkit.js';
+
+vi.mock('./playbookRunner.js', async (importOriginal) => (await import('./startCheck.testkit.js')).runnerWithSwitchableStartCheck(await importOriginal<typeof import('./playbookRunner.js')>()));
 
 type RunView = {
   id: string; playbookId: string; status: string; errorCode: string | null; inputs: Record<string, unknown>;
@@ -402,6 +405,7 @@ describe('the value of a secret never reaches what is stored or answered', () =>
   });
 
   it('never lets the output of a step reach the arguments of another, even for a flow stored outside the save path', async () => {
+    turnOffTheStartCheck(); // this test proves the check of each step
     const f = await boot();
     writeScript('print.sh', 'printf "payload"');
     writeScript('echo-args.sh', `touch ${marker('second-ran')}`);
@@ -426,6 +430,7 @@ describe('the value of a secret never reaches what is stored or answered', () =>
 
 describe('the limits of a run', () => {
   it('stops a flow that loops without end at the cap of step executions', async () => {
+    turnOffTheStartCheck(); // this test proves the cap the run applies to a loop no write accepts
     const f = await boot({ maxStepExecutions: 3 });
     writeScript('tick.sh', `printf x >> ${marker('ticks')}`);
     new PlaybookRepository(f.db).insert({
@@ -625,6 +630,7 @@ describe('a "{{" that opens no token, at run time', () => {
   };
 
   it('stops a saved cell before its command starts', async () => {
+    turnOffTheStartCheck(); // this test proves the check of each step
     const f = await boot();
     writeScript('say.sh', `touch "${marker('started')}"`);
     const playbook = await approvedWithStoredArgs(f, ['{{inputs.who}', 'x']);
@@ -636,6 +642,7 @@ describe('a "{{" that opens no token, at run time', () => {
   });
 
   it('still stops it once the playbook is renamed and locked', async () => {
+    turnOffTheStartCheck(); // this test proves the check of each step
     const f = await boot();
     writeScript('say.sh', `touch "${marker('started')}"`);
     const playbook = await approvedWithStoredArgs(f, ['{{inputs.who}']);
@@ -650,6 +657,7 @@ describe('a "{{" that opens no token, at run time', () => {
   });
 
   it('stops a cell that reads an input removed since', async () => {
+    turnOffTheStartCheck(); // this test proves the check of each step
     const f = await boot();
     writeScript('say.sh', `touch "${marker('started')}"`);
     const playbook = await createPlaybook(f, [scriptCell('say', 'say.sh', { args: ['{{inputs.who}}'] })], { inputs: [{ name: 'who', type: 'string', required: false }] });
@@ -677,6 +685,7 @@ describe('a "{{" that opens no token, at run time', () => {
 
 describe('a stored cell that the writes refuse for an untrusted value, at run time', () => {
   it('stops before its command starts', async () => {
+    turnOffTheStartCheck(); // this test proves the check of each step
     const f = await boot();
     writeScript('say.sh', `touch "${marker('started')}"`);
     const playbook = await createPlaybook(f, [scriptCell('say', 'say.sh')]);

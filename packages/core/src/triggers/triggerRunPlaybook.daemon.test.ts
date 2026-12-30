@@ -66,6 +66,24 @@ const rearm = (w: TriggerWorld, triggerId: string, approvedRev: number) =>
 const editPlaybook = (w: TriggerWorld, playbook: { id: string; contentRev: number }, changes: Record<string, unknown>) =>
   w.api(`/api/playbooks/${playbook.id}`, { method: 'PUT', body: JSON.stringify({ expectedRev: playbook.contentRev, ...changes }) });
 
+describe('the RUN run_playbook checks the whole stored playbook before its first step', () => {
+  it('cancels the fire as playbook_unavailable, and starts no run, when a later cell breaks a rule', async () => {
+    const w = await boot();
+    writeScript('quick.sh', 'printf done');
+    const playbook = await createPlaybook(w);
+    const cells = [scriptCell('say', 'quick.sh'), { ...scriptCell('later', 'quick.sh'), args: ['{{inputs.topic}'] }];
+    w.db.prepare('UPDATE playbooks SET flow_json = ? WHERE id = ?').run(JSON.stringify({ cells }), playbook.id);
+    await approve(w, playbook.id);
+    const triggerId = await armTriggerRunning(w, playbook.id);
+
+    fireOnce(w, triggerId);
+    await untilSettled(w, triggerId, 1);
+
+    expect(runsOf(w, playbook.id)).toEqual([]);
+    expect(fireRowOf(w, triggerId)).toEqual([{ ledger_state: 'cancelled', settle_reason: 'playbook_unavailable', run_id: null }]);
+  });
+});
+
 describe('the RUN run_playbook starts the approved playbook the trigger names', () => {
   it('starts one run with the inputs of the trigger and links it to the fire', async () => {
     const w = await boot();
