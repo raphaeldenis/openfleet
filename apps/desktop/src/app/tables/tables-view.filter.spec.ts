@@ -1,5 +1,6 @@
 import { render, screen } from '@testing-library/angular/zoneless';
 import userEvent from '@testing-library/user-event';
+import { provideRouter } from '@angular/router';
 import type { DsColumn, DsRow } from '@openfleet/shared';
 import { describe, expect, it, vi } from 'vitest';
 import { FleetApiService } from '../core/fleet-api.service';
@@ -29,7 +30,7 @@ async function renderTable({ columns = [titleColumn, statusColumn], filteredRows
     listViews: vi.fn().mockResolvedValue({ items: [] }),
     listRowChanges: vi.fn().mockResolvedValue({ items: [], total: 0 }),
   };
-  await render(TablesViewComponent, { providers: [{ provide: FleetApiService, useValue: api }] });
+  await render(TablesViewComponent, { providers: [{ provide: FleetApiService, useValue: api }, provideRouter([])] });
   await screen.findByText('Desktop reconnect');
   return { api };
 }
