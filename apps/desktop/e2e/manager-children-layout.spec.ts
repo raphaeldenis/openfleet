@@ -1,5 +1,5 @@
 import { expect, test, type Locator } from '@playwright/test';
-import { adminHeaders, api, COMMAND_POLICY_LOCK, proxyDaemonSocket, signInAsAdmin, uniqueName, useFakeSessions } from './support/daemon';
+import { adminHeaders, api, COMMAND_POLICY_LOCK, proxyDaemonSocket, signInAsAdmin, uniqueName, useFakeSessions, waitForManagerProfile } from './support/daemon';
 
 const fakeSessions = useFakeSessions();
 
@@ -34,6 +34,7 @@ test.describe('manager children layout', { lock: COMMAND_POLICY_LOCK }, () => {
       const decision = child.hooks.requestPermission({ command: 'git push' });
 
       await page.goto(`/manager/${manager.id}`);
+      await waitForManagerProfile(page);
       const row = page.getByTestId(`manager-dashboard-child-${child.id}`);
       const chip = row.getByTestId('state-chip');
       await expect(chip).toContainText('waiting permission');
@@ -64,6 +65,7 @@ test.describe('manager children layout', { lock: COMMAND_POLICY_LOCK }, () => {
     const decision = child.hooks.requestPermission({ command: LONG_COMMAND });
 
     await page.goto(`/manager/${manager.id}`);
+    await waitForManagerProfile(page);
     const row = page.getByTestId(`manager-dashboard-child-${child.id}`);
     await expect(row.getByTestId('state-chip')).toContainText('waiting permission');
     const createdAt = new Date().toISOString();

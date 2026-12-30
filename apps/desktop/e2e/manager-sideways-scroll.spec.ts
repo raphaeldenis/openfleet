@@ -1,5 +1,5 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
-import { proxyDaemonSocket, signInAsAdmin, uniqueName, useFakeSessions } from './support/daemon';
+import { proxyDaemonSocket, signInAsAdmin, uniqueName, useFakeSessions, waitForManagerProfile } from './support/daemon';
 
 const fakeSessions = useFakeSessions();
 
@@ -13,6 +13,7 @@ async function openManagerWithChild(page: Page, request: APIRequestContext, { ri
   const child = await fakeSessions.create(request, { name: uniqueName('Worker'), parentId: manager.id });
   await child.hooks.announceIdle();
   await page.goto(`/manager/${manager.id}`);
+  await waitForManagerProfile(page);
   const row = page.getByTestId(`manager-dashboard-child-${child.id}`);
   await expect(row.getByTestId('state-chip')).toBeVisible();
   await socket.pushToPage({ type: 'session.working_state', state: { sessionId: child.id, updatedAt: new Date().toISOString(), plan: [], todo: [], remaining: [], questionsForHuman: ['Which zorbulax channel?'], internalQuestions: [], blockers: [LONG_BLOCKER] } });

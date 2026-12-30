@@ -1,5 +1,5 @@
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
-import { proxyDaemonSocket, signInAsAdmin, uniqueName, useFakeSessions } from './support/daemon';
+import { proxyDaemonSocket, signInAsAdmin, uniqueName, useFakeSessions, waitForManagerProfile } from './support/daemon';
 import { tabTo } from './support/keyboard';
 
 const fakeSessions = useFakeSessions();
@@ -28,6 +28,7 @@ async function openWaitingChild(page: Page, request: APIRequestContext, width: n
   await child.hooks.announceIdle();
 
   await page.goto(`/manager/${manager.id}`);
+  await waitForManagerProfile(page);
   const row = page.getByTestId(`manager-dashboard-child-${child.id}`);
   await expect(row.getByTestId('state-chip')).toBeVisible();
   await socket.pushToPage({ type: 'session.working_state', state: { sessionId: child.id, updatedAt: new Date().toISOString(), plan: [], todo: [], remaining: [], questionsForHuman: [QUESTION], internalQuestions: [], blockers: [BLOCKER] } });

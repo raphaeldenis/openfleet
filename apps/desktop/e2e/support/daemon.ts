@@ -144,6 +144,9 @@ export async function proxyDaemonSocket(page: Page): Promise<{ pushToPage: (fram
   };
 }
 
+/** The manager screen's profile arrives on its own request and pushes down what follows it: tab or measure only once it shows. */
+export const waitForManagerProfile = (page: Page) => expect(page.getByRole('region', { name: 'Profile', exact: true })).toBeVisible();
+
 /** The state label of the open session in the right panel's Session tab; the sidebar lists one chip per session, so the page-wide test id is ambiguous. */
 export const sessionStateLabel = (page: Page) => page.getByTestId('session-details').getByTestId('state-chip-label');
 

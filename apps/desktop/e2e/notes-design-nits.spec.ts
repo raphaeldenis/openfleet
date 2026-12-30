@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
-import { api, adminHeaders, signInAsAdmin, uniqueName, useFakeSessions } from './support/daemon';
+import { api, adminHeaders, signInAsAdmin, uniqueName, useFakeSessions, waitForManagerProfile } from './support/daemon';
 
 const fakeSessions = useFakeSessions();
 
@@ -66,6 +66,7 @@ test('dark theme: a quoted passage of a manager mission has the same bar as in t
   await page.goto(`/notes?projectId=${projectId}&noteId=${note.id}`);
   const inEditor = await paintedQuoteBar(page, page.getByTestId('note-editor-quote'));
   await page.goto(`/manager/${manager.id}`);
+  await waitForManagerProfile(page);
   const inMission = await paintedQuoteBar(page, page.getByRole('region', { name: 'Mission' }).getByRole('blockquote'));
 
   expect(inMission.colour).toEqual(inEditor.colour);
