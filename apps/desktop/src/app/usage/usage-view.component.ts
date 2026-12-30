@@ -1,9 +1,10 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { FleetApiService } from '../core/fleet-api.service';
 import { BannerComponent } from '../design/banner.component';
-import { dailyTotalsOf, usageRangeOf, type DayTotals, type UsageRange } from './usage-days';
+import { compactTokenCount } from '../design/token-usage.component';
+import { dailyTotalsOf, headlineOf, usageRangeOf, type DayTotals, type UsageRange } from './usage-days';
 
-type UsageLoad = { status: 'loading' } | { status: 'failed' } | { status: 'loaded'; days: DayTotals[] };
+type UsageLoad = { status: 'loading' } | { status: 'failed' } | { status: 'loaded'; days: DayTotals[]; todayUtc: string };
 
 const RANGES: ReadonlyArray<{ range: UsageRange; label: string }> = [
   { range: 'today', label: 'Today' },
@@ -13,7 +14,8 @@ const RANGES: ReadonlyArray<{ range: UsageRange; label: string }> = [
 
 const NO_COST = 'n/a';
 const formatCount = (count: number): string => count.toLocaleString('en-US');
-const formatCost = (costUsd: number | null): string => (costUsd === null ? NO_COST : `$${costUsd.toFixed(2)}`);
+const formatShare = (share: number): string => `${Math.round(share * 100)}%`;
+const formatCost =(costUsd: number | null): string => (costUsd === null ? NO_COST : `$${costUsd.toFixed(2)}`);
 
 /** The tokens and cost the usage ledger holds per UTC day, optionally split by model. */
 @Component({
@@ -48,6 +50,20 @@ const formatCost = (costUsd: number | null): string => (costUsd === null ? NO_CO
             <span>Spend and tokens appear here once a session ends a turn. Usage ingestion is off by default: start the daemon with OPENFLEET_USAGE_INGESTION=1 to record it.</span>
           </div>
         } @else {
+          @if (headline(); as totals) {
+            <div class="tiles">
+              <div class="tile" role="group" aria-label="Spend today">
+                <span class="tile-label">Spend today</span>
+                <span class="tile-value">{{ cost(totals.spendTodayUsd) }}</span>
+                <span class="tile-detail">UTC day</span>
+              </div>
+              <div class="tile" role="group" aria-label="Tokens">
+                <span class="tile-label">Tokens</span>
+                <span class="tile-value">{{ compact(totals.totalTokens) }}</span>
+                <span class="tile-detail">{{ percent(totals.cacheReadShare) }} cache read · {{ rangeLabel() }}</span>
+              </div>
+            </div>
+          }
           <div class="ledger-scroll" tabindex="0" role="region" aria-label="Daily usage table">
           <table class="ledger">
             <thead>
@@ -90,6 +106,11 @@ const formatCost = (costUsd: number | null): string => (costUsd === null ? NO_CO
     .loading { height: 12rem; border-radius: .625rem; background: var(--sunk); }
     .empty { padding: 4rem 1rem; display: flex; flex-direction: column; align-items: center; gap: .375rem; color: var(--mut); text-align: center; }
     .empty-title { color: var(--fg); font-weight: 500; }
+    .tiles { display: flex; flex-wrap: wrap; gap: .75rem; }
+    .tile { flex: 1 1 12rem; min-width: 0; display: flex; flex-direction: column; gap: .25rem; padding: .875rem 1rem; border: 1px solid var(--line); border-radius: .625rem; background: var(--panel); }
+    .tile-label { font-size: .75rem; color: var(--mut); }
+    .tile-value { font-size: 1.375rem; font-weight: 600; font-family: var(--mono); letter-spacing: -.02em; }
+    .tile-detail { font-size: .6875rem; color: var(--mut); }
     .ledger-scroll { overflow-x: auto; border: 1px solid var(--line); border-radius: .625rem; background: var(--panel); }
     .ledger { width: 100%; border-collapse: collapse; font-size: .75rem; }
     .ledger th[scope='row'] { position: sticky; left: 0; background: var(--panel); white-space: nowrap; }
@@ -111,7 +132,14 @@ export class UsageViewComponent {
     const load = this.load();
     return load.status === 'loaded' ? load.days : undefined;
   });
+  protected readonly headline = computed(() => {
+    const load = this.load();
+    return load.status === 'loaded' ? headlineOf(load.days, load.todayUtc) : undefined;
+  });
+  protected readonly rangeLabel = computed(() => RANGES.find((option) => option.range === this.range())?.label);
   protected readonly count = formatCount;
+  protected readonly compact = compactTokenCount;
+  protected readonly percent = formatShare;
   protected readonly cost = formatCost;
 
   constructor() {
@@ -127,9 +155,10 @@ export class UsageViewComponent {
     const requestedRange = this.range();
     this.load.set({ status: 'loading' });
     try {
-      const rows = await this.api.getDailyUsage(usageRangeOf(requestedRange, new Date()));
+      const requestedDays = usageRangeOf(requestedRange, new Date());
+      const rows = await this.api.getDailyUsage(requestedDays);
       const isStale = requestedRange !== this.range();
-      if (!isStale) this.load.set({ status: 'loaded', days: dailyTotalsOf(rows) });
+      if (!isStale) this.load.set({ status: 'loaded', days: dailyTotalsOf(rows), todayUtc: requestedDays.toDayUtc });
     } catch {
       const isStale = requestedRange !== this.range();
       if (!isStale) this.load.set({ status: 'failed' });
