@@ -16,6 +16,8 @@ vi.mock('node:fs', async (importOriginal) => ({
 
 vi.mock('node:fs/promises', async (importOriginal) => ({
   ...(await importOriginal<typeof import('node:fs/promises')>()),
+  // A real stat answers on the libuv pool, which the faked deadline timer does not wait for.
+  stat: async () => ({}),
   statfs: () => {
     deadMount.statfsCalls++;
     const { answersWithBytes } = deadMount;
