@@ -1,7 +1,10 @@
+import { existsSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { openDatabase } from '../db/database.js';
 import { DiskGuard, GIB } from '../diskGuard/diskGuard.js';
 import { EventBus } from '../events/eventBus.js';
+import { makeRepo } from '../git/testRepo.js';
 import { FakeHarness } from '../harness/fakeHarness.js';
 import { ChildAutoRestarter } from '../managers/childAutoRestarter.js';
 import { GLOBAL_CHILDREN_CAP } from '../managers/managerView.js';
@@ -9,15 +12,21 @@ import { createTempDirTracker } from '../tempDirTracker.js';
 import { SessionService } from './sessionService.js';
 
 const tempDirs = createTempDirTracker();
-afterEach(() => tempDirs.removeAll());
+const repositoriesToRemove: string[] = [];
+afterEach(() => {
+  tempDirs.removeAll();
+  repositoriesToRemove.splice(0).forEach((repository) => rmSync(repository, { recursive: true, force: true }));
+});
 
 /** A disk probe that answers only when the test says so, which opens the window between a check and its launch. */
 function heldProbe() {
   const waiting: Array<() => void> = [];
   let isHolding = false;
+  let freeGiB = 100;
   return {
-    probe: () => (isHolding ? new Promise<number>((resolve) => waiting.push(() => resolve(100 * GIB))) : 100 * GIB),
+    probe: () => (isHolding ? new Promise<number>((resolve) => waiting.push(() => resolve(freeGiB * GIB))) : freeGiB * GIB),
     hold: () => { isHolding = true; },
+    fill: () => { freeGiB = 1; },
     /** Waits for a call to be held, then answers every held call. */
     answer: async () => {
       await new Promise((resolve) => setImmediate(resolve));
@@ -32,8 +41,9 @@ function bootDaemon({ db = openDatabase(':memory:'), bus = new EventBus() } = {}
   const disk = heldProbe();
   const harness = new FakeHarness();
   const diskGuard = new DiskGuard({ probe: disk.probe, thresholds: { minFreeGiB: 20, rearmFreeGiB: 25 }, watchedPaths: ['/home'], onLow: () => {} });
-  const service = new SessionService({ db, bus, harnesses: [harness], baseUrl: 'http://127.0.0.1:0', worktreesRoot: '/tmp/of-wt', diskGuard });
-  return { db, bus, disk, harness, service };
+  const worktreesRoot = join(tempDirs.make('of-disk-race-wt-'), 'worktrees');
+  const service = new SessionService({ db, bus, harnesses: [harness], baseUrl: 'http://127.0.0.1:0', worktreesRoot, diskGuard });
+  return { db, bus, disk, harness, service, worktreesRoot };
 }
 
 const spawn = (service: SessionService, name: string, extra: { parentId?: string; role?: string } = {}) =>
@@ -127,6 +137,69 @@ describe('calls that overlap while the disk is being measured', () => {
     await resume;
 
     expect(second.harness.launches).toEqual([]);
+    const third = bootDaemon({ db: first.db });
+    await third.service.resumeAll();
+    expect(third.harness.launches).toHaveLength(1);
+  });
+
+  it('asks for no further measurement at boot once a shutdown starts during the first one', async () => {
+    const first = bootDaemon();
+    await spawn(first.service, 'worker');
+    await first.service.closeAll();
+    const second = bootDaemon({ db: first.db });
+
+    second.disk.hold();
+    let hasResumeEnded = false;
+    void second.service.resumeAll().then(() => { hasResumeEnded = true; });
+    await second.service.closeAll();
+    await second.disk.answer();
+
+    expect(hasResumeEnded).toBe(true);
+  });
+
+  it('leaves a session the next boot still resumes when a shutdown overtakes its reopen', async () => {
+    const first = bootDaemon();
+    const session = await spawn(first.service, 'worker');
+    await first.service.closeAll();
+    const second = bootDaemon({ db: first.db });
+
+    second.disk.hold();
+    const reopened = outcomesOf([second.service.reopen(session.id)]);
+    await second.service.closeAll();
+    await second.disk.answer();
+    await reopened;
+
+    const third = bootDaemon({ db: first.db });
+    await third.service.resumeAll();
+    expect(third.harness.launches).toHaveLength(1);
+  });
+
+  it('launches nothing for a reopen that a shutdown overtakes', async () => {
+    const { service, disk, harness } = bootDaemon();
+    const session = await spawn(service, 'worker');
+    harness.handles[0]!.emitExit(0);
+
+    disk.hold();
+    const reopened = outcomesOf([service.reopen(session.id)]);
+    await service.closeAll();
+    await disk.answer();
+
+    expect(await reopened).toEqual(['rejected']);
+    expect(harness.launches).toHaveLength(1);
+  });
+
+  it('creates no worktree for a spawn that a shutdown overtakes', async () => {
+    const { service, disk, worktreesRoot } = bootDaemon();
+    const repoPath = makeRepo();
+    repositoriesToRemove.push(repoPath);
+
+    disk.hold();
+    const spawned = outcomesOf([service.createInWorktree({ directory: repoPath, repoPath, branchName: 'task/late', name: 'worker', harness: 'fake', emoji: '🤖' })]);
+    await service.closeAll();
+    await disk.answer();
+
+    expect(await spawned).toEqual(['rejected']);
+    expect(existsSync(worktreesRoot)).toBe(false);
   });
 
   it('does not restart a crashed child that is closed during the measurement, and counts no restart', async () => {
@@ -151,6 +224,33 @@ describe('calls that overlap while the disk is being measured', () => {
     await closed;
 
     expect(harness.launches).toHaveLength(2);
+    expect(restarts.size).toBe(0);
+  });
+
+  it('says nothing to the manager when a child closed during the measurement meets a full disk', async () => {
+    const { db, bus, service, disk, harness } = bootDaemon();
+    const restarts = new Set<number>();
+    let fireRestart = () => {};
+    new ChildAutoRestarter({
+      bus, sessions: service, clock: () => 0,
+      managers: { get: () => ({ childAutoRestart: true }) as never },
+      ledger: { record: () => { restarts.add(1); return 1; }, remove: (id) => { restarts.delete(id); }, countSince: () => restarts.size },
+      schedule: (callback) => { fireRestart = callback; return () => {}; },
+    });
+    const manager = await spawn(service, 'lead', { role: 'manager' });
+    const child = await spawn(service, 'worker', { parentId: manager.id });
+    harness.handles[1]!.emitData('ready');
+    harness.handles[1]!.emitExit(1);
+
+    disk.fill();
+    disk.hold();
+    fireRestart();
+    const closed = service.close(child.id);
+    await disk.answer();
+    await closed;
+
+    const toldToTheManager = db.prepare('SELECT body FROM message_queue WHERE session_id = ?').all(manager.id) as Array<{ body: string }>;
+    expect(toldToTheManager.filter(({ body }) => body.includes('could not be restarted'))).toEqual([]);
     expect(restarts.size).toBe(0);
   });
 });

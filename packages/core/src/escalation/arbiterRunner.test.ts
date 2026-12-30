@@ -466,6 +466,43 @@ describe('ArbiterRunner — the disk is under the free-space threshold', () => {
     expect(escalateBatchToHuman).not.toHaveBeenCalled();
   });
 
+  it('launches one arbiter when two launches were refused at once and every retry still armed fires after a later launch', async () => {
+    const { runner, state, created, scheduled } = aRunnerOnAFullDisk();
+    await Promise.all([runner.launch(BATCH_ID), runner.launch(BATCH_ID)]);
+    state.isDiskLow = false;
+    await runner.launch(BATCH_ID);
+
+    pendingTimersOf(scheduled).filter(({ delayMs }) => delayMs === scheduled[0]!.delayMs).forEach(({ run }) => run());
+    await settle();
+
+    expect(created).toHaveLength(1);
+  });
+
+  it('starts nothing and debits nothing when the runner stops while the disk is measured', async () => {
+    const { runner, state, addArbiterRun, created, scheduled } = aRunnerOnAFullDisk();
+    state.isDiskLow = false;
+
+    const launched = runner.launch(BATCH_ID);
+    runner.stop();
+    await launched;
+
+    expect(created).toEqual([]);
+    expect(addArbiterRun).not.toHaveBeenCalled();
+    expect(scheduled).toEqual([]);
+  });
+
+  it('starts nothing when the last question of the batch is answered while the disk is measured', async () => {
+    const { runner, state, repository, addArbiterRun, created } = aRunnerOnAFullDisk();
+    state.isDiskLow = false;
+
+    const launched = runner.launch(BATCH_ID);
+    Object.assign(repository, { questionsOfBatch: () => [] });
+    await launched;
+
+    expect(created).toEqual([]);
+    expect(addArbiterRun).not.toHaveBeenCalled();
+  });
+
   it('starts no second arbiter when a launch succeeds before the pending retry fires', async () => {
     const { runner, state, created, scheduled } = aRunnerOnAFullDisk();
     await runner.launch(BATCH_ID);

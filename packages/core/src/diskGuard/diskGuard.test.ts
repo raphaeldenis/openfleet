@@ -92,6 +92,27 @@ describe('DiskGuard', () => {
     await expect(guard.assertEnoughDiskSpace()).resolves.toBeUndefined();
   });
 
+  it('keeps the newer reading when an older one answers after it', async () => {
+    const answers: Array<(freeBytes: number) => void> = [];
+    let isHeld = false;
+    const guard = new DiskGuard({ probe: () => (isHeld ? new Promise<number>((resolve) => answers.push(resolve)) : 5 * GIB), thresholds: THRESHOLDS, watchedPaths: ['/home'], onLow: () => {} });
+    await expect(guard.assertEnoughDiskSpace()).rejects.toThrow();
+    isHeld = true;
+
+    const older = guard.fullestFreeBytes();
+    const newer = guard.fullestFreeBytes();
+    await new Promise((resolve) => setImmediate(resolve));
+    answers[1]!(10 * GIB);
+    await newer;
+    answers[0]!(3 * GIB);
+    await older;
+    const alert = guard.activeAlert();
+    await new Promise((resolve) => setImmediate(resolve));
+    answers[2]!(Number.NaN);
+
+    expect((await alert)?.freeGiB).toBe(10);
+  });
+
   it('alerts once for ten refusals in a row', async () => {
     const { guard, alerts } = guardWithFreeGiB({ initialFreeGiB: 19 });
 
