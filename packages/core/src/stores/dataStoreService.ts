@@ -569,11 +569,12 @@ export class DataStoreService {
   }
 
   /**
-   * Moves a row next to another one, or to the end, by writing the rank column of the store, which is created when the store has none.
+   * Moves a row next to another one, or to the end, by writing the rank column of the store.
+   * A store with no rank column gets one only when the move changes the order; `rankColumnId` is null while the store has none.
    * The ranks are written as any row update; a move that rewrites more than MAX_ROWS_PER_REORDER rows is refused.
    * A refusal leaves no column and no rank behind.
    */
-  reorderRow(storeId: string, input: Scope & RowNeighbor & { rowId: string; actor: RowActor }): { rankColumnId: string; writtenRowIds: string[] } {
+  reorderRow(storeId: string, input: Scope & RowNeighbor & { rowId: string; actor: RowActor }): { rankColumnId: string | null; rankColumnCreated: boolean; writtenRowIds: string[] } {
     this.authorize(storeId, input.projectId);
     const { projectId, actor, rowId, beforeRowId, afterRowId } = input;
     const namedRowIds = [rowId, beforeRowId, afterRowId].filter((id) => id !== undefined);
@@ -581,25 +582,28 @@ export class DataStoreService {
     if (unknownRowId !== undefined) throw new RowNotFoundError(unknownRowId);
 
     return this.inTransaction(() => {
-      const rankColumn = this.repo.listColumns(storeId).find((column) => column.format === 'rank') ?? this.addRankColumn(storeId, projectId);
-      const writes = rankWritesFor(this.rowsInRankOrder(storeId, rankColumn.id), { movedRowId: rowId, beforeRowId, afterRowId });
+      const existingRankColumn = this.repo.listColumns(storeId).find((column) => column.format === 'rank');
+      const writes = rankWritesFor(this.rowsInRankOrder(storeId, existingRankColumn?.id), { movedRowId: rowId, beforeRowId, afterRowId });
+      const needsNoRankColumn = existingRankColumn === undefined && writes.length === 0;
+      if (needsNoRankColumn) return { rankColumnId: null, rankColumnCreated: false, writtenRowIds: [] };
       if (writes.length > MAX_ROWS_PER_REORDER) {
         throw new InvalidColumnDefinitionError(`This move renumbers ${writes.length} rows and one call rewrites at most ${MAX_ROWS_PER_REORDER}; `
           + 'nothing is written. Set distinct ranks with update_data_store_rows, then move the row');
       }
+      const rankColumn = existingRankColumn ?? this.addRankColumn(storeId, projectId);
       // One row per write, so that the rewritten rows are not all held in memory.
       for (const write of writes) this.updateRows(storeId, { projectId, actor, items: [{ rowId: write.rowId, patch: { [rankColumn.id]: write.rank } }] });
-      return { rankColumnId: rankColumn.id, writtenRowIds: writes.map((write) => write.rowId) };
+      return { rankColumnId: rankColumn.id, rankColumnCreated: existingRankColumn === undefined, writtenRowIds: writes.map((write) => write.rowId) };
     });
   }
 
   /** Every row with its rank and no other cell, lowest rank first; unranked rows come last, in creation order. */
-  private rowsInRankOrder(storeId: string, rankColumnId: string): RankedRow[] {
+  private rowsInRankOrder(storeId: string, rankColumnId: string | undefined): RankedRow[] {
     const rows: RankedRow[] = [];
     this.repo.scanRows(storeId, {
-      columnIds: [rankColumnId],
+      columnIds: rankColumnId === undefined ? [] : [rankColumnId],
       visit: ({ id, data }) => {
-        const cell = data[rankColumnId];
+        const cell = rankColumnId === undefined ? undefined : data[rankColumnId];
         rows.push({ id, rank: typeof cell === 'number' ? cell : undefined });
         return true;
       },

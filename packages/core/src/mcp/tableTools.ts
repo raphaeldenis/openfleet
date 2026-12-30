@@ -293,10 +293,10 @@ export function registerTableTools(server: McpServer, deps: RegisterTableToolsDe
 
   server.registerTool('reorder_data_store_row', {
     description: 'Move a row in the manual order of a data store (store is its id or display name): just before before_row_id, just after after_row_id, or to the end when neither is given. '
-      + 'The order is held by the rank column (a number column of format rank), created when the store has none; read it with query_data_store order_by that column, ascending. '
+      + 'The order is held by the rank column (a number column of format rank), created by the first move that changes the order of a store that has none; read it with query_data_store order_by that column, ascending. '
       + 'The ranks are written like any row update and recorded in the row history; usually only the moved row is written, else the rows are numbered again from 1. '
       + `One call rewrites at most ${MAX_ROWS_PER_REORDER} rows: a move that needs more, such as the first move in a large table with no ranks, is refused and writes nothing. `
-      + 'Returns {id, rankColumnId, writtenRowIDs}',
+      + 'Returns {id, rankColumnId, rankColumnCreated, writtenRowIDs}: rankColumnCreated is true when this call creates the column, and rankColumnId is null while the store has none',
     inputSchema: { store: z.string().min(1), row_id: z.string().min(1), before_row_id: z.string().min(1).optional(), after_row_id: z.string().min(1).optional() },
   }, async ({ store, row_id, before_row_id, after_row_id }) => {
     const scope = requireProject();
@@ -307,8 +307,8 @@ export function registerTableTools(server: McpServer, deps: RegisterTableToolsDe
     if (isOwnNeighbor) return refuse('invalid_body', 'a row cannot be placed next to itself');
     return guarded(() => {
       const ownStore = ownStoreOf(store, scope);
-      const { rankColumnId, writtenRowIds } = stores.reorderRow(ownStore.id, { ...scope, rowId: row_id, beforeRowId: before_row_id, afterRowId: after_row_id, actor: agentActor(caller) });
-      return { id: row_id, rankColumnId, writtenRowIDs: writtenRowIds };
+      const { rankColumnId, rankColumnCreated, writtenRowIds } = stores.reorderRow(ownStore.id, { ...scope, rowId: row_id, beforeRowId: before_row_id, afterRowId: after_row_id, actor: agentActor(caller) });
+      return { id: row_id, rankColumnId, rankColumnCreated, writtenRowIDs: writtenRowIds };
     });
   });
 

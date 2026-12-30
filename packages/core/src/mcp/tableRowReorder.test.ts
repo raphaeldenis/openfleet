@@ -83,6 +83,26 @@ describe('reorder_data_store_row', () => {
     expect(result.json.writtenRowIDs).toEqual([]);
   });
 
+  it('creates no rank column when the move changes nothing, and says so', async () => {
+    const { store, rowIds: [a, b] } = await createStoreWithRows(['a', 'b']);
+
+    const result = await reorder({ store, row_id: b, after_row_id: a });
+
+    expect(result.json).toEqual({ id: b, rankColumnId: null, rankColumnCreated: false, writtenRowIDs: [] });
+    expect(await rankColumnOf(store)).toBeUndefined();
+  });
+
+  it('says the rank column is created by the first move that changes the order, not by the next one', async () => {
+    const { store, rowIds: [a, b] } = await createStoreWithRows(['a', 'b']);
+
+    const first = await reorder({ store, row_id: b, before_row_id: a });
+    const second = await reorder({ store, row_id: a, before_row_id: b });
+
+    const rank = await rankColumnOf(store);
+    expect(first.json).toMatchObject({ rankColumnId: rank!.id, rankColumnCreated: true });
+    expect(second.json).toMatchObject({ rankColumnId: rank!.id, rankColumnCreated: false });
+  });
+
   it('records the rank of the moved row in its history under the caller', async () => {
     const { store, rowIds: [a, , c] } = await createStoreWithRows(['a', 'b', 'c']);
 
@@ -114,6 +134,7 @@ describe('reorder_data_store_row on a large table', () => {
 
   it('reads only the rank cell of the rows it orders', async () => {
     const { store, rowIds: [a, b] } = await createStoreWithRows(['a', 'b', 'c']);
+    await reorder({ store, row_id: a });
     const listRows = vi.spyOn(kit.storeRepo, 'listRows');
     const scanRows = vi.spyOn(kit.storeRepo, 'scanRows');
 
