@@ -84,6 +84,17 @@ describe('Settings → Diagnostics → export bundle', () => {
     expect(screen.getByRole('button', { name: 'Reveal' })).toBeEnabled();
   });
 
+  it('says above the rows that the file went to the picked folder', async () => {
+    await renderDiagnostics(fakeExport());
+
+    await userEvent.click(exportButton());
+
+    const saved = await screen.findByTestId('diagnostics-saved');
+    expect(saved).toHaveTextContent(/^✓ Saved openfleet-diagnostics-\S+\.zip · \d+ (B|KB) to the folder you picked\.$/);
+    const firstRow = screen.getByText('Export diagnostics bundle…');
+    expect(saved.compareDocumentPosition(firstRow)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
   it('reveals the saved bundle from the Reveal button', async () => {
     const exporter = fakeExport();
     await renderDiagnostics(exporter);

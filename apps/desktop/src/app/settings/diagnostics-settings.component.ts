@@ -35,6 +35,9 @@ const COPY_FAILURE_TEXT = {
   template: `
     <section class="panel" data-testid="settings-diagnostics">
       <h1>Diagnostics</h1>
+      @if (savedState(); as saved) {
+        <p class="line" role="status" data-testid="diagnostics-saved"><span class="ok">✓</span> Saved {{ saved.fileName }} · {{ saved.sizeLabel }} to the folder you picked.</p>
+      }
       <div class="rows">
         <div class="row">
           <div class="label">
@@ -60,9 +63,6 @@ const COPY_FAILURE_TEXT = {
         </div>
         <of-settings-row name="Last crash" detail="Path and time of the last daemon crash log" [unavailable]="lastCrash" />
       </div>
-      @if (savedState(); as saved) {
-        <p class="line" role="status" data-testid="diagnostics-saved"><span class="ok">✓</span> Saved {{ saved.fileName }} · {{ saved.sizeLabel }}</p>
-      }
       @if (failedText(); as failure) {
         <p class="line" role="alert" data-testid="diagnostics-failed"><of-error-line>{{ failure }}</of-error-line></p>
       }
