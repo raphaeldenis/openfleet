@@ -529,6 +529,7 @@ export class SessionService {
   // Called when closeAll() starts, so every kill wait armed before it is then bounded by the shutdown budget; a wait unsubscribes when it ends.
   private readonly shutdownBeginListeners = new Set<() => void>();
   private readonly idsClosingForDaemonShutdown = new Set<string>();
+  private readonly idsClosingOnRequest = new Set<string>(); // a user or a parent called close()
   // The one place a close records why it is not a plain user close; markClosed forgets it. The reason is read from here when the exit is known.
   private readonly closeCauses = new Map<string, CloseCause>();
   // Cancels the wait a SessionEnd close gives the CLI to exit on its own (shutdown, a user close, the exit itself).
@@ -1022,7 +1023,14 @@ export class SessionService {
     const isClosedByShutdown = this.repo.wasClosedByDaemonShutdown(sessionId);
     const reopenedAt = new Date().toISOString();
     const reopenEventId = isClosedByShutdown ? this.repo.reopenFromShutdownClose(sessionId, reopenedAt) : this.repo.recordReopen(sessionId, reopenedAt);
-    const outcome = this.resumeOne(session, { isConversationFresh: isFresh });
+    let outcome: ReturnType<SessionService['resumeOne']>;
+    try {
+      outcome = this.resumeOne(session, { isConversationFresh: isFresh });
+    } catch (err) {
+      const isStillClosed = this.repo.get(sessionId)?.state === 'closed';
+      if (isStillClosed) this.removeReopenRecord({ sessionId, reopenEventId });
+      throw err;
+    }
     if (!outcome.launched) {
       this.removeReopenRecord({ sessionId, reopenEventId });
       if (isNamedLaunchFailure(outcome.failure)) throw outcome.failure;
@@ -1616,7 +1624,11 @@ export class SessionService {
     this.closeRequestListeners.forEach((listener) => listener(sessionId));
     if (options?.closedByParent) this.idsClosingByParent.add(sessionId);
     const isExplicitClose = options?.cause === undefined;
-    if (isExplicitClose) this.idsClosingForDaemonShutdown.delete(sessionId); // someone asked: the close is theirs, not the shutdown's
+    if (isExplicitClose) {
+      // Someone asked: the close is theirs, not the shutdown's.
+      this.idsClosingForDaemonShutdown.delete(sessionId);
+      this.idsClosingOnRequest.add(sessionId);
+    }
     this.recordCloseCause(sessionId, options?.cause);
     // A requested close owns the exit from here on: a start timeout still armed would kill again and close as resume_timeout.
     this.clearResumeTimer(sessionId);
@@ -2286,7 +2298,7 @@ export class SessionService {
   private reasonOfProcessExit(sessionId: string, exitCode: number | undefined): SessionCloseReason | undefined {
     const isFailureExit = exitCode !== undefined && exitCode !== 0;
     const cause = this.closeCauses.get(sessionId);
-    if (cause === 'shutdown') return 'daemon_shutdown';
+    if (cause === 'shutdown') return this.reasonOfRequestedClose(sessionId);
     if (cause === 'session_end') return isFailureExit ? 'harness_exit' : 'closed_by_user';
     const isCloseRequested = this.deliveryOf(sessionId).phase.name === 'closing' || this.idsClosingByParent.has(sessionId);
     if (isCloseRequested) return 'closed_by_user';
@@ -2295,7 +2307,8 @@ export class SessionService {
 
   // A close with no process exit to read (nothing to kill): the reason is only who asked.
   private reasonOfRequestedClose(sessionId: string): SessionCloseReason {
-    return this.closeCauses.get(sessionId) === 'shutdown' ? 'daemon_shutdown' : 'closed_by_user';
+    const isTheShutdownsOwnClose = this.closeCauses.get(sessionId) === 'shutdown' && !this.idsClosingOnRequest.has(sessionId);
+    return isTheShutdownsOwnClose ? 'daemon_shutdown' : 'closed_by_user';
   }
 
   // Best effort: an announcement that cannot be built or sent never stops the launch, close or delivery flow that raised it.
@@ -2376,6 +2389,7 @@ export class SessionService {
     this.clearStartedAt.delete(sessionId);
     const isClosingForShutdown = this.idsClosingForDaemonShutdown.delete(sessionId);
     this.closeCauses.delete(sessionId);
+    this.idsClosingOnRequest.delete(sessionId);
     this.cancelSessionEndGraces.get(sessionId)?.();
     const session = this.repo.get(sessionId);
     if (!session || session.state === 'closed') { this.idsClosingByParent.delete(sessionId); this.launchedAtBySessionId.delete(sessionId); return; }

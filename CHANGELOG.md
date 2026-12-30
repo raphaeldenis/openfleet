@@ -4,6 +4,10 @@ The MCP tool contract of the OpenFleet server. One section per `contract_version
 
 ## Unreleased — no contract_version change
 
+- BUG-RESUME-ON-BOOT-FOLLOWUP01 close reason (core only; no tool, route, input schema, migration, error code or `contract_version` change; behaviour change): a session the user or its parent asked to close reads `closed_by_user`, on the websocket and in the stored row, when the daemon shutdown overlaps that close; it read `daemon_shutdown`.
+
+- BUG-RESUME-ON-BOOT-FOLLOWUP01 reopen record (core only; no tool, route, input schema, migration, error code or `contract_version` change; behaviour change): a reopen that throws while writing the `starting` state, and leaves the session closed, records no reopen, so its manager sees no `(reopened)` fleet change for it.
+
 - E2E-MAIN-RED01 (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: on the Command policy screen a rule identifier stays on one line again in the Rule column, and the Enable/Disable buttons stay inside the card (identifiers in slightly smaller type, narrower table cells).
 
 - UI-MOCKUP-DRIFT-QA-LOT5 long note (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; behaviour change): Fixed: a long note cut at its render budget shows a "Long note" card with the number of elements shown and in total, around "Show the rest".
