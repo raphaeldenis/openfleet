@@ -330,7 +330,7 @@ const STATES_NEEDING_ATTENTION: readonly Session['state'][] = ['waiting_permissi
     .attention-note { font-size: .75rem; color: var(--mut) }
     /* The scroll padding covers the row's inset, the name column and the gap after it, so a focused cell is never brought in underneath that column. */
     .table { --row-inset: .875rem; --name-column: 9rem; --cell-gap: .5rem; display: flex; flex-direction: column; overflow-x: auto; scroll-padding-left: calc(var(--row-inset) + var(--name-column) + var(--cell-gap)); container-type: inline-size }
-    .row { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: var(--cell-gap); min-width: 42.25rem; box-sizing: border-box; padding: .5rem var(--row-inset);border-bottom: 1px solid var(--line); font-size: .75rem }
+    .row { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: var(--cell-gap); min-width: 42.25rem; box-sizing: border-box; padding: .5rem var(--row-inset); border-bottom: 1px solid var(--line); font-size: .75rem }
     .row.head { color: var(--mut); font-size: .6875rem }
     /* Held at the left edge while the table is scrolled sideways; it reaches over the row's padding so no cell shows beside it. */
     .col-name { position: sticky; left: 0; z-index: 1; align-self: stretch; box-sizing: content-box; flex: 0 0 var(--name-column); min-width: 0; margin-left: calc(-1 * var(--row-inset)); padding-left: var(--row-inset); display: flex; align-items: center; gap: .375rem; background: var(--panel); font-weight: 500; overflow-wrap: anywhere }

@@ -15,7 +15,9 @@ The MCP tool contract of the OpenFleet server. One section per `contract_version
 - TEST-SHUTDOWN-LATE-STOPS-HOLD-FLAKE01 (tests only; no tool, route, input schema, migration, error code or `contract_version` change): Fixed: `daemon.shutdownLateStops.test.ts` gives the shutdown's bounded stops a ceiling no test reaches, and still holds the shutdown in the integration poller's stop. The 2200 ms ceiling abandoned that stop, so a slow machine lost the hold.
 
 - UI-MANAGER-TABLE-NARROW-PANEL-OPEN01 (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: on the manager screen, the Name column of the children table stays in view while the table scrolls sideways, including when a long question takes the focus, so the other columns up to Cost can be read with each child's name beside them.
+
 - UI-MANAGER-LAWS-AGE-NULL01 (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: a manager's law whose date cannot be read says nothing about its age, instead of "updated  ago" or "withdrawn  ago".
+
 - UI-TERMINAL-CLOSED-READONLY01 (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: a closed session's terminal sends nothing to the agent, and PageUp, PageDown and the up and down arrows scroll its scrollback. A keyboard user sees a focus ring around it, and the group named "Terminal" holds the terminal alone.
 
 - PERF-SLEEPGUARD-LIST-COPY01 (core only; no tool, route, input schema, migration, error code or `contract_version` change): the sleep guard asks whether a live launch is generating without building every session on each event.
