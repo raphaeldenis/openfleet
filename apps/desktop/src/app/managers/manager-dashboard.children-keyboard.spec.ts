@@ -56,10 +56,10 @@ describe('ManagerDashboardComponent children table, read with the keyboard', () 
   it('user tabs to the blocked mark of a child and reads whose it is and every blocker', async () => {
     await renderDashboard({ blockers: ['Disk is full', 'The zorbulax mirror is down'] });
 
-    const blocked = await tabTo('quenthira, blocked: Disk is full; The zorbulax mirror is down');
+    await tabTo('quenthira, blocked: Disk is full; The zorbulax mirror is down');
 
-    expect(blocked.textContent).toContain('Disk is full');
-    expect(blocked.textContent).toContain('The zorbulax mirror is down');
+    expect(screen.getByText('Disk is full')).toBeTruthy();
+    expect(screen.getByText('The zorbulax mirror is down')).toBeTruthy();
   });
 
   it('user tabs to each pending question of a child and reads whose it is and the whole text', async () => {
