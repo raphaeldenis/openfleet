@@ -1,6 +1,12 @@
 export type ControlOperator = ';' | '&&' | '||' | '|' | '|&' | '&' | '\n' | '(' | ')';
 export type RedirectOperator = '>' | '>>' | '>|' | '&>' | '&>>' | '<' | '<<' | '<<<' | '>&' | '<&' | '<>';
 
+/**
+ * How the end of a substitution holding a here-document is found. Shells differ: some read the body as data,
+ * others as shell text.
+ */
+export type ShellReading = 'heredoc_bodies_as_data' | 'heredoc_bodies_as_text';
+
 export interface HeredocBody { body: string; expandsSubstitutions: boolean }
 
 export interface WordToken { kind: 'word'; text: string; isQuoted: boolean; substitutions: string[] }
@@ -78,7 +84,7 @@ let delimiterNesting = 0;
 function readHeredocDelimiter(source: string, from: number): { delimiter: string | undefined; end: number } | undefined {
   if (delimiterNesting >= MAX_DELIMITER_NESTING) return undefined;
   delimiterNesting += 1;
-  const word = new ShellScanner(source).readWordAt(from);
+  const word = new ShellScanner(source, 'heredoc_bodies_as_data').readWordAt(from);
   delimiterNesting -= 1;
   return { delimiter: word.text, end: word.end };
 }
@@ -99,9 +105,10 @@ const isCommentStart = (source: string, index: number): boolean =>
 
 /**
  * Returns the index of the delimiter closing a `$(` or `${` whose content starts at `from`, or -1 when it never closes.
- * One pass with an explicit stack: quotes, comments, here-document bodies and nested substitutions are skipped, and nothing recurses.
+ * One pass with an explicit stack: quotes and nested substitutions are skipped, and nothing recurses.
+ * Comments and here-document bodies are skipped too when bodies are read as data.
  */
-export function findClosingIndex(source: string, from: number, opener: 'paren' | 'brace'): number {
+function findClosingIndex(source: string, from: number, opener: 'paren' | 'brace', reading: ShellReading): number {
   const frames: NestingFrame[] = [opener];
   const pendingHeredocs: HeredocDelimiter[] = [];
   let index = from;
@@ -140,8 +147,8 @@ export function findClosingIndex(source: string, from: number, opener: 'paren' |
       index = closing + 1;
       continue;
     }
-    const isCommandText = innermost === 'paren';
-    const isParenthesised = isCommandText || innermost === 'arithmetic';
+    const isParenthesised = innermost === 'paren' || innermost === 'arithmetic';
+    const isCommandText = innermost === 'paren' && reading === 'heredoc_bodies_as_data';
     // A comment without a newline after it is read as text, so the closing `)` on its line is still found.
     const commentEnd = isCommandText && isCommentStart(source, index) ? source.indexOf('\n', index) : -1;
     if (commentEnd !== -1) {
@@ -181,7 +188,7 @@ export function findClosingIndex(source: string, from: number, opener: 'paren' |
 const isArithmetic = (inner: string): boolean => inner.startsWith('(') && inner.endsWith(')');
 
 /** Lists the scripts run by `$(…)` and backtick substitutions found in text that is not itself parsed as shell (a heredoc body, a `${…}` expansion). */
-export function substitutionScriptsOf(text: string): SubstitutionScan {
+export function substitutionScriptsOf(text: string, reading: ShellReading): SubstitutionScan {
   const scripts: string[] = [];
   let isPartial = false;
   let index = 0;
@@ -196,7 +203,7 @@ export function substitutionScriptsOf(text: string): SubstitutionScan {
       scripts.push(unescapeBackticks(text.slice(index + 1, end)));
       index = end + 1;
     } else if (character === '$' && text[index + 1] === '(') {
-      const closing = findClosingIndex(text, index + 2, 'paren');
+      const closing = findClosingIndex(text, index + 2, 'paren', reading);
       isPartial = isPartial || closing === -1;
       const end = closing === -1 ? text.length : closing;
       const inner = text.slice(index + 2, end);
@@ -236,7 +243,7 @@ class ShellScanner {
   private heredocAwaitingDelimiter: { token: RedirectToken; stripsTabs: boolean } | undefined;
   private word: WordUnderConstruction = ShellScanner.emptyWord();
 
-  constructor(private readonly source: string) {}
+  constructor(private readonly source: string, private readonly reading: ShellReading) {}
 
   scan(): ScanResult {
     while (this.position < this.source.length) this.scanNext();
@@ -459,7 +466,7 @@ class ShellScanner {
   }
 
   private readDollarParenthesis(): void {
-    const closing = findClosingIndex(this.source, this.position + 2, 'paren');
+    const closing = findClosingIndex(this.source, this.position + 2, 'paren', this.reading);
     const end = closing === -1 ? this.source.length : closing;
     this.isPartial = this.isPartial || closing === -1;
     const inner = this.source.slice(this.position + 2, end);
@@ -470,17 +477,17 @@ class ShellScanner {
   }
 
   private readParameterExpansion(): void {
-    const closing = findClosingIndex(this.source, this.position + 2, 'brace');
+    const closing = findClosingIndex(this.source, this.position + 2, 'brace', this.reading);
     const end = closing === -1 ? this.source.length : closing;
     this.isPartial = this.isPartial || closing === -1;
     this.append(this.source.slice(this.position, end + 1));
-    const nested = substitutionScriptsOf(this.source.slice(this.position + 2, end));
+    const nested = substitutionScriptsOf(this.source.slice(this.position + 2, end), this.reading);
     this.word.substitutions.push(...nested.scripts);
     this.position = end + 1;
   }
 
   private readProcessSubstitution(): void {
-    const closing = findClosingIndex(this.source, this.position + 2, 'paren');
+    const closing = findClosingIndex(this.source, this.position + 2, 'paren', this.reading);
     const end = closing === -1 ? this.source.length : closing;
     this.isPartial = this.isPartial || closing === -1;
     this.addSubstitution({ raw: this.source.slice(this.position, end + 1), script: this.source.slice(this.position + 2, end) });
@@ -515,6 +522,6 @@ class ShellScanner {
 }
 
 /** Splits shell text into words, operators and redirections. Never throws, and reads the text in a single pass. */
-export function scanShell(source: string): ScanResult {
-  return new ShellScanner(source).scan();
+export function scanShell(source: string, reading: ShellReading): ScanResult {
+  return new ShellScanner(source, reading).scan();
 }

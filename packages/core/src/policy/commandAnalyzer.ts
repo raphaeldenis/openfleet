@@ -1,4 +1,4 @@
-import { scanShell, substitutionScriptsOf, type OperatorToken, type RedirectOperator, type RedirectToken, type ShellToken, type WordToken } from './shellScanner.js';
+import { scanShell, substitutionScriptsOf, type OperatorToken, type RedirectOperator, type RedirectToken, type ShellReading, type ShellToken, type WordToken } from './shellScanner.js';
 
 export const MAX_COMMAND_CHARS = 64 * 1024;
 export const MAX_NESTING_DEPTH = 5;
@@ -59,8 +59,8 @@ const TRANSPARENT_WRAPPERS: ReadonlyMap<string, WrapperSpec> = new Map([
 ]);
 const LEADING_KEYWORDS: ReadonlySet<string> = new Set(['if', 'then', 'elif', 'else', 'fi', 'while', 'until', 'do', 'done', '!', '{', '}']);
 const SHELL_PROGRAMS: ReadonlySet<string> = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh']);
-const SHELL_LONG_OPTIONS_WITH_VALUE: ReadonlySet<string> = new Set(['--rcfile', '--init-file']);
-/** A short option or cluster of them ending in `o` or `O` (`-o`, `-eo`, `+O`) names its value in the next argument. */
+const SHELL_OPTIONS_WITH_VALUE: ReadonlySet<string> = new Set(['-o', '+o', '-O', '+O', '--rcfile', '--init-file']);
+/** A cluster of short options ending in `o` or `O` (`-eo`, `+O`) names its value in the next argument. */
 const SHELL_CLUSTER_TAKING_A_VALUE = /[oO]$/;
 const FIND_EXEC_OPTIONS: ReadonlySet<string> = new Set(['-exec', '-execdir', '-ok', '-okdir']);
 const FIND_EXEC_TERMINATORS: ReadonlySet<string> = new Set([';', '+']);
@@ -71,7 +71,7 @@ const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
 const isAssignment = (text: string): boolean => ASSIGNMENT.test(text);
 const basenameOf = (path: string): string => path.slice(path.lastIndexOf('/') + 1);
 
-function parseShellInvocation(args: string[]): ShellInvocation {
+function parseShellInvocation(args: string[], takesValue: (option: string) => boolean): ShellInvocation {
   let index = 0;
   let hasCommandOption = false;
   let hasStdinOption = false;
@@ -88,12 +88,25 @@ function parseShellInvocation(args: string[]): ShellInvocation {
       hasCommandOption = hasCommandOption || arg.includes('c');
       hasStdinOption = hasStdinOption || arg.includes('s');
     }
-    const takesNextArgument = isLongOption ? SHELL_LONG_OPTIONS_WITH_VALUE.has(arg) : SHELL_CLUSTER_TAKING_A_VALUE.test(arg);
-    index += takesNextArgument ? 2 : 1;
+    index += takesValue(arg) ? 2 : 1;
   }
   if (hasCommandOption) return { inlineScript: args[index], readsStdin: false };
   const hasScriptFile = index < args.length;
   return { readsStdin: hasStdinOption || !hasScriptFile };
+}
+
+const isListedOptionWithValue = (option: string): boolean => SHELL_OPTIONS_WITH_VALUE.has(option);
+const isClusterTakingValue = (option: string): boolean => !option.startsWith('--') && SHELL_CLUSTER_TAKING_A_VALUE.test(option);
+
+/**
+ * The ways a shell call can be read: a cluster ending in `o` or `O` takes the next argument, or only an option listed by
+ * itself does. Both are kept, since a cluster can hold the name of its value and shells disagree.
+ */
+function shellInvocationsOf(args: string[]): ShellInvocation[] {
+  const byList = parseShellInvocation(args, isListedOptionWithValue);
+  const byCluster = parseShellInvocation(args, (option) => isListedOptionWithValue(option) || isClusterTakingValue(option));
+  const readTheSame = byList.inlineScript === byCluster.inlineScript && byList.readsStdin === byCluster.readsStdin;
+  return readTheSame ? [byList] : [byList, byCluster];
 }
 
 function dropLeadingKeywords(words: WordToken[]): WordToken[] {
@@ -149,8 +162,10 @@ class AnalysisRun {
   hasBareAssignment = false;
   private isStopped = false;
 
+  constructor(private readonly reading: ShellReading) {}
+
   analyzeScript(source: string, context: Placement): void {
-    const { tokens, isPartial } = scanShell(source);
+    const { tokens, isPartial } = scanShell(source, this.reading);
     if (isPartial) this.markPartial();
     const state: ScriptState = { pending: emptyPending(), redirectAwaitingTarget: undefined, subshellDepth: 0, pipeFeedsNext: false };
     for (const token of tokens) {
@@ -222,7 +237,7 @@ class AnalysisRun {
 
   private analyzeHeredocExpansions(heredoc: PendingHeredoc, context: Placement): void {
     if (!heredoc.expandsSubstitutions) return;
-    const { scripts, isPartial } = substitutionScriptsOf(heredoc.body);
+    const { scripts, isPartial } = substitutionScriptsOf(heredoc.body, this.reading);
     if (isPartial) this.markPartial();
     for (const script of scripts) this.analyzeNested(script, 'substitution', context);
   }
@@ -253,9 +268,10 @@ class AnalysisRun {
       return;
     }
     if (!SHELL_PROGRAMS.has(command.program)) return;
-    const invocation = parseShellInvocation(command.args);
-    if (invocation.inlineScript !== undefined) this.analyzeNested(invocation.inlineScript, 'inline_shell', placement);
-    else if (invocation.readsStdin) this.analyzeStdinScript(command, placement);
+    for (const invocation of shellInvocationsOf(command.args)) {
+      if (invocation.inlineScript !== undefined) this.analyzeNested(invocation.inlineScript, 'inline_shell', placement);
+      else if (invocation.readsStdin) this.analyzeStdinScript(command, placement);
+    }
   }
 
   private analyzeStdinScript(command: SimpleCommand, placement: Placement): void {
@@ -289,15 +305,45 @@ class AnalysisRun {
   }
 }
 
-/**
- * Reads shell text into the simple commands it runs, looking through quotes, pipes, groups, substitutions, heredocs,
- * `sh -c`, `eval`, `find -exec` and transparent wrappers. Variables and globs are not expanded.
- * Never throws; a text it cannot fully read is reported as `partial` with everything readable kept.
- */
-export function analyzeCommand(text: string): CommandAnalysis {
+/** The commands of `first`, then those `second` runs more often than `first` does. */
+function mergedCommands(first: SimpleCommand[], second: SimpleCommand[]): SimpleCommand[] {
+  const unmatched = new Map<string, number>();
+  for (const command of first) {
+    const key = JSON.stringify(command);
+    unmatched.set(key, (unmatched.get(key) ?? 0) + 1);
+  }
+  const added = second.filter((command) => {
+    const key = JSON.stringify(command);
+    const remaining = unmatched.get(key) ?? 0;
+    unmatched.set(key, remaining - 1);
+    return remaining <= 0;
+  });
+  return [...first, ...added];
+}
+
+/** The worse of two statuses, except that the limits are exceeded only when both readings exceed them. */
+function mergedStatus(first: AnalysisStatus, second: AnalysisStatus): AnalysisStatus {
+  if (first === 'limit_exceeded' && second === 'limit_exceeded') return 'limit_exceeded';
+  return first === 'complete' && second === 'complete' ? 'complete' : 'partial';
+}
+
+/** The analysis of the text as one family of shells reads it. */
+export function analyzeReading(text: string, reading: ShellReading): CommandAnalysis {
   if (text.length > MAX_COMMAND_CHARS) return { status: 'limit_exceeded', commands: [] };
-  const run = new AnalysisRun();
+  const run = new AnalysisRun(reading);
   run.analyzeScript(text, { origin: 'top', depth: 0 });
   if (run.hasBareAssignment) for (const command of run.commands) command.textHasBareAssignment = true;
   return { status: run.status, commands: run.commands };
+}
+
+/**
+ * Reads shell text into the simple commands it runs, looking through quotes, pipes, groups, substitutions, heredocs,
+ * `sh -c`, `eval`, `find -exec` and transparent wrappers. Variables and globs are not expanded.
+ * Where shells disagree on the text, the commands of every reading are reported.
+ * Never throws; a text it cannot fully read is reported as `partial` with everything readable kept.
+ */
+export function analyzeCommand(text: string): CommandAnalysis {
+  const asData = analyzeReading(text, 'heredoc_bodies_as_data');
+  const asText = analyzeReading(text, 'heredoc_bodies_as_text');
+  return { status: mergedStatus(asData.status, asText.status), commands: mergedCommands(asData.commands, asText.commands) };
 }
