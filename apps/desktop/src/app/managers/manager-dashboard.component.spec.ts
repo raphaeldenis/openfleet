@@ -28,6 +28,7 @@ function fakeEvents(overrides: { sessions?: unknown[]; managers?: unknown[]; sna
     lawChanges: EMPTY,
     managers: signal(overrides.managers ?? []),
     snapshotReceived: signal(overrides.snapshotReceived ?? true),
+    deliveredMessageIds: signal(new Set<string>()),
     workingStates: signal(new Map()),
     workingStatesReported: signal(overrides.workingStatesReported ?? false),
     workingStateMaxAgeMinutes: signal<number | undefined>(30),
