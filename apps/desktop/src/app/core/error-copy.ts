@@ -364,8 +364,8 @@ function staleRevisionCopyOf(envelope: ErrorEnvelope | undefined): CodeCopy {
 const endsWithPeriod = (sentence: string) => (/[.!?]$/.test(sentence) ? sentence : `${sentence}.`);
 const capitalized = (sentence: string) => sentence.charAt(0).toUpperCase() + sentence.slice(1);
 
-/** A code this app has never heard of: the daemon's own caller-safe words, when it sent an envelope. */
-function copyOfUnknownCode(envelope: ErrorEnvelope): string {
+/** The daemon's own caller-safe words: its message, then its hint. */
+function copyOfDaemonWords(envelope: ErrorEnvelope): string {
   const sentenceOf = (daemonWords: string) => endsWithPeriod(capitalized(readableDaemonText(daemonWords)));
   const message = sentenceOf(envelope.message);
   return envelope.hint ? `${message} ${sentenceOf(envelope.hint)}` : message;
@@ -402,8 +402,10 @@ function copyOfFailure(failure: Failure, { action }: ErrorContext): ErrorCopy {
   const { envelope } = failure;
   const code = isKnownCode(failure.code) ? failure.code : undefined;
   const retry = retryOfFailure(failure, code);
+  const isRemovalGitDidNotComplete = action === 'remove_worktree' && refusalReasonOf(envelope) === 'removal_refused';
+  if (envelope && isRemovalGitDidNotComplete) return withRef(copyOfDaemonWords(envelope), envelope);
   if (code) return withRef(WORDS_OF_RETRY[retry](copyOfKnownCode({ action, code, envelope })), envelope);
-  if (envelope) return withRef(copyOfUnknownCode(envelope), envelope);
+  if (envelope) return withRef(copyOfDaemonWords(envelope), envelope);
   const copyOfBareStatus = COPY_BY_BARE_STATUS.get(failure.status);
   if (copyOfBareStatus) return { text: copyOfBareStatus };
   if (action === 'load_todos') return { text: LOAD_TODOS_FAILED_BY_RETRY[retry] };
