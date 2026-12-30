@@ -9,6 +9,12 @@ import { openDatabase } from '../db/database.js';
 import { EventBus } from '../events/eventBus.js';
 import { ApprovalService } from '../governance/approvalService.js';
 import { FakeHarness } from '../harness/fakeHarness.js';
+import { ClaudePolicyHooks } from '../harness/claudeCli/claudePolicyHooks.js';
+import { defaultCommandPolicySettings } from '../policy/commandPolicySettings.js';
+import { DEFAULT_COMMAND_POLICY } from '../policy/defaultCommandPolicy.js';
+import { evaluateCommandPolicy } from '../policy/policyEvaluator.js';
+import { RefusalRepeatGuard } from '../policy/refusalRepeatGuard.js';
+import { SqliteDenialJournal } from '../policy/sqliteDenialJournal.js';
 import { ManagerRepository } from '../managers/managerRepository.js';
 import { ManagerService } from '../managers/managerService.js';
 import { PulseScheduler } from '../managers/pulseScheduler.js';
@@ -29,6 +35,16 @@ const originalConfigDir = process.env.CLAUDE_CONFIG_DIR;
 
 let db: ReturnType<typeof openDatabase>;
 let daemonSessions: SessionService;
+let isCommandPolicyEnforced = false;
+
+const enforcedCommandPolicy = (bus: EventBus) => new ClaudePolicyHooks({
+  settings: () => ({ ...defaultCommandPolicySettings(), document: { ...DEFAULT_COMMAND_POLICY, mode: 'enforce' } }),
+  // The rules that depend on the model apply to claude-cli dev sessions, which these fake-harness sessions stand for.
+  evaluate: (request, policy) => evaluateCommandPolicy({ ...request, harness: 'claude-cli', role: 'DEV' }, policy),
+  sessions: daemonSessions, isManager: () => false, bus,
+  journal: new SqliteDenialJournal({ db, clock: () => new Date().toISOString() }),
+  repeatGuard: new RefusalRepeatGuard({ clock: Date.now, settings: () => defaultCommandPolicySettings().unattended.escalateAfterRepeats }),
+});
 
 const bootDaemon = async () => {
   const bus = new EventBus();
@@ -37,7 +53,7 @@ const bootDaemon = async () => {
   const managerRepo = new ManagerRepository(db);
   const pulseScheduler = new PulseScheduler({ managers: managerRepo, sessions: daemonSessions, bus });
   const managers = new ManagerService({ managers: managerRepo, sessions: daemonSessions, bus, scheduler: pulseScheduler });
-  server = await startServer({ host: '127.0.0.1', port: 0, adminToken: 'admin', sessions: daemonSessions, approvals, managers, pulseScheduler, bus, modelTable: DEFAULT_MODEL_TABLE, modelConfigPath: '/tmp/of-unused/config.json' });
+  server = await startServer({ host: '127.0.0.1', port: 0, adminToken: 'admin', sessions: daemonSessions, approvals, managers, pulseScheduler, bus, modelTable: DEFAULT_MODEL_TABLE, modelConfigPath: '/tmp/of-unused/config.json', ...(isCommandPolicyEnforced && { commandPolicy: enforcedCommandPolicy(bus) }) });
 };
 
 beforeEach(async () => {
@@ -48,6 +64,7 @@ beforeEach(async () => {
 
   db = openDatabase(':memory:');
   harness = new FakeHarness();
+  isCommandPolicyEnforced = false;
   await bootDaemon();
 });
 
@@ -943,6 +960,39 @@ describe('the resolved model shown right after a session launches again', () => 
     daemonSessions.changeModel(id, (await listed(id)).model!);
 
     expect(await listed(id)).toMatchObject({ resolvedModel: 'claude-opus-5-5' });
+  });
+});
+
+describe('the command policy on the first tool use of a session launched again', () => {
+  const restartWithEnforcedPolicy = async () => {
+    await server.close();
+    isCommandPolicyEnforced = true;
+    await bootDaemon();
+    await daemonSessions.resumeAll();
+  };
+  const firstToolUseDecision = async (id: string) => {
+    const reply = await sendHook(id, { ...preToolUse, tool_input: { command: 'pnpm test' }, cwd: '/tmp' });
+    const answer = (await reply.json()) as { hookSpecificOutput?: { permissionDecision?: string } };
+    return answer.hookSpecificOutput?.permissionDecision;
+  };
+
+  it.each([undefined, 'opus'])('judges a session launched with the model %s by the model it resolved before the daemon restart', async (requestedModel) => {
+    const id = await createSession(requestedModel);
+    writeFileSync(transcriptPath, assistantLine({ model: 'claude-opus-5-5' }));
+    await sendHook(id, preToolUse);
+
+    await restartWithEnforcedPolicy();
+
+    expect(await firstToolUseDecision(id)).toBe('deny');
+  });
+
+  it('does not judge a session by the model it resolved under another requested model', async () => {
+    const id = await sessionWithRecordedOpus({ requestedModel: 'opus', stopped: false });
+    await postJson(`/api/sessions/${id}/model`, { model: 'sonnet' });
+
+    await restartWithEnforcedPolicy();
+
+    expect(await firstToolUseDecision(id)).toBeUndefined();
   });
 });
 

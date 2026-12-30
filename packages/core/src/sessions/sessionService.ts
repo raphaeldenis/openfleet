@@ -1776,6 +1776,11 @@ export class SessionService {
   }
 
   byHookToken(token: string): Session | undefined { return this.repo.byHookToken(token); }
+  // A launch that has not answered hides its stored id from the view; the policy still judges by it, under the same requested model.
+  asJudgedByPolicy(session: Session): Session {
+    const resolvedModel = session.resolvedModel ?? this.repo.resolvedModelUnderAlias({ id: session.id, requestedModel: session.model ?? null });
+    return { ...session, resolvedModel };
+  }
   transcriptPathOf(id: string): string | undefined { return this.transcriptPaths.get(id); }
 
   // The resolved path of the session's current transcript when it passes the same checks as the two readers above, else undefined. Never throws.
