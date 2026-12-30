@@ -85,6 +85,16 @@ describe('Run inputs of a playbook', () => {
     expect(runPlaybook).not.toHaveBeenCalled();
   });
 
+  it('names the required input left empty and moves to it', async () => {
+    await openRunForm();
+    await type(/retries/, '5');
+
+    await startRun();
+
+    expect(screen.getByRole('alert')).toHaveTextContent('branch is required.');
+    expect(field(/branch/)).toHaveFocus();
+  });
+
   it.each([
     { name: /retries/, text: 'many', problem: 'retries must be a number.' },
     { name: /labels/, text: '{oops', problem: 'labels must be valid JSON.' },

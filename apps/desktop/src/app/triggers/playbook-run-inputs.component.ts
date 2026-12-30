@@ -9,7 +9,7 @@ import { runInputsOf } from './run-inputs';
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [ErrorLineComponent],
   template: `
-    <form aria-label="Run inputs" aria-describedby="run-inputs-in-clear" autocomplete="off" (submit)="submit($event)" (keydown.escape)="cancelled.emit()">
+    <form aria-label="Run inputs" aria-describedby="run-inputs-in-clear" autocomplete="off" novalidate (submit)="submit($event)" (keydown.escape)="cancelled.emit()">
       <p id="run-inputs-in-clear" class="muted note">These values are kept in clear in the run history. Do not put secrets here.</p>
       @for (declared of inputs(); track declared.name) {
         <div class="field">
@@ -67,9 +67,15 @@ export class PlaybookRunInputsComponent {
 
   protected submit(event: Event): void {
     event.preventDefault();
-    const fields = new FormData(event.target as HTMLFormElement);
+    const form = event.target as HTMLFormElement;
+    const fields = new FormData(form);
     const read = runInputsOf({ declared: this.inputs(), textOf: (name) => String(fields.get(name) ?? '') });
-    this.problem.set('problem' in read ? read.problem : undefined);
-    if ('inputs' in read) this.submitted.emit(read.inputs);
+    if ('inputs' in read) {
+      this.problem.set(undefined);
+      this.submitted.emit(read.inputs);
+      return;
+    }
+    this.problem.set(read.problem);
+    (form.elements.namedItem(read.inputName) as HTMLElement).focus();
   }
 }
