@@ -112,9 +112,6 @@ const STATES_NEEDING_ATTENTION: readonly Session['state'][] = ['waiting_permissi
             <of-error-line role="alert" data-testid="manager-dashboard-reopen-error">{{ errorText }}</of-error-line>
           }
         </div>
-        <of-manager-profile [session]="session" />
-        </div>
-
         @if (!isSessionClosed()) {
           <div class="live-controls" data-testid="manager-dashboard-live">
             <span class="emoji" aria-hidden="true">{{ session.emoji }}</span>
@@ -182,6 +179,8 @@ const STATES_NEEDING_ATTENTION: readonly Session['state'][] = ['waiting_permissi
             <of-handoff-preview [sessionId]="session.id" density="roomy" subject="manager" [targetAvailableHint]="handoffTargetAvailableHint" (dismissed)="closeHandoff()" />
           </div>
         }
+        <of-manager-profile [session]="session" />
+        </div>
 
         <div class="columns">
           @if (!isSessionClosed()) {
@@ -249,7 +248,7 @@ const STATES_NEEDING_ATTENTION: readonly Session['state'][] = ['waiting_permissi
     .reopen-notes { display: flex; flex-direction: column; gap: .5rem }
     .reopen-notes p { margin: 0 }
     .reopen-explanation { font-size: .75rem; color: var(--mut) }
-    .live-controls { display: flex; align-items: center; flex-wrap: wrap; gap: .625rem .75rem; padding: .875rem 1.25rem; border-block: 1px solid var(--line); background: var(--panel) }
+    .live-controls { display: flex; align-items: center; flex-wrap: wrap; gap: .625rem .75rem; padding: .875rem 1.25rem; border: 1px solid var(--line); border-radius: .625rem; background: var(--panel) }
     .spacer { flex: 1 }
     .role-badge { padding: 0 .375rem; border: 1px solid var(--line); border-radius: .25rem; font-size: .6875rem; color: var(--mut) }
     .columns { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 1rem; padding: 1.25rem }

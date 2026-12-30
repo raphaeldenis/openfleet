@@ -341,12 +341,21 @@ describe('ManagerDashboardComponent', () => {
       });
     const isBefore = (first: HTMLElement, second: HTMLElement) => Boolean(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING);
 
-    it('user reads the profile of a live manager first, then its dashboard', async () => {
+    it('user reaches the live controls of a manager under its header, above the profile', async () => {
       const { fixture } = await renderManager(MANAGER_SESSION);
       await fixture.whenStable();
 
       const profile = await screen.findByRole('region', { name: 'Profile' });
-      expect(isBefore(profile, screen.getByTestId('manager-dashboard-live'))).toBe(true);
+      const liveControls = screen.getByTestId('manager-dashboard-live');
+      expect(isBefore(screen.getByTestId('manager-dashboard'), liveControls)).toBe(true);
+      expect(isBefore(liveControls, profile)).toBe(true);
+    });
+
+    it('user reads the children of a live manager below its profile', async () => {
+      const { fixture } = await renderManager(MANAGER_SESSION);
+      await fixture.whenStable();
+
+      const profile = await screen.findByRole('region', { name: 'Profile' });
       expect(isBefore(profile, screen.getByRole('heading', { name: 'Children' }))).toBe(true);
     });
 
