@@ -42,11 +42,11 @@ export interface CreateSessionOptions {
   assertCanInsert?: () => unknown;
 }
 
-// Injected, not imported: describeError imports this module's error classes, so importing it here would make a cycle.
-// Absent, the service still closes sessions with their reason but broadcasts no error events.
 interface ReopenOptions { mode?: ReopenMode; assertStillWanted?: () => void }
 
-export type DescribeError =(error: unknown, scope: { sessionId?: string; where?: string }) => ErrorEnvelope;
+// Injected, not imported: describeError imports this module's error classes, so importing it here would make a cycle.
+// Absent, the service still closes sessions with their reason but broadcasts no error events.
+export type DescribeError = (error: unknown, scope: { sessionId?: string; where?: string }) => ErrorEnvelope;
 
 export interface SessionServiceDeps { db: DatabaseSync; bus: EventBus; harnesses: Harness[]; baseUrl: string; worktreesRoot: string; resumeTimeoutMs?: number; firstStartTimeoutMs?: number; forceKillGraceMs?: number; submitKeystrokeDelayMs?: number; turnStartTimeoutMs?: number;
   /** Probes `<bin> --version` before each spawn; defaults to a real check with a 60 s cache. */
