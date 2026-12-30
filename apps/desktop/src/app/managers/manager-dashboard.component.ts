@@ -328,12 +328,12 @@ const STATES_NEEDING_ATTENTION: readonly Session['state'][] = ['waiting_permissi
     .section-head { display: flex; align-items: center; padding: .625rem .875rem; border-bottom: 1px solid var(--line) }
     .title { margin: 0; font-size: .8125rem; font-weight: 600; flex: 1 }
     .attention-note { font-size: .75rem; color: var(--mut) }
-    /* The scroll padding is the name column's width, so a focused cell is never brought in underneath it. */
-    .table { display: flex; flex-direction: column; overflow-x: auto; scroll-padding-left: 10.375rem; container-type: inline-size }
-    .row { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; min-width: 42.25rem; box-sizing: border-box; padding: .5rem .875rem; border-bottom: 1px solid var(--line); font-size: .75rem }
+    /* The scroll padding covers the row's inset, the name column and the gap after it, so a focused cell is never brought in underneath that column. */
+    .table { --row-inset: .875rem; --name-column: 9rem; --cell-gap: .5rem; display: flex; flex-direction: column; overflow-x: auto; scroll-padding-left: calc(var(--row-inset) + var(--name-column) + var(--cell-gap)); container-type: inline-size }
+    .row { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: var(--cell-gap); min-width: 42.25rem; box-sizing: border-box; padding: .5rem var(--row-inset);border-bottom: 1px solid var(--line); font-size: .75rem }
     .row.head { color: var(--mut); font-size: .6875rem }
     /* Held at the left edge while the table is scrolled sideways; it reaches over the row's padding so no cell shows beside it. */
-    .col-name { position: sticky; left: 0; z-index: 1; align-self: stretch; box-sizing: content-box; flex: 0 0 9rem; min-width: 0; margin-left: -.875rem; padding-left: .875rem; display: flex; align-items: center; gap: .375rem; background: var(--panel); font-weight: 500; overflow-wrap: anywhere }
+    .col-name { position: sticky; left: 0; z-index: 1; align-self: stretch; box-sizing: content-box; flex: 0 0 var(--name-column); min-width: 0; margin-left: calc(-1 * var(--row-inset)); padding-left: var(--row-inset); display: flex; align-items: center; gap: .375rem; background: var(--panel); font-weight: 500; overflow-wrap: anywhere }
     .col-state { flex: 0 0 9.5rem; display: flex; flex-direction: column; align-items: flex-start; --chip-height: 1rem; --chip-font-size: .625rem }
     .col-turn { flex: 0 0 5rem; color: var(--mut) }
     .blocked-chip { display: inline-flex; align-items: center; gap: .25rem; height: 1rem; padding: 0 .375rem; border: 1px solid color-mix(in oklch, var(--state-waiting-permission) 45%, transparent); border-radius: .25rem; background: color-mix(in oklch, var(--state-waiting-permission) 14%, transparent); color: var(--fg); font-size: .625rem }
@@ -345,7 +345,7 @@ const STATES_NEEDING_ATTENTION: readonly Session['state'][] = ['waiting_permissi
     .blocker-lines { position: absolute }
     .blocker-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap }
     /* A line of its own under the cells, held in sight while the table is scrolled sideways. */
-    .row:has(.blocked:focus-visible) .blocker-lines { position: sticky; left: .875rem; flex: 0 0 min(100%, 100cqw - 1.75rem); display: flex; flex-direction: column; gap: .25rem; color: var(--fg) }
+    .row:has(.blocked:focus-visible) .blocker-lines { position: sticky; left: var(--row-inset); flex: 0 0 min(100%, 100cqw - 2 * var(--row-inset)); display: flex; flex-direction: column; gap: .25rem; color: var(--fg) }
     .row:has(.blocked:focus-visible) .blocker-text { position: static; width: auto; height: auto; overflow: visible; clip-path: none; white-space: normal; overflow-wrap: anywhere }
     .blocked:focus-visible, .pending-line:focus-visible { outline: .125rem solid var(--accent); outline-offset: .125rem; border-radius: .25rem }
     .blocked, .pending-line { scroll-margin: .25rem }

@@ -114,13 +114,15 @@ test.describe('manager children layout', { lock: COMMAND_POLICY_LOCK }, () => {
       await expect(row.getByTestId('state-chip')).toBeVisible();
       await socket.pushToPage({ type: 'session.working_state', state: { sessionId: child.id, updatedAt: new Date().toISOString(), plan: [], todo: [], remaining: [], questionsForHuman: [LONG_QUESTION], internalQuestions: [], blockers: ['The signing key is missing'] } });
       const blocked = row.getByRole('group', { name: /blocked:/ });
-      const name = row.getByText(childName);
+      // The whole cell, empty part included: what hides a cell or a focus ring is the column, not the text in it.
+      const nameCell = row.locator(':scope > *').first();
+      await expect(nameCell).toContainText(childName);
       const nameHeader = page.getByText('Name', { exact: true });
       const cost = row.getByTitle('Cost tracking is not implemented yet');
       const question = row.getByRole('group', { name: LONG_QUESTION });
 
       const expectNameInSight = async (when: string) => {
-        for (const cell of [nameHeader, name]) {
+        for (const cell of [nameHeader, nameCell]) {
           await expect(cell, when).toBeInViewport({ ratio: 1 });
           expect(await isOnTop(cell), `${when}: nothing covers the name column`).toBe(true);
         }
@@ -129,7 +131,7 @@ test.describe('manager children layout', { lock: COMMAND_POLICY_LOCK }, () => {
       const expectRingClearOfName = async (focused: Locator, when: string) => {
         await expect(focused).toBeFocused();
         await expectNameInSight(when);
-        const nameBox = await boxOf(name);
+        const nameBox = await boxOf(nameCell);
         expect((await boxOf(focused)).x - FOCUS_RING_REACH, `${when}: the focus ring starts beside the name column`).toBeGreaterThanOrEqual(nameBox.x + nameBox.width - SUB_PIXEL);
       };
 
@@ -140,7 +142,7 @@ test.describe('manager children layout', { lock: COMMAND_POLICY_LOCK }, () => {
         await scroller.scrollIntoViewIfNeeded();
         const table = await boxOf(scroller);
         const header = await boxOf(nameHeader);
-        const cell = await boxOf(name);
+        const cell = await boxOf(nameCell);
         return page.screenshot({ clip: { x: table.x, y: header.y, width: cell.x + cell.width - table.x, height: cell.y + cell.height - header.y }, animations: 'disabled' });
       };
 
