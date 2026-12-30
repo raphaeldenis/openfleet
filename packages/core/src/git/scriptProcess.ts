@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { accessSync, constants, realpathSync, statSync } from 'node:fs';
+import { accessSync, constants, statSync } from 'node:fs';
 import { maskedSecrets } from '../redact.js';
 
 export type ScriptStartFailureReason = 'not_found' | 'unsafe_permissions' | 'not_executable';
@@ -33,10 +33,19 @@ export function basicEnvironment(parentEnv: NodeJS.ProcessEnv): NodeJS.ProcessEn
   return Object.fromEntries(forwarded);
 }
 
-/** The reason a regular file cannot be started safely, or undefined when it can: an executable file owned by the daemon's user and writable by its owner only. */
+/** The reason a failed file system read gives for not starting a script. */
+export function startFailureReasonOfError(error: unknown): ScriptStartFailureReason {
+  const { code } = error as NodeJS.ErrnoException;
+  return code === 'ENOENT' || code === 'ENOTDIR' ? 'not_found' : 'not_executable';
+}
+
+/**
+ * The reason a regular file cannot be started safely, or undefined when it can: an executable file owned by the daemon's user and writable by its owner only.
+ * The caller passes the resolved path, the one it starts.
+ */
 export function unstartableReasonOf(script: string): ScriptStartFailureReason | undefined {
   try {
-    const stats = statSync(realpathSync(script));
+    const stats = statSync(script);
     if (!stats.isFile()) return 'not_found';
     const isOwnedByAnotherUser = process.getuid !== undefined && stats.uid !== process.getuid();
     if (isOwnedByAnotherUser) return 'unsafe_permissions';
@@ -45,8 +54,7 @@ export function unstartableReasonOf(script: string): ScriptStartFailureReason | 
     accessSync(script, constants.X_OK);
     return undefined;
   } catch (error) {
-    const isMissing = (error as NodeJS.ErrnoException).code === 'ENOENT' || (error as NodeJS.ErrnoException).code === 'ENOTDIR';
-    return isMissing ? 'not_found' : 'not_executable';
+    return startFailureReasonOfError(error);
   }
 }
 
