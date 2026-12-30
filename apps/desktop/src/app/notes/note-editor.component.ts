@@ -4,13 +4,14 @@ import { countRenderCost, parseMarkdownBlocks, takeWithinRenderBudget } from './
 import { MarkdownTableComponent } from './markdown-table.component';
 import { ageLabel } from './note-age';
 import { displayTitleOf } from './note-title';
+import { RenderBudgetCardComponent } from './render-budget-card.component';
 import type { NoteView } from '@openfleet/shared';
 
 const NODES_PER_CHUNK = 2000;
 
 @Component({
   selector: 'of-note-editor',
-  imports: [NgTemplateOutlet, MarkdownTableComponent],
+  imports: [NgTemplateOutlet, MarkdownTableComponent, RenderBudgetCardComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <header class="header">
@@ -42,9 +43,7 @@ const NODES_PER_CHUNK = 2000;
           }
           <ng-container [ngTemplateOutlet]="blockList" [ngTemplateOutletContext]="{ $implicit: blocks() }" />
           @if (hasHiddenContent()) {
-            <button type="button" class="of-btn of-btn--secondary show-rest" data-testid="note-editor-show-rest" (click)="showNextChunk()">
-              Show the rest
-            </button>
+            <of-render-budget-card [shownElements]="shownElements()" [totalElements]="totalElements()" buttonTestId="note-editor-show-rest" (showRest)="showNextChunk()" />
           }
         </article>
       </div>
@@ -106,7 +105,6 @@ const NODES_PER_CHUNK = 2000;
     :host { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0 }
     .header { flex: none; display: flex; align-items: center; gap: .75rem; padding: .625rem 1.25rem; border-bottom: 1px solid var(--line); background: var(--panel) }
     .title { min-width: 0; margin: 0; font-size: inherit; font-weight: 600; outline: 0; overflow-wrap: anywhere }
-    .show-rest { align-self: flex-start }
     .empty-body { color: var(--mut); font-style: italic }
     .path { font-family: var(--mono); font-size: .6875rem; color: var(--mut) }
     .path--reveal { padding: 0 .375rem; border: 1px solid var(--line); border-radius: .25rem; background: transparent; cursor: pointer }
@@ -150,7 +148,9 @@ export class NoteEditorComponent {
   private readonly renderBudget = computed(() => this.chunksShown() * this.nodesPerChunk());
   private readonly allBlocks = computed(() => parseMarkdownBlocks(this.note().bodyMd));
   protected readonly blocks = computed(() => takeWithinRenderBudget(this.allBlocks(), this.renderBudget()));
-  protected readonly hasHiddenContent = computed(() => countRenderCost(this.blocks()) < countRenderCost(this.allBlocks()));
+  protected readonly shownElements = computed(() => countRenderCost(this.blocks()));
+  protected readonly totalElements = computed(() => countRenderCost(this.allBlocks()));
+  protected readonly hasHiddenContent = computed(() => this.shownElements() < this.totalElements());
   protected readonly displayTitle = computed(() => displayTitleOf(this.note().title));
   protected readonly lastChangeAge = computed(() => ageLabel(this.note().updatedAt));
 
