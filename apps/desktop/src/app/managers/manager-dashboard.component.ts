@@ -328,10 +328,12 @@ const STATES_NEEDING_ATTENTION: readonly Session['state'][] = ['waiting_permissi
     .section-head { display: flex; align-items: center; padding: .625rem .875rem; border-bottom: 1px solid var(--line) }
     .title { margin: 0; font-size: .8125rem; font-weight: 600; flex: 1 }
     .attention-note { font-size: .75rem; color: var(--mut) }
-    .table { display: flex; flex-direction: column; overflow-x: auto; container-type: inline-size }
+    /* The scroll padding is the name column's width, so a focused cell is never brought in underneath it. */
+    .table { display: flex; flex-direction: column; overflow-x: auto; scroll-padding-left: 10.375rem; container-type: inline-size }
     .row { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; min-width: 42.25rem; box-sizing: border-box; padding: .5rem .875rem; border-bottom: 1px solid var(--line); font-size: .75rem }
     .row.head { color: var(--mut); font-size: .6875rem }
-    .col-name { flex: 0 0 9rem; min-width: 0; display: flex; align-items: center; gap: .375rem; font-weight: 500; overflow-wrap: anywhere }
+    /* Held at the left edge while the table is scrolled sideways; it reaches over the row's padding so no cell shows beside it. */
+    .col-name { position: sticky; left: 0; z-index: 1; align-self: stretch; box-sizing: content-box; flex: 0 0 9rem; min-width: 0; margin-left: -.875rem; padding-left: .875rem; display: flex; align-items: center; gap: .375rem; background: var(--panel); font-weight: 500; overflow-wrap: anywhere }
     .col-state { flex: 0 0 9.5rem; display: flex; flex-direction: column; align-items: flex-start; --chip-height: 1rem; --chip-font-size: .625rem }
     .col-turn { flex: 0 0 5rem; color: var(--mut) }
     .blocked-chip { display: inline-flex; align-items: center; gap: .25rem; height: 1rem; padding: 0 .375rem; border: 1px solid color-mix(in oklch, var(--state-waiting-permission) 45%, transparent); border-radius: .25rem; background: color-mix(in oklch, var(--state-waiting-permission) 14%, transparent); color: var(--fg); font-size: .625rem }
