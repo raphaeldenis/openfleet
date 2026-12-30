@@ -9,6 +9,7 @@ export interface UsageTokens {
   readonly cacheCreationInputTokens: number;
   /** The sum of the priced buckets; null when none of them is priced. */
   readonly costUsd: number | null;
+  readonly hasUnpricedUsage: boolean;
 }
 
 export interface ModelTotals extends UsageTokens {
@@ -40,6 +41,7 @@ function totalsOf(rows: readonly UsageDailyRow[]): UsageTokens {
     cacheReadInputTokens: sum((row) => row.cacheReadInputTokens),
     cacheCreationInputTokens: sum((row) => row.cacheCreationInputTokens),
     costUsd: pricedCosts.length === 0 ? null : pricedCosts.reduce((total, cost) => total + cost, 0),
+    hasUnpricedUsage: pricedCosts.length < rows.length,
   };
 }
 
@@ -55,8 +57,9 @@ function groupBy<T>(items: readonly T[], keyOf: (item: T) => string): Map<string
 }
 
 export interface UsageHeadline {
-  /** Zero when the day has no entry; null when its entry has no priced usage. */
+  /** Zero when the day has no entry; null when some of its usage has no price. */
   readonly spendTodayUsd: number | null;
+  readonly isTodayPartlyUnpriced: boolean;
   readonly totalTokens: number;
   readonly cacheReadShare: number;
 }
@@ -69,8 +72,11 @@ export function headlineOf(days: readonly DayTotals[], todayUtc: string): UsageH
     (total, day) => total + day.inputTokens + day.outputTokens + day.cacheReadInputTokens + day.cacheCreationInputTokens,
     0,
   );
+  const isTodayPartlyUnpriced = today?.hasUnpricedUsage ?? false;
+  const pricedSpendToday = today ? today.costUsd : 0;
   return {
-    spendTodayUsd: today ? today.costUsd : 0,
+    spendTodayUsd: isTodayPartlyUnpriced ? null : pricedSpendToday,
+    isTodayPartlyUnpriced,
     totalTokens,
     cacheReadShare: totalTokens === 0 ? 0 : cacheReadTokens / totalTokens,
   };

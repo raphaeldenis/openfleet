@@ -71,6 +71,16 @@ describe('UsageViewComponent', () => {
       expect(await tile('Spend today')).toHaveTextContent('n/a');
     });
 
+    it('says that some usage has no price instead of showing the priced part as the whole of today', async () => {
+      await renderUsage(() => Promise.resolve([bucket(), bucket({ model: 'haiku', costStatus: 'unpriced', costUsd: null })]));
+
+      const spend = await tile('Spend today');
+
+      expect(spend).toHaveTextContent('n/a');
+      expect(spend).toHaveTextContent('some usage has no price');
+      expect(spend).not.toHaveTextContent('$');
+    });
+
     it('totals the tokens of the picked range with the share read from cache', async () => {
       await renderUsage(() => Promise.resolve([bucket(), bucket({ dayUtc: '2026-10-29' })]));
 

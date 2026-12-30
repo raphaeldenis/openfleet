@@ -55,7 +55,7 @@ const formatCost = (costUsd: number | null): string => (costUsd === null ? NO_CO
               <div class="tile" role="group" aria-label="Spend today">
                 <span class="tile-label">Spend today</span>
                 <span class="tile-value">{{ cost(totals.spendTodayUsd) }}</span>
-                <span class="tile-detail">UTC day</span>
+                <span class="tile-detail">{{ totals.isTodayPartlyUnpriced ? 'UTC day · some usage has no price' : 'UTC day' }}</span>
               </div>
               <div class="tile" role="group" aria-label="Tokens">
                 <span class="tile-label">Tokens</span>
