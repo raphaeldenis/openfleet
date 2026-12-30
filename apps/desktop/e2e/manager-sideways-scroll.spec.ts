@@ -57,8 +57,7 @@ for (const viewport of [{ width: 1200, height: 800 }, { width: 1440, height: 900
       await openManagerWithChild(page, request, { rightPanel });
 
       const { scrollWidth, clientWidth } = await pageWidths(page);
-      console.log(`[measure] ${viewport.width} ${rightPanel}: page scrollWidth ${scrollWidth}, clientWidth ${clientWidth}`);
-      expect.soft(scrollWidth, 'page width').toBeLessThanOrEqual(clientWidth);
+      expect.soft(scrollWidth, `page scrollWidth in a ${clientWidth}px wide outlet`).toBeLessThanOrEqual(clientWidth);
 
       const { reached, problems } = await tabThroughThePage(page);
       expect(reached).toContain('Terminal');
@@ -77,7 +76,6 @@ for (const theme of ['light', 'dark'] as const) {
     await page.keyboard.press('Tab');
 
     const box = (await row.getByText(LONG_BLOCKER).boundingBox())!;
-    console.log(`[measure] ${theme}: blocker ${Math.round(box.width)}px wide, ${Math.round(box.height)}px tall`);
     await page.screenshot({ path: testInfo.outputPath(`blocker-${theme}.png`) });
     expect(box.width, 'blocker width').toBeGreaterThanOrEqual(256);
     expect(box.height, 'blocker height').toBeLessThanOrEqual(160);
