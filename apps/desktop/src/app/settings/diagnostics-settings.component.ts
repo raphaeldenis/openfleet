@@ -87,7 +87,7 @@ const COPY_FAILURE_TEXT = {
     .hint { margin: 0; font-size: .75rem; color: var(--mut); }
     .hint:empty { position: absolute; }
     .line { margin: 0; display: flex; gap: .5rem; font-size: .75rem; color: var(--fg); }
-    .ok { color: var(--s-idle); }  `,
+    .ok { color: var(--state-idle); }  `,
 })
 export class DiagnosticsSettingsComponent {
   private readonly api = inject(FleetApiService);

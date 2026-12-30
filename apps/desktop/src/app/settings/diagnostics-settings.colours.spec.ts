@@ -2,7 +2,7 @@ import { render, screen } from '@testing-library/angular/zoneless';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DiagnosticsExport } from '../core/diagnostics-export';
-import { ERROR_LINE_PAINT, errorLinePaintOf } from '../design/painted-colours.spec-support';
+import { ERROR_LINE_PAINT, errorLinePaintOf, wordsColourOf } from '../design/painted-colours.spec-support';
 import { DiagnosticsSettingsComponent } from './diagnostics-settings.component';
 
 const exporter = {
@@ -23,5 +23,20 @@ describe('Settings → Diagnostics: colours of a failure', () => {
     await userEvent.click(screen.getByTestId('diagnostics-export'));
 
     expect(errorLinePaintOf(await screen.findByTestId('diagnostics-failed'))).toEqual(ERROR_LINE_PAINT);
+  });
+});
+
+describe('Settings → Diagnostics: colours of a success', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('paints the check mark of a saved export in the idle state colour', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(new Response(JSON.stringify({ log: [] })))));
+    const savingExporter = { ...exporter, saveBundle: () => Promise.resolve({ status: 'saved', path: '/tmp/bundle.zip' }) };
+    await render(DiagnosticsSettingsComponent, { providers: [{ provide: DiagnosticsExport, useValue: savingExporter }] });
+
+    await userEvent.click(screen.getByTestId('diagnostics-export'));
+    const savedLine = await screen.findByTestId('diagnostics-saved');
+
+    expect(wordsColourOf(savedLine.querySelector('.ok')!)).toBe('var(--state-idle)');
   });
 });

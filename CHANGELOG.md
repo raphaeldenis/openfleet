@@ -165,6 +165,8 @@ Migrations: `054_project_shared_repo`: `projects.shared_repo`. `058_session_atte
 
 - UI-NOTES-CODE-BLOCK-SQUASH01 (desktop only; no tool, route, input schema, migration, error code or `contract_version` change): in a note that scrolls, code blocks, tables and the "Show the rest" button keep their full height instead of being squashed.
 
+- UI-DIAGNOSTICS-CHECK-COLOUR (desktop only; no tool, route, input schema, migration, error code or `contract_version` change): in Settings → Diagnostics, the check mark of a saved export is painted in the idle state colour.
+
 ## 15 — 2026-10-30
 
 One page gathers the changes of contract 15, the BREAKING entries vs 14, the new variables and the migrations: [docs/contract-15.md](docs/contract-15.md). Several contract 15 entries sit in the section "Unreleased" above; the entries below and above stay the record.
