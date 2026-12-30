@@ -50,6 +50,7 @@ export function silentWorkingStateSignals() {
     dismissSilentBlock: () => undefined,
     workingStates: signal<ReadonlyMap<string, WorkingState>>(new Map()),
     workingStatesReported: signal(false),
+    sessionIdsClosedWithoutState: signal<ReadonlySet<string>>(new Set()),
     workingStateMaxAgeMinutes: signal<number | undefined>(undefined),
     workingStateMaxBytes: signal<number | undefined>(undefined),
     deliveredMessageIds: signal<ReadonlySet<string>>(new Set()),

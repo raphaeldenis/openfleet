@@ -75,9 +75,14 @@ export class StatePanelComponent {
   private readonly isClosed = computed(() => this.session().state === 'closed');
   /** The daemon keeps the last state of a closed session but leaves it out of the live feed. */
   private readonly lastStateOfClosedSession = resource({
-    params: () => (this.isClosed() ? this.session().id : undefined),
+    params: () => (this.isClosed() ? this.sessionIdToRead() : undefined),
     loader: ({ params: sessionId }) => this.api.getWorkingState(sessionId),
   });
+  /** Asking about a session that has no state answers 404, which the browser logs as a console error. */
+  private sessionIdToRead(): string | undefined {
+    const { id } = this.session();
+    return this.events.sessionIdsClosedWithoutState().has(id) ? undefined : id;
+  }
   protected readonly state = computed(() => {
     const liveState = this.events.workingStates().get(this.session().id);
     const shownState = liveState ?? this.lastStateOfClosedSessionIfAny();

@@ -71,13 +71,30 @@ test('a session that ends cleanly closes with a neutral card, no strip and the w
   await expectReopenFreshEnabled(page);
 });
 
-test('a closed session keeps showing its last state, read-only, in the State card', async ({ page, request }) => {
+test('a session that closes without ever recording a state says so and logs no console error', async ({ page, request }) => {
+  const consoleErrors: string[] = [];
+  page.on('console', (message) => {
+    if (message.type() === 'error') consoleErrors.push(`${message.text()} ${message.location().url}`);
+  });
+  const session = await fakeSessions.create(request, { name: 'Said nothing' });
+  await openSessionThatIsIdle(page, session);
+  await expect(page.getByTestId('state-panel-none')).toHaveText('No state recorded yet');
+
+  await exitFakeCli(request, session.id, { code: 0 });
+
+  await expect(page.getByTestId('state-panel-none')).toHaveText('No state was recorded before this session closed.');
+  await page.waitForLoadState('networkidle');
+  expect(consoleErrors).toEqual([]);
+});
+
+test('a closed session keeps showing its last state, read-only, in the State card',async ({ page, request }) => {
   const session = await fakeSessions.create(request, { name: 'Left a state' });
   const lastState = { sessionId: session.id, updatedAt: new Date().toISOString(), plan: ['Ship the card layout'], todo: [], remaining: [], questionsForHuman: [], internalQuestions: [], blockers: [] };
   await page.route(`**/api/sessions/${session.id}/working-state`, (route) => route.fulfill({ json: lastState }));
-  await openSessionThatIsIdle(page, session);
-
+  await signInAsAdmin(page, { rightPanel: 'open' });
   await exitFakeCli(request, session.id, { code: 0 });
+
+  await page.goto(`/session/${session.id}`);
 
   const stateCard = page.getByTestId('state-panel');
   await expect(stateCard.getByTestId('state-panel-updated')).toHaveText(/^last state · read-only · \d{2}[:.]\d{2}$/);

@@ -599,6 +599,62 @@ describe('FleetEventsService working states', () => {
 
     expect(service.workingStates().size).toBe(0);
   });
+
+  const closedEvent = { type: 'session.closed', sessionId: 's1', exitCode: 0 };
+  const openSnapshot = { type: 'snapshot', sessions: [session('s1')], approvals: [], workingStates: [] };
+
+  it.each([
+    ['its close event', closedEvent],
+    ['its updated row', { type: 'session.updated', session: session('s1', { state: 'closed' }) }],
+  ])('knows a session that closes by %s without any state has none recorded', async (_label, closure) => {
+    const { service, socket } = await connectedService();
+    socket.dispatchMessage(openSnapshot);
+
+    socket.dispatchMessage(closure);
+
+    expect(service.sessionIdsClosedWithoutState().has('s1')).toBe(true);
+  });
+
+  it('does not say so of a session that closes after writing a state', async () => {
+    const { service, socket } = await connectedService();
+    socket.dispatchMessage(openSnapshot);
+    socket.dispatchMessage({ type: 'session.working_state', state: stateOf('s1') });
+
+    socket.dispatchMessage(closedEvent);
+
+    expect(service.sessionIdsClosedWithoutState().has('s1')).toBe(false);
+  });
+
+  it('does not say so of a session that was already closed when the app connected', async () => {
+    const { service, socket } = await connectedService();
+    socket.dispatchMessage({ ...openSnapshot, sessions: [session('s1', { state: 'closed' })] });
+
+    socket.dispatchMessage(closedEvent);
+
+    expect(service.sessionIdsClosedWithoutState().has('s1')).toBe(false);
+  });
+
+  it('does not say so of a session that closes on a daemon reporting no working state', async () => {
+    const { service, socket } = await connectedService();
+    socket.dispatchMessage({ type: 'snapshot', sessions: [session('s1')], approvals: [] });
+
+    socket.dispatchMessage(closedEvent);
+
+    expect(service.sessionIdsClosedWithoutState().has('s1')).toBe(false);
+  });
+
+  it.each([
+    ['a fresh snapshot, since it may have missed events', openSnapshot],
+    ['the session reopening', { type: 'session.reopened', sessionId: 's1' }],
+  ])('forgets what it saw of a closure on %s', async (_label, event) => {
+    const { service, socket } = await connectedService();
+    socket.dispatchMessage(openSnapshot);
+    socket.dispatchMessage(closedEvent);
+
+    socket.dispatchMessage(event);
+
+    expect(service.sessionIdsClosedWithoutState().has('s1')).toBe(false);
+  });
 });
 
 describe('FleetEventsService reconnect', () => {
