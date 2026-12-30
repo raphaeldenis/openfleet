@@ -54,11 +54,17 @@ async function scrollUpWithTheWheel(page: Page): Promise<void> {
   await expect(terminalScreen(page)).not.toContainText('line 200');
 }
 
-/** Clicks the panel where it paints no text: its left margin, or the strip under the last row. */
-async function clickTheMargin(page: Page, side: 'left' | 'bottom'): Promise<void> {
+/** A point of the panel where it paints no text: in a side margin, or in the strip under the last row. */
+async function marginPoint(page: Page, side: 'left' | 'right' | 'bottom'): Promise<{ x: number; y: number }> {
   const box = (await terminalArea(page).boundingBox())!;
-  const point = side === 'left' ? { x: box.x + 8, y: box.y + box.height / 2 } : { x: box.x + box.width / 2, y: box.y + box.height - 1 };
-  await page.mouse.click(point.x, point.y);
+  const middle = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  if (side === 'bottom') return { x: middle.x, y: box.y + box.height - 1 };
+  return { x: side === 'left' ? box.x + 8 : box.x + box.width - 8, y: middle.y };
+}
+
+async function clickTheMargin(page: Page, side: 'left' | 'bottom'): Promise<void> {
+  const { x, y } = await marginPoint(page, side);
+  await page.mouse.click(x, y);
 }
 
 for (const side of ['left', 'bottom'] as const) {
@@ -87,6 +93,36 @@ test('PageUp scrolls a closed terminal clicked in its margin, and draws no focus
 
   await expect(terminalScreen(page)).not.toContainText('line 200');
   expect((await topEdgeOf(terminalArea(page))).equals(unfocused)).toBe(true);
+});
+
+for (const side of ['left', 'right', 'bottom'] as const) {
+  test(`the wheel over the ${side} margin of a closed terminal scrolls its scrollback`, async ({ page, request }) => {
+    await openClosedSession(page, request);
+    const { x, y } = await marginPoint(page, side);
+
+    await page.mouse.move(x, y);
+    await page.mouse.wheel(0, -600);
+
+    await expect(terminalScreen(page)).not.toContainText('line 200');
+  });
+}
+
+test('a selection dragged from the left margin starts at the beginning of the row', async ({ page, request }) => {
+  await openClosedSession(page, request);
+  const { x, y } = await marginPoint(page, 'left');
+  const box = (await terminalArea(page).boundingBox())!;
+
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2, y);
+  await page.mouse.up();
+  const copied = await terminalInput(page).evaluate((textarea) => {
+    const clipboardData = new DataTransfer();
+    textarea.dispatchEvent(new ClipboardEvent('copy', { clipboardData, bubbles: true, cancelable: true }));
+    return clipboardData.getData('text/plain');
+  });
+
+  expect(copied).toMatch(/^line \d{3}/);
 });
 
 for (const theme of ['light', 'dark'] as const) {

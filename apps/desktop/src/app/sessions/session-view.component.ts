@@ -66,8 +66,8 @@ type LifecycleBanner = { kind: 'resuming'; isFresh: boolean } | { kind: 'strip';
           </div>
           <div #terminalArea class="terminal-group" tabindex="-1" role="group" aria-label="Terminal" data-testid="terminal-area"
             [class.terminal-group--closed]="s.state === 'closed'" [class.terminal-group--pointer-used]="isPointerUsedInTerminal()"
-            (pointerdown)="isPointerUsedInTerminal.set(true)" (mousedown)="giveTheKeyboardToTheTerminal($event)" (keyup)="endPointerUseOnTab($event)">
-            <of-terminal [sessionId]="s.id"[isSessionClosed]="s.state === 'closed'" />
+            (pointerdown)="isPointerUsedInTerminal.set(true)" (keyup)="endPointerUseOnTab($event)">
+            <of-terminal [sessionId]="s.id" [isSessionClosed]="s.state === 'closed'" />
           </div>
           @if (pendingApproval(); as approval) {
             <of-permission-gate-card [approval]="approval" [directory]="s.directory" />
@@ -121,10 +121,15 @@ type LifecycleBanner = { kind: 'resuming'; isFresh: boolean } | { kind: 'strip';
     .terminal-area { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; gap: .625rem; padding: 0 .5rem; }
     .terminal-group {
       position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column;
-      padding: 0 1.25rem; border-radius: var(--term-radius); background: var(--term-bg); box-shadow: var(--term-shadow);
+      border-radius: var(--term-radius); background: var(--term-bg); box-shadow: var(--term-shadow);
       /* Not hidden: focusing xterm's textarea, left below a shrunken terminal, would scroll the rows out of the panel. */
       overflow: clip;
     }
+    /* The side room belongs to xterm and it fills the panel, so its margins take clicks, the wheel and drags. */
+    .terminal-group ::ng-deep .xterm { height: 100%; padding: 0 1.25rem; }
+    /* xterm only takes the wheel on its scrollable element, so that one reaches back over the side room. */
+    .terminal-group ::ng-deep .xterm-scrollable-element { height: 100%; margin: 0 -1.25rem; padding: 0 1.25rem; }
+    .terminal-group ::ng-deep .xterm-scrollable-element > .scrollbar.vertical { margin-right: 1.25rem; }
     .terminal-group:focus { outline: none; }
     /* The ring is an overlay because the terminal paints over an inset outline. xterm's textarea matches :focus-visible
        even on a click, so a closed terminal tells a click apart itself. */
@@ -195,7 +200,6 @@ export class SessionViewComponent {
   private readonly cancelFreshButton = viewChild<ElementRef<HTMLButtonElement>>('cancelFreshButton');
   private readonly terminalArea = viewChild<ElementRef<HTMLElement>>('terminalArea');
 
-  private readonly terminalView = viewChild(TerminalComponent);
   protected readonly isPointerUsedInTerminal = signal(false);
 
   protected readonly isConfirmingFresh = computed(() => this.confirmingFreshOfSessionId() === this.sessionId());
@@ -315,12 +319,6 @@ export class SessionViewComponent {
     await this.requests.run({ sessionId, kind: 'resume', message: reopenErrorFor, action: () => this.api.reopenSession(sessionId) });
     const isRefusedOnScreen = sessionId === this.sessionId() && this.resumeError() !== null;
     if (isRefusedOnScreen) this.keyboardResume.restoreFocusIfAwaited({ sessionId, target: () => this.resumeButton()?.nativeElement, injector: this.injector });
-  }
-
-  /** A press on the panel around xterm, its margins included, would leave the keyboard on the panel. */
-  protected giveTheKeyboardToTheTerminal(press: MouseEvent): void {
-    press.preventDefault();
-    this.terminalView()?.terminal?.focus();
   }
 
   protected endPointerUseOnTab({ key }: KeyboardEvent): void {
