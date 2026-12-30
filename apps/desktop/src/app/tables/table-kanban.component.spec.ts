@@ -148,7 +148,8 @@ describe('TableKanbanComponent', () => {
       await userEvent.tab();
 
       expect(screen.getByTestId('kanban-card-r9')).toHaveFocus();
-      // jsdom does not evaluate :focus-visible, so the rules are read from the stylesheets.
+      expect(getComputedStyle(screen.getByTestId('kanban-details-r9')).webkitLineClamp).toBe('unset');
+      // Kept until TEST-KEYBOARD-FOCUS-GUARD01 replaces them with browser tests.
       const cardRules = Array.from(document.styleSheets)
         .flatMap((sheet) => Array.from(sheet.cssRules).map((rule) => rule.cssText))
         .filter((rule) => rule.startsWith('.card'));

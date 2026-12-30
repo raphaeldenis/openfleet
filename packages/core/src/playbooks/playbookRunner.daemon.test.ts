@@ -662,7 +662,9 @@ describe('a "{{" that opens no token, at run time', () => {
     writeScript('say.sh', `touch "${marker('started')}"`);
     const playbook = await createPlaybook(f, [scriptCell('say', 'say.sh', { args: ['{{inputs.who}}'] })], { inputs: [{ name: 'who', type: 'string', required: false }] });
 
-    const removed = await f.api(`/api/playbooks/${playbook.id}`, { method: 'PUT', body: JSON.stringify({ expectedRev: 1, inputs: [] }) });
+    // A write refuses this removal: the state is stored past its checks, then renamed so a write gives it a new revision to approve.
+    f.db.prepare('UPDATE playbooks SET inputs_json = ? WHERE id = ?').run('[]', playbook.id);
+    const removed = await f.api(`/api/playbooks/${playbook.id}`, { method: 'PUT', body: JSON.stringify({ expectedRev: 1, name: 'renamed' }) });
     expect((await approve(f, playbook.id)).status).toBe(200);
     const run = await runToTheEnd(f, playbook.id);
 

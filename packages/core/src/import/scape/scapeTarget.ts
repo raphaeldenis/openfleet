@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import type { PlaybookInputDeclaration } from '@openfleet/shared';
 import { backUpBeforeMigrating, type MigrationLogPolicy } from '../../db/backup.js';
 import { openDatabase } from '../../db/database.js';
 import { latestShippedMigration } from '../../db/migrate.js';
@@ -95,6 +96,37 @@ export function openDryRunTarget(input: { home: string; scratchRoot: string }): 
   } catch (error) {
     rmSync(scratchDir, { recursive: true, force: true });
     throw error;
+  }
+}
+
+/** The inputs each stored playbook declares, by playbook id; null for one whose stored declarations cannot be read. */
+export type StoredPlaybookInputs = ReadonlyMap<string, PlaybookInputDeclaration[] | null>;
+
+/** The parse error is dropped: it quotes the stored text. */
+function declarationsIn(inputsJson: string): PlaybookInputDeclaration[] | null {
+  try {
+    const declarations: unknown = JSON.parse(inputsJson);
+    const isDeclarationList = Array.isArray(declarations) && declarations.every((declaration) => typeof declaration?.name === 'string');
+    return isDeclarationList ? (declarations as PlaybookInputDeclaration[]) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Reads the stored playbooks among the given ids, and no other. */
+export function storedPlaybookInputsIn(db: DatabaseSync, playbookIds: string[]): StoredPlaybookInputs {
+  const rows = db.prepare('SELECT id, inputs_json FROM playbooks WHERE id IN (SELECT value FROM json_each(?))').all(JSON.stringify(playbookIds)) as { id: string; inputs_json: string }[];
+  return new Map(rows.map((row) => [row.id, declarationsIn(row.inputs_json)]));
+}
+
+/** Reads from a snapshot of the home's database, so the home stays untouched; a home without a database stores none. */
+export function storedPlaybookInputsOf(input: { home: string; scratchRoot: string; playbookIds: string[] }): StoredPlaybookInputs {
+  if (!existsSync(join(input.home, DATABASE_FILE_NAME))) return new Map();
+  const snapshot = openDryRunTarget(input);
+  try {
+    return storedPlaybookInputsIn(snapshot.db, input.playbookIds);
+  } finally {
+    snapshot.dispose();
   }
 }
 

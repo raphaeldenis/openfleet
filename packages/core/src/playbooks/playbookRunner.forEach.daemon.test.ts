@@ -41,11 +41,12 @@ const writeScript = (name: string, body: string) => {
 };
 const jsonOf = async <T>(response: Response) => await response.json() as T;
 const sleepMs = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-const waitUntil = async (what: string, isDone: () => boolean, timeoutMs = 15_000) => {
-  const deadline = Date.now() + timeoutMs;
+const nextTurnOfTheEventLoop = () => new Promise<void>((resume) => setImmediate(resume));
+const waitUntil = async (what: string, isDone: () => boolean, { pause = () => sleepMs(10) }: { pause?: () => Promise<unknown> } = {}) => {
+  const deadline = Date.now() + 15_000;
   while (!isDone()) {
     if (Date.now() > deadline) throw new Error(`timed out waiting for ${what}`);
-    await sleepMs(10);
+    await pause();
   }
 };
 const ITEMS_INPUT = [{ name: 'items', type: 'json' }];
@@ -228,6 +229,26 @@ describe('a daemon that stops during an iteration', () => {
     expect(run.steps.map((step) => step.status)).toEqual(['succeeded', 'needs_review']);
     expect(readFileSync(join(markers, 'ran'), 'utf8')).toBe('x');
   }, 25_000);
+
+  it('never settles as succeeded a run stopped while its last edge loops over an empty list', async () => {
+    const f = await boot();
+    const gate = join(markers, 'go');
+    // 600 waits of 50 ms: the script gives up by itself after 30 s when the test run is killed before the gate opens
+    writeScript('gated.sh', `waits=0\nwhile [ ! -f "${gate}" ] && [ "$waits" -lt 600 ]; do sleep 0.05; waits=$((waits + 1)); done`);
+    const playbook = await createApprovedPlaybook(f, [entry({ forEach: 'inputs.items' }, { program: 'gated.sh' }), sayItem()]);
+    const { id } = await jsonOf<RunView>(await startRun(f, playbook.id, { items: [] }));
+    const succeededSteps = f.db.prepare("SELECT COUNT(*) AS n FROM playbook_run_steps WHERE run_id = ? AND status = 'succeeded'");
+    writeFileSync(gate, '');
+    // one check per turn of the event loop: a timer would miss the single turn the walk waits on the empty list
+    await waitUntil('the first step to succeed', () => (succeededSteps.get(id) as { n: number }).n === 1, { pause: nextTurnOfTheEventLoop });
+    expect(statusOfRun(f, id)).toBe('running');
+
+    await f.daemon.playbookRunner.stop();
+    const run = await viewOfRun(f, id);
+
+    expect(run).toMatchObject({ status: 'needs_review', errorCode: 'interrupted' });
+    expect(run.steps.map((step) => [step.stepId, step.status])).toEqual([['start', 'succeeded']]);
+  });
 });
 
 describe('a cycle of forEach edges over empty lists', () => {
