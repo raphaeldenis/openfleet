@@ -1,4 +1,4 @@
-import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -8,6 +8,7 @@ import { LONG_WALL_CLOCK_WAIT_MS } from '../../__testing__/wallClockWait.js';
 import type { HarnessLaunch } from '../harness.js';
 
 const FAKE_GEMINI_SCRIPT = join(dirname(fileURLToPath(import.meta.url)), 'fixtures', 'fake-gemini.mjs');
+const FAKE_GEMINI_WRAPPER = join(dirname(FAKE_GEMINI_SCRIPT), 'fake-gemini-wrapper.sh');
 const POLL_INTERVAL_MS = 10;
 
 export interface FakeGeminiTurn {
@@ -76,8 +77,8 @@ export function createFakeGemini({ root, turns }: { root: string; turns: FakeGem
   const fakeDirectory = mkdtempSync(join(root, 'fake-gemini-'));
   writeFileSync(join(fakeDirectory, 'scenario.json'), JSON.stringify({ turns }));
   const binaryPath = join(fakeDirectory, 'gemini');
-  writeFileSync(binaryPath, `#!/bin/sh\nFAKE_GEMINI_DIR='${fakeDirectory}' exec '${process.execPath}' '${FAKE_GEMINI_SCRIPT}' "$@"\n`);
-  chmodSync(binaryPath, 0o755);
+  writeFileSync(join(fakeDirectory, 'launch.sh'), `FAKE_GEMINI_DIR='${fakeDirectory}' exec '${process.execPath}' '${FAKE_GEMINI_SCRIPT}' "$@"\n`);
+  symlinkSync(FAKE_GEMINI_WRAPPER, binaryPath);
   const callsDirectory = join(fakeDirectory, 'calls');
   const calls = (): FakeGeminiCall[] => {
     const fileNames = safeReaddir(callsDirectory).sort((a, b) => parseInt(a, 10) - parseInt(b, 10));
