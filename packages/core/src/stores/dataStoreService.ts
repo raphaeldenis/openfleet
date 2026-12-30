@@ -10,6 +10,7 @@ import { DuplicateNameError, RowNotFoundError, StoreNotFoundError, UnknownColumn
 import { log } from '../logger.js';
 import { BACKLOG_TABLE } from '../managers/projectProfileTemplate.js';
 import { rowGuardViolationOf } from './rowGuard.js';
+import { rankWritesFor, type RankedRow, type RowNeighbor } from './rowRanking.js';
 
 export { DoneWithoutPrUrlError, JournalShortenedError, RowGuardViolationError } from './rowGuard.js';
 
@@ -172,9 +173,11 @@ export const SAVE_MODES = ['create', 'upsert', 'update'] as const;
 export type SaveMode = (typeof SAVE_MODES)[number];
 
 const BATCH_SAVEPOINT = 'data_store_batch';
+const RANK_COLUMN_NAME = 'Rank';
 const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})?)?$/;
 export const MAX_CELL_BYTES = 64 * 1024;
 export const MAX_ROWS_PER_STORE = 10_000;
+export const MAX_ROWS_PER_REORDER = 500;
 export const MAX_VIEW_CONFIG_BYTES = 16 * 1024;
 
 const normalizeName = (name: string): string => {
@@ -563,6 +566,52 @@ export class DataStoreService {
   deleteRow(storeId: string, rowId: string, input: Scope & { actor: RowActor }): void {
     this.authorize(storeId, input.projectId);
     this.guarded(() => this.repo.deleteRow(rowId, { storeId, actor: input.actor, at: this.clock() }));
+  }
+
+  /**
+   * Moves a row next to another one, or to the end, by writing the rank column of the store, which is created when the store has none.
+   * The ranks are written as any row update; a move that rewrites more than MAX_ROWS_PER_REORDER rows is refused.
+   * A refusal leaves no column and no rank behind.
+   */
+  reorderRow(storeId: string, input: Scope & RowNeighbor & { rowId: string; actor: RowActor }): { rankColumnId: string; writtenRowIds: string[] } {
+    this.authorize(storeId, input.projectId);
+    const { projectId, actor, rowId, beforeRowId, afterRowId } = input;
+    const namedRowIds = [rowId, beforeRowId, afterRowId].filter((id) => id !== undefined);
+    const unknownRowId = namedRowIds.find((id) => this.repo.findRow(id, storeId) === undefined);
+    if (unknownRowId !== undefined) throw new RowNotFoundError(unknownRowId);
+
+    return this.inTransaction(() => {
+      const rankColumn = this.repo.listColumns(storeId).find((column) => column.format === 'rank') ?? this.addRankColumn(storeId, projectId);
+      const writes = rankWritesFor(this.rowsInRankOrder(storeId, rankColumn.id), { movedRowId: rowId, beforeRowId, afterRowId });
+      if (writes.length > MAX_ROWS_PER_REORDER) {
+        throw new InvalidColumnDefinitionError(`This move renumbers ${writes.length} rows and one call rewrites at most ${MAX_ROWS_PER_REORDER}; `
+          + 'nothing is written. Set distinct ranks with update_data_store_rows, then move the row');
+      }
+      // One row per write, so that the rewritten rows are not all held in memory.
+      for (const write of writes) this.updateRows(storeId, { projectId, actor, items: [{ rowId: write.rowId, patch: { [rankColumn.id]: write.rank } }] });
+      return { rankColumnId: rankColumn.id, writtenRowIds: writes.map((write) => write.rowId) };
+    });
+  }
+
+  /** Every row with its rank and no other cell, lowest rank first; unranked rows come last, in creation order. */
+  private rowsInRankOrder(storeId: string, rankColumnId: string): RankedRow[] {
+    const rows: RankedRow[] = [];
+    this.repo.scanRows(storeId, {
+      columnIds: [rankColumnId],
+      visit: ({ id, data }) => {
+        const cell = data[rankColumnId];
+        rows.push({ id, rank: typeof cell === 'number' ? cell : undefined });
+        return true;
+      },
+    });
+    const sortKey = ({ rank }: RankedRow) => rank ?? Number.MAX_VALUE;
+    return rows.sort((a, b) => sortKey(a) - sortKey(b));
+  }
+
+  private addRankColumn(storeId: string, projectId: string): DsColumn {
+    let displayName = RANK_COLUMN_NAME;
+    for (let suffix = 2; this.repo.findColumnByName(storeId, displayName) !== undefined; suffix += 1) displayName = `${RANK_COLUMN_NAME} ${suffix}`;
+    return this.addColumn(storeId, { projectId, displayName, columnType: 'number', format: 'rank' });
   }
 
   /** Refuses a store that still has rows unless `force`: deleting it cascades away the tombstone history. */

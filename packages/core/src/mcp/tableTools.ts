@@ -2,7 +2,7 @@ import { AggregateSchema, MANAGER_ROLE, ScapeAggregateSchema, AutoValueSchema, C
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { RowNotFoundError, UnknownColumnReferenceError, type DataStoreRepository, type RowActor } from '../stores/dataStoreRepository.js';
-import { InvalidColumnDefinitionError, SAVE_MODES, type DataStoreService } from '../stores/dataStoreService.js';
+import { InvalidColumnDefinitionError, MAX_ROWS_PER_REORDER, SAVE_MODES, type DataStoreService } from '../stores/dataStoreService.js';
 import { guardedFor, refusalReasonOf, refuse } from './toolResults.js';
 import { ownStoreOf as ownStoreOfCaller } from './ownStore.js';
 import { queryPage } from './queryPage.js';
@@ -288,6 +288,27 @@ export function registerTableTools(server: McpServer, deps: RegisterTableToolsDe
       if (!storeId || owningStore?.projectId !== scope.projectId) throw new RowNotFoundError(row_id);
       stores.deleteRow(storeId, row_id, { ...scope, actor: agentActor(caller) });
       return { deleted: row_id };
+    });
+  });
+
+  server.registerTool('reorder_data_store_row', {
+    description: 'Move a row in the manual order of a data store (store is its id or display name): just before before_row_id, just after after_row_id, or to the end when neither is given. '
+      + 'The order is held by the rank column (a number column of format rank), created when the store has none; read it with query_data_store order_by that column, ascending. '
+      + 'The ranks are written like any row update and recorded in the row history; usually only the moved row is written, else the rows are numbered again from 1. '
+      + `One call rewrites at most ${MAX_ROWS_PER_REORDER} rows: a move that needs more, such as the first move in a large table with no ranks, is refused and writes nothing. `
+      + 'Returns {id, rankColumnId, writtenRowIDs}',
+    inputSchema: { store: z.string().min(1), row_id: z.string().min(1), before_row_id: z.string().min(1).optional(), after_row_id: z.string().min(1).optional() },
+  }, async ({ store, row_id, before_row_id, after_row_id }) => {
+    const scope = requireProject();
+    if (!scope) return refuse('project_not_found', 'this session has no project');
+    const hasBothNeighbors = before_row_id !== undefined && after_row_id !== undefined;
+    if (hasBothNeighbors) return refuse('invalid_body', 'pass at most one of before_row_id or after_row_id');
+    const isOwnNeighbor = before_row_id === row_id || after_row_id === row_id;
+    if (isOwnNeighbor) return refuse('invalid_body', 'a row cannot be placed next to itself');
+    return guarded(() => {
+      const ownStore = ownStoreOf(store, scope);
+      const { rankColumnId, writtenRowIds } = stores.reorderRow(ownStore.id, { ...scope, rowId: row_id, beforeRowId: before_row_id, afterRowId: after_row_id, actor: agentActor(caller) });
+      return { id: row_id, rankColumnId, writtenRowIDs: writtenRowIds };
     });
   });
 
