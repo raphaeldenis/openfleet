@@ -3,10 +3,10 @@ import type { ManagerProfile, ManagerView, ScapeImportStatus, Session } from '@o
 import { copyFor } from '../core/error-copy';
 import { FleetApiService } from '../core/fleet-api.service';
 import { FleetEventsService } from '../core/fleet-events.service';
-import { compactElapsedLabel } from '../design/elapsed-time';
 import { MarkdownViewComponent } from '../notes/markdown-view.component';
 import { modelHintOf, observedModelLabelOf } from '../sessions/session-model-label';
 import { liveChildrenCountOf } from './live-children-count';
+import { pulseIntervalLabel } from './manager-countdown';
 import { baseLineOf } from './manager-base-line';
 import { ManagerProfileEditorComponent } from './manager-profile-editor.component';
 
@@ -131,7 +131,7 @@ export class ManagerProfileComponent {
   });
   protected readonly pulseLabel = computed(() => {
     const pulseSeconds = this.profile()?.manager.pulseSeconds;
-    return pulseSeconds === undefined ? NOT_KNOWN : compactElapsedLabel(pulseSeconds);
+    return pulseSeconds === undefined ? NOT_KNOWN : pulseIntervalLabel(pulseSeconds);
   });
 
   private readonly sessionId = computed(() => this.session().id);

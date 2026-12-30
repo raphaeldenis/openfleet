@@ -117,6 +117,15 @@ describe('the manager profile', () => {
       expect(factOf('Model')).toHaveTextContent('sonnet');
     });
 
+    it('user reads the pulse interval fact in the same words as the live strip', async () => {
+      const getManagerProfile = vi.fn().mockResolvedValue(profileOf({ pulseSeconds: 5400 }));
+
+      await openProfile({ api: fakeApi({ getManagerProfile }) });
+      await screen.findByRole('region', { name: 'Profile' });
+
+      expect(factOf('Pulse interval')).toHaveTextContent('90 min');
+    });
+
     it.each([
       { when: 'the launch answered', session: { resolvedModel: 'claude-sonnet-5-5' }, shown: 'claude-sonnet-5-5' },
       { when: 'no launch answered yet', session: {}, shown: 'model unknown · requested sonnet' },

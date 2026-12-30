@@ -18,7 +18,7 @@ import { OverdueChipComponent } from '../working-state/overdue-chip.component';
 import { modelHintOf, observedModelLabelOf } from '../sessions/session-model-label';
 import { closedSessionPresentationFor } from '../sessions/closed-session-presentation';
 import { liveChildrenCountOf } from './live-children-count';
-import { countdownLabel, countdownSecondsUntil } from './manager-countdown';
+import { countdownLabel, countdownSecondsUntil, pulseIntervalLabel } from './manager-countdown';
 import { ManagerGovernanceComponent } from './manager-governance.component';
 import { ManagerJournalComponent } from './manager-journal.component';
 import { ManagerMissionNoteComponent } from './manager-mission-note.component';
@@ -32,13 +32,6 @@ const REOPEN_EXPLANATION =
   'Reopen starts a fresh conversation seeded with the mission; Resume continues the previous one. Reopening replaces the saved conversation id, so Resume only resumes the latest.';
 const HANDOFF_TARGET_AVAILABLE_HINT = 'Saved handoffs appear in Notes › handoffs and in the New-session picker.';
 const STATES_NEEDING_ATTENTION: readonly Session['state'][] = ['waiting_permission', 'waiting_input'];
-
-/** An interval is never rounded down: whole hours read in hours, any other in minutes, and under a minute in seconds. */
-function pulseIntervalLabel(seconds: number): string {
-  if (seconds < 60) return `${seconds} s`;
-  if (seconds % 3600 === 0) return `${seconds / 3600} h`;
-  return `${Number((seconds / 60).toFixed(1))} min`;
-}
 
 @Component({
   selector: 'of-manager-dashboard',
@@ -145,7 +138,7 @@ function pulseIntervalLabel(seconds: number): string {
                   }
                   <span class="mono">
                     <span data-testid="manager-dashboard-countdown">{{ countdownLabelText() }}</span>
-                    @if (pulseIntervalText(); as interval) { <span>· every {{ interval }}</span> }
+                    @if (pulseIntervalText(); as interval) { <span>&ngsp;· every {{ interval }}</span> }
                   </span>
                   @if (isPaused()) {
                     <span><span class="paused-glyph" aria-hidden="true">❚❚&nbsp;</span><span data-testid="manager-dashboard-wake" class="paused-wake">{{ pausedWakeLine }}</span></span>

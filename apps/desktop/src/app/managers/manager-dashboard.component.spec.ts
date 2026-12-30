@@ -683,7 +683,7 @@ describe('ManagerDashboardComponent', () => {
 
     const strip = screen.getByTestId('manager-dashboard-live');
     expect(strip).toHaveTextContent('Next pulse');
-    expect(strip).toHaveTextContent('· every 10 min');
+    expect(strip).toHaveTextContent(/\d:\d\d · every 10 min/);
   });
 
   it.each([

@@ -8,6 +8,13 @@ function twoDigits(value: number): string {
   return String(value).padStart(2, '0');
 }
 
+/** An interval is never rounded down: whole hours read in hours, any other in minutes, and under a minute in seconds. */
+export function pulseIntervalLabel(seconds: number): string {
+  if (seconds < 60) return `${seconds} s`;
+  if (seconds % 3600 === 0) return `${seconds / 3600} h`;
+  return `${Number((seconds / 60).toFixed(1))} min`;
+}
+
 export function countdownLabel(seconds: number | null): string {
   if (seconds === null) return '—';
   const hours = Math.floor(seconds / 3600);
