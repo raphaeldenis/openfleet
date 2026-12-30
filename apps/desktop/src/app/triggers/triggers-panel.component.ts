@@ -697,14 +697,23 @@ export class TriggersPanelComponent {
     return isOwned && this.pillStateOf(trigger) === 'disarmed';
   }
 
-  /** The name of the owning manager, or its id while the daemon lists no session for it. */
+  /** The name of the owner, or its id while the daemon lists no session for it. */
   protected ownerNameOf(trigger: TriggerView): string {
     const ownerId = trigger.ownerManagerId ?? '';
     return loadedValueOf(this.projectTargets())?.nameById.get(ownerId) ?? escapedControlsOf(ownerId);
   }
 
   protected ownedByText(trigger: TriggerView): string {
-    return trigger.ownerManagerId === null ? 'You' : `${this.ownerNameOf(trigger)} (manager)`;
+    if (trigger.ownerManagerId === null) return 'You';
+    const role = this.isFormerManager(trigger.ownerManagerId) ? 'no longer a manager' : 'manager';
+    return `${this.ownerNameOf(trigger)} (${role})`;
+  }
+
+  /** A session the daemon lists for the project without the manager role. */
+  private isFormerManager(ownerId: string): boolean {
+    const targets = loadedValueOf(this.projectTargets());
+    if (!targets?.nameById.has(ownerId)) return false;
+    return !targets.managers.some((manager) => manager.id === ownerId);
   }
 
   protected policyText(trigger: TriggerView): string {
