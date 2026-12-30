@@ -4,6 +4,11 @@ The MCP tool contract of the OpenFleet server. One section per `contract_version
 
 ## Unreleased — no contract_version change
 
+- T18-FOLLOWUP01 clear values (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; behaviour change): on the Tables screen "Clear those values" asks first, saying how many values it clears and, when more rows exist, that only the loaded rows are cleared; Cancel is focused and Escape cancels.
+- T18-FOLLOWUP01 errors (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; behaviour change): Fixed: a failed action on the Tables screen says why (request too large, too many requests, daemon unreachable) instead of a generic sentence or a status number.
+- T18-FOLLOWUP01 table list (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; behaviour change): Fixed: a table created while the table list still loads keeps its pill, stays open and is listed once.
+- T18-FOLLOWUP01 history (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): the row history says when it shows only the latest 500 changes.
+
 - E2E-MAIN-RED01 (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: on the Command policy screen a rule identifier stays on one line again in the Rule column, and the Enable/Disable buttons stay inside the card (identifiers in slightly smaller type, narrower table cells).
 
 - UI-MOCKUP-DRIFT-QA-LOT5 long note (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; behaviour change): Fixed: a long note cut at its render budget shows a "Long note" card with the number of elements shown and in total, around "Show the rest".

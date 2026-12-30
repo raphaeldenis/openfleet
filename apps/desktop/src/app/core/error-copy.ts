@@ -203,6 +203,12 @@ const FALLBACK_BY_RETRY: Record<ErrorRetry, string> = {
   after_refresh: 'Something changed — reload, then try again.',
 };
 
+/** A refusal that carries a status and nothing else, as a proxy or a body limit answers it. */
+const COPY_BY_BARE_STATUS = new Map<number, string>([
+  [413, 'The request is too large — shorten it.'],
+  [429, 'Too many requests — try again in a moment.'],
+]);
+
 const LOAD_TODOS_FAILED_BY_RETRY: Record<ErrorRetry, string> = {
   never: "Can't load the todos.",
   later: "Can't load the todos — try again.",
@@ -375,8 +381,8 @@ interface Failure {
 function retryOfFailure({ envelope, status }: Failure, code: ErrorCode | undefined): ErrorRetry {
   if (envelope) return envelope.retry;
   if (code) return retryOf(code);
-  const isDaemonSideFailure = status === 0 || status >= 500;
-  return isDaemonSideFailure ? 'later' : 'never';
+  const isPassingFailure = status === 0 || status === 429 || status >= 500;
+  return isPassingFailure ? 'later' : 'never';
 }
 
 function withRef(text: string, envelope: ErrorEnvelope | undefined): ErrorCopy {
@@ -399,7 +405,7 @@ function copyOfFailure(failure: Failure, { action }: ErrorContext): ErrorCopy {
   if (code) return withRef(WORDS_OF_RETRY[retry](copyOfKnownCode({ action, code, envelope })), envelope);
   if (envelope) return withRef(copyOfUnknownCode(envelope), envelope);
   if (action === 'load_todos') return { text: LOAD_TODOS_FAILED_BY_RETRY[retry] };
-  return { text: FALLBACK_BY_ACTION[action] ?? FALLBACK_BY_RETRY[retry] };
+  return { text: FALLBACK_BY_ACTION[action] ?? COPY_BY_BARE_STATUS.get(failure.status) ?? FALLBACK_BY_RETRY[retry] };
 }
 
 /** Whether trying again can help: the same decision the sentence of `copyFor` ends on. */

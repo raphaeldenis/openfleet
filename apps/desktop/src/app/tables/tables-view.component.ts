@@ -1,4 +1,5 @@
 import { afterNextRender, ChangeDetectionStrategy, Component, computed, effect, ElementRef, inject, Injector, input, linkedSignal, signal, untracked, viewChild } from '@angular/core';
+import { NgTemplateOutlet } from '@angular/common';
 import { ActivatedRoute, Router } from '@angular/router';
 import { MAX_ROW_BATCH, orderedKanbanOptions, type DataStore, type DsColumn, type DsRow, type DsRowHistoryEntry, type DsView, type Project, type WhereClause } from '@openfleet/shared';
 import { copyFor, isStaleRowError } from '../core/error-copy';
@@ -47,14 +48,14 @@ const describeFailure = (error: unknown): string => {
   if (status === 0) return 'The daemon did not answer this request.';
   if (status === 404) return 'This no longer exists on the daemon.';
   if (status >= 500) return 'The daemon hit an error while handling this request.';
-  return `The daemon refused this request (${status}).`;
+  return copyFor(error, { action: 'generic' }).text;
 };
 const describeCreateFailure = (error: unknown, displayName: string): string => {
   const code = error instanceof ApiError ? error.code : undefined;
   if (code === 'duplicate_name') return `A table named “${displayName}” already exists.`;
   if (code === 'project_not_found') return 'This project no longer exists.';
   if (code === 'invalid_body') return `The table name is not valid (1 to ${TABLE_NAME_MAX_LENGTH} characters).`;
-  return 'Could not create the table.';
+  return `Could not create the table. ${copyFor(error, { action: 'generic' }).text}`;
 };
 const describeCellFailure = (error: unknown): string => {
   if (isStaleRowError(error)) return copyFor(error, { action: 'generic' }).text;
@@ -68,7 +69,7 @@ const describeCellFailure = (error: unknown): string => {
   selector: 'of-tables-view',
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { 'data-testid': 'tables-view' },
-  imports: [ErrorLineComponent, TableListComponent, TableGridComponent, TableKanbanComponent, RowHistoryComponent, TableCellEditorComponent, RowDetailsComponent],
+  imports: [NgTemplateOutlet, ErrorLineComponent,TableListComponent, TableGridComponent, TableKanbanComponent, RowHistoryComponent, TableCellEditorComponent, RowDetailsComponent],
   template: `
     <div class="toolbar" [attr.inert]="editing() ? '' : null">
       @if (projects().length > 0) {
@@ -117,10 +118,21 @@ const describeCellFailure = (error: unknown): string => {
 
     <div class="body" [attr.inert]="editing() ? '' : null">
       <div class="main">
+        <ng-template #clearValues>
+          @if (isConfirmingClear()) {
+            <div class="actions confirm-clear" role="group" aria-label="Confirm clearing values" (keydown.escape)="cancelClearing($event)">
+              <span>{{ clearQuestion() }}</span>
+              <button #cancelClearButton type="button" class="of-btn of-btn--secondary" (click)="cancelClearing()">Cancel</button>
+              <button type="button" class="of-btn of-btn--danger" (click)="confirmClearing()">Confirm clearing</button>
+            </div>
+          } @else {
+            <button #clearMismatchesButton type="button" class="of-btn of-btn--secondary" data-testid="tables-clear-mismatches" [disabled]="isClearingMismatches()" (click)="isConfirmingClear.set(true)">Clear those values</button>
+          }
+        </ng-template>
         @if (isViewingMismatchedRows()) {
           <div class="banner" role="region" aria-label="Schema mismatch" data-testid="tables-mismatch-banner">
             <span class="muted">{{ mismatchSummary() }}</span>
-            <button #clearMismatchesShortcut type="button" class="of-btn of-btn--secondary" data-testid="tables-clear-mismatches" [disabled]="isClearingMismatches()" (click)="clearMismatchedValues()">Clear those values</button>
+            <ng-container [ngTemplateOutlet]="clearValues" />
           </div>
         }
         @if (isUnknownProject()) {
@@ -160,7 +172,7 @@ const describeCellFailure = (error: unknown): string => {
             <of-error-line class="card-title">Schema mismatch in “{{ activeStoreName() }}”</of-error-line>
             <span class="muted">{{ mismatchSummary() }}</span>
             <div class="actions">
-              <button type="button" class="of-btn of-btn--secondary" data-testid="tables-clear-mismatches" [disabled]="isClearingMismatches()" (click)="clearMismatchedValues()">Clear those values</button>
+              <ng-container [ngTemplateOutlet]="clearValues" />
               <button type="button" class="of-btn of-btn--secondary" data-testid="tables-view-rows" (click)="viewRowsAnyway()">View rows</button>
             </div>
           </div>
@@ -209,7 +221,7 @@ const describeCellFailure = (error: unknown): string => {
               <button type="button" class="of-btn of-btn--secondary of-btn--compact" (click)="retryHistory()">Retry history</button>
             </div>
           } @else {
-            <of-row-history [entries]="history()" [columns]="columns()" [heading]="selectedRowTitle()" [identifier]="selectedRowIdentifier()" />
+            <of-row-history [entries]="history()" [total]="historyTotal()" [columns]="columns()" [heading]="selectedRowTitle()" [identifier]="selectedRowIdentifier()" />
           }
         </aside>
       }
@@ -258,6 +270,7 @@ const describeCellFailure = (error: unknown): string => {
     .truncated { display: flex; align-items: center; justify-content: center; gap: .75rem; padding: .75rem; font-size: .75rem; color: var(--mut) }
     .muted { color: var(--mut) }
     .actions { display: flex; gap: .5rem }
+    .confirm-clear { align-items: center; flex-wrap: wrap }
     .history { position: relative; width: 20rem; flex: none; border-left: 1px solid var(--line); background: var(--panel); overflow: auto; display: flex; flex-direction: column }
     .history-error { display: flex; flex-direction: column; align-items: flex-start; gap: .5rem; padding: 2.5rem .875rem .875rem }
     .close { position: absolute; top: .5rem; right: .5rem; border: 0; background: transparent; color: var(--mut); cursor: pointer }
@@ -276,7 +289,8 @@ export class TablesViewComponent {
   private readonly injector = inject(Injector);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly historyPanel = viewChild<ElementRef<HTMLElement>>('historyPanel');
-  private readonly clearMismatchesShortcut = viewChild<ElementRef<HTMLElement>>('clearMismatchesShortcut');
+  private readonly clearMismatchesButton = viewChild<ElementRef<HTMLElement>>('clearMismatchesButton');
+  private readonly cancelClearButton = viewChild<ElementRef<HTMLElement>>('cancelClearButton');
 
   protected readonly skeletonBars = Array.from({ length: SKELETON_ROW_COUNT }, (_, index) => index);
   protected readonly projects = signal<Project[]>([]);
@@ -290,6 +304,7 @@ export class TablesViewComponent {
   protected readonly viewMode = signal<ViewMode>('grid');
   protected readonly selectedRowId = signal<string | null>(null);
   protected readonly history = signal<DsRowHistoryEntry[]>([]);
+  protected readonly historyTotal = signal(0);
   protected readonly historyFailed = signal(false);
   protected readonly editing = signal<CellEditing | null>(null);
   protected readonly historyRefreshAfterSaveFailed = signal(false);
@@ -318,6 +333,7 @@ export class TablesViewComponent {
   private readonly hasLoadedStores = signal(false);
   private readonly ignoresMismatches = signal(false);
   protected readonly isClearingMismatches = signal(false);
+  protected readonly isConfirmingClear = signal(false);
   private latestTableRequest = 0;
   private latestStoresRequest = 0;
   private latestLinkLookup = 0;
@@ -364,6 +380,12 @@ export class TablesViewComponent {
     const rowCount = new Set(this.mismatches().map(({ rowId }) => rowId)).size;
     const rowLabel = rowCount === 1 ? '1 row' : `${rowCount} rows`;
     return `Values in ${columnNames} no longer match the column options for ${rowLabel}. Rows are read-only until fixed.`;
+  });
+
+  protected readonly clearQuestion = computed(() => {
+    const valueCount = this.mismatches().length;
+    const question = `Clear ${valueCount === 1 ? '1 value' : `${valueCount} values`}?`;
+    return this.hasMoreRows() ? `${question} Only the ${this.rows().length} loaded rows of ${this.rowTotal()} are cleared.` : question;
   });
 
   protected readonly activeKanbanView = computed(() => this.views().find((view) => view.viewType === 'kanban' && view.config.groupByColumnId));
@@ -423,6 +445,7 @@ export class TablesViewComponent {
       const requestedStoreId = this.storeId();
       untracked(() => this.openRequestedStore(requestedStoreId));
     });
+    effect(() => this.cancelClearButton()?.nativeElement.focus());
   }
 
   private openRequestedStore(requestedStoreId: string | undefined): void {
@@ -530,10 +553,25 @@ export class TablesViewComponent {
 
   protected viewRowsAnyway(): void {
     this.ignoresMismatches.set(true);
-    afterNextRender(() => this.clearMismatchesShortcut()?.nativeElement.focus(), { injector: this.injector });
+    this.focusClearButtonAfterRender();
   }
 
-  protected async clearMismatchedValues(): Promise<void> {
+  protected cancelClearing(event?: Event): void {
+    event?.stopPropagation();
+    this.isConfirmingClear.set(false);
+    this.focusClearButtonAfterRender();
+  }
+
+  protected confirmClearing(): void {
+    this.isConfirmingClear.set(false);
+    void this.clearMismatchedValues();
+  }
+
+  private focusClearButtonAfterRender(): void {
+    afterNextRender(() => this.clearMismatchesButton()?.nativeElement.focus(), { injector: this.injector });
+  }
+
+  private async clearMismatchedValues(): Promise<void> {
     const updatesByRow = new Map<string, { rowId: string; patch: Record<string, unknown>; expectedRev: number }>();
     for (const { rowId, rev, column } of this.mismatches()) {
       const patch = { ...updatesByRow.get(rowId)?.patch, [column.id]: null };
@@ -629,7 +667,7 @@ export class TablesViewComponent {
       this.isCreatingTable.set(false);
       const projectChangedMeanwhile = this.activeProjectId() !== projectId;
       if (projectChangedMeanwhile) return;
-      this.stores.update((stores) => [...stores, created]);
+      this.stores.update((stores) => [...stores.filter((store) => store.id !== created.id), created]);
       await this.loadTable({ projectId, storeId: created.id });
     } catch (error) {
       this.createError.set(describeCreateFailure(error, displayName));
@@ -643,6 +681,7 @@ export class TablesViewComponent {
     if (!scope) return;
     this.selectedRowId.set(rowId);
     this.history.set([]);
+    this.historyTotal.set(0);
     this.historyFailed.set(false);
     this.historyRefreshAfterSaveFailed.set(false);
     afterNextRender(() => this.historyPanel()?.nativeElement.focus(), { injector: this.injector });
@@ -659,9 +698,10 @@ export class TablesViewComponent {
     const request = ++this.latestHistoryRequest;
     const isCurrentRequest = () => request === this.latestHistoryRequest && !this.hasLeft(scope) && this.selectedRowId() === rowId;
     try {
-      const { items } = await this.api.listRowChanges({ ...scope, rowId, limit: HISTORY_PAGE_LIMIT });
+      const { items, total } = await this.api.listRowChanges({ ...scope, rowId, limit: HISTORY_PAGE_LIMIT });
       if (!isCurrentRequest()) return;
       this.history.set(items);
+      this.historyTotal.set(total);
       this.historyFailed.set(false);
       this.historyRefreshAfterSaveFailed.set(false);
     } catch (error) {
@@ -791,8 +831,8 @@ export class TablesViewComponent {
     this.actionError.set(null);
     try {
       await action();
-    } catch {
-      this.actionError.set(failureMessage);
+    } catch (error) {
+      this.actionError.set(`${failureMessage} ${copyFor(error, { action: 'generic' }).text}`);
     } finally {
       this.actionsInFlight.delete(name);
     }
@@ -837,8 +877,11 @@ export class TablesViewComponent {
     try {
       const { items } = await this.api.listDataStores(projectId);
       if (request !== this.latestStoresRequest) return;
-      this.stores.set(items);
+      const createdWhileListing = this.stores().filter((store) => !items.some((item) => item.id === store.id));
+      this.stores.set([...items, ...createdWhileListing]);
       this.hasLoadedStores.set(true);
+      const hasOpenedATableMeanwhile = this.activeStoreId() !== null;
+      if (hasOpenedATableMeanwhile) return;
       const requestedStore = items.find((store) => store.id === this.storeId());
       const isLinkFollowed = this.storeId() !== undefined && !this.isLinkSetAside();
       if (isLinkFollowed && !requestedStore) {
@@ -859,6 +902,7 @@ export class TablesViewComponent {
     this.isLinkedStoreMissing.set(false);
     this.activeStoreId.set(storeId);
     this.isLoadingTable.set(true);
+    this.isConfirmingClear.set(false);
     this.clearFailureOf('table');
     if (!reloadsOpenTable) {
       this.ignoresMismatches.set(false);
