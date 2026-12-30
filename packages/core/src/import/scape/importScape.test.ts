@@ -7,7 +7,7 @@ import { DataStoreRepository } from '../../stores/dataStoreRepository.js';
 import { DataStoreService } from '../../stores/dataStoreService.js';
 import { importScape } from './importScape.js';
 import {
-  BACKLOG_ROW_ID, BACKLOG_STORE_ID, buildScapeFixture, CCM_PROJECT_ID, editScapeNotes, DUE_COLUMN_ID, EMPTY_LEXICAL_VERSION_ID, KANBAN_VIEW_ID, LEXICAL_NOTE_ID, MARKDOWN_NOTE_ID, MISLABELED_VERSION_ID, OPENFLEET_NOTE_ID,
+  BACKLOG_ROW_ID, BACKLOG_STORE_ID, buildScapeFixture, CCM_PROJECT_ID, DUE_COLUMN_ID, editScapeNotes, EMPTY_LEXICAL_VERSION_ID, KANBAN_VIEW_ID, LEXICAL_NOTE_ID, MARKDOWN_NOTE_ID, MISLABELED_VERSION_ID, OPENFLEET_NOTE_ID,
   OPENFLEET_PROJECT_ID, PLAN_NOTE_ID, PRIORITY_COLUMN_ID, REPORT_NOTE_ID, STATUS_COLUMN_ID, STATUS_DONE_OPTION_ID, STATUS_TODO_OPTION_ID, TITLE_COLUMN_ID,
   SYSTEM_PROJECT_ID, UNCATEGORIZED_PROJECT_ID, type ScapeFixture,
 } from './scapeFixture.testkit.js';
@@ -112,9 +112,12 @@ describe('importScape', () => {
 
       run();
 
-      const note = openTarget().prepare('SELECT * FROM notes WHERE id = ?').get(MARKDOWN_NOTE_ID) as Record<string, unknown>;
-      expect(note).toMatchObject({ body_md: '# Rules\n\nbe kind', shared: 1 });
-      expect(Object.values(note).map(String)).not.toContain('collaborative state');
+      const note = openTarget().prepare('SELECT * FROM notes WHERE id = ?').get(MARKDOWN_NOTE_ID);
+      const isoDate = expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/);
+      expect({ ...note }).toEqual({
+        id: MARKDOWN_NOTE_ID, project_id: CCM_PROJECT_ID, title: 'House rules', body_md: '# Rules\n\nbe kind', shared: 1, rev: 3,
+        folder: null, file_path: null, source_hash: null, created_at: isoDate, updated_at: isoDate,
+      });
     });
 
     it('sets rev to the number of versions plus one and ISO dates from both Scape date formats', () => {
