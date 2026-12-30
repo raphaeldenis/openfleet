@@ -1,6 +1,6 @@
 import { render, screen } from '@testing-library/angular/zoneless';
 import userEvent from '@testing-library/user-event';
-import { inputBinding, signal, type Type } from '@angular/core';
+import { inputBinding, signal } from '@angular/core';
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
 import type { ManagerView } from '@openfleet/shared';
 import { EMPTY, of } from 'rxjs';
@@ -18,11 +18,6 @@ const linkedManager: ManagerView = {
   missionNoteId: 'note-mission', pinMissionNote: true, logStoreId: 'store-log',
 };
 const managerSession = { id: 'm1', name: 'Lead', emoji: '🧭', role: 'manager', state: 'idle', harness: 'claude-cli', projectId: 'p1' };
-
-function shippedStylesOf(component: Type<unknown>): string {
-  const { styles } = (component as unknown as { ɵcmp: { styles: string[] } }).ɵcmp;
-  return styles.join('\n').replace(/\[_ngcontent-%COMP%\]/g, '').replaceAll('%NS%', '').replace(/(?<![\d])0\./g, '.').replace(/\s+/g, ' ');
-}
 
 const renderLinks = () =>
   render(ManagerLinksComponent, { bindings: [inputBinding('manager', () => linkedManager)], providers: [provideRouter([])] });
@@ -103,23 +98,6 @@ describe('manager links layout', () => {
     expect(getComputedStyle(await screen.findByRole('link', { name: '⌂ Fleet' })).minHeight).toBe('1.5rem');
   });
 
-  // Kept until TEST-KEYBOARD-FOCUS-GUARD01 replaces them with browser tests.
-  it('shows "pinned" as a bordered badge', () => {
-    expect(shippedStylesOf(ManagerLinksComponent)).toMatch(/\.pinned \{[^}]*border: 1px solid var\(--line-2\); border-radius: \.25rem/);
-  });
-
-  it('strengthens the link colour against the sidebar', () => {
-    expect(shippedStylesOf(ManagerLinksComponent)).toMatch(/\.link \{[^}]*color: color-mix\(in oklch, var\(--accent\) 80%, var\(--fg\)\)/);
-  });
-
-  it.each([
-    ['card links', ManagerLinksComponent, 'link'],
-    ['sidebar project link', SessionListComponent, 'project-home'],
-  ])('rings the %s with a 2px accent outline at 2px offset from the keyboard', (_name, component, className) => {
-    expect(shippedStylesOf(component)).toMatch(
-      new RegExp(`\\.${className}:focus-visible \\{[^}]*outline: \\.125rem solid var\\(--accent\\); outline-offset: \\.125rem`),
-    );
-  });
 });
 
 describe('manager card buttons and failure message', () => {
