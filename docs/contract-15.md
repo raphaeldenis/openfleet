@@ -17,6 +17,7 @@
 - Nobody can change the "attended" setting of a session after it is created; a request that tries gets an error.
 - `create_worktree`, `create_session`, `POST /api/sessions` and reopening a closed session answer `disk_space_low` while the disk has less than 20 GiB free (setting `diskGuard.minFreeGiB`). Removing a worktree is never refused.
 - `create_worktree` and `POST /api/sessions` (in a new worktree) answer `worktree_growth_limit` when the repository keeps 5 or more removable worktrees (setting `worktreeGrowth.maxRemovable`) and the project of the call has automatic worktree removal on, after the daemon ran its removal pass: refus seulement sur un projet dont le retrait automatique est allumé. With removal off the creation succeeds and the answer carries an optional `growthWarning` (`removableCount`, `limit`, `repo`).
+- A worktree session creation with a missing or broken CLI (`claude_not_found`, `harness_binary_broken`) is refused before the worktree and branch exist. A missing CLI no longer records a closed session row or emits the `error` and `session.closed` events (a broken CLI already did neither); the daemon logs one `warn` line for the refusal with the harness and the error code (CHANGELOG entry SPAWN-MISSING-CLI-WORKTREE01).
 
 ## Summary
 
