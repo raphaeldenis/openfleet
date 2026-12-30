@@ -72,7 +72,7 @@ const clearValues = async () => {
   await userEvent.click(await screen.findByTestId('tables-clear-mismatches'));
   await userEvent.click(screen.getByRole('button', { name: 'Confirm clearing' }));
 };
-const projectsNamed =(...ids: string[]) => ids.map((id) => ({ id, name: `project ${id}`, docsFolderPath: null }));
+const projectsNamed = (...ids: string[]) => ids.map((id) => ({ id, name: `project ${id}`, docsFolderPath: null }));
 
 const twoRows = [row('r1', { 'c-title': 'Desktop reconnect', 'c-status': 'doing' }), row('r2', { 'c-title': 'Usage budgets', 'c-status': 'todo' })];
 

@@ -5,7 +5,7 @@ The MCP tool contract of the OpenFleet server. One section per `contract_version
 ## Unreleased — no contract_version change
 
 - T18-FOLLOWUP01 clear values (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; behaviour change): on the Tables screen "Clear those values" asks first, saying how many values it clears and, when more rows exist, that only the loaded rows are cleared; Cancel is focused and Escape cancels.
-- T18-FOLLOWUP01 errors (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; behaviour change): Fixed: a failed action on the Tables screen says why (request too large, too many requests, daemon unreachable) instead of a generic sentence or a status number.
+- T18-FOLLOWUP01 errors (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; behaviour change): Fixed: a failed action on the Tables screen says why (request too large, too many requests, daemon unreachable) instead of a generic sentence or a status number. On every screen, "The request is too large" no longer adds "shorten it" (creating a session or a manager keeps its own advice), and a 413 or 429 with no error code says so even where the action has its own failure sentence.
 - T18-FOLLOWUP01 table list (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; behaviour change): Fixed: a table created while the table list still loads keeps its pill, stays open and is listed once.
 - T18-FOLLOWUP01 history (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): the row history says when it shows only the latest 500 changes.
 

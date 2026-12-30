@@ -83,14 +83,48 @@ describe('confirming "Clear those values"', () => {
 
     expect(confirmation()).toHaveTextContent('Only the 2 loaded rows of 1200 are cleared.');
   });
+
+  it('user clearing a single value is asked about "1 value"', async () => {
+    await renderView(fakeApi([staleRows[0]!]));
+
+    await askToClear();
+
+    expect(confirmation()).toHaveTextContent('Clear 1 value?');
+  });
+
+  it('user who opens the rows instead is no longer being asked', async () => {
+    await renderView(fakeApi(staleRows));
+    await askToClear();
+
+    await userEvent.click(screen.getByTestId('tables-view-rows'));
+
+    expect(screen.queryByRole('group', { name: 'Confirm clearing values' })).toBeNull();
+    await vi.waitFor(() => expect(screen.getByTestId('tables-clear-mismatches')).toHaveFocus());
+  });
+
+  it('user who loads more rows is asked again, with the new number of values', async () => {
+    const api = fakeApi();
+    api.queryDataStore
+      .mockResolvedValueOnce(page([staleRows[0]!], 2))
+      .mockResolvedValueOnce(page([staleRows[1]!], 2));
+    await renderView(api);
+    await askToClear();
+
+    await userEvent.click(screen.getByTestId('tables-load-more'));
+
+    expect(screen.queryByRole('group', { name: 'Confirm clearing values' })).toBeNull();
+    await askToClear();
+    expect(confirmation()).toHaveTextContent('Clear 2 values?');
+    expect(api.updateRows).not.toHaveBeenCalled();
+  });
 });
 
 describe('a failed action says why', () => {
   const timeout = new DOMException('signal timed out', 'TimeoutError');
 
   it.each([
-    { failure: 'a 413', error: new ApiError(413, 'POST → 413', 'payload_too_large'), copy: 'The request is too large — shorten it.' },
-    { failure: 'a bare 413', error: new ApiError(413, 'POST → 413'), copy: 'The request is too large — shorten it.' },
+    { failure: 'a 413', error: new ApiError(413, 'POST → 413', 'payload_too_large'), copy: 'The request is too large.' },
+    { failure: 'a bare 413', error: new ApiError(413, 'POST → 413'), copy: 'The request is too large.' },
     { failure: 'a 429', error: new ApiError(429, 'POST → 429'), copy: 'Too many requests — try again in a moment.' },
     { failure: 'a timeout', error: timeout, copy: 'Can’t reach the OpenFleet daemon' },
   ])('when adding a row fails with $failure', async ({ error, copy }) => {
@@ -125,7 +159,7 @@ describe('a failed action says why', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
 
-    expect(await screen.findByText('The request is too large — shorten it.')).toBeTruthy();
+    expect(await screen.findByText('The request is too large.')).toBeTruthy();
   });
 
   it('when loading a table is refused with a 429', async () => {
@@ -183,11 +217,11 @@ describe('history longer than one page', () => {
     Array.from({ length: count }, (_unused, index) => ({ seq: index, id: `h${index}`, rowId: 'r1', actorKind: 'agent', actorLabel: 'Gimli', createdAt: NOW, change: { kind: 'create' } }) as DsRowHistoryEntry);
 
   it.each([
-    { total: 620, notice: 'Showing the latest 500 of 620 changes.' },
-    { total: 500, notice: null },
+    { total: 7, notice: 'Showing the latest 3 of 7 changes.' },
+    { total: 3, notice: null },
   ])('says it is cut only when the daemon holds more ($total changes)', async ({ total, notice }) => {
     const api = fakeApi();
-    api.listRowChanges.mockResolvedValue({ items: entries(500), total });
+    api.listRowChanges.mockResolvedValue({ items: entries(3), total });
     await renderView(api);
 
     await userEvent.click(await screen.findByTestId('grid-row-r1'));

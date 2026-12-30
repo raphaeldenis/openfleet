@@ -140,7 +140,7 @@ const COPY_BY_CODE: Record<ErrorCode, CodeCopy> = {
   docs_folder_already_used: { what: 'Another project already uses that docs folder', fix: 'pick another folder' },
   docs_root_not_writable: { what: 'That docs root is not writable', fix: 'fix the folder permissions' },
 
-  payload_too_large: { what: 'The request is too large', fix: 'shorten it' },
+  payload_too_large: { what: 'The request is too large' },
   note_too_large: { what: 'This note is too large', fix: 'shorten it' },
   log_kind_not_allowed: { what: 'That kind is not allowed in a manager log', fix: 'pick one of the permitted kinds' },
   backlog_write_refused: { what: 'This project shares its repository with a team, so an agent that is not a manager cannot add to its backlog', fix: 'send the finding to the manager, who adds it if it belongs there' },
@@ -205,7 +205,7 @@ const FALLBACK_BY_RETRY: Record<ErrorRetry, string> = {
 
 /** A refusal that carries a status and nothing else, as a proxy or a body limit answers it. */
 const COPY_BY_BARE_STATUS = new Map<number, string>([
-  [413, 'The request is too large — shorten it.'],
+  [413, 'The request is too large.'],
   [429, 'Too many requests — try again in a moment.'],
 ]);
 
@@ -381,8 +381,8 @@ interface Failure {
 function retryOfFailure({ envelope, status }: Failure, code: ErrorCode | undefined): ErrorRetry {
   if (envelope) return envelope.retry;
   if (code) return retryOf(code);
-  const isPassingFailure = status === 0 || status === 429 || status >= 500;
-  return isPassingFailure ? 'later' : 'never';
+  const canSucceedLater = status === 0 || status === 429 || status >= 500;
+  return canSucceedLater ? 'later' : 'never';
 }
 
 function withRef(text: string, envelope: ErrorEnvelope | undefined): ErrorCopy {
@@ -404,8 +404,10 @@ function copyOfFailure(failure: Failure, { action }: ErrorContext): ErrorCopy {
   const retry = retryOfFailure(failure, code);
   if (code) return withRef(WORDS_OF_RETRY[retry](copyOfKnownCode({ action, code, envelope })), envelope);
   if (envelope) return withRef(copyOfUnknownCode(envelope), envelope);
+  const copyOfBareStatus = COPY_BY_BARE_STATUS.get(failure.status);
+  if (copyOfBareStatus) return { text: copyOfBareStatus };
   if (action === 'load_todos') return { text: LOAD_TODOS_FAILED_BY_RETRY[retry] };
-  return { text: FALLBACK_BY_ACTION[action] ?? COPY_BY_BARE_STATUS.get(failure.status) ?? FALLBACK_BY_RETRY[retry] };
+  return { text: FALLBACK_BY_ACTION[action] ?? FALLBACK_BY_RETRY[retry] };
 }
 
 /** Whether trying again can help: the same decision the sentence of `copyFor` ends on. */

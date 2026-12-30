@@ -69,7 +69,7 @@ const describeCellFailure = (error: unknown): string => {
   selector: 'of-tables-view',
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { 'data-testid': 'tables-view' },
-  imports: [NgTemplateOutlet, ErrorLineComponent,TableListComponent, TableGridComponent, TableKanbanComponent, RowHistoryComponent, TableCellEditorComponent, RowDetailsComponent],
+  imports: [NgTemplateOutlet, ErrorLineComponent, TableListComponent, TableGridComponent, TableKanbanComponent, RowHistoryComponent, TableCellEditorComponent, RowDetailsComponent],
   template: `
     <div class="toolbar" [attr.inert]="editing() ? '' : null">
       @if (projects().length > 0) {
@@ -333,7 +333,8 @@ export class TablesViewComponent {
   private readonly hasLoadedStores = signal(false);
   private readonly ignoresMismatches = signal(false);
   protected readonly isClearingMismatches = signal(false);
-  protected readonly isConfirmingClear = signal(false);
+  /** The question counts the loaded rows: it closes as soon as they change. */
+  protected readonly isConfirmingClear = linkedSignal({ source: this.rows, computation: () => false });
   private latestTableRequest = 0;
   private latestStoresRequest = 0;
   private latestLinkLookup = 0;
@@ -553,6 +554,7 @@ export class TablesViewComponent {
 
   protected viewRowsAnyway(): void {
     this.ignoresMismatches.set(true);
+    this.isConfirmingClear.set(false);
     this.focusClearButtonAfterRender();
   }
 
@@ -902,7 +904,6 @@ export class TablesViewComponent {
     this.isLinkedStoreMissing.set(false);
     this.activeStoreId.set(storeId);
     this.isLoadingTable.set(true);
-    this.isConfirmingClear.set(false);
     this.clearFailureOf('table');
     if (!reloadsOpenTable) {
       this.ignoresMismatches.set(false);
