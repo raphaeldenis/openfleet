@@ -83,9 +83,11 @@ playbook changed in Scape and left alone in OpenFleet is updated, loses its
 approval and disarms the triggers that run it; one edited in OpenFleet is a
 conflict and is kept.
 
-A playbook already imported that no longer converts keeps its last imported
-content, loses its approval and disarms the triggers that run it. Approving it
-again holds until the next import, which withdraws the approval again.
+A playbook already imported that no longer converts and was left unchanged in
+OpenFleet keeps its last imported content, loses its approval and disarms the
+triggers that run it. Approving it again holds until the next import, which
+withdraws the approval again. One edited in OpenFleet is a conflict and is left
+as it is.
 
 | Scape cell | Native import |
 | --- | --- |

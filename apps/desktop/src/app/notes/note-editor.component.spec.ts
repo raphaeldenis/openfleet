@@ -243,11 +243,17 @@ describe('NoteEditorComponent', () => {
       expect(screen.queryByTestId('note-editor-show-rest')).not.toBeInTheDocument();
     });
 
+    it('the button that reveals the rest reads "Show the rest"', async () => {
+      await renderChunkedEditor({ note: aNoteView({ bodyMd: '- x\n'.repeat(30) }) });
+
+      expect(screen.getByTestId('note-editor-show-rest')).toHaveAccessibleName('Show the rest');
+    });
+
     it('a bullet list larger than the budget shows its first items and can be expanded', async () => {
       await renderChunkedEditor({ note: aNoteView({ bodyMd: '- x\n'.repeat(30) }) });
 
       expect(screen.getAllByTestId('note-editor-list-item')).toHaveLength(chunkBudget - 1);
-      expect(screen.getByTestId('note-editor-show-rest')).toHaveTextContent('Show the rest (6 more items)');
+      expect(screen.getByTestId('note-editor-show-rest')).toBeInTheDocument();
       await userEvent.click(screen.getByTestId('note-editor-show-rest'));
       expect(screen.getAllByTestId('note-editor-list-item')).toHaveLength(30);
     });
@@ -288,22 +294,23 @@ describe('NoteEditorComponent', () => {
       expect(screen.getAllByTestId('note-editor-paragraph')).toHaveLength(9);
     });
 
-    it('bold runs count in the budget, so the button counts the bullets and runs still hidden', async () => {
+    it('bold runs count in the budget, so each chunk reveals half as many bold bullets', async () => {
       await renderChunkedEditor({ note: aNoteView({ bodyMd: '- **x**\n'.repeat(40) }) });
 
       expect(screen.getAllByTestId('note-editor-list-item')).toHaveLength(12);
       expect(screen.getAllByTestId('note-editor-bold')).toHaveLength(12);
-      expect(screen.getByTestId('note-editor-show-rest')).toHaveTextContent('Show the rest (56 more items)');
+      await userEvent.click(screen.getByTestId('note-editor-show-rest'));
+      expect(screen.getAllByTestId('note-editor-list-item')).toHaveLength(24);
     });
 
-    it('user reveals a very long list a chunk at a time, the button counting what remains', async () => {
+    it('user reveals a very long list a chunk at a time', async () => {
       await renderChunkedEditor({ note: aNoteView({ bodyMd: '- x\n'.repeat(65) }) });
 
       expect(screen.getAllByTestId('note-editor-list-item')).toHaveLength(chunkBudget - 1);
       await userEvent.click(screen.getByTestId('note-editor-show-rest'));
 
       expect(screen.getAllByTestId('note-editor-list-item')).toHaveLength(2 * chunkBudget - 1);
-      expect(screen.getByTestId('note-editor-show-rest')).toHaveTextContent('Show the rest (16 more items)');
+      expect(screen.getByTestId('note-editor-show-rest')).toBeInTheDocument();
       await userEvent.click(screen.getByTestId('note-editor-show-rest'));
       expect(screen.getAllByTestId('note-editor-list-item')).toHaveLength(65);
       expect(screen.queryByTestId('note-editor-show-rest')).not.toBeInTheDocument();
@@ -314,7 +321,7 @@ describe('NoteEditorComponent', () => {
 
       const linesShown = () => screen.getByTestId('note-editor-code-block').textContent!.split('\n').length;
       expect(linesShown()).toBe(chunkBudget - 1);
-      expect(screen.getByTestId('note-editor-show-rest')).toHaveTextContent('Show the rest (6 more items)');
+      expect(screen.getByTestId('note-editor-show-rest')).toBeInTheDocument();
       await userEvent.click(screen.getByTestId('note-editor-show-rest'));
 
       expect(linesShown()).toBe(30);
@@ -325,7 +332,7 @@ describe('NoteEditorComponent', () => {
       await renderChunkedEditor({ note: aNoteView({ bodyMd: '1. x\n'.repeat(30) }) });
 
       expect(screen.getAllByTestId('note-editor-list-item')).toHaveLength(chunkBudget - 1);
-      expect(screen.getByTestId('note-editor-show-rest')).toHaveTextContent('Show the rest (6 more items)');
+      expect(screen.getByTestId('note-editor-show-rest')).toBeInTheDocument();
       await userEvent.click(screen.getByTestId('note-editor-show-rest'));
       expect(screen.getAllByTestId('note-editor-list-item')).toHaveLength(30);
     });
@@ -348,7 +355,7 @@ describe('NoteEditorComponent', () => {
 
       const paragraphsShown = nodesPerChunk - 1;
       expect(screen.getAllByTestId('note-editor-paragraph')).toHaveLength(paragraphsShown);
-      expect(screen.getByTestId('note-editor-show-rest')).toHaveTextContent(`Show the rest (${paragraphCount - paragraphsShown} more items)`);
+      expect(screen.getByTestId('note-editor-show-rest')).toBeInTheDocument();
       await userEvent.click(screen.getByTestId('note-editor-show-rest'));
       expect(screen.getAllByTestId('note-editor-paragraph')).toHaveLength(paragraphCount);
     });

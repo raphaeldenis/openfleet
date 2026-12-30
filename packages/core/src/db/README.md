@@ -43,7 +43,7 @@ recent schema versions, plus the pre-upgrade snapshot, each with its `.config.js
 older than the 3 retained versions), so at most 5 `.db` files of shipped versions. Only schema
 versions this app ships count: a file named like a backup whose version is not a shipped migration (a dev
 build or beta, `999_x`, `zzz`) takes no slot, is never named in a hint and is never deleted. The schema version is the one in the
-file name, compared as text (hence the fixed 3-digit `NNN_` prefix, although migrations apply in numeric order),
+file name, ordered by its numeric prefix as migrations are (so `1000_` follows `999_`),
 never by clock or file date, so a clock rollback cannot evict a version. Within one schema version the newest
 wins (the backup just taken always counts as the newest). Pruning runs on every boot that took a backup,
 including boots whose migration then fails, and once more after the success. Nothing

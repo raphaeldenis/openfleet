@@ -69,8 +69,8 @@ function groupByDomain(tools: readonly ToolSummary[]): DomainGroup[] {
     .mono { font-family: var(--mono); overflow-wrap: anywhere; }
     .calls { align-self: flex-start; }
     .category { display: inline-block; padding: 0 .375rem; border: 1px solid var(--line-2); border-radius: .25rem; }
-    .category[data-category='destructive'] { color: var(--state-error); border-color: var(--state-error); }
-    .category[data-category='execution_external'] { color: var(--state-waiting-permission); border-color: var(--state-waiting-permission); }
+    .category[data-category='destructive'] { color: var(--fg); border-color: transparent; box-shadow: inset 0 0 0 1px var(--state-error); }
+    .category[data-category='execution_external'] { color: var(--fg); border-color: transparent; box-shadow: inset 0 0 0 1px var(--state-waiting-permission); }
     @media (max-width: 56rem) {
       .catalog { flex-direction: column; }
       .list { width: auto; max-height: 40%; border-right: 0; border-bottom: 1px solid var(--line); }

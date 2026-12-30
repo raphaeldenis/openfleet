@@ -42,6 +42,18 @@ test('a write made while the note is open refreshes the display without reloadin
   expect(await page.evaluate((marker) => (window as unknown as Record<string, boolean>)[marker], NOTES_PAGE_MARKER)).toBe(true);
 });
 
+test('a code block in a note that scrolls shows all its lines', async ({ page, request }) => {
+  const projectId = await createProject(request);
+  const codeBlock = ['```', ...Array.from({ length: 10 }, (_, index) => `step ${index}`), '```'].join('\n');
+  const paragraphs = Array.from({ length: 40 }, (_, index) => `paragraph ${index}`);
+  const note = await createNote(request, projectId, { title: 'Long note', bodyMd: [codeBlock, ...paragraphs].join('\n\n') });
+  await page.goto(`/notes?projectId=${projectId}&noteId=${note.id}`);
+
+  await expect(page.getByText('paragraph 39')).not.toBeInViewport();
+  const hiddenCodeHeight = await page.getByTestId('note-editor-code-block').evaluate((block) => block.scrollHeight - block.clientHeight);
+  expect(hiddenCodeHeight).toBe(0);
+});
+
 test('five consecutive writes end on the last body, one notice and the same selection', async ({ page, request }) => {
   const projectId = await createProject(request);
   const note = await createNote(request, projectId, { title: 'Burst note', bodyMd: 'Start' });

@@ -322,6 +322,12 @@ describe('Settings → Command policy → the ask switch turned off', () => {
     expect(screen.getByRole('switch', { name: 'Refuse permission dialogs nobody can answer' })).toHaveAttribute('data-warning', '1');
   });
 
+  it('writes the warning switch in the foreground colour', async () => {
+    await renderCommandPolicy({ view: policyView({ unattended: { askBecomesDeny: false } }) });
+
+    expect(getComputedStyle(await askSwitch()).color).toBe('var(--fg)');
+  });
+
   it('stops saying the dialogs are still refused under mode Off once the switch is off', async () => {
     await renderCommandPolicy({ view: policyView({ mode: 'off', unattended: { askBecomesDeny: false } }) });
 

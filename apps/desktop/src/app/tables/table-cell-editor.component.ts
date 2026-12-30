@@ -42,7 +42,7 @@ import { editedCellValue } from './table-cell-editor-values';
     input, textarea { box-sizing: border-box; width: 100%; padding: .5rem; font: inherit; color: inherit; background: var(--sunk); border: .0625rem solid var(--line); border-radius: .25rem }
     textarea { min-height: 12rem; resize: vertical }
     p { margin: 0; font-size: .75rem; overflow-wrap: anywhere }
-    #cell-editor-error { color: var(--s-err) }
+    #cell-editor-error { color: var(--state-error) }
     .actions { display: flex; flex-wrap: wrap; gap: .5rem; justify-content: flex-end }
     :is(input, textarea):focus-visible { outline: .125rem solid var(--accent); outline-offset: .125rem }
   `,

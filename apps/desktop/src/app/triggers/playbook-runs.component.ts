@@ -3,6 +3,7 @@ import { copyFor } from '../core/error-copy';
 import { FleetApiService } from '../core/fleet-api.service';
 import type { PlaybookRunView, PlaybookView } from '../core/playbook-trigger-views';
 import { BannerComponent } from '../design/banner.component';
+import { ErrorLineComponent } from '../design/error-line.component';
 import { LOADING, failedLoadOf, loadedValueOf, type Load } from './load-state';
 import { cellResultsOf } from './playbook-run-cells';
 
@@ -10,14 +11,14 @@ import { cellResultsOf } from './playbook-run-cells';
 @Component({
   selector: 'of-playbook-runs',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [BannerComponent],
+  imports: [BannerComponent, ErrorLineComponent],
   template: `
     <h3>Runs</h3>
     <div class="actions">
       <button type="button" class="of-btn of-btn--compact" [disabled]="isStarting()" (click)="start()">Run</button>
       <button type="button" class="of-btn of-btn--compact" (click)="refresh()">Refresh</button>
     </div>
-    @if (refusal(); as message) { <p class="error" role="alert" data-testid="run-refused">{{ message }}</p> }
+    @if (refusal(); as message) { <p class="error" role="alert" data-testid="run-refused"><of-error-line>{{ message }}</of-error-line></p> }
 
     @switch (history().status) {
       @case ('loading') { <p class="muted" role="status">Loading runs…</p> }
@@ -47,7 +48,7 @@ import { cellResultsOf } from './playbook-run-cells';
 
     @switch (opened()?.status) {
       @case ('loading') { <p class="muted" role="status">Reading the run…</p> }
-      @case ('failed') { <p class="error" role="alert" data-testid="run-error">{{ openedFailure() }}</p> }
+      @case ('failed') { <p class="error" role="alert" data-testid="run-error"><of-error-line>{{ openedFailure() }}</of-error-line></p> }
     }
     @if (openedRun(); as run) {
       <p>Run of revision {{ run.playbookRev }}: <span [attr.data-status]="run.status">{{ run.status }}</span> {{ run.errorCode }}</p>
@@ -55,7 +56,7 @@ import { cellResultsOf } from './playbook-run-cells';
         @for (cell of cellResults(); track cell.key) {
           <li>
             <span>{{ cell.label }}</span> · <span [attr.data-status]="cell.status">{{ cell.status }}</span>
-            @if (cell.errorCode !== null) { <span class="error">{{ cell.errorCode }}</span> }
+            @if (cell.errorCode !== null) { <of-error-line>{{ cell.errorCode }}</of-error-line> }
             @if (cell.output !== undefined) { <details><summary>Output</summary><pre>{{ cell.output }}</pre></details> }
           </li>
         }
@@ -71,8 +72,9 @@ import { cellResultsOf } from './playbook-run-cells';
     .run { display: flex; gap: .75rem; width: 100%; padding: .25rem .5rem; border: 0; border-radius: .375rem; background: transparent; color: var(--fg); font: inherit; font-size: .8125rem; text-align: left; cursor: pointer; }
     .run[aria-current='true'] { background: var(--sunk); }
     .muted { color: var(--mut); font-size: .8125rem; }
-    .error, [data-status='failed'], [data-status='needs_review'] { color: var(--state-error); }
+    [data-status='failed'], [data-status='needs_review'] { padding: 0 .3125rem; border-radius: .1875rem; color: var(--fg); box-shadow: inset 0 0 0 1px var(--state-error); }
     .cells { margin: 0; padding-left: 1.25rem; }
+    .cells of-error-line { margin-left: .5rem; }
     pre { margin: .25rem 0; max-height: 16rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: .75rem; }
   `,
 })

@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ringIn, ringPaintOf } from '../design/painted-colours.spec-support';
 import { OnboardingComponent } from './onboarding.component';
 
 const PROJECT = { id: '3f2b8c1e-5d4a-4b6e-9a7c-1d2e3f4a5b6c', name: 'Fleet', docsFolderPath: null };
@@ -288,6 +289,17 @@ describe('onboarding project', () => {
       expect(screen.getByLabelText('build')).toHaveValue('');
       expect(screen.getAllByTestId('detected-label')).toHaveLength(2);
       expect(screen.getByRole('button', { name: 'Remove TypeScript' })).toBeInTheDocument();
+    });
+
+    it('writes the detected label in the foreground colour inside an idle ring', async () => {
+      const { user, daemon } = await openProjectStep();
+      daemon.detect = detectionFound;
+
+      await user.type(screen.getByLabelText('Repository path'), '/work/fleet');
+      await user.tab();
+      const [detected] = await screen.findAllByTestId('detected-label');
+
+      expect(ringPaintOf(detected!)).toEqual(ringIn('state-idle'));
     });
 
     it('drops the detected label from a command the user edits', async () => {

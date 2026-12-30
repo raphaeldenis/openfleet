@@ -145,7 +145,7 @@ const noCommands = (): CommandValues => ({ install: '', build: '', test: '', dev
     .hint { font-size: .6875rem; color: var(--mut) }
     .command-row { display: flex; align-items: center; gap: .5rem }
     .command-name { flex: 0 0 5rem; font-size: .75rem; color: var(--mut) }
-    .detected { font-size: .6875rem; color: var(--state-idle); white-space: nowrap }
+    .detected { padding: 0 .3125rem; border-radius: .25rem; font-size: .6875rem; color: var(--fg); box-shadow: inset 0 0 0 1px var(--state-idle); white-space: nowrap }
     .actions { display: flex; justify-content: flex-end; gap: .5rem }
     .footer { display: flex; align-items: center; justify-content: space-between }
     .footer-note { font-size: .75rem; color: var(--mut) }

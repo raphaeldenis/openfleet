@@ -72,8 +72,8 @@ a.of-btn { display: inline-flex; align-items: center; text-decoration: none; }
 .of-btn--danger { border: 1px solid var(--state-error-fill); background: var(--state-error-fill); color: var(--on-state); }
 .of-btn--paused {
   border-color: var(--state-waiting-permission);
-  background: color-mix(in oklch, var(--state-waiting-permission) 14%, transparent);
-  color: var(--state-waiting-permission);
+  background-color: color-mix(in oklch, var(--state-waiting-permission) 14%, transparent);
+  color: var(--fg);
 }
 .of-btn:disabled,.of-btn[aria-disabled='true'] { border-color: var(--line); background: var(--sunk); color: var(--mut); cursor: not-allowed; }
 .of-btn:focus-visible { outline: .125rem solid var(--accent); outline-offset: .125rem; }
@@ -99,4 +99,3 @@ a.of-btn { display: inline-flex; align-items: center; text-decoration: none; }
 .of-input:focus-visible { outline: .125rem solid var(--accent); outline-offset: -.125rem; }
 .of-input[aria-invalid='true'] { border-color: var(--state-error); }
 .of-input--textarea { height: auto; min-height: 5rem; padding: .5rem .625rem; resize: vertical; font-family: inherit; }
-.of-error { font-size: .75rem; color: var(--state-error); }

@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, ElementRef, Injector, afterNextRender, computed, inject, input, output, viewChild } from '@angular/core';
 import { escapedControlsOf } from '@openfleet/shared';
+import { ErrorLineComponent } from '../design/error-line.component';
 import { ConditionsEditorComponent } from './conditions-editor.component';
 import type { ConditionChange } from './conditions-draft';
 import { FIELD_STYLES } from './field-styles';
@@ -24,7 +25,7 @@ const valueOf = (event: Event) => (event.target as HTMLInputElement).value;
 @Component({
   selector: 'of-trigger-editor',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ConditionsEditorComponent],
+  imports: [ConditionsEditorComponent, ErrorLineComponent],
   template: `
     <form class="editor" [attr.aria-label]="isNew() ? 'New trigger' : 'Edit trigger'" data-testid="trigger-editor" (submit)="submitted.emit($event)" (keydown.escape)="cancelled.emit()">
       <p class="muted">{{ isNew() ? 'A new trigger is not armed: review it, then arm it.' : 'Saving disarms the trigger: read the rule again and arm it once more.' }}</p>
@@ -153,7 +154,7 @@ const valueOf = (event: Event) => (event.target as HTMLInputElement).value;
               @switch (playbooks().status) {
                 @case ('loading') { <span class="muted" role="status" aria-label="Loading playbooks">Loading playbooks…</span> }
                 @case ('failed') {
-                  <span class="error" data-testid="playbooks-unavailable">The project’s playbooks are unavailable.</span>
+                  <span data-testid="playbooks-unavailable"><of-error-line>The project’s playbooks are unavailable.</of-error-line></span>
                   <button type="button" class="of-btn of-btn--compact" (click)="playbooksRetried.emit()">Retry playbooks</button>
                 }
                 @case ('loaded') {
@@ -181,7 +182,7 @@ const valueOf = (event: Event) => (event.target as HTMLInputElement).value;
       @switch (managers().status) {
         @case ('loading') { <span class="muted" role="status">Loading managers…</span> }
         @case ('failed') {
-          <span class="error" data-testid="owner-unavailable">The project’s managers are unavailable: the owner stays as stored.</span>
+          <span data-testid="owner-unavailable"><of-error-line>The project’s managers are unavailable: the owner stays as stored.</of-error-line></span>
           <button type="button" class="of-btn of-btn--compact" (click)="managersRetried.emit()">Retry managers</button>
         }
       }
@@ -199,7 +200,7 @@ const valueOf = (event: Event) => (event.target as HTMLInputElement).value;
           @for (policy of backlogPolicies; track policy) { <option [value]="policy" [selected]="policy === draft().backlogPolicy">{{ policy }}</option> }
         </select>
       </label>
-      @if (problem(); as text) { <p id="editor-problem" class="error" data-testid="editor-problem">{{ text }}</p> }
+      @if (problem(); as text) { <p id="editor-problem" class="error" data-testid="editor-problem"><of-error-line>{{ text }}</of-error-line></p> }
       <div class="actions">
         <button type="submit" class="of-btn of-btn--compact" [disabled]="problem() !== undefined || isWriting()">{{ isNew() ? 'Create' : 'Save' }}</button>
         <button type="button" class="of-btn of-btn--compact" (click)="cancelled.emit()">Cancel</button>
@@ -211,7 +212,7 @@ const valueOf = (event: Event) => (event.target as HTMLInputElement).value;
     .editor label { display: flex; flex-direction: column; gap: .125rem; }
     fieldset { display: flex; flex-direction: column; gap: .5rem; border: 1px solid var(--line); border-radius: .5rem; padding: .5rem .75rem; margin: 0; }
     .muted { color: var(--mut); font-size: .8125rem; }
-    .error { color: var(--state-error); margin: 0; }
+    .error { margin: 0; }
     .actions { display: flex; flex-wrap: wrap; gap: .5rem; }
   `],
 })

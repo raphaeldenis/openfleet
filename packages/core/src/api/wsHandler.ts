@@ -143,10 +143,14 @@ export function createWsHandler(deps: { bus: EventBus; sessions: SessionService;
   });
   deps.todos?.onUpdate((todos) => broadcast({ type: 'session.todos', todos }));
   // A child spawned, closed or reopened moves its parent's fleetChangedAt, so the parent's state goes out again.
+  // A reopened session's own state goes out too: the snapshot of a client that connected while it was closed omits it.
   deps.bus.subscribe((event) => {
     if (event.type === 'session.created') broadcastWorkingStateOf(event.session.parentId);
     if (event.type === 'session.closed') broadcastWorkingStateOf(deps.sessions.get(event.sessionId)?.parentId);
-    if (event.type === 'session.reopened') broadcastWorkingStateOf(deps.sessions.get(event.sessionId)?.parentId);
+    if (event.type === 'session.reopened') {
+      broadcastWorkingStateOf(event.sessionId);
+      broadcastWorkingStateOf(deps.sessions.get(event.sessionId)?.parentId);
+    }
   });
   const openSessionWorkingStates = () => deps.sessions.list()
     .filter((session) => session.state !== 'closed')
