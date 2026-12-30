@@ -462,9 +462,9 @@ function trimToTail(text: string, maxLength: number): string {
   return text.slice(startsMidSurrogatePair ? start + 1 : start);
 }
 
-/** Only a manager without a parent can be attended: a child, whatever it asks for, never is. */
 const comparableName = (name: string): string => name.trim().toLowerCase();
 
+/** Only a manager without a parent can be attended: a child, whatever it asks for, never is. */
 function isCreatedAttended({ attended, role, parentId }: SessionSpec): boolean {
   const isParentlessManager = role === MANAGER_ROLE && parentId === undefined;
   return attended === true && isParentlessManager;
@@ -652,7 +652,7 @@ export class SessionService {
     // Asked before the worktree exists, and again at the insert: creating the worktree awaits.
     this.assertWithinGlobalChildrenCap(spec);
     this.assertNameFree(spec);
-    const worktree =await createWorktreeWithHook({ repoPath, branchName: spec.branchName, worktreesRoot: this.deps.worktreesRoot, env: this.deps.env, hook, overlay });
+    const worktree = await createWorktreeWithHook({ repoPath, branchName: spec.branchName, worktreesRoot: this.deps.worktreesRoot, env: this.deps.env, hook, overlay });
     const session = await this.create({ ...spec, directory: worktree.path }, { branch: worktree.branch });
     return { ...session, ...(worktree.warnings && { warnings: worktree.warnings }), ...(growthWarning && { growthWarning }) };
   }

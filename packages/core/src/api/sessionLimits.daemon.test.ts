@@ -38,6 +38,7 @@ let sessions: SessionService;
 let managers: ManagerService;
 let harness: FakeHarness;
 let projects: ProjectRepository;
+const openClients: Client[] = [];
 
 beforeEach(async () => {
   vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -64,6 +65,7 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   vi.restoreAllMocks();
+  await Promise.all(openClients.splice(0).map((client) => client.close()));
   await server.close();
   rmSync(root, { recursive: true, force: true });
   rmSync(repository, { recursive: true, force: true });
@@ -108,6 +110,7 @@ async function spawnAs(caller: Session, name = `Child ${newId()}`) {
   const directory = join(caller.directory, newId());
   mkdirSync(directory);
   const client = new Client({ name: 'test', version: '0.0.0' });
+  openClients.push(client);
   await client.connect(new StreamableHTTPClientTransport(new URL(`${server.url}/mcp`), { requestInit: { headers: { Authorization: `Bearer ${launch.mcpToken}` } } }));
   const result = (await client.callTool({ name: 'create_session', arguments: { name, directory, allow_duplicate: true } })) as { isError?: boolean; content: { text: string }[] };
   return { isError: result.isError === true, text: result.content[0]!.text };
@@ -150,6 +153,16 @@ describe('the global children cap', () => {
 
     expect((await postSession('Another root')).status).toBe(201);
     expect(await codeOf(createSession('Arbiter two', { parentId: parent.id, role: ARBITER_ROLE }))).toBe('created');
+  });
+
+  it('refuses a 13th child while the 12 closed ones all wait for an automatic restart', async () => {
+    const parent = await createSession('Root');
+    for (const child of await createChildren(parent.id, 12)) {
+      await sessions.close(child.id);
+      sessions.setRestartPending(child.id, true);
+    }
+
+    expect(await codeOf(createSession('Thirteenth', { parentId: parent.id }))).toBe('children_cap');
   });
 
   it('frees a place when a child closes', async () => {
@@ -242,6 +255,15 @@ describe('the name of an open session', () => {
 
     expect(code).toBe('session_name_taken');
     expect(branchesOfRepository()).toEqual(['main']);
+  });
+
+  it('is checked again before the insert when two creations race for it', async () => {
+    const parent = await createSession('Root');
+
+    const codes = await Promise.all(['task-c', 'task-d'].map((branch) => codeOf(sessions.createInWorktree(worktreeSpec(branch, parent.id, 'Builder')))));
+
+    expect(codes.sort()).toEqual(['created', 'session_name_taken']);
+    expect(sessions.list().filter((session) => session.name === 'Builder')).toHaveLength(1);
   });
 
   it('refuses a rename to it and keeps the old name', async () => {

@@ -31,7 +31,11 @@ async function addManager(world: ReturnType<typeof setup>, name: string, options
   return { manager, handle };
 }
 const addChild = async (world: ReturnType<typeof setup>, parentId: string, name: string) => {
-  // Linked after the creation: some tests need more live children than the global cap lets `create` spawn, a fleet that reopens can still reach.
+  const child = await world.sessions.create({ directory: '/tmp', name, emoji: '🛠️', harness: 'fake', parentId });
+  return { child, handle: world.harness.handles[world.harness.handles.length - 1]! };
+};
+// Linked after the creation: more live children than the global cap lets `create` spawn, a fleet that reopens can still reach.
+const addChildPastTheCap = async (world: ReturnType<typeof setup>, parentId: string, name: string) => {
   const child = await world.sessions.create({ directory: '/tmp', name, emoji: '🛠️', harness: 'fake' });
   world.db.prepare('UPDATE sessions SET parent_id = ? WHERE id = ?').run(parentId, child.id);
   return { child, handle: world.harness.handles[world.harness.handles.length - 1]! };
@@ -179,7 +183,7 @@ describe('QE — child close wake', () => {
     const world = setup();
     const { manager, handle } = await addManager(world, 'Lead');
     const children = [];
-    for (let index = 0; index < 50; index += 1) children.push(await addChild(world, manager.id, `Kid${index}`));
+    for (let index = 0; index < 50; index += 1) children.push(await addChildPastTheCap(world, manager.id, `Kid${index}`));
 
     children.forEach((child) => child.handle.emitExit(1));
     for (let round = 0; round < 60; round += 1) {

@@ -494,7 +494,7 @@ describe('duplicate spawn guard', () => {
     expect(errorText(result)).toContain('session_name_taken');
   });
 
-  it('user is refused the name of a live child that belongs to another manager of the same project, as a taken name and not as a duplicate', async () => {
+  it('user is refused the name of a live child that belongs to another manager when neither has a project, as a taken name and not as a duplicate', async () => {
     const otherRoot = await sessions.create({ directory: newWorktree('other-root'), name: 'OtherLead', harness: 'fake', emoji: '🧭' });
     const manager = await connect(managerToken);
     const otherClient = await connect(harness.launches[1]!.mcpToken);
