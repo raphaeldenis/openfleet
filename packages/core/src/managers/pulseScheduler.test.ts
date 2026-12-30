@@ -125,7 +125,9 @@ describe('PulseScheduler', () => {
     expect(harness.handles[0]!.written).toEqual([MANUAL_PULSE, '\r', INTERVAL_PULSE]);
   });
 
-  it('restarting the scheduler on the same db resumes cadence from the persisted lastPulseAt', async () => {
+  // The daemon's boot order: the scheduler exists before resumeAll(), and start() runs after it. The CLI's
+  // SessionStart lands on either side of start(); both give the same deadline.
+  it.each(['before', 'after'] as const)('a manager resumed at boot, whose SessionStart lands %s start(), pulses a full cadence after it comes back', async (sessionStartOrder) => {
     const { db, bus } = freshDatabaseAndBus();
     const harness = new FakeHarness();
     let sessions = new SessionService({ db, bus, harnesses: [harness], baseUrl: 'http://127.0.0.1:7331', worktreesRoot: '/tmp/of-wt' });
@@ -143,18 +145,21 @@ describe('PulseScheduler', () => {
     // Simulate a daemon restart: tear down this scheduler and rebuild SessionService on the same db —
     // resumeAll() is what a real restart does to reattach a harness handle to every open session.
     scheduler.stop();
+    vi.advanceTimersByTime(40_000); // the daemon stays down for part of the cadence
     sessions = new SessionService({ db, bus, harnesses: [harness], baseUrl: 'http://127.0.0.1:7331', worktreesRoot: '/tmp/of-wt' });
-    await sessions.resumeAll();
-    sessions.applyInput(manager.id, hook(manager.id, { hook_event_name: 'SessionStart' }));
     scheduler = new PulseScheduler({ managers, sessions, bus });
+    await sessions.resumeAll();
+    const reportSessionStart = () => sessions.applyInput(manager.id, hook(manager.id, { hook_event_name: 'SessionStart' }));
+    if (sessionStartOrder === 'before') reportSessionStart();
 
     scheduler.start();
+    if (sessionStartOrder === 'after') reportSessionStart();
 
     vi.advanceTimersByTime(99_000);
-    expect(harness.handles[1]!.written).toEqual([]); // not yet due again
+    expect(harness.handles[1]!.written).toEqual([]); // not due yet, although the last pulse is older than a cadence
     vi.advanceTimersByTime(1_000);
     vi.advanceTimersByTime(SUBMIT_KEYSTROKE_DELAY_MS);
-    expect(harness.handles[1]!.written).toEqual([INTERVAL_PULSE, '\r']); // cadence resumed from the persisted lastPulseAt
+    expect(harness.handles[1]!.written).toEqual([INTERVAL_PULSE, '\r']);
   });
 });
 
@@ -401,15 +406,15 @@ describe('PulseScheduler — hostile cases', () => {
     expect(pulseCount(harness.handles[0]!.written)).toBe(2); // the next one waits a full cadence from the end of the catch-up turn
   });
 
-  it('nextPulseAt in the view matches the real armed deadline across repeated cycles, and a restarted manager pulses a full cadence after it comes back', async () => {
+  it('nextPulseAt in the view matches the real armed deadline across repeated cycles', async () => {
     const { db, bus } = freshDatabaseAndBus();
     const harness = new FakeHarness();
-    let sessions = new SessionService({ db, bus, harnesses: [harness], baseUrl: 'http://127.0.0.1:7331', worktreesRoot: '/tmp/of-wt' });
+    const sessions = new SessionService({ db, bus, harnesses: [harness], baseUrl: 'http://127.0.0.1:7331', worktreesRoot: '/tmp/of-wt' });
     const manager = await sessions.create({ directory: '/tmp', name: 'Lead', emoji: '🧭', harness: 'fake' });
     sessions.applyInput(manager.id, hook(manager.id, { hook_event_name: 'SessionStart' }));
     const managers = new ManagerRepository(db);
     managers.insert({ sessionId: manager.id, pulseSeconds: 1, childrenCap: 1, missionText: 'x', createdAt: new Date().toISOString() });
-    let scheduler = new PulseScheduler({ managers, sessions, bus });
+    const scheduler = new PulseScheduler({ managers, sessions, bus });
     scheduler.onManagerCreated(managers.get(manager.id)!);
 
     vi.advanceTimersByTime(1000); // cycle 1: pulses the idle manager
@@ -420,20 +425,6 @@ describe('PulseScheduler — hostile cases', () => {
 
     const view = toManagerView(managers.get(manager.id)!, 0);
     expect(view.nextPulseAt).toBe(new Date(new Date(afterCycle2).getTime() + 1000).toISOString());
-
-    // Restart: rebuild SessionService on the same db. The resumed CLI's SessionStart is a turn boundary like
-    // any other, so the heartbeat runs a full cadence from the moment the manager is back.
-    scheduler.stop();
-    sessions = new SessionService({ db, bus, harnesses: [harness], baseUrl: 'http://127.0.0.1:7331', worktreesRoot: '/tmp/of-wt' });
-    await sessions.resumeAll();
-    scheduler = new PulseScheduler({ managers, sessions, bus });
-    scheduler.start();
-    sessions.applyInput(manager.id, hook(manager.id, { hook_event_name: 'SessionStart' }));
-
-    vi.advanceTimersByTime(999);
-    expect(managers.get(manager.id)!.lastPulseAt).toBe(afterCycle2); // not due yet
-    vi.advanceTimersByTime(1);
-    expect(managers.get(manager.id)!.lastPulseAt).not.toBe(afterCycle2); // fires a full cadence after the manager came back
   });
 
   it('eventually delivers a pulse after a transient submit write failure, with no hook transition at all', async () => {
@@ -644,7 +635,24 @@ describe('PulseScheduler — heartbeat and wake-ups', () => {
     expect(wakeLines).toHaveLength(1);
   });
 
-  it('close of a child that reports no exit code says the exit code is unknown', async () => {
+  it.each([
+    { reason: 'closed_by_user', wording: 'closed on request' },
+    { reason: 'harness_exit', wording: 'process exited' },
+    { reason: 'launch_failed', wording: 'launch failed' },
+    { reason: 'resume_timeout', wording: 'resume timed out' },
+    { reason: 'conversation_not_found', wording: 'conversation not found' },
+    { reason: 'daemon_shutdown', wording: 'daemon shutdown' },
+  ] as const)('close with reason $reason and no exit code says "$wording"', async ({ reason, wording }) => {
+    const world = await idleManager();
+    const { child } = await spawnChild(world, 'Gimli');
+
+    world.bus.emit({ type: 'session.closed', sessionId: child.id, reason });
+    vi.advanceTimersByTime(SUBMIT_KEYSTROKE_DELAY_MS);
+
+    expect(world.managerWrites()).toEqual([`[pulse] Child "Gimli" closed (${wording}).`, '\r']);
+  });
+
+  it('close of a child that reports no exit code and no reason says the exit code is unknown', async () => {
     const world = await idleManager();
     const { child } = await spawnChild(world, 'Gimli');
 
@@ -745,9 +753,9 @@ describe('PulseScheduler — heartbeat and wake-ups', () => {
       world.startTurn();
 
       gimli.childHandle.emitExit(0);
-      world.bus.emit({ type: 'session.closed', sessionId: legolas.child.id });
+      world.bus.emit({ type: 'session.closed', sessionId: legolas.child.id, reason: 'closed_by_user' });
 
-      expect(queuedWakeBodies(world)).toEqual(['[pulse] 2 children closed: "Gimli" (exit 0), "Legolas" (exit unknown)']);
+      expect(queuedWakeBodies(world)).toEqual(['[pulse] 2 children closed: "Gimli" (exit 0), "Legolas" (closed on request)']);
     });
 
     it('lists at most ten children then counts the rest', async () => {

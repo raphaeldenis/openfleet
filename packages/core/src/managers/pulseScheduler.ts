@@ -7,7 +7,7 @@ import { isPulseEnabled, type ManagerRecord, type ManagerRepository } from './ma
 import { toManagerView, type DeniedCommandCounts, type ManagerBaseIdentity } from './managerView.js';
 import { nextPulseAt } from './pulseTiming.js';
 import { STALE_IN_PROGRESS_ROW_MS } from './staleRows.js';
-import { countsAgainstChildrenCap, OpenFleetError, PULSE_WAKE_REASONS, type PulseWakeReason, type RuntimeAttention } from '@openfleet/shared';
+import { countsAgainstChildrenCap, OpenFleetError, PULSE_WAKE_REASONS, type PulseWakeReason, type RuntimeAttention, type SessionCloseReason } from '@openfleet/shared';
 
 export const PULSE_MESSAGE = '[pulse] Re-read your mission and continue: check your children, unblock them, record what you did.';
 
@@ -80,16 +80,30 @@ const MAX_LISTED_CHILD_WAKES = 10;
 // setTimeout clamps any longer delay to 1 ms.
 const MAX_TIMER_DELAY_MS = 2 ** 31 - 1;
 
-interface ChildWakeNotice { label: string; exitCode: number | undefined; runtimeAttention?: RuntimeAttention }
+interface ChildWakeNotice { label: string; exitCode: number | undefined; closeReason?: SessionCloseReason; runtimeAttention?: RuntimeAttention }
 interface QueuedWake { messageId: string; listed: ChildWakeNotice[]; total: number }
 interface QueuedPulse { messageId: string; pulseText: string; wakeReasons: PulseWakeReason[] }
 
-const exitCodeText = (exitCode: number | undefined) => exitCode ?? 'unknown';
+const CLOSE_REASON_WORDING: Record<SessionCloseReason, string> = {
+  closed_by_user: 'closed on request',
+  harness_exit: 'process exited',
+  launch_failed: 'launch failed',
+  resume_timeout: 'resume timed out',
+  conversation_not_found: 'conversation not found',
+  daemon_shutdown: 'daemon shutdown',
+};
+
+/** The exit code of a closed child; without one, why it closed. */
+const exitTextOf = ({ exitCode, closeReason }: ChildWakeNotice, { exitCodeLabel }: { exitCodeLabel: string }): string => {
+  if (exitCode !== undefined) return `${exitCodeLabel} ${exitCode}`;
+  if (closeReason) return CLOSE_REASON_WORDING[closeReason];
+  return `${exitCodeLabel} unknown`;
+};
 
 const runtimeAttentionWakeLineOf = ({ listed, total }: Pick<QueuedWake, 'listed' | 'total'>) => {
   const notices = listed.map((child) => child.runtimeAttention
     ? `${child.label}: ${child.runtimeAttention.reason}`
-    : `${child.label} closed (exit ${exitCodeText(child.exitCode)})`);
+    : `${child.label} closed (${exitTextOf(child, { exitCodeLabel: 'exit' })})`);
   const hiddenCount = total - listed.length;
   const remainder = hiddenCount > 0 ? `, and ${hiddenCount} more` : '';
   return `[pulse] Child runtime attention after a possible system resume: ${notices.join(', ')}${remainder}. Check current session status.`;
@@ -99,8 +113,8 @@ const wakeLineOf = ({ listed, total }: Pick<QueuedWake, 'listed' | 'total'>) => 
   const hasRuntimeAttention = listed.some((child) => child.runtimeAttention !== undefined);
   if (hasRuntimeAttention) return runtimeAttentionWakeLineOf({ listed, total });
   const [onlyChild] = listed;
-  if (total === 1 && onlyChild) return `[pulse] Child ${onlyChild.label} closed (exit code ${exitCodeText(onlyChild.exitCode)}).`;
-  const listedText = listed.map((child) => `${child.label} (exit ${exitCodeText(child.exitCode)})`).join(', ');
+  if (total === 1 && onlyChild) return `[pulse] Child ${onlyChild.label} closed (${exitTextOf(onlyChild, { exitCodeLabel: 'exit code' })}).`;
+  const listedText = listed.map((child) => `${child.label} (${exitTextOf(child, { exitCodeLabel: 'exit' })})`).join(', ');
   const unlistedCount = total - listed.length;
   const unlistedText = unlistedCount > 0 ? `, and ${unlistedCount} more` : '';
   return `[pulse] ${total} children closed: ${listedText}${unlistedText}`;
@@ -137,17 +151,19 @@ export class PulseScheduler {
     this.deps.bus.subscribe((event) => {
       if (event.type === 'session.reopened') this.onSessionReopened(event.sessionId);
       if (event.type === 'session.state') this.restartHeartbeatOfManager(event.sessionId);
-      if (event.type === 'session.closed') this.wakeManagerOfClosedChild(event.sessionId, event.exitCode);
+      if (event.type === 'session.closed') this.wakeManagerOfClosedChild({ childId: event.sessionId, exitCode: event.exitCode, closeReason: event.reason });
       if (event.type === 'session.attention') this.wakeManagerOfRuntimeAttention(event.sessionId, event.runtimeAttention);
       if (event.type === 'manager.updated') this.refreshQueuedPulse(event.manager.sessionId);
     });
   }
 
+  /** Arms from the last pulse every live manager that has no heartbeat running; a heartbeat already armed keeps its deadline. */
   start(): void {
     this.isStopped = false;
     for (const record of this.deps.managers.list()) {
-      const isRunning = isPulseEnabled(record) && this.isManagerAlive(record.sessionId);
-      if (isRunning) this.arm(record);
+      const hasArmedHeartbeat = this.timers.has(record.sessionId);
+      const needsArming = !hasArmedHeartbeat && isPulseEnabled(record) && this.isManagerAlive(record.sessionId);
+      if (needsArming) this.arm(record);
     }
   }
 
@@ -226,7 +242,7 @@ export class PulseScheduler {
 
   // The daemon stops the scheduler before it closes every session at shutdown: no child dying then
   // may leave a wake-up line queued for a manager that is going down too.
-  private wakeManagerOfClosedChild(childId: string, exitCode: number | undefined): void {
+  private wakeManagerOfClosedChild({ childId, exitCode, closeReason }: { childId: string; exitCode?: number; closeReason?: SessionCloseReason }): void {
     if (this.isStopped) return;
     const child = this.deps.sessions.get(childId);
     const alreadyReportsPostResumeExit = child?.runtimeAttention?.reason === 'post_wake_process_exited';
@@ -239,7 +255,7 @@ export class PulseScheduler {
     // A close the manager asked for is not news to it: the wake line is for a child that ended unannounced.
     if (this.deps.sessions.isClosingByParent(childId)) return;
     try {
-      this.queueWakeLine(managerId, { label: sessionNameField(child.name), exitCode });
+      this.queueWakeLine(managerId, { label: sessionNameField(child.name), exitCode, closeReason });
     } catch (error) {
       log('error', `pulse: could not wake manager ${managerId} after child ${childId} closed`, error);
     }
