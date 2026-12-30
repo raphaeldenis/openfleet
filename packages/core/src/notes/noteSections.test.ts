@@ -396,6 +396,14 @@ describe('replaceSection', () => {
       expect(getSection(bodyWithFencedSibling, 'B')).toBe('```\nvaluable\n```');
     });
 
+    it('refuses a new section whose content closes an unclosed fence and repeats the heading it hides', () => {
+      const bodyWithUnclosedFence = '~~~md\n## A\nold';
+
+      const addThatHidesA = () => addSection(bodyWithUnclosedFence, 'B', '~~~\n## A\nold\n## B\nnew');
+
+      expect(addThatHidesA).toThrow('content would change the section structure');
+    });
+
     it('refuses content that shifts a fence boundary and swaps a real heading for one nested inside a former fence', () => {
       const bodyWithNestedHeading = '## A\nx\n## B\ny\n```\n## B\n```\n## C\nz';
 

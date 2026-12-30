@@ -245,8 +245,10 @@ interface NewSection {
 
 function withNewSection(bodyMd: string, parsed: ParsedBody, { heading, content, lineBreak }: NewSection): string {
   const separator = separatorBeforeNewSection(parsed.lines, lineBreak);
-  const appended = bodyMd + separator + `## ${heading}` + lineBreak + content;
+  const prefix = bodyMd + separator;
+  const appended = prefix + `## ${heading}` + lineBreak + content;
   return ensureStructure(appended, {
+    headingLines: [...headingLinesOf(parsed.headings), splitLines(prefix).length],
     outline: [...outlineOf(parsed.headings), outlineEntry(SECTION_LEVEL, heading)],
     sectionTexts: [...sectionTexts(parsed), undefined],
   });
@@ -279,8 +281,12 @@ function outlineEntry(level: number, text: string): string {
   return `${level} ${text}`;
 }
 
+const headingLinesOf = (headings: Heading[]) => headings.map((heading) => heading.lineIndex);
+
 /** What an edit leaves behind: the level 1 and 2 headings, and each `##` section's text (`undefined` for the one it writes). */
 interface ExpectedStructure {
+  /** The line of each heading, for an edit that moves none. */
+  headingLines?: number[];
   outline: string[];
   sectionTexts: (string | undefined)[];
 }
@@ -301,7 +307,9 @@ function ensureStructure(newBodyMd: string, expected: ExpectedStructure): string
   const outlineIsAsExpected = outlineOf(newParsed.headings).join('\n') === expected.outline.join('\n');
   const hasExpectedSectionCount = newTexts.length === expected.sectionTexts.length;
   const siblingsAreUnchanged = expected.sectionTexts.every((text, index) => text === undefined || newTexts[index] === text);
-  if (!outlineIsAsExpected || !hasExpectedSectionCount || !siblingsAreUnchanged) throw new SectionError(STRUCTURE_CHANGE_MESSAGE);
+  const headingsStayInPlace = !expected.headingLines || headingLinesOf(newParsed.headings).join() === expected.headingLines.join();
+  const isStructureAsExpected = outlineIsAsExpected && hasExpectedSectionCount && siblingsAreUnchanged && headingsStayInPlace;
+  if (!isStructureAsExpected) throw new SectionError(STRUCTURE_CHANGE_MESSAGE);
   return newBodyMd;
 }
 
