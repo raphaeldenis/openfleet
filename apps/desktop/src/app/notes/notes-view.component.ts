@@ -5,8 +5,8 @@ import { ApiError, FleetApiService, type PageRequest } from '../core/fleet-api.s
 import { FleetEventsService } from '../core/fleet-events.service';
 import { ErrorLineComponent } from '../design/error-line.component';
 import { tickingNowWhile } from '../design/shared-clock';
+import { ageLabel } from '../design/age-label';
 import { DirectoryOpener } from './directory-opener';
-import { ageLabel } from './note-age';
 import { NoteConflictBannerComponent, type ConflictingVersion, type ConflictResolution } from './note-conflict-banner.component';
 import { NoteEditorComponent } from './note-editor.component';
 import { NO_FAILURE, failureOf, type Failure } from './note-failure';

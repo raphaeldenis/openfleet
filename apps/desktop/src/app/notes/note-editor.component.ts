@@ -1,8 +1,8 @@
 import { NgTemplateOutlet } from '@angular/common';
 import { ChangeDetectionStrategy, Component, ElementRef, computed, input, output, signal, viewChild } from '@angular/core';
+import { ageLabel } from '../design/age-label';
 import { countRenderCost, parseMarkdownBlocks, takeWithinRenderBudget } from './markdown-blocks';
 import { MarkdownTableComponent } from './markdown-table.component';
-import { ageLabel } from './note-age';
 import { displayTitleOf } from './note-title';
 import { RenderBudgetCardComponent } from './render-budget-card.component';
 import type { NoteView } from '@openfleet/shared';

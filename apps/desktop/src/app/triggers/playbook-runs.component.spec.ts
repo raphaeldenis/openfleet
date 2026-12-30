@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../core/fleet-api.service';
 import type { PlaybookRunStepView, PlaybookRunView, PlaybookView } from '../core/playbook-trigger-views';
-import { absoluteDateLabel } from '../notes/note-age';
+import { absoluteDateLabel } from '../design/age-label';
 import { renderTriggers, type FakeApi } from './triggers-spec-support';
 
 const playbook: PlaybookView = {

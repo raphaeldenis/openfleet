@@ -14,7 +14,7 @@ import { restoreFocusWhenFree } from './handoff/handoff-focus';
 import { HandoffPreviewHostComponent } from './handoff/handoff-preview-host.component';
 import { closeStatusFor } from './session-close-status';
 import { tickingNowWhile } from '../design/shared-clock';
-import { absoluteDateLabel, ageLabel } from '../notes/note-age';
+import { absoluteDateLabel, ageLabel } from '../design/age-label';
 
 const ATTENDED_TEXT = 'Yes - you sit beside this manager';
 const SUPERVISED_TEXT = 'No - supervised: its questions go through the escalation ladder';

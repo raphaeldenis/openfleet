@@ -4,7 +4,7 @@ import { inputBinding, signal } from '@angular/core';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { Session } from '@openfleet/shared';
 import { fakeClockElapser } from '../testing/session-view.testing';
-import { absoluteDateLabel } from '../notes/note-age';
+import { absoluteDateLabel } from '../design/age-label';
 import { SessionDetailsComponent } from './session-details.component';
 import { ApiError, FleetApiService } from '../core/fleet-api.service';
 import { FleetEventsService } from '../core/fleet-events.service';
