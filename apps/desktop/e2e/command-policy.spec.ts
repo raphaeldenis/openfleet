@@ -54,7 +54,7 @@ test('the screen names every control: the mode, the ask switch, the rules, the t
 });
 
 for (const viewport of [{ width: 1200, height: 800 }, { width: 1440, height: 900 }]) {
-  test(`a rule identifier stays on one line in the Rule column at ${viewport.width}×${viewport.height}`, async ({ page }) => {
+  test(`a rule identifier stays on one line and its button stays in the card at ${viewport.width}×${viewport.height}`, async ({ page }) => {
     await page.setViewportSize(viewport);
     await openCommandPolicy(page);
 
@@ -63,6 +63,8 @@ for (const viewport of [{ width: 1200, height: 800 }, { width: 1440, height: 900
 
     const { height, lineHeight } = await ruleId.evaluate((element) => ({ height: element.getBoundingClientRect().height, lineHeight: parseFloat(getComputedStyle(element).lineHeight) }));
     expect(height).toBeLessThan(lineHeight * 1.5);
+    await ruleId.scrollIntoViewIfNeeded();
+    await expect(page.getByRole('button', { name: `Disable rule ${LONGEST_RULE_ID}` })).toBeInViewport({ ratio: 1 });
   });
 }
 

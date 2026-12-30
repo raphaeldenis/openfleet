@@ -54,6 +54,6 @@ for (const theme of THEMES) {
 
     await expect(page.getByTestId('note-list-group-specs')).toHaveText(/specs\s*1/);
     await expect(page.getByTestId('note-list-group-plans')).toHaveText(/plans\s*1/);
-    await expect(page.getByTestId('note-editor-last-change')).toContainText(/Last change · rev 1 · /);
+    await expect(page.getByTestId('note-editor-last-change')).toContainText(/Last change · You · rev 1 · /);
   });
 }
