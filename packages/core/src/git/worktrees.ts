@@ -71,8 +71,8 @@ const unfinishedWorktreeAdd = ({ worktreePath, createdBranchName }: { worktreePa
   const leftoverBranch = createdBranchName === undefined ? '' : ` and the new branch ${createdBranchName}`;
   return new WorktreeError(
     'git_unavailable',
-    `Check what it left before retrying: git was stopped for taking too long to add the worktree, and a hook may still be running. It may have left ${directoryInOpenFleetHome} in the OpenFleet home${leftoverBranch}.`,
-    'Run git worktree list in the repository to see the full path of what is left.',
+    `Check what it left before retrying: git was stopped as too slow. Do not work or push there: hooks directory, overlay and post-create setup were not applied. A hook may still run. It may have left ${directoryInOpenFleetHome} in the OpenFleet home${leftoverBranch}.`,
+    'Get its path with git worktree list in the repository. Save files to keep, run git worktree remove -f -f <path> there, then create it again.',
   );
 };
 

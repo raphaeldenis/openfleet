@@ -54,6 +54,15 @@ describe('the answer to a worktree add that is stopped', () => {
     expect(answer.message).toContain('the new branch task/stopped');
   }, TEST_TIMEOUT_MS);
 
+  it('says the worktree is not set up, not to work there, and how to remove it', async () => {
+    const answer = await answerOfAStoppedAdd({ branchName: 'task/unprepared' });
+
+    expect(answer.message).toContain('Do not work or push there: hooks directory, overlay and post-create setup were not applied.');
+    expect(answer.message).toContain('the new branch task/unprepared.');
+    expect(answer.hint).toContain('git worktree remove -f -f <path>');
+    expect(answer.hint).not.toContain('git is installed');
+  }, TEST_TIMEOUT_MS);
+
   it('mentions no leftover branch when the branch existed before the call', async () => {
     const answer = await answerOfAStoppedAdd({ branchName: 'task/kept', isExistingBranch: true });
 
