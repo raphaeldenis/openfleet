@@ -4,6 +4,7 @@ The MCP tool contract of the OpenFleet server. One section per `contract_version
 
 ## Unreleased — no contract_version change
 
+- STATE-01l-FOLLOWUP01 (core only; no tool, route, input schema, migration, error code or `contract_version` change; behaviour change): Fixed: after a daemon restart a resumed manager pulses a full cadence after it comes back, also when its CLI reports before the pulse scheduler starts. The `[pulse]` line for a closed child without an exit code says why it closed ("closed on request", "process exited", "launch failed", "resume timed out", "conversation not found" or "daemon shutdown") instead of "exit unknown".
 - UI-WORKING-STATE-404-ON-CLOSE01 (desktop only; no tool, route, input schema, migration, error code or `contract_version` change): Fixed: closing a session that never recorded a state no longer logs a 404 console error. A session already closed when the app starts can still log it.
 - E2E-MAIN-RED01 (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: on the Command policy screen a rule identifier stays on one line again in the Rule column, and the Enable/Disable buttons stay inside the card (identifiers in slightly smaller type, narrower table cells).
 
