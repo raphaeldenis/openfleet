@@ -441,6 +441,28 @@ describe('SessionDetailsComponent', () => {
     expect(screen.getByTestId('session-close')).toBeTruthy();
   });
 
+  it('promises to keep only the transcript when closing a session without a worktree', async () => {
+    const session = baseSession({ directory: '/repo' });
+    await render(SessionDetailsComponent, { bindings: [inputBinding('session', () => session)], providers: providersFor(session) });
+
+    await userEvent.click(screen.getByTestId('session-close'));
+
+    const dialog = screen.getByTestId('close-confirm-dialog');
+    expect(dialog).toHaveTextContent('The process stops. The transcript is kept; you can reopen it later with its history.');
+    expect(dialog).not.toHaveTextContent(/worktree|branch/i);
+  });
+
+  it('promises to keep the worktree and branch when closing a session that has a worktree', async () => {
+    const session = baseSession({ worktree: '/repo/.worktrees/t6' });
+    await render(SessionDetailsComponent, { bindings: [inputBinding('session', () => session)], providers: providersFor(session) });
+
+    await userEvent.click(screen.getByTestId('session-close'));
+
+    expect(screen.getByTestId('close-confirm-dialog')).toHaveTextContent(
+      'The process stops. The worktree, branch and transcript are kept; you can reopen it later with its history.',
+    );
+  });
+
   it('warns the close-confirm dialog of a pending model switch reported by the model selector', async () => {
     const session = baseSession();
     await render(SessionDetailsComponent, { bindings: [inputBinding('session', () => session)], providers: providersFor(session) });

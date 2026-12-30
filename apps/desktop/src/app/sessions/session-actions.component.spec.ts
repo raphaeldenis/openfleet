@@ -247,7 +247,8 @@ describe('SessionActionsComponent', () => {
 
     it('states that the process stops while the worktree, branch and transcript are kept for later', async () => {
       const api = { closeSession: vi.fn(), sendInput: vi.fn() };
-      await render(SessionActionsComponent, { bindings: bindingsFor('idle'), providers: [{ provide: FleetApiService, useValue: api }] });
+      const bindings = [...bindingsFor('idle'), inputBinding('hasWorktree', () => true)];
+      await render(SessionActionsComponent, { bindings, providers: [{ provide: FleetApiService, useValue: api }] });
 
       await userEvent.click(screen.getByTestId('session-close'));
 

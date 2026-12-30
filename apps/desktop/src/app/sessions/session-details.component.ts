@@ -119,6 +119,7 @@ const SUPERVISED_TEXT = 'No - supervised: its questions go through the escalatio
           [stateSince]="session().stateSince"
           [sessionName]="session().name"
           [interruptVisible]="false"
+          [hasWorktree]="session().worktree !== undefined"
         />
       </div>
       @if (isHandoffOpen()) {

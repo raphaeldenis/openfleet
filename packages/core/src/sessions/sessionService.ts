@@ -5,6 +5,7 @@ import { ARBITER_ROLE, countsAgainstChildrenCap, MANAGER_ROLE, MAX_MISSION_BYTES
 import { carryLoggedRef, rememberLoggedRef } from '../errors/loggedRef.js';
 import { EventBus } from '../events/eventBus.js';
 import { createWorktreeWithHook, overlayOf, postCreateHookOf } from '../git/worktreeCreation.js';
+import { isLinkedWorktreeRoot } from '../git/linkedWorktree.js';
 import type { Harness, HarnessHandle } from '../harness/harness.js';
 import { DiskGuard, type RefusalContext } from '../diskGuard/diskGuard.js';
 import type { PtyUsageWarning } from '../process/ptyUsageWarning.js';
@@ -593,11 +594,12 @@ export class SessionService {
     const hookToken = newToken();
     const mcpToken = newToken();
     const now = new Date().toISOString();
+    const worktree = isLinkedWorktreeRoot(startDirectory) ? spec.directory : null;
     this.throwIfInsertRefused(options?.assertCanInsert);
     inTransaction(this.deps.db, 'insert_session', () => {
       this.assertWithinGlobalChildrenCap(spec);
       this.assertNameFree(spec);
-      this.repo.insert({ id, name: spec.name, emoji: spec.emoji, directory: spec.directory, worktree: null, model: spec.model ?? null,
+      this.repo.insert({ id, name: spec.name, emoji: spec.emoji, directory: spec.directory, worktree,model: spec.model ?? null,
         parent_id: spec.parentId ?? null, role: spec.role ?? null, harness: spec.harness, state: 'starting', state_since: now, hook_token: hookToken, mcp_token: mcpToken,
         permission_mode: spec.permissionMode ?? null, branch: options?.branch ?? null, project_id: spec.projectId ?? null, effort: spec.effort ?? null, config_dir: spec.configDir ?? null, attended: isCreatedAttended(spec), read_directories: spec.readDirectories, created_at: now });
     });
