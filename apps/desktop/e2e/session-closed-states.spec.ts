@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { exitFakeCli, fulfillWithJson, interceptDaemonGet, sessionStateLabel,signInAsAdmin, useFakeSessions } from './support/daemon';
+import { exitFakeCli, fulfillWithJson, interceptDaemonGet, sessionStateLabel, signInAsAdmin, useFakeSessions } from './support/daemon';
 
 const fakeSessions = useFakeSessions();
 
@@ -113,7 +113,7 @@ test('a session that closes while its State card shows a live state keeps showin
   await expect(stateCard.getByTestId('state-section-plan')).toContainText('Ship the card layout');
 });
 
-test('a closed session keeps showing its last state, read-only, in the State card', async({ page, request }) => {
+test('a closed session keeps showing its last state, read-only, in the State card', async ({ page, request }) => {
   const session = await fakeSessions.create(request, { name: 'Left a state' });
   const lastState = { sessionId: session.id, updatedAt: new Date().toISOString(), plan: ['Ship the card layout'], todo: [], remaining: [], questionsForHuman: [], internalQuestions: [], blockers: [] };
   await page.route(`**/api/sessions/${session.id}/working-state`, (route) => route.fulfill({ json: lastState }));
