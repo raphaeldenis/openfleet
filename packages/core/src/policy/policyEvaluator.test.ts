@@ -1,5 +1,6 @@
 import type { CommandPolicyDocument, PolicyRule } from '@openfleet/shared';
 import { describe, expect, it } from 'vitest';
+import { analyzeCommand } from './commandAnalyzer.js';
 import { DEFAULT_COMMAND_POLICY } from './defaultCommandPolicy.js';
 import { evaluateCommandPolicy } from './policyEvaluator.js';
 import { bashRequest, fileToolRequest, policyRequest } from './policyRequest.testkit.js';
@@ -132,6 +133,103 @@ describe('commands that run another command', () => {
 
   it.each(['find . -delete', 'find build -name "*.o" -delete', 'find ./dist -type f -delete', 'find / -name x', "echo 'find / -delete'"])(
     'allows %s, the alternative the rm rule recommends', (command) => {
+      expect(decisionOf(command)).toBe('allow');
+    },
+  );
+});
+
+const messageHeredoc = ({ opening, body, closing }: { opening: string; body: string; closing: string }) =>
+  `git commit -m "$(cat ${opening}\n${body}\n${closing}\n)"`;
+
+describe('a here-document inside a command substitution is data', () => {
+  const anApostrophe = "fix: don't crash";
+
+  it('denies the forced rm that follows a commit message heredoc holding an apostrophe', () => {
+    const command = `${messageHeredoc({ opening: "<<'EOF'", body: anApostrophe, closing: 'EOF' })} && rm -rf build`;
+
+    expect(verdictOf(command)).toMatchObject({ decision: 'deny', ruleId: 'no-forced-recursive-rm' });
+  });
+
+  it.each([
+    ['a bare delimiter', messageHeredoc({ opening: '<<EOF', body: anApostrophe, closing: 'EOF' })],
+    ['a double-quoted delimiter', messageHeredoc({ opening: '<<"EOF"', body: anApostrophe, closing: 'EOF' })],
+    ['an escaped delimiter', messageHeredoc({ opening: '<<\\EOF', body: anApostrophe, closing: 'EOF' })],
+    ['a delimiter after a blank', messageHeredoc({ opening: "<< 'END OF TEXT'", body: anApostrophe, closing: 'END OF TEXT' })],
+    ['tab stripping', messageHeredoc({ opening: '<<-EOF', body: `\t${anApostrophe}`, closing: '\tEOF' })],
+    ['two heredocs on one line', messageHeredoc({ opening: '<<A - <<B', body: `it's one\nA\ntwo`, closing: 'B' })],
+    ['an apostrophe in the second of two heredocs', messageHeredoc({ opening: '<<A - <<B', body: `one\nA\nit's two`, closing: 'B' })],
+    ['a nested substitution', `echo "$(echo "$(cat <<'EOF'\n${anApostrophe}\nEOF\n)")"`],
+    ['an unquoted substitution', `echo $(cat <<'EOF'\n${anApostrophe}\nEOF\n)`],
+    ['a process substitution', `diff <(cat <<'EOF'\n${anApostrophe}\nEOF\n) x`],
+    ['the closing parenthesis on the delimiter line', `echo "$(cat <<'EOF'\n${anApostrophe}\nEOF)"`],
+    ['a comment holding an apostrophe', `echo "$(ls # don't recurse\n)"`],
+    ['a comment naming a heredoc', `echo "$(ls # <<EOF\n)"`],
+    ['an arithmetic shift over several lines', `echo "$((\n1 << 2\n))"`],
+    ['an arithmetic command inside a substitution', `echo "$( ((x = 1 << 2))\necho $x)"`],
+    ['a here-string', `echo "$(cat <<< "don't")"`],
+    ['a # glued to a substitution', 'echo "$(echo $(date)#tag)"'],
+    ['a # after an escaped blank', 'echo "$(echo a\\ #tag)"'],
+    ['an escaped separator before a #', 'echo "$(echo a\\;#tag)"'],
+  ])('still reads the command after %s', (_label, text) => {
+    expect(verdictOf(`${text} && rm -rf build`)).toMatchObject({ decision: 'deny', ruleId: 'no-forced-recursive-rm' });
+  });
+
+  it('allows a message that only mentions the forced rm', () => {
+    const command = messageHeredoc({ opening: "<<'EOF'", body: "don't run rm -rf build", closing: 'EOF' });
+
+    expect(decisionOf(command)).toBe('allow');
+  });
+
+  it.each([
+    ['bare', 'EOF', 'EOF'],
+    ['single-quoted', "'E F'", 'E F'],
+    ['double-quoted', '"E F"', 'E F'],
+    ['double-quoted with an escaped dollar', '"E\\$F"', 'E$F'],
+    ['double-quoted with an escaped quote', '"E\\"F"', 'E"F'],
+    ['double-quoted with an escaped backslash', '"E\\\\F"', 'E\\F'],
+    ['double-quoted with a literal backslash', '"E\\F"', 'E\\F'],
+    ['backslash-escaped', 'E\\ F', 'E F'],
+    ['ANSI-C quoted', "$'EOF'", 'EOF'],
+    ['ANSI-C quoted with an escape', "$'E\\x4fF'", 'EOF'],
+    ['ANSI-C quoted with an escaped quote', "$'E\\'F'", "E'F"],
+    ['locale quoted', '$"EOF"', 'EOF'],
+    ['made of several quoted parts', `E'O'"F"`, 'EOF'],
+    ['continued over two lines', 'E\\\nOF', 'EOF'],
+    ['written like a substitution', '$(a b)', '$(a b)'],
+    ['written like backticks', '`a b`', '`a b`'],
+    ['written like an expansion', '${a b}', '${a b}'],
+  ])('ends the body where the shell does with a delimiter %s', (_label, word, closing) => {
+    const command = `${messageHeredoc({ opening: `<<${word}`, body: anApostrophe, closing })} && rm -rf build`;
+
+    expect(verdictOf(command)).toMatchObject({ decision: 'deny', ruleId: 'no-forced-recursive-rm' });  });
+
+  it('reads delimiters nested in one another without throwing', () => {
+    expect(() => analyzeCommand('echo $(cat <<'.repeat(5000))).not.toThrow();
+    expect(() => analyzeCommand('echo $(cat <<$(cat <<"'.repeat(2000))).not.toThrow();
+  });
+
+  it('reports an unterminated heredoc as a partial analysis', () => {
+    expect(analyzeCommand(`echo "$(cat <<'EOF'\nfix: don't crash\n)"`).status).toBe('partial');
+  });
+
+  it('denies the forced rm substituted by an unquoted heredoc body', () => {
+    const command = messageHeredoc({ opening: '<<EOF', body: "it's $(rm -rf build)", closing: 'EOF' });
+
+    expect(verdictOf(command)).toMatchObject({ decision: 'deny', ruleId: 'no-forced-recursive-rm' });
+  });
+});
+
+describe('a shell option cluster ending in o takes the next argument', () => {
+  it.each([
+    "bash -euo pipefail -c 'rm -rf x'", "sh -eo pipefail -c 'rm -rf x'", "zsh -xo pipefail -c 'rm -rf x'",
+    "bash +euo pipefail -c 'rm -rf x'", "bash -euO extglob -c 'rm -rf x'", "bash -co pipefail 'rm -rf x'",
+    'bash -euo pipefail <<EOF\nrm -rf x\nEOF',
+  ])('denies the forced rm run by %j', (command) => {
+    expect(verdictOf(command)).toMatchObject({ decision: 'deny', ruleId: 'no-forced-recursive-rm' });
+  });
+
+  it.each(["bash -euo pipefail -c 'rm -r build'", 'bash -euo pipefail ./build.sh', "bash -o pipefail -c 'ls'"])(
+    'allows %s', (command) => {
       expect(decisionOf(command)).toBe('allow');
     },
   );
