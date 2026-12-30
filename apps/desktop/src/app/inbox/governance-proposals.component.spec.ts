@@ -239,6 +239,22 @@ describe('GovernanceProposalsComponent', () => {
       expect(screen.getByRole('textbox', { name: 'Reason for denying' })).toHaveValue('keep this');
     });
 
+    it('keeps the reason of each card while a denial is opened on another one', async () => {
+      await setup([
+        lawProposal({ id: 'a', payload: { text: 'Law A' }, createdAt: '2026-10-14T10:00:00.000Z' }),
+        lawProposal({ id: 'b', payload: { text: 'Law B' }, createdAt: '2026-10-14T10:01:00.000Z' }),
+      ]);
+      const reasonField = () => screen.getByRole('textbox', { name: 'Reason for denying' });
+      await userEvent.click(screen.getByRole('button', { name: lawName('Deny', 'Law A') }));
+      await userEvent.type(reasonField(), 'reason for A');
+
+      await userEvent.click(screen.getByRole('button', { name: lawName('Deny', 'Law B') }));
+      expect(reasonField()).toHaveValue('');
+      await userEvent.click(screen.getByRole('button', { name: lawName('Deny', 'Law A') }));
+
+      expect(reasonField()).toHaveValue('reason for A');
+    });
+
     it.each([
       ['already_resolved', 409, 'This was already decided elsewhere.'],
       ['proposal_not_found', 404, 'That proposal no longer exists.'],
@@ -262,6 +278,27 @@ describe('GovernanceProposalsComponent', () => {
       expect(await screen.findByText(/Can’t reach the OpenFleet daemon/)).toBeVisible();
       expect(screen.queryByText(/Failed to fetch/)).toBeNull();
       expect(screen.getByRole('button', { name: lawName('Approve', 'Never deploy on Friday') })).toBeEnabled();
+    });
+  });
+
+  describe('telling cards apart', () => {
+    it('writes no "Law" label on a law card, which its LAW badge already names', async () => {
+      await setup([lawProposal()]);
+
+      const card = screen.getByTestId('governance-card');
+      expect(within(card).queryByText('Law')).toBeNull();
+      expect(within(card).getByText('Never deploy on Friday')).toBeVisible();
+    });
+
+    it('names each card after its whole text, so two texts that share their first 40 characters differ', async () => {
+      const shared = 'Never deploy on a Friday afternoon, not even';
+      await setup([
+        lawProposal({ id: 'a', payload: { text: `${shared} a hotfix` } }),
+        lawProposal({ id: 'b', payload: { text: `${shared} a config change` } }),
+      ]);
+
+      expect(screen.getByRole('article', { name: /a hotfix/ })).toBeVisible();
+      expect(screen.getByRole('article', { name: /a config change/ })).toBeVisible();
     });
   });
 
@@ -496,11 +533,35 @@ describe('GovernanceProposalsComponent', () => {
 
     it('lets the message go at the next action', async () => {
       const view = await approveAfterSomeoneElseDecided();
+      view.proposeOnDaemon(lawProposal({ id: 'next', payload: { text: 'Next law' } }));
+      await view.fixture.whenStable();
 
-      await view.user.click(screen.getByRole('button', { name: lawName('Deny', 'Never deploy on Friday') }));
+      await view.user.click(screen.getByRole('button', { name: lawName('Deny', 'Next law') }));
       await view.fixture.whenStable();
 
       expect(liveRegion()).not.toHaveTextContent('Already decided elsewhere');
+    });
+
+    it('offers no decision on the card it lost, though the daemon has not taken it away', async () => {
+      await approveAfterSomeoneElseDecided();
+
+      const card = screen.getByTestId('governance-card');
+      expect(within(card).queryByRole('button')).toBeNull();
+      expect(within(card).getByText('This was already decided elsewhere.')).toBeVisible();
+      expect(card).toHaveFocus();
+    });
+
+    it('closes the denial form of a card it lost', async () => {
+      const decideProposal = vi.fn().mockRejectedValue(alreadyResolved());
+      await setup([lawProposal()], { apiPatch: { decideProposal } });
+      await userEvent.click(screen.getByRole('button', { name: lawName('Deny', 'Never deploy on Friday') }));
+      await userEvent.type(screen.getByRole('textbox', { name: 'Reason for denying' }), 'Too broad');
+
+      await userEvent.click(screen.getByRole('button', { name: 'Confirm denial' }));
+
+      await screen.findByText('This was already decided elsewhere.');
+      expect(screen.queryByRole('textbox')).toBeNull();
+      expect(within(screen.getByTestId('governance-card')).queryByRole('button')).toBeNull();
     });
 
     it('says nothing of the kind for another failure', async () => {
