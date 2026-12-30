@@ -951,6 +951,9 @@ export class SessionService {
     }
     this.repo.setModel(sessionId, model);
     this.deps.bus.emit({ type: 'session.model_changed', sessionId, model });
+    const updated = this.repo.get(sessionId)!;
+    const isShownResolvedModelChanged = updated.resolvedModel !== session.resolvedModel;
+    if (isShownResolvedModelChanged) this.deps.bus.emit({ type: 'session.updated', session: updated });
   }
 
   // Same relaunch machinery as updateModel: the mode is only picked up on the next --resume launch
@@ -1357,6 +1360,12 @@ export class SessionService {
   private dropPendingRecording(sessionId: string): void {
     clearTimeout(this.pendingRecordings.get(sessionId)?.retryTimer);
     this.pendingRecordings.delete(sessionId);
+  }
+
+  private hideResolvedModelUntilThisLaunchAnswers(sessionId: string): void {
+    const isResolvedModelShown = this.repo.get(sessionId)!.resolvedModel !== undefined;
+    this.repo.markLaunchedWithoutAnswer(sessionId);
+    if (isResolvedModelShown) this.deps.bus.emit({ type: 'session.updated', session: this.repo.get(sessionId)! });
   }
 
   // The clear that follows a model switch wipes the row even when the alias is unchanged: the id resolved under that
@@ -1767,6 +1776,11 @@ export class SessionService {
   }
 
   byHookToken(token: string): Session | undefined { return this.repo.byHookToken(token); }
+  // A launch that has not answered hides its stored id from the view; the policy still judges by it, under the same requested model.
+  asJudgedByPolicy(session: Session): Session {
+    const resolvedModel = session.resolvedModel ?? this.repo.resolvedModelUnderAlias({ id: session.id, requestedModel: session.model ?? null });
+    return { ...session, resolvedModel };
+  }
   transcriptPathOf(id: string): string | undefined { return this.transcriptPaths.get(id); }
 
   // The resolved path of the session's current transcript when it passes the same checks as the two readers above, else undefined. Never throws.
@@ -2483,6 +2497,7 @@ export class SessionService {
     const startingSince = new Date().toISOString();
     this.repo.setState(session.id, 'starting', startingSince);
     this.deps.bus.emit({ type: 'session.state', sessionId: session.id, state: 'starting', stateSince: startingSince });
+    this.hideResolvedModelUntilThisLaunchAnswers(session.id);
     return { launched: true };
   }
 
@@ -2698,7 +2713,7 @@ export class SessionService {
     try {
       handle = harness.start({
         sessionId: session.id, directory: launchDirectory, ...this.readDirectoriesToResumeOf(session.id), model: session.model, effort: session.effort,
-        seededPrompt: this.seededPromptBySessionId.get(session.id),
+        seededPrompt: this.seededPromptBySessionId.get(session.id), configDir: this.repo.configDirOf(session.id),
         hookUrl: `${this.deps.baseUrl}/hooks/${hookToken}`, mcpUrl: `${this.deps.baseUrl}/mcp`, mcpToken,
         displayName: `${session.emoji} ${session.name}`, permissionMode: this.resolveResumePermissionMode(session),
       });

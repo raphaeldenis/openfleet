@@ -15,6 +15,7 @@ The MCP tool contract of the OpenFleet server. One section per `contract_version
 - STATE-01e-PERF01 (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; performance change, no visible change): the durations, countdowns and overdue marks share one 1 s clock, which runs only while something on screen reads it, instead of one interval per state chip, panel and card. The size of a working state is measured once per state instead of every second.
 
 - TABLES-REMEMBER-PROJECT (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; behaviour change): Fixed: Tables remembers the project chosen in its select and writes it in the URL (`?projectId`), and a link to an unknown project shows "Project not found" instead of looking like the first project.
+
 - CMD-POLICY-HEREDOC-SCANNER01 (core only; no tool, route, input schema, migration or config format change): the command policy and the findings gate read a here-document body inside a command substitution both as data and as shell text, and judge the commands of both readings; a shell option cluster ending in `o` or `O` takes its argument.
 
 - STATE-01e-FOLLOWUP03 (core only; no tool, route, event, input schema, migration, error code or `contract_version` change; behaviour change, output): on a reopen the daemon sends `session.working_state` for the reopened session when it has a stored state, after `session.reopened`, besides the one of its manager. A client that connected while the session was closed no longer shows its state as missing until the next update.
@@ -181,6 +182,8 @@ Migrations: `054_project_shared_repo`: `projects.shared_repo`. `058_session_atte
 - UI-NOTES-CODE-BLOCK-SQUASH01 (desktop only; no tool, route, input schema, migration, error code or `contract_version` change): in a note that scrolls, code blocks, tables and the "Show the rest" button keep their full height instead of being squashed.
 
 - UI-DIAGNOSTICS-CHECK-COLOUR (desktop only; no tool, route, input schema, migration, error code or `contract_version` change): in Settings → Diagnostics, the check mark of a saved export is painted in the idle state colour.
+
+- SESSION-RESTORE-MODEL02, STATE-01j-FOLLOWUP03 (core only; no tool, route, input schema, migration, error code or `contract_version` change; behaviour change, output): a session that launches again (daemon restart, reopen, permission-mode relaunch) shows no resolved model and no drift until the new launch records one, and a closed session shows none while its model differs from the one that id was resolved for. The stored id is kept, so the drift comparison and the command policy still use it. Limit: a session launched again that closes before it answers shows the earlier id again after a daemon restart. The automatic relaunch of a launch that showed no output keeps the session's config dir.
 
 ## 15 — 2026-10-30
 
