@@ -103,6 +103,7 @@ backup or report. Source and report paths cannot traverse symbolic links. Report
 use numbered repository slots in mapping order rather than echoing names or paths.
 They contain counts and fixed rejection reasons, never facts, source IDs,
 credentials, fingerprints or exception stacks.
+When git takes more than 5 seconds, the reason is `REPOSITORY_UNAVAILABLE` and stderr says git did not answer; importing again may work.
 
 Dry-run reads an existing database without migrating it. Upgrade an older target
 schema through the normal application migration path before rehearsal. The offline
