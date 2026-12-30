@@ -1,7 +1,7 @@
 import { appendFileSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { CLOSED_SNAPSHOTS_KEPT, EMIT_COALESCE_MS, MAX_FOLD_BYTES, MAX_QUEUED_HOOKS, TODO_CHUNK_BYTES, type SessionTodos } from '@openfleet/shared';
+import { CLOSED_SNAPSHOTS_KEPT, EMIT_COALESCE_MS, MAX_FOLD_BYTES, MAX_QUEUED_HOOKS, SEEN_CALLS_KEPT, TODO_CHUNK_BYTES, type SessionTodos } from '@openfleet/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EventBus } from '../events/eventBus.js';
 import { recentLogLines } from '../logger.js';
@@ -733,6 +733,26 @@ describe('a transcript history that arrives in parts', () => {
     tracker.catchUp(SESSION);
 
     expect(rowsOf(await tracker.read(SESSION))).toEqual(['3:pending:Only this']);
+  });
+});
+
+describe('the ids confirmed by live calls over a long session', () => {
+  it('are kept for the newest SEEN_CALLS_KEPT only, so a row confirmed longer ago is unverified again', async () => {
+    const tracker = newTracker();
+    writeFileSync(transcriptPath(), `${transcriptCreate('toolu_h', '1', 'Confirmed long ago').join('\n')}\n`);
+    paths.set(SESSION, transcriptPath());
+    tracker.applyHook(SESSION, updateHook('toolu_first', '1', 'completed'));
+    await tracker.read(SESSION);
+    for (let index = 0; index < SEEN_CALLS_KEPT; index += 1) {
+      tracker.applyHook(SESSION, updateHook(`toolu_${index}`, `other-${index}`, 'completed'));
+      await nextTurns(1);
+    }
+
+    appendFileSync(transcriptPath(), `${transcriptCreate('toolu_h2', '2', 'Later').join('\n')}\n`);
+    tracker.catchUp(SESSION);
+    const todos = await tracker.read(SESSION);
+
+    expect(todos.items.find((item) => item.id === '1')?.unverified).toBe(true);
   });
 });
 

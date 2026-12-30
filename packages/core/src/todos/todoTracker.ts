@@ -67,6 +67,15 @@ const realSchedule: Schedule = (run, delayMs) => {
 
 const nextTurnOfTheEventLoop = () => new Promise<void>((resolve) => setImmediate(resolve));
 
+/** Adds `id` as the newest of a set that holds at most SEEN_CALLS_KEPT ids, dropping the oldest. */
+const keepAmongTheNewest = (ids: Set<string>, id: string): void => {
+  ids.delete(id);
+  ids.add(id);
+  if (ids.size <= SEEN_CALLS_KEPT) return;
+  const oldest = ids.values().next().value;
+  if (oldest !== undefined) ids.delete(oldest);
+};
+
 /** What a client would see change: the snapshot without its display-only timestamp. */
 const keyOf = (snapshot: SessionTodos): string => JSON.stringify({ ...snapshot, updatedAt: null });
 
@@ -215,7 +224,7 @@ export class TodoTracker {
     const isHeldByTheHistory = state.history.seenCalls.has(call.toolUseId);
     const at = (this.deps.now?.() ?? new Date()).toISOString();
     const isApplied = foldHookPayload(state.fold, call);
-    confirmRowsOfLiveCall(state.fold, call).forEach((id) => state.confirmedIds.add(id));
+    confirmRowsOfLiveCall(state.fold, call).forEach((id) => keepAmongTheNewest(state.confirmedIds, id));
     if (!isHeldByTheHistory) this.keepLiveCallUntilTheHistoryHoldsIt(state, { ...call, at });
     const wasRejectedByTheCli = call.response?.success === false;
     if (!isApplied && !wasAlreadyFolded && !wasRejectedByTheCli) this.startFallback(state, call.toolUseId);
@@ -227,15 +236,8 @@ export class TodoTracker {
     const evicted = state.liveCalls.shift();
     const isWorthRecovering = evicted !== undefined && evicted.response?.success !== false;
     if (!isWorthRecovering) return;
-    this.rememberEvictedLiveCall(state, evicted.toolUseId);
+    keepAmongTheNewest(state.evictedLiveCallIds, evicted.toolUseId);
     this.enqueueRead(state);
-  }
-
-  private rememberEvictedLiveCall(state: SessionState, toolUseId: string): void {
-    state.evictedLiveCallIds.add(toolUseId);
-    if (state.evictedLiveCallIds.size <= SEEN_CALLS_KEPT) return;
-    const oldest = state.evictedLiveCallIds.values().next().value;
-    if (oldest !== undefined) state.evictedLiveCallIds.delete(oldest);
   }
 
   /** Forgets the live calls the history holds, evicted ones included, then rebuilds the shown list over the history. */
