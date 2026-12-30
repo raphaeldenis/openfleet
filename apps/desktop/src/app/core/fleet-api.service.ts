@@ -60,6 +60,8 @@ export class ApiError extends Error {
 // A close waits up to the daemon's 5 s SIGTERM grace window and may wait on a relaunch in progress; a request that
 // outlasts this is lost, and its session must not stay busy for good.
 const REQUEST_TIMEOUT_MS = 60_000;
+// The daemon lets git delete a worktree for 10 minutes, after the reads it makes first.
+const WORKTREE_REMOVAL_TIMEOUT_MS = 15 * 60_000;
 
 @Injectable({ providedIn: 'root' })
 export class FleetApiService {
@@ -77,8 +79,8 @@ export class FleetApiService {
   }
   // ponytail: fetch over HttpClient — no interceptors needed yet
   /** The authenticated request every call above is made of, for the services that live in a lazy chunk of their own. */
-  async call<T>(path: string, init: RequestInit = {}): Promise<T> {
-    const requestTimeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
+  async call<T>(path: string, init: RequestInit = {}, { timeoutMs = REQUEST_TIMEOUT_MS }: { timeoutMs?: number } = {}): Promise<T> {
+    const requestTimeout = AbortSignal.timeout(timeoutMs);
     const abortsOnCallerOrTimeout = init.signal ? AbortSignal.any([init.signal, requestTimeout]) : requestTimeout;
     const response = await fetch(`${environment.apiUrl}${path}`, {
       ...init,
@@ -289,7 +291,7 @@ export class FleetApiService {
     return list;
   }
   removeWorktree(projectId: string, worktreePath: string) {
-    return this.call<RemovedWorktree>(`/api/projects/${encodeURIComponent(projectId)}/worktrees${queryString({ path: worktreePath })}`, { method: 'DELETE' });
+    return this.call<RemovedWorktree>(`/api/projects/${encodeURIComponent(projectId)}/worktrees${queryString({ path: worktreePath })}`, { method: 'DELETE' }, { timeoutMs: WORKTREE_REMOVAL_TIMEOUT_MS });
   }
   listNotes(projectId: string, page: PageRequest = {}) { return this.call<Page<NoteSummary>>(`/api/notes?${new URLSearchParams({ projectId, ...pageParams(page) })}`); }
   getNote(projectId: string, noteId: string) { return this.call<NoteView>(this.noteUrl(noteId, '', { projectId })); }

@@ -389,7 +389,25 @@ describe('the worktrees of a project', () => {
       expect(screen.getByRole('alert')).toHaveTextContent('A session is working in it — close that session first.');
     });
 
-    it('says the connection is down when the daemon cannot be reached, and lets the user retry', async () => {
+    it.each([
+      ['the request times out', new DOMException('signal timed out', 'TimeoutError')],
+      ['the connection fails', new TypeError('Failed to fetch')],
+    ])('does not claim a result when %s, and lists the worktrees again', async (_case, failure) => {
+      const api = fakeApi();
+      api.removeWorktree.mockRejectedValue(failure);
+      await renderWorktrees({ api });
+      await userEvent.click(await screen.findByRole('button', { name: 'Remove worktree t1/api' }));
+      const listingsBeforeRemoving = api.listWorktrees.mock.calls.length;
+
+      await userEvent.click(confirmButton());
+
+      const alert = await screen.findByRole('alert');
+      expect(alert).toHaveTextContent('The daemon did not answer: the worktree may or may not be removed — check the list before trying again.');
+      expect(alert).not.toHaveTextContent('was not removed');
+      expect(api.listWorktrees.mock.calls.length).toBeGreaterThan(listingsBeforeRemoving);
+    });
+
+    it('lets the user retry when the daemon cannot be reached', async () => {
       const api = fakeApi();
       api.removeWorktree.mockRejectedValueOnce(new TypeError('Failed to fetch'));
       await renderWorktrees({ api });
@@ -397,7 +415,7 @@ describe('the worktrees of a project', () => {
 
       await userEvent.click(confirmButton());
 
-      expect(await screen.findByRole('alert')).toHaveTextContent('The worktree was not removed — check your connection, then try again.');
+      await screen.findByRole('alert');
       await userEvent.click(screen.getByRole('button', { name: 'Remove worktree t1/api' }));
       await userEvent.click(confirmButton());
       await waitFor(() => expect(api.removeWorktree).toHaveBeenCalledTimes(2));

@@ -3,7 +3,7 @@ import { RouterLink } from '@angular/router';
 import type { Session, WorktreeEntry } from '@openfleet/shared';
 import { showInvisibleControlsAsEscapes } from '../core/bidi-escapes';
 import { copyFor } from '../core/error-copy';
-import { ApiError, FleetApiService } from '../core/fleet-api.service';
+import { FleetApiService } from '../core/fleet-api.service';
 import { FleetEventsService } from '../core/fleet-events.service';
 import { refusalSentence } from '../core/worktree-refusal';
 import { ErrorLineComponent } from '../design/error-line.component';
@@ -254,8 +254,7 @@ export class ProjectWorktreesComponent {
       this.confirming.set(undefined);
       this.removalFailure.set({ text: copyFor(error, { action: 'remove_worktree' }).text, worktreePath: entry.path });
       afterNextRender(() => this.removeButtonOf(entry.path)?.focus(), { injector: this.injector });
-      const daemonAnswered = error instanceof ApiError;
-      if (daemonAnswered) void this.loadWorktrees({ projectId, isQuiet: true });
+      void this.loadWorktrees({ projectId, isQuiet: true });
     } finally {
       this.isRemoving.set(false);
     }
