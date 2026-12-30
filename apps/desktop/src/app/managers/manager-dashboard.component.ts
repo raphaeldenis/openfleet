@@ -227,9 +227,6 @@ const STATES_NEEDING_ATTENTION: readonly Session['state'][] = ['waiting_permissi
                           @if (waits.blockers.length > 0) {
                             <span class="blocked" tabindex="0" role="group" [attr.aria-label]="visibleNameOf(child) + ', blocked: ' + waits.blockers.join('; ')" (keyup.tab)="revealReached($event)" (keyup.shift.tab)="revealReached($event)">
                               <span class="blocked-chip mono" [title]="waits.blockers.join('\\n')"><span class="blocked-dot" aria-hidden="true"></span>blocked</span>
-                              @for (blocker of waits.blockers; track $index) {
-                                <span class="blocker-text">{{ blocker }}</span>
-                              }
                             </span>
                           } @else {
                             —
@@ -248,6 +245,13 @@ const STATES_NEEDING_ATTENTION: readonly Session['state'][] = ['waiting_permissi
                           }
                         </span>
                         <span class="col-cost mono" title="Cost tracking is not implemented yet">—</span>
+                        @if (waits.blockers.length > 0) {
+                          <span class="blocker-lines">
+                            @for (blocker of waits.blockers; track $index) {
+                              <span class="blocker-text">{{ blocker }}</span>
+                            }
+                          </span>
+                        }
                       </div>
                     }
                   </div>
@@ -286,6 +290,7 @@ const STATES_NEEDING_ATTENTION: readonly Session['state'][] = ['waiting_permissi
     }
   `,
   styles: `
+    :host { min-width: 0 }
     .profile-screen { display: flex; flex-direction: column; gap: 1rem; width: 100%; max-width: 52rem; margin: 0 auto; padding: 1.5rem 1.5rem 1rem; box-sizing: border-box }
     .header { display: flex; align-items: center; flex-wrap: wrap; gap: .75rem }
     .actions { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; margin-left: auto }
@@ -321,8 +326,8 @@ const STATES_NEEDING_ATTENTION: readonly Session['state'][] = ['waiting_permissi
     .section-head { display: flex; align-items: center; padding: .625rem .875rem; border-bottom: 1px solid var(--line) }
     .title { margin: 0; font-size: .8125rem; font-weight: 600; flex: 1 }
     .attention-note { font-size: .75rem; color: var(--mut) }
-    .table { display: flex; flex-direction: column; overflow-x: auto }
-    .row { display: flex; align-items: center; gap: .5rem; min-width: 42.25rem; box-sizing: border-box; padding: .5rem .875rem; border-bottom: 1px solid var(--line); font-size: .75rem }
+    .table { display: flex; flex-direction: column; overflow-x: auto; container-type: inline-size }
+    .row { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: .5rem;min-width: 42.25rem; box-sizing: border-box; padding: .5rem .875rem; border-bottom: 1px solid var(--line); font-size: .75rem }
     .row.head { color: var(--mut); font-size: .6875rem }
     .col-name { flex: 0 0 9rem; min-width: 0; display: flex; align-items: center; gap: .375rem; font-weight: 500; overflow-wrap: anywhere }
     .col-state { flex: 0 0 9.5rem; display: flex; flex-direction: column; align-items: flex-start; --chip-height: 1rem; --chip-font-size: .625rem }
@@ -332,9 +337,12 @@ const STATES_NEEDING_ATTENTION: readonly Session['state'][] = ['waiting_permissi
     .col-question { flex: 1 1 11rem; min-width: 11rem; display: flex; flex-direction: column; gap: .25rem }
     .pending-line { display: flex; flex-direction: column }
     .pending-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere }
-    .blocked { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: .25rem }
+    .blocked { display: flex; flex-direction: column; align-items: flex-start }
+    .blocker-lines { position: absolute }
     .blocker-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap }
-    .blocked:focus-visible .blocker-text { position: static; width: auto; height: auto; overflow: visible; clip-path: none; white-space: normal; overflow-wrap: anywhere; color: var(--fg) }
+    /* A line of its own under the cells, held in sight while the table is scrolled sideways. */
+    .row:has(.blocked:focus-visible) .blocker-lines { position: sticky; left: .875rem; flex: 0 0 min(100%, 100cqw - 1.75rem); display: flex; flex-direction: column; gap: .25rem; color: var(--fg) }
+    .row:has(.blocked:focus-visible) .blocker-text { position: static; width: auto; height: auto; overflow: visible; clip-path: none; white-space: normal; overflow-wrap: anywhere }
     .blocked:focus-visible, .pending-line:focus-visible { outline: .125rem solid var(--accent); outline-offset: .125rem; border-radius: .25rem }
     .blocked, .pending-line { scroll-margin: .25rem }
     .pending-line:focus-visible .pending-text { -webkit-line-clamp: unset }
@@ -439,7 +447,11 @@ export class ManagerDashboardComponent {
    * It listens to those keys and not to `focus`, so a click or a window shown again scrolls nothing.
    */
   protected revealReached({ target }: Event): void {
-    (target as HTMLElement).scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+    const reached = target as HTMLElement;
+    const blockerLinesRevealedFirst = reached.matches('.blocked') ? reached.closest('.row')?.querySelector('.blocker-lines') : null;
+    const itemRevealedLastToStayInView = reached;
+    blockerLinesRevealedFirst?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+    itemRevealedLastToStayInView.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
   }
 
   protected waitsOf({ id }: Session): ChildWaits {

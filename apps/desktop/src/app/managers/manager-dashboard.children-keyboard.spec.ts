@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/angular/zoneless';
+import { render, screen, within } from '@testing-library/angular/zoneless';
 import userEvent from '@testing-library/user-event';
 import { signal } from '@angular/core';
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
@@ -58,8 +58,9 @@ describe('ManagerDashboardComponent children table, read with the keyboard', () 
 
     const blocked = await tabTo('quenthira, blocked: Disk is full; The zorbulax mirror is down');
 
-    expect(blocked.textContent).toContain('Disk is full');
-    expect(blocked.textContent).toContain('The zorbulax mirror is down');
+    const childRow = within(blocked.closest<HTMLElement>('[data-testid^="manager-dashboard-child-"]')!);
+    expect(childRow.getByText('Disk is full')).toBeTruthy();
+    expect(childRow.getByText('The zorbulax mirror is down')).toBeTruthy();
   });
 
   it('user tabs to each pending question of a child and reads whose it is and the whole text', async () => {

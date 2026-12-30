@@ -12,6 +12,8 @@ const WHOLLY_IN_VIEW = 0.99;
 const linesAreCut = (text: Locator) => text.evaluate((element) => element.scrollHeight > element.clientHeight);
 const widthOf = async (locator: Locator) => (await locator.boundingBox())!.width;
 
+const READABLE_WIDTH_PX = 256;
+
 /** How far a focus ring reaches outside its box: outline offset plus width. */
 const FOCUS_RING_PX = 4;
 
@@ -87,16 +89,14 @@ for (const width of [1200, 1440, 1920]) {
     expect(await linesAreCut(question), 'question cut before focus').toBe(true);
     expect(await widthOf(blocker), 'blocker out of sight before focus').toBeLessThanOrEqual(1);
     const restingHeight = (await row.boundingBox())!.height;
-    const restingTurnCellWidth = await widthOf(row.getByTestId('child-last-turn'));
 
     const blockedMark = row.getByRole('group', { name: `${name}, blocked: ${BLOCKER}` });
     await tabTo(page, blockedMark);
     expect(await widthOf(blocker), 'blocker in sight on focus').toBeGreaterThan(1);
     await expect(blocker).toBeInViewport({ ratio: WHOLLY_IN_VIEW });
     expect(await linesAreCut(blocker), 'blocker whole on focus').toBe(false);
-    // A flex cell widens to fit a text that does not wrap, so the text stays inside it: the width is what gives it away.
-    expect(await widthOf(row.getByTestId('child-last-turn')), 'the blocker does not widen its column').toBe(restingTurnCellWidth);
-    await expectBetweenSides(blocker, row.getByTestId('child-last-turn'), { margin: 0, what: 'blocker in its cell' });
+    expect(await widthOf(blocker), 'blocker readable').toBeGreaterThanOrEqual(READABLE_WIDTH_PX);
+    await expectBetweenSides(blocker, table, { margin: 0, what: 'blocker in the table' });
     await expectBetweenSides(blockedMark, table, { margin: FOCUS_RING_PX, what: 'ring of the blocked mark in the table' });
 
     const questionLine = row.getByRole('group', { name: `${name}: ${QUESTION}` });
