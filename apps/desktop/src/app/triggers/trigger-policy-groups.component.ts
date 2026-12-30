@@ -1,0 +1,88 @@
+import { ChangeDetectionStrategy, Component, ElementRef, Injector, afterNextRender, computed, inject, input, linkedSignal, output, viewChild } from '@angular/core';
+import type { TriggerView } from '../core/playbook-trigger-views';
+import { policyGroupsOf, type PolicyOption } from './policy-groups';
+import { draftOf, problemOfDraft, type TriggerEditDraft } from './trigger-edit-draft';
+
+interface PendingChoice {
+  label: string;
+  draft: TriggerEditDraft;
+  chosenButton: HTMLElement;
+}
+
+/** The choices of a trigger's policy, one group each. A choice on an armed trigger waits for a confirmation, because saving disarms it. */
+@Component({
+  selector: 'of-trigger-policy-groups',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    @for (group of groups(); track group.name) {
+      <div class="group" role="group" [attr.aria-label]="group.name">
+        <span class="group-name" aria-hidden="true">{{ group.name }}</span>
+        <span class="options">
+          @for (option of group.options; track option.value) {
+            <button type="button" class="option of-focus-ring" [title]="option.tip" [attr.aria-pressed]="option.isStored" [disabled]="isLocked() || option.chosenIn === undefined" (click)="choose(option, $event)">{{ option.label }}</button>
+          }
+        </span>
+      </div>
+    }
+    <p class="hint">Choosing another option saves the trigger and disarms it.</p>
+    @if (pending(); as choice) {
+      <div class="confirm" role="group" aria-label="Confirm the policy change" (keydown.escape)="cancelOnEscape($event)">
+        <span class="confirm-text">Saving “{{ choice.label }}” disarms the trigger: it stops firing until you review and arm it again.</span>
+        <button #cancelButton type="button" class="of-btn of-btn--secondary of-btn--compact" (click)="cancel()">Cancel</button>
+        <button type="button" class="of-btn of-btn--danger of-btn--compact" [disabled]="isLocked()" (click)="confirm(choice)">Save and disarm</button>
+      </div>
+    }
+  `,
+  styles: `
+    :host { display: flex; flex-direction: column; gap: .375rem; }
+    .group { display: flex; align-items: flex-start; gap: 1rem; }
+    .group-name { flex: 0 0 6rem; color: var(--mut); }
+    .options { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; gap: .25rem; }
+    .option { height: 1.5rem; padding: 0 .5rem; border: 1px solid var(--line); border-radius: .375rem; background: transparent; color: var(--fg); font: inherit; font-size: .75rem; white-space: nowrap; cursor: pointer; }
+    .option[aria-pressed='true'] { border-color: var(--accent); background: var(--accent-bg); font-weight: 500; }
+    .option:disabled { cursor: default; }
+    .hint { margin: 0; color: var(--mut); font-size: .6875rem; }
+    .confirm { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; padding: .5rem .75rem; border-radius: .5rem; background: color-mix(in oklch, var(--state-error) 8%, var(--panel)); font-size: .75rem; }
+    .confirm-text { flex: 1 1 14rem; min-width: 0; }
+  `,
+})
+export class TriggerPolicyGroupsComponent {
+  readonly trigger = input.required<TriggerView>();
+  readonly isArmed = input.required<boolean>();
+  readonly isLocked = input.required<boolean>();
+  readonly chosen = output<TriggerEditDraft>();
+
+  private readonly injector = inject(Injector);
+  private readonly cancelButton = viewChild<ElementRef<HTMLButtonElement>>('cancelButton');
+  private readonly opened = computed(() => draftOf(this.trigger()));
+  protected readonly groups = computed(() => policyGroupsOf(this.trigger(), this.opened()));
+
+  /** A confirmation belongs to the trigger, revision and arming it was asked on. */
+  private readonly confirmationScope = computed(() => `${this.trigger().id}@${this.trigger().contentRev}@${this.isArmed()}`);
+  protected readonly pending = linkedSignal<string, PendingChoice | undefined>({ source: this.confirmationScope, computation: () => undefined });
+
+  protected choose(option: PolicyOption, event: Event): void {
+    if (option.isStored || option.chosenIn === undefined) return this.pending.set(undefined);
+    const draft = option.chosenIn(this.opened());
+    if (problemOfDraft(draft) !== undefined) return;
+    if (!this.isArmed()) return this.chosen.emit(draft);
+    this.pending.set({ label: option.label, draft, chosenButton: event.currentTarget as HTMLElement });
+    afterNextRender(() => this.cancelButton()?.nativeElement.focus(), { injector: this.injector });
+  }
+
+  protected confirm({ draft }: PendingChoice): void {
+    this.pending.set(undefined);
+    this.chosen.emit(draft);
+  }
+
+  protected cancelOnEscape(event: Event): void {
+    event.stopPropagation();
+    this.cancel();
+  }
+
+  protected cancel(): void {
+    const chosenButton = this.pending()?.chosenButton;
+    this.pending.set(undefined);
+    chosenButton?.focus();
+  }
+}

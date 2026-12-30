@@ -5,6 +5,7 @@ import { withConditionAdded, withConditionChanged, withConditionRemoved, type Co
 import { playbookChoicesOf, type PlaybookChoice } from './playbook-choices';
 import { acceptedOwnerOf, projectTargetsOf, type OwnerChoice, type ProjectTargets } from './owner-choices';
 import { TriggerEditorComponent } from './trigger-editor.component';
+import { TriggerPolicyGroupsComponent } from './trigger-policy-groups.component';
 import type { RunDraft } from './run-draft';
 import type { WhenDraft } from './when-draft';
 import { copyFor, retryOfError } from '../core/error-copy';
@@ -65,7 +66,7 @@ const humanProofIsUnavailable = () => new ApiError(403, 'the desktop app gave no
 @Component({
   selector: 'of-triggers-panel',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [BannerComponent, ErrorLineComponent, NgTemplateOutlet, TriggerEditorComponent],
+  imports: [BannerComponent, ErrorLineComponent, NgTemplateOutlet, TriggerEditorComponent, TriggerPolicyGroupsComponent],
   template: `
     <div class="split">
       <nav class="list" aria-label="Triggers">
@@ -152,6 +153,7 @@ const humanProofIsUnavailable = () => new ApiError(403, 'the desktop app gave no
               <dt>Owned by</dt><dd>{{ ownedByText(trigger) }}</dd>
               <dt>Policy</dt><dd>{{ policyText(trigger) }}</dd>
             </dl>
+            <of-trigger-policy-groups [trigger]="trigger" [isArmed]="armingStateOf(trigger) === 'armed'" [isLocked]="isWriting() || draft() !== undefined" (chosen)="saveEdit({ trigger, draft: $event })" />
           }
 
           <ng-container [ngTemplateOutlet]="writeAlertLine" />
@@ -619,7 +621,7 @@ export class TriggersPanelComponent {
     }
   }
 
-  private saveEdit({ trigger, draft }: { trigger: TriggerView; draft: TriggerEditDraft }): Promise<void> {
+  protected saveEdit({ trigger, draft }: { trigger: TriggerView; draft: TriggerEditDraft }): Promise<void> {
     const target = { triggerId: trigger.id, mayBeArmedAfterwards: trigger.armedAt !== null };
     return this.performWrite(target, async () => {
       await this.api.updateTrigger({ triggerId: trigger.id, expectedRev: draft.openedAtRev, changes: changesOf(draft) });
@@ -717,8 +719,8 @@ export class TriggersPanelComponent {
   }
 
   protected policyText(trigger: TriggerView): string {
-    const { cooldownSeconds, maxFiresPerDay, batchMode, backlogPolicy } = trigger.policy;
+    const { cooldownSeconds, maxFiresPerDay } = trigger.policy;
     const dailyCap = maxFiresPerDay === undefined ? 'no daily cap' : `at most ${maxFiresPerDay} fires a day`;
-    return `cooldown ${cooldownSeconds} s · ${dailyCap} · ${batchMode} · backlog ${backlogPolicy}`;
+    return `cooldown ${cooldownSeconds} s · ${dailyCap}`;
   }
 }

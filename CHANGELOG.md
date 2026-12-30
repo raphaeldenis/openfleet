@@ -4,6 +4,8 @@ The MCP tool contract of the OpenFleet server. One section per `contract_version
 
 ## Unreleased — no contract_version change
 
+- UI-SWEEP-TRIGGER-POLICY-GROUPS01 (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): in the trigger detail, batch mode, backlog and, for a cron, catch-up show as option groups instead of one sentence. Choosing another option saves the trigger, which disarms it; on an armed trigger the screen asks first.
+
 - E2E-MAIN-RED01 (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: on the Command policy screen a rule identifier stays on one line again in the Rule column, and the Enable/Disable buttons stay inside the card (identifiers in slightly smaller type, narrower table cells).
 
 - UI-MOCKUP-DRIFT-QA-LOT5 long note (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; behaviour change): Fixed: a long note cut at its render budget shows a "Long note" card with the number of elements shown and in total, around "Show the rest".
