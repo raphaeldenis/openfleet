@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { LONG_WALL_CLOCK_WAIT_MS } from '../__testing__/wallClockWait.js';
 import { openDatabase } from '../db/database.js';
 import { EventBus } from '../events/eventBus.js';
 import { ApprovalService } from '../governance/approvalService.js';
@@ -176,17 +177,18 @@ describe('a user switching the model with no /clear in flight', () => {
   });
 
   it('sees a session whose /clear finished long ago relaunch right away', async () => {
+    await rebootOnFakeClock({ clearInFlightTimeoutMs: CLEAR_IN_FLIGHT_TIMEOUT_MS, clearFlushGraceMs: CLEAR_FLUSH_GRACE_MS });
     const id = await runningSession();
     const clearedId = randomUUID();
     await sessionEndByClear(id);
     await sessionStartByClear(id, clearedId);
-    await new Promise((resolve) => setTimeout(resolve, CLEAR_FLUSH_GRACE_MS + 100));
+    await advance(CLEAR_IN_FLIGHT_TIMEOUT_MS);
     const launchesBefore = harness.launches.length;
 
     const answer = await switchModel(id);
 
     expect(answer.status).toBe('relaunching');
-    await expect.poll(() => harness.launches.length, { timeout: 200, interval: 10 }).toBe(launchesBefore + 1);
+    await expect.poll(() => harness.launches.length, { timeout: LONG_WALL_CLOCK_WAIT_MS, interval: 10 }).toBe(launchesBefore + 1);
     expect(lastLaunch().cliSessionId).toBe(clearedId);
   });
 });
