@@ -635,7 +635,24 @@ describe('PulseScheduler — heartbeat and wake-ups', () => {
     expect(wakeLines).toHaveLength(1);
   });
 
-  it('close of a child that reports no exit code says the exit code is unknown', async () => {
+  it.each([
+    { reason: 'closed_by_user', wording: 'closed on request' },
+    { reason: 'harness_exit', wording: 'process exited' },
+    { reason: 'launch_failed', wording: 'launch failed' },
+    { reason: 'resume_timeout', wording: 'resume timed out' },
+    { reason: 'conversation_not_found', wording: 'conversation not found' },
+    { reason: 'daemon_shutdown', wording: 'daemon shutdown' },
+  ] as const)('close with reason $reason and no exit code says "$wording"', async ({ reason, wording }) => {
+    const world = await idleManager();
+    const { child } = await spawnChild(world, 'Gimli');
+
+    world.bus.emit({ type: 'session.closed', sessionId: child.id, reason });
+    vi.advanceTimersByTime(SUBMIT_KEYSTROKE_DELAY_MS);
+
+    expect(world.managerWrites()).toEqual([`[pulse] Child "Gimli" closed (${wording}).`, '\r']);
+  });
+
+  it('close of a child that reports no exit code and no reason says the exit code is unknown', async () => {
     const world = await idleManager();
     const { child } = await spawnChild(world, 'Gimli');
 
@@ -736,9 +753,9 @@ describe('PulseScheduler — heartbeat and wake-ups', () => {
       world.startTurn();
 
       gimli.childHandle.emitExit(0);
-      world.bus.emit({ type: 'session.closed', sessionId: legolas.child.id });
+      world.bus.emit({ type: 'session.closed', sessionId: legolas.child.id, reason: 'closed_by_user' });
 
-      expect(queuedWakeBodies(world)).toEqual(['[pulse] 2 children closed: "Gimli" (exit 0), "Legolas" (exit unknown)']);
+      expect(queuedWakeBodies(world)).toEqual(['[pulse] 2 children closed: "Gimli" (exit 0), "Legolas" (closed on request)']);
     });
 
     it('lists at most ten children then counts the rest', async () => {
