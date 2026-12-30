@@ -260,7 +260,7 @@ describe('MCP', () => {
     const client = await connect(parentToken);
     const { tools } = await client.listTools();
     expect(tools.map((t) => t.name).sort()).toEqual([
-      'add_data_store_column', 'append_to_note', 'close_session', 'create_data_store', 'create_data_store_view', 'create_note', 'create_session',
+      'add_data_store_column', 'add_note_section', 'delete_note_section', 'append_to_note','close_session', 'create_data_store', 'create_data_store_view', 'create_note', 'create_session',
       'create_worktree', 'delete_data_store_column', 'delete_data_store_row', 'delete_data_store_view', 'delete_note', 'describe_data_store', 'get_argus_governance', 'get_argus_status', 'get_data_store', 'get_manager_mission', 'get_note',
       'get_note_version', 'get_session_card', 'get_session_status', 'get_working_state', 'insert_data_store_rows', 'list_children', 'list_data_store_views', 'list_note_sections', 'list_note_versions',
       'list_notes', 'list_project_folders', 'list_projects', 'list_row_changes', 'list_sessions', 'list_worktrees', 'message_argus', 'message_parent', 'move_note', 'propose_law', 'propose_permission', 'pulse_now', 'query_data_store', 'remove_worktree', 'reorder_data_store_columns', 'reorder_data_store_row', 'request_resource_access', 'restore_note_version',

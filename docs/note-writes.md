@@ -4,7 +4,7 @@ Every body-changing note write is a compare-and-set on the note's `rev`. A refus
 
 ## Mission notes are read-only for agents
 
-A note that any manager links as its mission (`managers.mission_note_id`) refuses every write made by an agent session, manager included: `update_note`, `update_note_section`, `append_to_note`, `move_note`, `delete_note` and `restore_note_version`, file-backed or not. The reply is `unauthorized` with the hint to ask a human to edit the mission note; nothing is changed.
+A note that any manager links as its mission (`managers.mission_note_id`) refuses every write made by an agent session, manager included: `update_note`, `update_note_section`, `add_note_section`, `delete_note_section`, `append_to_note`, `move_note`, `delete_note` and `restore_note_version`, file-backed or not. The reply is `unauthorized` with the hint to ask a human to edit the mission note; nothing is changed.
 
 The note is recognised by its link, never by its id: unlinking it makes it writable again, and while two managers link it, it stays protected. Reads (`get_note`, `get_note_version`, `list_note_versions`) and `create_note` are unaffected, and so are a manager's journal table and its other notes. The human keeps every right through the app and the admin REST API.
 
@@ -38,6 +38,14 @@ Sections are the `##` blocks. Nothing is merged inside a section.
 A `section_id` is valid only for the `contentRev` it was listed with: every write to the note changes the ids, so list the sections again before writing. It is derived from the note id, the rev, the position of the section and its text (heading line to last non-blank line); nothing is stored. Two same-titled sections have two ids.
 
 `update_note_section` takes exactly one of `heading` or `section_id`. A write by id never merges: any `expected_rev` other than the current rev is `stale_revision`, whatever happened to the section, and the caller lists the sections again. With the current rev, an id listed at another revision (or matching no section) is `invalid_body`, nothing is written, and the message says to call `list_note_sections` again.
+
+## Adding and deleting a section
+
+`add_note_section { note, heading, content }` adds a new `##` section at the end of the note, even when a section already has that title. It needs no rev.
+
+`delete_note_section { note, section_id, expected_content_rev }` removes the section from its heading line up to the next `#` or `##`, and no other byte. Like a write by id it never merges: another rev is `stale_revision`, an id of another revision is `invalid_body`, nothing written either way. The deleted text stays in the version history.
+
+Both write file-backed notes through to disk and refuse mission notes, as `update_note_section` does.
 
 ## `restore_note_version`
 

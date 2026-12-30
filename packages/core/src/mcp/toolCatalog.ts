@@ -40,9 +40,11 @@ export const TOOL_CATALOG: Readonly<Record<string, ToolCatalogEntry>> = {
   update_data_store_rows: { domain: 'data_stores', category: 'additive' },
   update_data_store_view: { domain: 'data_stores', category: 'destructive' },
 
+  add_note_section: { domain: 'notes', category: 'additive' },
   append_to_note: { domain: 'notes', category: 'additive' },
   create_note: { domain: 'notes', category: 'additive' },
   delete_note: { domain: 'notes', category: 'destructive' },
+  delete_note_section: { domain: 'notes', category: 'destructive' },
   get_note: { domain: 'notes', category: 'read_only' },
   get_note_version: { domain: 'notes', category: 'read_only' },
   list_note_sections: { domain: 'notes', category: 'read_only' },

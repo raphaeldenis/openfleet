@@ -5,7 +5,7 @@ const NOT_PART_OF_AN_IDENTIFIER = '(?<![A-Za-z0-9_])';
 
 /** The Scape tools an OpenFleet tool answers, by the Scape name; the OpenFleet name follows the prefix. */
 export const SCAPE_TOOL_RENAMES: Readonly<Record<string, string>> = Object.fromEntries([
-  'add_data_store_column', 'append_to_note', 'close_session', 'create_data_store', 'create_data_store_view', 'create_note', 'create_session', 'create_worktree',
+  'add_data_store_column', 'add_note_section', 'delete_note_section', 'append_to_note','close_session', 'create_data_store', 'create_data_store_view', 'create_note', 'create_session', 'create_worktree',
   'delete_data_store_row', 'delete_data_store_view', 'delete_note', 'describe_data_store', 'get_argus_status', 'get_note', 'get_note_version', 'get_session_status',
   'get_argus_governance', 'get_working_state', 'insert_data_store_rows', 'list_children', 'list_data_store_views', 'list_note_sections', 'list_note_versions', 'list_notes', 'list_project_folders', 'list_projects',
   'list_row_changes', 'list_sessions', 'message_parent', 'move_note', 'propose_law', 'propose_permission', 'pulse_now', 'query_data_store', 'reorder_data_store_row', 'request_resource_access',
