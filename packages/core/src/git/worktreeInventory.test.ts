@@ -27,11 +27,14 @@ const worktreePathsOf = (repoPath: string): string[] =>
   git(repoPath, 'worktree', 'list', '--porcelain').split('\n').filter((line) => line.startsWith('worktree ')).map((line) => line.slice('worktree '.length));
 const entryFor = async (fixture: Fixture, path: string) => (await listRepoWorktrees(fixture)).find((entry) => entry.path === path);
 
-/** An environment whose `git worktree remove` deletes one file of the worktree, then outlasts the removal bound of the test; every other git command is the real one. */
-function envWithGitThatStallsAfterDeleting(fileName: string): NodeJS.ProcessEnv {
+const OUTLAST_THE_REMOVAL_BOUND = 'exec /bin/sleep 8';
+const DIE_FROM_AN_OUTSIDE_SIGNAL = 'kill -TERM $$';
+
+/** An environment whose `git worktree remove` deletes one file of the worktree, then ends as told; every other git command is the real one. */
+function envWithGitThatDeletesThen(ending: string, fileName: string): NodeJS.ProcessEnv {
   const realGit = execFileSync('/bin/sh', ['-c', 'command -v git'], { env: gitEnv, encoding: 'utf8' }).trim();
-  const binDir = tempDirs.make('of-stalling-git-');
-  const script = ['#!/bin/sh', 'if [ "$1 $2" = "worktree remove" ]; then', `  /bin/mv "$4/${fileName}" "${binDir}/taken"`, '  exec /bin/sleep 8', 'fi', `exec "${realGit}" "$@"`, ''].join('\n');
+  const binDir = tempDirs.make('of-stopping-git-');
+  const script = ['#!/bin/sh', 'if [ "$1 $2" = "worktree remove" ]; then', `  /bin/mv "$4/${fileName}" "${binDir}/taken"`, `  ${ending}`, 'fi', `exec "${realGit}" "$@"`, ''].join('\n');
   writeFileSync(join(binDir, 'git'), script, { mode: 0o755 });
   return { ...gitEnv, PATH: `${binDir}${delimiter}${gitEnv['PATH']}` };
 }
@@ -339,7 +342,7 @@ describe('removeWorktree', () => {
     git(fixture.repoPath, 'add', 'alpha.txt');
     git(fixture.repoPath, 'commit', '-m', 'alpha');
     const worktree = await aWorktree(fixture, 'task/stopped');
-    const env = envWithGitThatStallsAfterDeleting('alpha.txt');
+    const env = envWithGitThatDeletesThen(OUTLAST_THE_REMOVAL_BOUND, 'alpha.txt');
 
     const failure = await removeWorktree({ ...fixture, worktreePath: worktree, env, removalTimeoutMs: 3_000 }).then(() => undefined, (error: unknown) => error);
 
@@ -349,6 +352,20 @@ describe('removeWorktree', () => {
     expect(envelope.message).toMatch(/^do not commit what is left: git was stopped/);
     expect(envelope.message).toContain('half deleted');
     expect(envelope.hint).toMatch(/git status.*files to keep.*then delete.*git worktree prune/);
+  });
+
+  it('when git is killed from outside part way, also says not to commit what is left', async () => {
+    const fixture = aFixture();
+    writeFileSync(join(fixture.repoPath, 'alpha.txt'), 'a\n');
+    git(fixture.repoPath, 'add', 'alpha.txt');
+    git(fixture.repoPath, 'commit', '-m', 'alpha');
+    const worktree = await aWorktree(fixture, 'task/killed');
+    const env = envWithGitThatDeletesThen(DIE_FROM_AN_OUTSIDE_SIGNAL, 'alpha.txt');
+
+    const failure = await removeWorktree({ ...fixture, worktreePath: worktree, env }).then(() => undefined, (error: unknown) => error);
+
+    expect(existsSync(join(worktree, 'alpha.txt'))).toBe(false);
+    expect(describeError(failure).message).toMatch(/^do not commit what is left: git was stopped/);
   });
 
   it('matches the worktree through a symlinked spelling of its path', async () => {
