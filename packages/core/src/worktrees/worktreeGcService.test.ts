@@ -722,7 +722,7 @@ describe('the sweep of every project', () => {
     expect(dailyLines).toHaveLength(1);
   });
 
-  it('records a worktree as not removed when its repository fails to list during the removals, and goes on with the next', async () => {
+  it('keeps the decision of each worktree whose repository fails to list during the removals, and removes none', async () => {
     const first = await aWorktree('feat-a');
     const second = await aWorktree('feat-b');
     ghListsPullRequests(mergedFor(first, 7), mergedFor(second, 8));
@@ -732,8 +732,9 @@ describe('the sweep of every project', () => {
 
     await service.runAllProjects();
 
-    expect(state.get(first.path)).toMatchObject({ decision: 'to_triage', reason: 'removal_refused' });
-    expect(state.get(second.path)).toMatchObject({ decision: 'kept', reason: 'missing' });
+    expect(state.get(first.path)).toMatchObject({ decision: 'removable', reason: 'merged' });
+    expect(state.get(second.path)).toMatchObject({ decision: 'removable', reason: 'merged' });
+    expect([existsSync(first.path), existsSync(second.path)]).toEqual([true, true]);
     expect(dailyLines).toHaveLength(1);
   });
 
