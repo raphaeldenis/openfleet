@@ -28,11 +28,14 @@ export interface ClosedSessionFacts {
   reason?: SessionCloseReason | undefined;
   /** The readable error of a reopen request the daemon refused. */
   resumeRequestError?: string | undefined;
+  /** The session's git worktree; a session in a plain folder has none, so its copy names none. */
+  worktree?: string | undefined;
 }
 
 const NOT_RUNNING_CARD_TITLE = 'Not running';
 const CLOSED_CARD_TITLE = 'Closed';
 const WORKTREE_KEPT_CARD_BODY = 'Worktree kept · transcript is read-only.';
+const READ_ONLY_CARD_BODY = 'Transcript is read-only.';
 
 const RESUME_REQUEST_FAILED_TITLE = 'Resume failed';
 const RESUME_TIMED_OUT_STRIP = {
@@ -59,7 +62,7 @@ const AGENT_EXITED_STRIP = {
 } satisfies LifecycleStrip;
 
 /** Maps what is known about a closed session to the strip that explains it and the card that offers the actions. */
-export function closedSessionPresentationFor({ exitCode, reason, resumeRequestError }: ClosedSessionFacts): ClosedSessionPresentation {
+export function closedSessionPresentationFor({ exitCode, reason, resumeRequestError, worktree }: ClosedSessionFacts): ClosedSessionPresentation {
   if (resumeRequestError !== undefined) {
     const strip: LifecycleStrip = { variant: 'error', icon: '✕', title: RESUME_REQUEST_FAILED_TITLE, message: resumeRequestError, isResumeFailure: true };
     return { strip, isResumeOffered: true, cardTitle: NOT_RUNNING_CARD_TITLE, cardTone: 'error' };
@@ -74,5 +77,6 @@ export function closedSessionPresentationFor({ exitCode, reason, resumeRequestEr
   const isFailedExitNobodyAskedFor = status.kind === 'failed' && reason !== 'closed_by_user';
   const isHarnessExit = reason === 'harness_exit' || isFailedExitNobodyAskedFor;
   if (isHarnessExit) return { strip: AGENT_EXITED_STRIP, isResumeOffered: true, cardTitle, cardTone: 'error' };
-  return { isResumeOffered: true, cardTitle, cardBody: WORKTREE_KEPT_CARD_BODY, cardTone: 'neutral' };
+  const cardBody = worktree === undefined ? READ_ONLY_CARD_BODY : WORKTREE_KEPT_CARD_BODY;
+  return { isResumeOffered: true, cardTitle, cardBody, cardTone: 'neutral' };
 }

@@ -33,10 +33,10 @@ type LifecycleBanner = { kind: 'resuming'; isFresh: boolean } | { kind: 'strip';
             <div class="lifecycle-banner" data-testid="lifecycle-banner" data-variant="resuming">
               @if (reopenBanner.isFresh) {
                 <span class="lifecycle-title"><span class="glyph" aria-hidden="true">↻</span> Starting…</span>
-                <span class="lifecycle-body">Starting a new conversation in the same worktree.</span>
+                <span class="lifecycle-body">Starting a new conversation in the same {{ workplace() }}.</span>
               } @else {
                 <span class="lifecycle-title"><span class="glyph" aria-hidden="true">↻</span> Resuming…</span>
-                <span class="lifecycle-body">Reattaching to the same conversation in the same worktree.</span>
+                <span class="lifecycle-body">Reattaching to the same conversation in the same {{ workplace() }}.</span>
               }
             </div>
           }
@@ -76,7 +76,7 @@ type LifecycleBanner = { kind: 'resuming'; isFresh: boolean } | { kind: 'strip';
             <span class="closed-actions">
               @if (closed.isResumeOffered) {
                 <button type="button" class="of-btn of-btn--primary" data-testid="resume-session" [disabled]="resuming()" (click)="resume(s.id)">
-                  ↻ Resume in worktree
+                  {{ resumeLabel() }}
                 </button>
               }
               <button #reopenFreshButton type="button" class="of-btn of-btn--secondary" data-testid="reopen-fresh-session" [disabled]="resuming()" (click)="askToStartFresh()">
@@ -159,6 +159,9 @@ export class SessionViewComponent {
 
   protected readonly session = computed(() => this.events.sessions().find((s) => s.id === this.sessionId()));
 
+  private readonly hasWorktree = computed(() => this.session()?.worktree !== undefined);
+  protected readonly workplace = computed(() => (this.hasWorktree() ? 'worktree' : 'folder'));
+  protected readonly resumeLabel = computed(() => (this.hasWorktree() ? '↻ Resume in worktree' : '↻ Resume'));
   private readonly sessionState = computed(() => this.session()?.state);
   // Changes with the session shown and with it opening or closing, never with a patch that leaves it as it was.
   private readonly sessionOfClosedState = computed(() => `${this.sessionId()}:${this.sessionState() === 'closed'}`);
@@ -188,7 +191,8 @@ export class SessionViewComponent {
   protected readonly closedPresentation = computed(() => {
     const session = this.session();
     if (!session || session.state !== 'closed') return undefined;
-    return closedSessionPresentationFor({ exitCode: session.exitCode, reason: session.closeReason, resumeRequestError: this.resumeError() ?? undefined });
+    const { exitCode, closeReason: reason, worktree } = session;
+    return closedSessionPresentationFor({ exitCode, reason, worktree, resumeRequestError: this.resumeError() ?? undefined });
   });
 
   protected readonly lifecycleBanner = computed<LifecycleBanner | undefined>(() => {

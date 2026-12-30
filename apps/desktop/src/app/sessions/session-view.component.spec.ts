@@ -419,7 +419,7 @@ describe('SessionViewComponent', () => {
     ] as const)('offers "Resume in worktree" and an enabled "Reopen fresh" for a %s session', async (_variant, exitCode) => {
       await render(SessionViewComponent, {
         bindings: [inputBinding('sessionId', () => 's1')],
-        providers: [{ provide: FleetApiService, useValue: fakeApi() }, { provide: FleetEventsService, useValue: fakeEvents([session({ state: 'closed', exitCode })]) }],
+        providers: [{ provide: FleetApiService, useValue: fakeApi() }, { provide: FleetEventsService, useValue: fakeEvents([session({ state: 'closed', exitCode, worktree: 'quenthira' })]) }],
       });
 
       expect(screen.getByTestId('resume-session')).toHaveTextContent('Resume in worktree');

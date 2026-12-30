@@ -9,14 +9,15 @@ import { connectFakeDaemon, withoutRealTerminal } from '../testing/session-view.
 
 const SIGTERM_EXIT_CODE = 143;
 
-function openSession(): Session {
+function openSession(overrides: Partial<Session> = {}): Session {
   return {
-    id: 's1', name: 'Gimli', emoji: '⛏️', directory: '/repo', model: 'claude-sonnet-5',
+    id: 's1', name: 'Gimli', emoji: '⛏️', directory: '/repo', worktree: 'quenthira', model: 'claude-sonnet-5',
     harness: 'claude-cli', state: 'idle', stateSince: 't', permissionMode: 'manual', createdAt: 't',
+    ...overrides,
   } as Session;
 }
 
-async function renderOpenSession(reopenSession = vi.fn().mockResolvedValue({})) {
+async function renderOpenSession(reopenSession = vi.fn().mockResolvedValue({}), overrides: Partial<Session> = {}) {
   const api = { reopenSession };
   const { fixture } = await render(SessionViewComponent, {
     bindings: [inputBinding('sessionId', () => 's1')],
@@ -24,9 +25,13 @@ async function renderOpenSession(reopenSession = vi.fn().mockResolvedValue({})) 
     ...withoutRealTerminal,
   });
   const daemon = await connectFakeDaemon(fixture);
-  await daemon.send({ type: 'snapshot', sessions: [openSession()], approvals: [], managers: [] });
+  await daemon.send({ type: 'snapshot', sessions: [openSession(overrides)], approvals: [], managers: [] });
   return { daemon };
 }
+
+/** A session working in a plain folder, with no git worktree behind it. */
+const renderOpenPlainFolderSession = (reopenSession = vi.fn().mockResolvedValue({})) =>
+  renderOpenSession(reopenSession, { worktree: undefined });
 
 const strip = () => screen.queryByTestId('lifecycle-banner');
 const card = () => screen.getByTestId('session-closed-footer');
@@ -431,6 +436,41 @@ describe('the question of a fresh start, once other things happen', () => {
     // Assert
     await waitFor(() => expect(strip()).toHaveTextContent('Resume failed'));
     expect(screen.queryByTestId('reopen-fresh-confirm')).toBeNull();
+  });
+});
+
+describe('a closed session that has no worktree', () => {
+  it('offers to resume and says the transcript is read-only, without mentioning a worktree', async () => {
+    // Arrange
+    const { daemon } = await renderOpenPlainFolderSession();
+
+    // Act
+    await daemon.send({ type: 'session.closed', sessionId: 's1', exitCode: 0 });
+
+    // Assert
+    await waitFor(() => expect(card()).toHaveTextContent('Transcript is read-only.'));
+    expect(screen.getByRole('button', { name: '↻ Resume' })).toBeEnabled();
+    expect(card()).not.toHaveTextContent(/worktree/i);
+  });
+
+  it.each([
+    ['a resume', /resume/i, 'Reattaching to the same conversation in the same folder.'],
+    ['a new conversation', /reopen fresh/i, 'Starting a new conversation in the same folder.'],
+  ])('says where %s happens without mentioning a worktree', async (_label, action, sentence) => {
+    // Arrange
+    const { daemon } = await renderOpenPlainFolderSession();
+    await daemon.send({ type: 'session.closed', sessionId: 's1', exitCode: 0 });
+    await waitFor(() => expect(card()).toBeTruthy());
+
+    // Act
+    await userEvent.click(screen.getByRole('button', { name: action }));
+    const confirmation = screen.queryByRole('button', { name: 'Start new conversation' });
+    if (confirmation) await userEvent.click(confirmation);
+    await daemon.send({ type: 'session.reopened', sessionId: 's1' });
+
+    // Assert
+    expect(screen.getByTestId('lifecycle-banner')).toHaveTextContent(sentence);
+    expect(screen.getByTestId('lifecycle-banner')).not.toHaveTextContent(/worktree/i);
   });
 });
 
