@@ -1,4 +1,4 @@
-import { render, waitFor } from '@testing-library/angular/zoneless';
+import { fireEvent, render, screen, waitFor } from '@testing-library/angular/zoneless';
 import { inputBinding, signal, type WritableSignal } from '@angular/core';
 import type { Terminal } from '@xterm/xterm';
 import { describe, expect, it, vi } from 'vitest';
@@ -69,6 +69,30 @@ describe('TerminalComponent', () => {
     expect(fake.output('s1').observed).toBe(false);
     expect(fake.output('s2').observed).toBe(false);
     expect(fake.output('s3').observed).toBe(true);
+  });
+
+  it.each([
+    { keys: 'Tab', shiftKey: false },
+    { keys: 'Shift+Tab', shiftKey: true },
+  ])('prevents the browser default of $keys only while the session is not closed', async ({ shiftKey }) => {
+    // Arrange
+    const isSessionClosed = signal(false);
+    const { fixture } = await render(TerminalComponent, {
+      bindings: [inputBinding('sessionId', () => 's1'), inputBinding('isSessionClosed', isSessionClosed)],
+      providers: [{ provide: FleetEventsService, useValue: fakeEventsService() }],
+    });
+    const pressIsLeftToBrowser = () => fireEvent.keyDown(screen.getByRole('textbox', { name: 'Terminal input' }), { key: 'Tab', keyCode: 9, shiftKey });
+
+    // Act & Assert
+    expect(pressIsLeftToBrowser()).toBe(false);
+
+    isSessionClosed.set(true);
+    await fixture.whenStable();
+    expect(pressIsLeftToBrowser()).toBe(true);
+
+    isSessionClosed.set(false);
+    await fixture.whenStable();
+    expect(pressIsLeftToBrowser()).toBe(false);
   });
 
   it('clears the terminal and re-attaches to the current session on reconnect', async () => {

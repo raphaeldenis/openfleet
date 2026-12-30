@@ -55,6 +55,54 @@ test('Reopen fresh asks for confirmation, then starts the closed session again o
   await expect(closedCard(page)).toHaveCount(0);
 });
 
+const terminalInput = (page: Page) => page.getByRole('textbox', { name: 'Terminal input' });
+
+/** Records every input frame the page sends to the agent. */
+function recordAgentInput(page: Page): string[] {
+  const inputs: string[] = [];
+  page.on('websocket', (socket) => socket.on('framesent', ({ payload }) => {
+    const frame = JSON.parse(String(payload)) as { type: string; data?: string };
+    if (frame.type === 'input') inputs.push(frame.data!);
+  }));
+  return inputs;
+}
+
+async function expectTerminalKeepsTabForTheAgent(page: Page, agentInput: string[]): Promise<void> {
+  agentInput.length = 0;
+  await terminalInput(page).focus();
+
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Shift+Tab');
+
+  await expect(terminalInput(page)).toBeFocused();
+  await expect.poll(() => agentInput).toEqual(['\t', '\x1b[Z']);
+}
+
+async function expectTabMovesPastTheTerminal(page: Page): Promise<void> {
+  await terminalInput(page).focus();
+  await page.keyboard.press('Tab');
+  await expect(closedCard(page).getByRole('button', { name: '↻ Resume' })).toBeFocused();
+
+  await terminalInput(page).focus();
+  await page.keyboard.press('Shift+Tab');
+  await expect(page.getByTestId('right-panel-session-toggle')).toBeFocused();
+}
+
+test('the terminal keeps Tab for a live agent and lets it through once the session is closed, without reload', async ({ page, request }) => {
+  const agentInput = recordAgentInput(page);
+  const session = await fakeSessions.create(request, { name: 'Tab through' });
+  await openSessionThatIsIdle(page, session);
+  await expectTerminalKeepsTabForTheAgent(page, agentInput);
+
+  await exitFakeCli(request, session.id, { code: 0 });
+  await expect(sessionStateLabel(page)).toHaveText('closed · exit 0');
+  await expectTabMovesPastTheTerminal(page);
+
+  await closedCard(page).getByRole('button', { name: '↻ Resume' }).click();
+  await expect(closedCard(page)).toHaveCount(0);
+  await expectTerminalKeepsTabForTheAgent(page, agentInput);
+});
+
 test('a session that ends cleanly closes with a neutral card, no strip and the read-only note', async ({ page, request }) => {
   const session = await fakeSessions.create(request, { name: 'Finished' });
   await openSessionThatIsIdle(page, session);
