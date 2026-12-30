@@ -54,6 +54,28 @@ function groupBy<T>(items: readonly T[], keyOf: (item: T) => string): Map<string
   return groups;
 }
 
+export interface UsageHeadline {
+  /** Zero when the day has no entry; null when its entry has no priced usage. */
+  readonly spendTodayUsd: number | null;
+  readonly totalTokens: number;
+  readonly cacheReadShare: number;
+}
+
+/** Today's spend, and the tokens of all the days with the share of them read from cache. */
+export function headlineOf(days: readonly DayTotals[], todayUtc: string): UsageHeadline {
+  const today = days.find((day) => day.dayUtc === todayUtc);
+  const cacheReadTokens = days.reduce((total, day) => total + day.cacheReadInputTokens, 0);
+  const totalTokens = days.reduce(
+    (total, day) => total + day.inputTokens + day.outputTokens + day.cacheReadInputTokens + day.cacheCreationInputTokens,
+    0,
+  );
+  return {
+    spendTodayUsd: today ? today.costUsd : 0,
+    totalTokens,
+    cacheReadShare: totalTokens === 0 ? 0 : cacheReadTokens / totalTokens,
+  };
+}
+
 /** One entry per UTC day, most recent first, each split by model. */
 export function dailyTotalsOf(rows: readonly UsageDailyRow[]): DayTotals[] {
   const days = [...groupBy(rows, (row) => row.dayUtc)].map(([dayUtc, dayRows]) => ({
