@@ -54,7 +54,7 @@ const COPY_BY_CODE: Record<ErrorCode, CodeCopy> = {
   secret_not_allowed_here: { what: 'A secret can only be used in a script environment value, an http header or an http auth field', fix: 'move it there' },
   untrusted_reference: { what: 'A value taken from the output of another cell cannot go in a script argument, an environment value, a url host or a header', fix: 'pass it in another way' },
   non_canonical_url: { what: 'An http url must start with scheme://host', fix: 'write it in that form' },
-  unknown_token: { what: 'A {{…}} reference in a cell is not one of inputs, steps, item, index or secret', fix: 'fix the reference' },
+  unknown_token: { what: 'A {{ in a cell opens no reference to a declared input, a step, item, index or a secret', fix: 'fix the reference, or write {{open}} for two literal braces' },
   invalid_secret_name: { what: 'A secret name has only letters, digits and underscores, and does not start with a digit', fix: 'rename it' },
 
   unauthorized: { what: 'The daemon refused the app’s credentials', fix: 'check the admin token' },

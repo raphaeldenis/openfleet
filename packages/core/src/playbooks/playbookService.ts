@@ -41,6 +41,9 @@ export interface PlaybookServiceDeps {
 /** The content a caller edits, from the playbook as it stands: returns what to replace. */
 type ContentEdit = (current: PlaybookRecord) => PlaybookContent;
 
+/** The content of a write and the cells it writes among those of that content; every one of them when `writtenCellIds` is absent. */
+type Change = { content: PlaybookContent; writtenCellIds?: ReadonlySet<string> };
+
 const notFound = () => new OpenFleetError('playbook_not_found', 'playbook not found');
 const cellNotFound = () => new OpenFleetError('playbook_cell_not_found', 'cell not found on this playbook');
 const locked = () => new OpenFleetError('playbook_locked', 'this playbook is locked: only the desktop app writes to it.', { hint: 'Ask the human to edit it or unlock it.' });
@@ -138,20 +141,29 @@ export class PlaybookService {
     return { referenced, unreferenced: declared.filter((name) => !referenced.includes(name)) };
   }
 
-  /** Replaces the content, checks the whole playbook, bumps the revision and keeps the secret declarations equal to the secrets referenced. A write on a revision other than `expectedRev` is refused. */
+  /** A full replacement of the parts the edit returns: every cell it returns is checked. */
   edit(id: string, edit: ContentEdit, options: WriteOptions): PlaybookRecord {
+    return this.write(id, (current) => ({ content: edit(current) }), options);
+  }
+
+  /** Replaces the content, checks what is written, bumps the revision and keeps the secret declarations equal to the secrets referenced. A write on a revision other than `expectedRev` is refused. */
+  private write(id: string, change: (current: PlaybookRecord) => Change, options: WriteOptions): PlaybookRecord {
     const { repository, clock } = this.deps;
     const current = this.getById(id);
     this.assertWriterMayWrite(current, options.writer);
     const isOnAnOldRevision = options.expectedRev !== current.contentRev;
     if (isOnAnOldRevision) throw conflict(current.contentRev);
 
-    const content = edit(current);
+    const { content, writtenCellIds } = change(current);
     const { name, inputs, flow, policy, ...unchecked } = content;
     const parsedInputs = inputs === undefined ? undefined : PlaybookInputsSchema.parse(inputs);
     const parsedFlow = flow === undefined ? undefined : { ...flow, cells: flow.cells.map(parsePlaybookCell) };
     const sound = { inputs: parsedInputs ?? current.inputs, flow: parsedFlow ?? current.flow };
-    const { secretNames } = assertPlaybookIsSound(sound);
+    const writesNoCell = parsedFlow === undefined;
+    const changesWhatIsChecked = !writesNoCell || parsedInputs !== undefined;
+    const secretNames = changesWhatIsChecked
+      ? assertPlaybookIsSound(sound, { writtenCellIds: writesNoCell ? new Set() : writtenCellIds }).secretNames
+      : secretNamesReferencedBy(sound);
     const checkedContent: PlaybookContent = {
       ...unchecked,
       ...(name !== undefined && { name: nameOf(name) }),
@@ -212,45 +224,47 @@ export class PlaybookService {
 
   /** Adds a cell after the cell named by `after`, or at the end; the id is given or the first free `cN`. */
   addCell(id: string, input: { cell: Record<string, unknown>; after?: string }, options: WriteOptions): PlaybookRecord {
-    return this.edit(id, (current) => {
+    return this.write(id, (current) => {
       const cells = current.flow.cells;
       const isOverTheCap = cells.length >= MAX_PLAYBOOK_CELLS;
       if (isOverTheCap) throw new OpenFleetError('playbook_limit_exceeded', `a playbook holds at most ${MAX_PLAYBOOK_CELLS} cells.`);
       const added = parsePlaybookCell({ id: freshCellId(cells), ...input.cell });
       const afterPosition = input.after === undefined ? cells.length - 1 : cells.findIndex((cell) => cell.id === input.after);
       if (input.after !== undefined && afterPosition < 0) throw cellNotFound();
-      return { flow: { cells: [...cells.slice(0, afterPosition + 1), added, ...cells.slice(afterPosition + 1)] } };
+      const content = { flow: { cells: [...cells.slice(0, afterPosition + 1), added, ...cells.slice(afterPosition + 1)] } };
+      return { content, writtenCellIds: new Set([added.id]) };
     }, options);
   }
 
   /** Merges the fields given into the cell; its id and kind do not change. */
   updateCell(id: string, input: { cellId: string; changes: Record<string, unknown> }, options: WriteOptions): PlaybookRecord {
-    return this.edit(id, (current) => {
+    return this.write(id, (current) => {
       const position = current.flow.cells.findIndex((cell) => cell.id === input.cellId);
       if (position < 0) throw cellNotFound();
       const existing = current.flow.cells[position]!;
       const changesIdentity = (input.changes.kind !== undefined && input.changes.kind !== existing.kind) || (input.changes.id !== undefined && input.changes.id !== existing.id);
       if (changesIdentity) throw new OpenFleetError('invalid_body', 'the id and the kind of a cell do not change: delete the cell and add another.');
       const updated = parsePlaybookCell({ ...existing, ...input.changes });
-      return { flow: { cells: current.flow.cells.map((cell, index) => (index === position ? updated : cell)) } };
+      const content = { flow: { cells: current.flow.cells.map((cell, index) => (index === position ? updated : cell)) } };
+      return { content, writtenCellIds: new Set([existing.id]) };
     }, options);
   }
 
   deleteCell(id: string, input: { cellId: string }, options: WriteOptions): PlaybookRecord {
-    return this.edit(id, (current) => {
+    return this.write(id, (current) => {
       const exists = current.flow.cells.some((cell) => cell.id === input.cellId);
       if (!exists) throw cellNotFound();
-      return { flow: { cells: current.flow.cells.filter((cell) => cell.id !== input.cellId) } };
+      return { content: { flow: { cells: current.flow.cells.filter((cell) => cell.id !== input.cellId) } }, writtenCellIds: new Set() };
     }, options);
   }
 
   /** Puts the cells in the order given; the order names every cell once. */
   reorderCells(id: string, input: { order: string[] }, options: WriteOptions): PlaybookRecord {
-    return this.edit(id, (current) => {
+    return this.write(id, (current) => {
       const cellById = new Map(current.flow.cells.map((cell) => [cell.id, cell]));
       const namesEveryCellOnce = input.order.length === cellById.size && new Set(input.order).size === cellById.size && input.order.every((cellId) => cellById.has(cellId));
       if (!namesEveryCellOnce) throw new OpenFleetError('invalid_body', 'the order names every cell of the playbook exactly once.');
-      return { flow: { cells: input.order.map((cellId) => cellById.get(cellId)!) } };
+      return { content: { flow: { cells: input.order.map((cellId) => cellById.get(cellId)!) } }, writtenCellIds: new Set() };
     }, options);
   }
 

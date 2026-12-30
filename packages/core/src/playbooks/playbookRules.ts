@@ -2,7 +2,7 @@ import {
   ERROR_CODES, MAX_FLOW_BYTES, MAX_PLAYBOOK_CELLS, OpenFleetError, type ErrorCode, type PlaybookCell, type PlaybookFlow, type PlaybookInputDeclaration,
 } from '@openfleet/shared';
 import { KernelError } from './kernel/kernelError.js';
-import { findTemplateViolations, type TemplateSlot, type UntrustedSources } from './kernel/tokenResolver.js';
+import { assertEveryOpeningIsAToken, findTemplateViolations, firstUndeclaredInputOf, type TemplateSlot, type UntrustedSources } from './kernel/tokenResolver.js';
 
 type PathStep = string | number;
 type Leaf = { text: string; path: readonly PathStep[]; isObjectKey: boolean };
@@ -48,6 +48,31 @@ const slotOf = (kind: string, leaf: Leaf): TemplateSlot => {
   return SLOT_BY_FIELD[kind]?.[String(field)] ?? 'text';
 };
 
+/** The fields of a cell a run substitutes tokens in; a label, an edge, a predicate or a retry is read as written. */
+const SUBSTITUTED_FIELDS: Readonly<Record<string, readonly string[]>> = {
+  script: ['args', 'env'],
+  http: ['url', 'headers', 'auth', 'body'],
+  readFromStore: ['storeID', 'columns', 'whereColumnID', 'whereValue', 'sortColumnID'],
+  writeToStore: ['storeID', 'rowMappings', 'naturalKeyColumnID'],
+  manual: ['prompt'],
+  subPlaybook: ['inputs'],
+};
+
+const isSubstituted = (kind: string, leaf: Leaf): boolean => (SUBSTITUTED_FIELDS[kind] ?? []).includes(String(leaf.path[0]));
+
+/** A substituted field holds no "{{" outside a token and reads only declared inputs. The message copies no text of the cell: the field name comes from the schema and an input name holds only the characters of a token path. */
+function assertSubstitutedLeafIsSound({ cellId, leaf, declaredInputs }: { cellId: string; leaf: Leaf; declaredInputs: ReadonlySet<string> }): void {
+  const owner = `cell ${cellId}, field ${String(leaf.path[0])}`;
+  try {
+    assertEveryOpeningIsAToken(leaf.text);
+    const undeclared = firstUndeclaredInputOf(leaf.text, declaredInputs);
+    if (undeclared !== undefined) throw new OpenFleetError('unknown_token', `${owner}, the token at ${undeclared.place} reads the input "${undeclared.name}", which is not declared: declare it first, then write the cell; or write {{open}} for two literal braces.`);
+  } catch (error) {
+    if (error instanceof KernelError) throw new OpenFleetError(wireErrorOf(error).code, `${owner}, ${error.message}`);
+    throw error;
+  }
+}
+
 const forEachRootStepOf = (forEach: string): string | undefined => {
   const [namespace, stepId] = forEach.split('.');
   return namespace === 'steps' ? stepId : undefined;
@@ -78,12 +103,17 @@ function assertLeafIsAllowed(owner: string, leaf: Leaf, slot: TemplateSlot, untr
   }
 }
 
-function assertTemplatesAreAllowed({ inputs, flow }: SoundDocument): void {
+function assertTemplatesAreAllowed({ inputs, flow }: SoundDocument, writtenCellIds: ReadonlySet<string> | undefined): void {
   const untrustedStepIds = untrustedStepIdsOf(flow.cells);
   for (const leaf of leavesOf(inputs)) assertLeafIsAllowed(INPUTS_OWNER, leaf, 'text', undefined);
+  const declaredInputs = new Set(inputs.map((input) => input.name));
   for (const cell of flow.cells) {
+    const isWritten = writtenCellIds?.has(cell.id) ?? true;
     const untrusted: UntrustedSources = { stepIds: untrustedStepIds, isItemUntrusted: iteratesUntrustedData(cell, flow.cells, untrustedStepIds) };
-    for (const leaf of leavesOf(cell)) assertLeafIsAllowed(`cell ${cell.id}`, leaf, slotOf(cell.kind, leaf), untrusted);
+    for (const leaf of leavesOf(cell)) {
+      if (isWritten && isSubstituted(cell.kind, leaf)) assertSubstitutedLeafIsSound({ cellId: cell.id, leaf, declaredInputs });
+      assertLeafIsAllowed(`cell ${cell.id}`, leaf, slotOf(cell.kind, leaf), untrusted);
+    }
   }
 }
 
@@ -197,11 +227,12 @@ function assertGraphIsSound(cells: readonly PlaybookCell[]): void {
 
 /**
  * Checks a playbook the way every save does: the caps, the graph, and every template in the slot it stands in.
+ * With `writtenCellIds`, the "{{" and declared-input rule applies to those cells only, so a stored cell that breaks it does not block a write that leaves it alone. Every other check covers the whole document; the run checks every template again.
  * Returns the names of the secrets it references. Throws OpenFleetError with the code of the first refusal.
  */
-export function assertPlaybookIsSound(document: SoundDocument): { secretNames: string[] } {
+export function assertPlaybookIsSound(document: SoundDocument, { writtenCellIds }: { writtenCellIds?: ReadonlySet<string> } = {}): { secretNames: string[] } {
   assertWithinLimits(document.flow);
   assertGraphIsSound(document.flow.cells);
-  assertTemplatesAreAllowed(document);
+  assertTemplatesAreAllowed(document, writtenCellIds);
   return { secretNames: secretNamesReferencedBy(document) };
 }

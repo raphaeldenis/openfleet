@@ -28,6 +28,18 @@ The script starts with the basic environment of the daemon (`PATH`, `HOME`, `USE
 
 Known limit: the hash is read, then the file is started; a file that changes in between is not seen. The owner and permission checks narrow that window to the user's own processes.
 
+## Tokens
+
+A run substitutes `{{inputs.<path>}}`, `{{steps.<cellId>.<field>}}`, `{{item}}`, `{{index}}` and `{{secret:NAME}}` in the `args` and `env` of a script cell, the `url`, `headers`, `auth` and `body` of an `http` cell, the fields of a store cell, the `prompt` of a `manual` cell and the `inputs` of a `subPlaybook` cell. A label, an edge, a predicate, a retry condition and the description or default of an input are never substituted.
+
+- **Every `{{` opens a token.** In a substituted field, a `{{` that opens none of the forms above (a shell pattern, a Go template, a comment, `{{inputs.x}` with one closing brace) and an `inputs.<name>` that is not a declared input are refused with `unknown_token` when the cell is written, with the line and column of the `{{`, never the text.
+- **Declare, then use.** Declare the inputs (`set_playbook_inputs`), then write the cell that reads them: the refusal names the undeclared input.
+- **What a write checks.** A write of one cell (`add_playbook_cell`, `update_playbook_cell`) checks that cell only. A full replacement (create, REST `cells`, the restore of a version, the Scape import) checks every cell it writes. A rename, a lock, an unlock, a reorder, a cell deletion and a change of inputs check no cell, so an input a cell still reads can be removed; the run of that step fails with `unresolved_reference`.
+- **The escape.** `{{open}}` is written as the two characters `{{`. `}}` needs no escape: `{{open}}.Name}}` gives `{{.Name}}`. A token after it is substituted: `{{open}}{{inputs.x}}}}` gives `{{value}}`.
+- **Substitution.** One pass: a value, or what `{{open}}` writes, that looks like a token is not expanded. A text is inserted as it is, a number or a boolean as text, an object as canonical JSON. An absent value fails the step with `unresolved_reference`.
+- **Quoting.** Nothing is quoted or escaped for a shell. Each `args` entry is one argument of the script, whatever it holds, and an `env` value is one variable; a script quotes its own `"$1"` and `"$VAR"`, and never passes a substituted value to `eval` or `sh -c`.
+- **Playbooks saved before.** A stored playbook is not rewritten and keeps its approval. It reads as before. At run time the check happens step by step, not when the run starts: the earlier steps of a faulty playbook do run, then the run stops on the faulty step, before its command, request or write, with the error `unknown_token` for a stray `{{`. It can be renamed and locked, and its bad cells are fixed one at a time.
+
 ## The journal
 
 A run is written `running` before its first step. A step is written `running` before its script starts, then `succeeded`, `failed` or `needs_review` with its masked output. A step that does not succeed ends the run `failed` with the code of the step (`script_failed`, `script_timeout`, `script_changed`, `untrusted_reference`, `unresolved_reference`, `step_limit_exceeded` ...).

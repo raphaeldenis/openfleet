@@ -614,3 +614,78 @@ describe('a script that cannot be spawned', () => {
     for (const trace of [everythingPersistedByRuns(f), answers, recentLogLines().join('\n')]) expect(trace).not.toContain(secretValue);
   });
 });
+
+describe('a "{{" that opens no token, at run time', () => {
+  /** A playbook saved before the writes refused such a cell: the flow is stored past the checks, then approved. */
+  const approvedWithStoredArgs = async (f: GovernanceFixture, args: string[]) => {
+    const playbook = await createPlaybook(f, [scriptCell('say', 'say.sh')], { inputs: [{ name: 'who', type: 'string', required: true }] });
+    f.db.prepare('UPDATE playbooks SET flow_json = ? WHERE id = ?').run(JSON.stringify({ cells: [{ ...scriptCell('say', 'say.sh'), args, env: {} }] }), playbook.id);
+    expect((await approve(f, playbook.id)).status).toBe(200);
+    return playbook;
+  };
+
+  it('stops a saved cell before its command starts', async () => {
+    const f = await boot();
+    writeScript('say.sh', `touch "${marker('started')}"`);
+    const playbook = await approvedWithStoredArgs(f, ['{{inputs.who}', 'x']);
+
+    const run = await runToTheEnd(f, playbook.id, { who: 'me' });
+
+    expect(run).toMatchObject({ status: 'failed', errorCode: 'unknown_token', steps: [{ stepId: 'say', status: 'failed', errorCode: 'unknown_token' }] });
+    expect(existsSync(marker('started'))).toBe(false);
+  });
+
+  it('still stops it once the playbook is renamed and locked', async () => {
+    const f = await boot();
+    writeScript('say.sh', `touch "${marker('started')}"`);
+    const playbook = await approvedWithStoredArgs(f, ['{{inputs.who}']);
+
+    const written = await f.api(`/api/playbooks/${playbook.id}`, { method: 'PUT', body: JSON.stringify({ expectedRev: 1, name: 'renamed', agentLocked: true }) });
+    expect((await approve(f, playbook.id)).status).toBe(200);
+    const run = await runToTheEnd(f, playbook.id, { who: 'me' });
+
+    expect(written.status).toBe(200);
+    expect(run).toMatchObject({ status: 'failed', errorCode: 'unknown_token' });
+    expect(existsSync(marker('started'))).toBe(false);
+  });
+
+  it('stops a cell that reads an input removed since', async () => {
+    const f = await boot();
+    writeScript('say.sh', `touch "${marker('started')}"`);
+    const playbook = await createPlaybook(f, [scriptCell('say', 'say.sh', { args: ['{{inputs.who}}'] })], { inputs: [{ name: 'who', type: 'string', required: false }] });
+
+    const removed = await f.api(`/api/playbooks/${playbook.id}`, { method: 'PUT', body: JSON.stringify({ expectedRev: 1, inputs: [] }) });
+    expect((await approve(f, playbook.id)).status).toBe(200);
+    const run = await runToTheEnd(f, playbook.id);
+
+    expect(removed.status).toBe(200);
+    expect(run).toMatchObject({ status: 'failed', errorCode: 'unresolved_reference' });
+    expect(existsSync(marker('started'))).toBe(false);
+  });
+
+  it('passes the escaped braces to the command as they are written, and substitutes the token after them', async () => {
+    const f = await boot();
+    writeScript('say.sh', `printf '%s' "$1" > "${marker('argument')}"`);
+    const playbook = await createApprovedPlaybook(f, [scriptCell('say', 'say.sh', { args: ['{{open}}.Name}} {{inputs.who}}'] })], { inputs: [{ name: 'who', type: 'string', required: true }] });
+
+    const run = await runToTheEnd(f, playbook.id, { who: 'me' });
+
+    expect(run.status).toBe('succeeded');
+    expect(readFileSync(marker('argument'), 'utf8')).toBe('{{.Name}} me');
+  });
+});
+
+describe('a stored cell that the writes refuse for an untrusted value, at run time', () => {
+  it('stops before its command starts', async () => {
+    const f = await boot();
+    writeScript('say.sh', `touch "${marker('started')}"`);
+    const playbook = await createPlaybook(f, [scriptCell('say', 'say.sh')]);
+    f.db.prepare('UPDATE playbooks SET flow_json = ? WHERE id = ?').run(JSON.stringify({ cells: [{ ...scriptCell('say', 'say.sh'), args: ['{{steps.say.output}}'], env: {} }] }), playbook.id);
+    expect((await approve(f, playbook.id)).status).toBe(200);
+
+    const run = await runToTheEnd(f, playbook.id);
+
+    expect(run).toMatchObject({ status: 'failed', errorCode: 'untrusted_reference' });
+    expect(existsSync(marker('started'))).toBe(false);
+  });
+});

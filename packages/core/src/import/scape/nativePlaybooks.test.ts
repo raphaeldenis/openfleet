@@ -363,3 +363,28 @@ describe('native playbook import: writing', () => {
     expect(storedPlaybooks(options.home)).toEqual([expect.objectContaining({ name: 'renamed here' })]);
   });
 });
+
+describe('native playbook import: a "{{" that opens no token', () => {
+  it.each([
+    ['left open', 'Read {{ the log'],
+    ['naming an input that is not declared', 'Read {{inputs.log}}'],
+  ])('leaves a playbook with a "{{" %s unconverted, counted and listed with its reason code', (_name, prompt) => {
+    const { fixture, options } = buildPlaybookFixture();
+    addPlaybook(fixture, { id: 'pb-braces', nodes: [aManualStep(prompt)] });
+
+    const report = importScape(options);
+
+    expect(storedPlaybooks(options.home)).toEqual([]);
+    expect(report.playbookImport.unconverted).toEqual([{ name: 'pb-braces', reason: 'refused: unknown_token' }]);
+    expect(report.playbookImport.notConvertedBecause).toEqual({ 'refused: unknown_token': 1 });
+  });
+
+  it('writes an escaped opening as it stands', () => {
+    const { fixture, options } = buildPlaybookFixture();
+    addPlaybook(fixture, { id: 'pb-escaped', nodes: [aManualStep('Read {{open}} the log')] });
+
+    importScape(options);
+
+    expect(storedPlaybooks(options.home)).toEqual([expect.objectContaining({ id: 'pb-escaped', flow_json: expect.stringContaining('Read {{open}} the log') })]);
+  });
+});
