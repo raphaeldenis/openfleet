@@ -49,6 +49,12 @@ describe('Run inputs of a playbook', () => {
     expect(runPlaybook).not.toHaveBeenCalled();
   });
 
+  it('says that the values are kept in clear, so secrets do not belong there', async () => {
+    await openRunForm();
+
+    expect(form()).toHaveAccessibleDescription('These values are kept in clear in the run history. Do not put secrets here.');
+  });
+
   it('runs with each value in its declared type', async () => {
     const { runPlaybook } = await openRunForm();
 

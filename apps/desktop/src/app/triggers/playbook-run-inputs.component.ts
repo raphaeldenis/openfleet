@@ -9,7 +9,8 @@ import { runInputsOf } from './run-inputs';
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [ErrorLineComponent],
   template: `
-    <form aria-label="Run inputs" autocomplete="off" (submit)="submit($event)" (keydown.escape)="cancelled.emit()">
+    <form aria-label="Run inputs" aria-describedby="run-inputs-in-clear" autocomplete="off" (submit)="submit($event)" (keydown.escape)="cancelled.emit()">
+      <p id="run-inputs-in-clear" class="muted note">These values are kept in clear in the run history. Do not put secrets here.</p>
       @for (declared of inputs(); track declared.name) {
         <div class="field">
           <label [for]="'run-input-' + declared.name">{{ declared.name }} <span class="muted">{{ declared.type }}{{ isDemanded(declared) ? ', required' : '' }}</span></label>
@@ -38,7 +39,7 @@ import { runInputsOf } from './run-inputs';
     form { display: flex; flex-direction: column; gap: .5rem; max-width: 32rem; font-size: .8125rem; }
     .field { display: flex; flex-direction: column; gap: .125rem; }
     .muted { color: var(--mut); }
-    .error { margin: 0; }
+    .note, .error { margin: 0; }
     .actions { display: flex; gap: .5rem; }
   `,
 })
