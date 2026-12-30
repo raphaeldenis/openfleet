@@ -1,4 +1,5 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, Injector, afterNextRender, computed, effect, inject, linkedSignal, signal, untracked } from '@angular/core';
+import { tickingNow } from '../design/shared-clock';
 import { RouterLink } from '@angular/router';
 import { MANAGER_ROLE, type Approval } from '@openfleet/shared';
 import { ReplyDraftStore } from '../sessions/reply-draft.store';
@@ -265,14 +266,12 @@ export class InboxComponent {
   protected readonly filters = FILTERS;
   protected readonly activeFilterKey = signal<FilterKey>('all');
   protected readonly activeFilter = computed(() => FILTERS.find((filter) => filter.key === this.activeFilterKey()) ?? FILTERS[0]);
-  private readonly now = signal(Date.now());
+  private readonly now = tickingNow();
   private readonly pendingIds = signal<ReadonlySet<string>>(new Set());
   private readonly errorsById = signal<Readonly<Record<string, string>>>({});
 
   constructor() {
-    const tick = setInterval(() => this.now.set(Date.now()), 1000);
     inject(DestroyRef).onDestroy(() => {
-      clearInterval(tick);
       this.deliveredReplyTimers.forEach((timer) => clearTimeout(timer));
     });
     effect(() => {

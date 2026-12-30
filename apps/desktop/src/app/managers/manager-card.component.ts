@@ -1,4 +1,5 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, input, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, input } from '@angular/core';
+import { tickingNow } from '../design/shared-clock';
 import type { ManagerView, Session } from '@openfleet/shared';
 import { showInvisibleControlsAsEscapes } from '../core/bidi-escapes';
 import { FleetApiService } from '../core/fleet-api.service';
@@ -65,12 +66,7 @@ export class ManagerCardComponent {
   private readonly api = inject(FleetApiService);
   protected readonly pulse = new PulseNowAction(this.api);
   protected readonly pauseAction = new PulsePauseAction(this.api);
-  private readonly now = signal(Date.now());
-
-  constructor() {
-    const tick = setInterval(() => this.now.set(Date.now()), 1000);
-    inject(DestroyRef).onDestroy(() => clearInterval(tick));
-  }
+  private readonly now = tickingNow();
 
   protected readonly isSessionClosed = computed(() => this.session()?.state === 'closed');
 

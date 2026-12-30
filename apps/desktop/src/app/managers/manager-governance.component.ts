@@ -9,7 +9,7 @@ import { FleetApiService } from '../core/fleet-api.service';
 import { FleetEventsService } from '../core/fleet-events.service';
 import { compactElapsedLabel, elapsedSecondsSince } from '../design/elapsed-time';
 import { ErrorLineComponent } from '../design/error-line.component';
-import { tickingNow } from '../working-state/working-state-freshness';
+import { tickingNow } from '../design/shared-clock';
 import { PROPOSAL_TYPE_LABELS, STATUS_LABELS, accessLabelOf, proposalDetailsOf, waitingBlockTitleOf } from '../inbox/governance-details';
 import { GovernanceResourceNames } from '../inbox/governance-resource-names.service';
 import { ManagerLawsComponent } from './manager-laws.component';

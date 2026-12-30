@@ -7,7 +7,7 @@ import { FleetEventsService } from '../core/fleet-events.service';
 import { compactElapsedLabel, elapsedSecondsSince } from '../design/elapsed-time';
 import { ErrorLineComponent } from '../design/error-line.component';
 import { KindBadgeComponent } from '../design/kind-badge.component';
-import { tickingNow } from '../working-state/working-state-freshness';
+import { tickingNow } from '../design/shared-clock';
 
 const UNKNOWN_MANAGER_NAME = 'Unknown manager';
 const CLOSED_MANAGER_NAME = 'Closed manager';

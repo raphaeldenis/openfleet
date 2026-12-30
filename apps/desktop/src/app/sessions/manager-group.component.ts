@@ -1,4 +1,5 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
+import { tickingNow } from '../design/shared-clock';
 import { Router } from '@angular/router';
 import { MANAGER_ROLE, type ManagerView, type Session } from '@openfleet/shared';
 import { showInvisibleControlsAsEscapes } from '../core/bidi-escapes';
@@ -82,12 +83,7 @@ export class ManagerGroupComponent {
   private readonly events = inject(FleetEventsService);
   private readonly router = inject(Router);
   protected readonly watchedSessionId = inject(WatchedSession).id;
-  private readonly now = signal(Date.now());
-
-  constructor() {
-    const tick = setInterval(() => this.now.set(Date.now()), 1000);
-    inject(DestroyRef).onDestroy(() => clearInterval(tick));
-  }
+  private readonly now = tickingNow();
 
   protected readonly rows = computed((): ManagerRow[] => {
     const views = this.events.managers();

@@ -5,7 +5,8 @@ import { FleetApiService } from '../core/fleet-api.service';
 import { FleetEventsService } from '../core/fleet-events.service';
 import { withoutKnownEscalationLines } from './attention-items';
 import { StateSectionComponent } from './state-section.component';
-import { SECTION_HEADINGS, ageInWholeMinutes, hasReadableUpdatedAt, tickingNow } from './working-state-freshness';
+import { tickingNow } from '../design/shared-clock';
+import { SECTION_HEADINGS, ageInWholeMinutes, hasReadableUpdatedAt } from './working-state-freshness';
 import { injectOverdue } from './working-state-overdue';
 
 const lowercaseFirstLetter = (text: string): string => text.charAt(0).toLowerCase() + text.slice(1);
