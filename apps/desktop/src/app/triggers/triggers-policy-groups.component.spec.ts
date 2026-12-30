@@ -1,9 +1,12 @@
 import { screen, within } from '@testing-library/angular/zoneless';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { ApiError } from '../core/fleet-api.service';
 import { FIRST, armed, choose, letPendingAnswersLand, openEditor, renderTriggers, trigger } from './triggers-spec-support';
 
 const cronWhen = { source: 'cron', expression: '*/7 * * * *', timezone: 'Asia/Tokyo', catchUp: 'run_once' } as const;
+
+const DISARM_HINT = 'Choosing another option saves the trigger and disarms it.';
 
 const group = (name: string) => screen.getByRole('group', { name });
 const option = (groupName: string, label: string) => within(group(groupName)).getByRole('button', { name: label });
@@ -81,12 +84,64 @@ describe('Triggers: the policy as option groups', () => {
     expect(screen.getByTestId('trigger-arming-pill')).toHaveTextContent('Armed');
   });
 
-  it('says before any choice that choosing disarms the trigger', async () => {
-    await renderTriggers({ triggers: [armed()] });
+  it('says on each group of an armed trigger that choosing disarms it', async () => {
+    await renderTriggers({ triggers: [armed({ when: cronWhen })] });
 
     await choose(FIRST);
 
-    expect(screen.getByText('Choosing another option saves the trigger and disarms it.')).toBeInTheDocument();
+    for (const name of ['Batch mode', 'Backlog', 'Catch-up']) expect(group(name)).toHaveAccessibleDescription(DISARM_HINT);
+  });
+
+  it('says nothing about disarming on a trigger that is not armed', async () => {
+    await renderTriggers();
+
+    await choose(FIRST);
+
+    expect(screen.queryByText(DISARM_HINT)).not.toBeInTheDocument();
+  });
+
+  it('describes each option in the page, not only on hover', async () => {
+    await renderTriggers();
+
+    await choose(FIRST);
+
+    const tip = 'A fire during the cooldown is dropped.';
+    expect(screen.getByText(tip)).toBeInTheDocument();
+    expect(option('Batch mode', 'skip during cooldown')).toHaveAccessibleDescription(tip);
+  });
+
+  it('locks the groups and says why when the stored trigger cannot be saved', async () => {
+    await renderTriggers({ triggers: [trigger({ when: { ...cronWhen, expression: 'pas un cron' } })] });
+
+    await choose(FIRST);
+
+    expect(option('Backlog', 'replay the latest only')).toBeDisabled();
+    expect(screen.getByText(/^Cannot save from here: When/)).toBeInTheDocument();
+  });
+
+  it.each([
+    ['a disarmed trigger', trigger(), async () => undefined],
+    ['an armed trigger, once confirmed', armed(), () => userEvent.click(screen.getByRole('button', { name: 'Save and disarm' }))],
+  ])('keeps the focus on the chosen option after saving %s', async (_case, stored, confirm) => {
+    const { fixture } = await renderTriggers({ triggers: [stored] });
+    await choose(FIRST);
+
+    await userEvent.click(option('Backlog', 'replay the latest only'));
+    await confirm();
+    await letPendingAnswersLand(fixture);
+
+    expect(option('Backlog', 'replay the latest only')).toHaveFocus();
+  });
+
+  it('keeps the stored option pressed and shows why when the daemon refuses the save', async () => {
+    const { fixture } = await renderTriggers({ api: { updateTrigger: vi.fn(() => Promise.reject(new ApiError(500, 'boom', 'internal_error'))) } });
+    await choose(FIRST);
+
+    await userEvent.click(option('Backlog', 'replay the latest only'));
+    await letPendingAnswersLand(fixture);
+
+    expect(pressedOptions('Backlog')).toEqual(['replay all']);
+    expect(screen.getByTestId('write-error')).not.toBeEmptyDOMElement();
   });
 
   it('asks before saving a choice on an armed trigger, on Cancel, which holds the focus', async () => {
