@@ -1,5 +1,6 @@
 import { isLegacyMission } from '@openfleet/shared';
 import { CHILDREN_COUNT_PHRASES, EXACT_MODEL_ID, HUMAN_QA_PHRASES } from '../../managers/managerContentPatterns.js';
+import { maskedLiteralCredentials } from './literalCredentials.js';
 
 const EXACT_MODEL_ID_WITH_VERSION = new RegExp(`${EXACT_MODEL_ID.source}[a-z0-9.-]*[a-z0-9]`, 'g');
 const MARKDOWN_HEADING = /^ {0,3}#{1,6}\s+(.+?)\s*#*\s*$/;
@@ -80,9 +81,9 @@ export function reportManagerMission({ managerId, name, missionText }: ManagerMi
     name,
     bytes: Buffer.byteLength(missionText, 'utf8'),
     isLegacyMission: isLegacyMission(missionText),
-    numberedChildrenCaps: lines.filter((line) => CHILDREN_COUNT_PHRASES.some((phrase) => phrase.test(line))),
+    numberedChildrenCaps: lines.filter((line) => CHILDREN_COUNT_PHRASES.some((phrase) => phrase.test(line))).map(maskedLiteralCredentials),
     exactModelIds: [...new Set(missionText.match(EXACT_MODEL_ID_WITH_VERSION) ?? [])],
-    humanQaPhrases: lines.filter((line) => HUMAN_QA_PHRASES.test(line)),
+    humanQaPhrases: lines.filter((line) => HUMAN_QA_PHRASES.test(line)).map(maskedLiteralCredentials),
     baseSectionDuplicates: baseSectionDuplicatesOf(missionText, baseSections),
   };
 }
