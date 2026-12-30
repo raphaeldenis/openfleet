@@ -1,4 +1,5 @@
 import { test, type APIRequestContext, type Page, type Route, type TestInfo } from '@playwright/test';
+import { randomUUID } from 'node:crypto';
 import { DIAGNOSTICS_PATH } from '../../../../packages/shared/src/diagnostics';
 import { describeDaemonIssues, describeUnreadableDaemonIssues } from '../../../../scripts/e2e/daemonIssuesReport';
 import { E2E_API_ENV } from '../../../../scripts/e2e/e2ePorts';
@@ -12,7 +13,10 @@ export const api = process.env[E2E_API_ENV]!;
 const token = readE2eAdminToken();
 export const adminHeaders = { 'content-type': 'application/json', authorization: `Bearer ${token}` };
 
-const CORS_HEADERS = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' };
+/** The daemon outlives a spec file and refuses the name of an open session of the same project, so a parallel worker needs its own name. */
+export const uniqueName = (prefix: string) => `${prefix} ${randomUUID().slice(0, 8)}`;
+
+const CORS_HEADERS ={ 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' };
 
 /** The right panel starts as a first launch finds it (closed) unless `rightPanel` stores 'open' or 'closed' as the user's choice. */
 export async function signInAsAdmin(page: Page, { theme, rightPanel = 'unchosen' }: { theme?: 'light' | 'dark'; rightPanel?: 'open' | 'closed' | 'unchosen' } = {}): Promise<void> {

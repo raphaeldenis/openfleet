@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { signInAsAdmin, useFakeSessions } from './support/daemon';
+import { signInAsAdmin, uniqueName, useFakeSessions } from './support/daemon';
 
 const ONE_TERMINAL_CELL_PLUS_SCROLLBAR_PX = 24;
 const PAGES_WITHOUT_SELECTION = ['/', '/inbox', '/notes', '/tables', '/project', '/settings', '/new'];
@@ -44,7 +44,7 @@ test('a first launch shows the rail and no panel on a selected session and a sel
   await page.setViewportSize({ width: 1500, height: 940 });
   await signInAsAdmin(page, { rightPanel: 'unchosen' });
   const session = await fakeSessions.create(request, { name: 'Selected' });
-  const manager = await fakeSessions.create(request, { name: 'Lead', manager: MANAGER_SPEC });
+  const manager = await fakeSessions.create(request, { name: uniqueName('Lead'), manager: MANAGER_SPEC });
 
   for (const url of [`/session/${session.id}`, `/manager/${manager.id}`]) {
     await openAppAt(page, url);

@@ -1,12 +1,12 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
-import { adminHeaders, api, signInAsAdmin, useFakeSessions, type FakeSession } from './support/daemon';
+import { adminHeaders, api, signInAsAdmin, uniqueName, useFakeSessions, type FakeSession } from './support/daemon';
 
 const fakeSessions = useFakeSessions();
 
 const STALE_PROFILE_TEXT = 'This profile changed since you opened it. Reload it.';
 
 const aManager = (request: APIRequestContext): Promise<FakeSession> =>
-  fakeSessions.create(request, { name: 'Lead', manager: { pulseSeconds: 3600, childrenCap: 2, mission: 'Ship the profile card' } });
+  fakeSessions.create(request, { name: uniqueName('Lead'), manager: { pulseSeconds: 3600, childrenCap: 2, mission: 'Ship the profile card' } });
 
 const managerWritesItsProfile = (request: APIRequestContext, managerId: string, profile: { expertise?: string; pulseActions?: string[] }) =>
   request.patch(`${api}/api/managers/${managerId}`, { headers: adminHeaders, data: profile });

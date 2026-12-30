@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { signInAsAdmin, useFakeSessions } from './support/daemon';
+import { signInAsAdmin, uniqueName, useFakeSessions } from './support/daemon';
 
 const fakeSessions = useFakeSessions();
 const VIEWPORT = { width: 1200, height: 900 };
@@ -10,7 +10,7 @@ for (const theme of ['light', 'dark'] as const) {
 
     test(`design QA: pulse, children cap and model share one row and the live dashboard stays above the fold at 1200 (${theme})`, async ({ page, request }, testInfo) => {
       await signInAsAdmin(page, { theme });
-      const manager = await fakeSessions.create(request, { name: 'Lead', manager: { pulseSeconds: 3600, childrenCap: 2, mission: 'Ship the base' } });
+      const manager = await fakeSessions.create(request, { name: uniqueName('Lead'), manager: { pulseSeconds: 3600, childrenCap: 2, mission: 'Ship the base' } });
 
       await page.goto(`/manager/${manager.id}`);
       const row = page.getByRole('group', { name: 'Pulse, children cap and model' });
