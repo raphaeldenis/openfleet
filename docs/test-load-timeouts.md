@@ -38,6 +38,7 @@ Sweep of `packages/core/src`, `packages/shared/src`, `apps/desktop/src` and `scr
 | `api/sessionClearFollowup02.qe.test.ts` "a second /close of the closed session" | wall `< 150 ms` | a closed session answers at once, without waiting on the flush grace | `setTimeout` faked after the first close and never advanced: a `/close` that waits on the grace never answers; no duration assertion |
 | `api/sessionMissingConversation.test.ts` "flush ... before a daemon shutdown" | 300 ms real grace holding four requests and a 100 ms sleep | the shutdown keeps the process until the flush grace ends | fake `setTimeout`: alive at 299 ms, killed after 300 ms |
 | `api/sessionClearInFlight.test.ts`, the 5 tests of a switch between SessionEnd and SessionStart | real 400 ms and 300 ms holds that several requests had to fit in | the relaunch stays held until the hold ends | fake clock (`rebootOnFakeClock`, `advance`): only the test moves the holds |
+| `managers/baseDrift.test.ts` (2 tests on large inputs) | best of 3 wall `< 2400 ms` | linear drift check | best of 3 CPU time `< 2400 ms` (`expectBestCpuUnder`) |
 | `apps/desktop/src/test-setup.ts`, covering `settings.command-policy.spec.ts` and `escalation-cards.component.spec.ts` (focus) | Testing Library `asyncUtilTimeout` 1 000 ms, Vitest 5 000 ms | the awaited state appears | `waitFor` and `findBy*` ceiling 15 s, spec ceiling 30 s: both return as soon as the condition holds, they only bound one that never holds |
 
 ### Remaining, by decreasing fragility
@@ -56,7 +57,6 @@ Wall-clock upper bounds that still stand (replace by CPU time, a counter, an eve
 | `policy/policyEvaluator.test.ts:459` | median wall `< LENIENT_BOUND_MS` | bounded evaluation cost | `bestCpuMillisecondsOf` |
 | `activity/activityMasking.test.ts:158` | wall `< MAX_MILLISECONDS` | masking cost | `expectBestCpuUnder` |
 | `activity/activityRecorder.latency.test.ts:30` | mean wall per call | recording cost | CPU time per call |
-| `managers/baseDrift.test.ts:126,144` | best pass wall `< LINEAR_TIME_BUDGET_MS` | linear drift check | `cpuMillisecondsToRun` |
 | `usage/transcriptUsageIngestion.test.ts:315` | best wall `< BOUNDED_STOP_BUDGET_MS` | a stop is bounded | CPU time or a call counter |
 | `usage/usageLedgerService.test.ts:246` | wall `< WORST_CASE_BUDGET_MS` | worst case is bounded | CPU time |
 | `api/todos.test.ts:688,709` | ratio against a reference plus 100 ms | history does not slow listing | CPU time on both sides |
