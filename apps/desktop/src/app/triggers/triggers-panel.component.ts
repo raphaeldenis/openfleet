@@ -124,7 +124,7 @@ const humanProofIsUnavailable = () => new ApiError(403, 'the desktop app gave no
           @if (needsArmingByOwner(trigger)) {
             <div class="needs-arming" role="note" aria-labelledby="needs-arming-title">
               <strong id="needs-arming-title">Needs arming</strong>
-              <span>{{ ownerNameOf(trigger) }} owns this trigger. Triggers stay disarmed until you review what they’ll run.</span>
+              <span>{{ bannerOwnerText(trigger) }} owns this trigger. Triggers stay disarmed until you review what they’ll run.</span>
             </div>
           }
 
@@ -707,6 +707,12 @@ export class TriggersPanelComponent {
     if (trigger.ownerManagerId === null) return 'You';
     const role = this.isFormerManager(trigger.ownerManagerId) ? 'no longer a manager' : 'manager';
     return `${this.ownerNameOf(trigger)} (${role})`;
+  }
+
+  /** The banner names the role only when the owner has lost it. */
+  protected bannerOwnerText(trigger: TriggerView): string {
+    const isFormer = this.isFormerManager(trigger.ownerManagerId ?? '');
+    return isFormer ? this.ownedByText(trigger) : this.ownerNameOf(trigger);
   }
 
   /** A session the daemon lists for the project without the manager role. */

@@ -41,6 +41,15 @@ describe('Trigger ownership', () => {
     expect(await screen.findByText('Capitaine (no longer a manager)')).toBe(ownedBy());
   });
 
+  it('says in the banner too that the owner is no longer a manager', async () => {
+    const formerManager = { ...managerOf('m1', 'Capitaine'), role: undefined };
+    await renderTriggers({ sessions: [formerManager] });
+
+    await choose(FIRST);
+
+    expect(await screen.findByText(/Capitaine \(no longer a manager\) owns this trigger\./)).toBeInTheDocument();
+  });
+
   it('warns that an owned, disarmed trigger needs arming', async () => {
     await renderTriggers();
 
