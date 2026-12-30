@@ -1,7 +1,7 @@
 import { realpathSync } from 'node:fs';
 import { sep } from 'node:path';
 import { OpenFleetError, type RemovedWorktree, type StaleWorktreeCleanup, type StaleWorktreeItem, type StaleWorktreeReason, type WorktreeEntry, type WorktreeList } from '@openfleet/shared';
-import { asReadFailure, GitReadFailure, WorktreeError } from '../git/worktrees.js';
+import { readFailureOrRethrow,GitReadFailure, WorktreeError } from '../git/worktrees.js';
 import { listRepoWorktrees, mainWorktreeOf, notRemovableReasonOf, pushStateOf, removeWorktree, type RemoveWorktreeInput, type RepoWorktree } from '../git/worktreeInventory.js';
 import { ProjectNotFoundError } from '../projects/projectErrors.js';
 import type { ProjectRepository } from '../projects/projectRepository.js';
@@ -140,7 +140,7 @@ export class WorktreeService {
   /** What `read` answers for each repository of the project that git can read; throws when none answers and at least one fails. */
   private async readEachRepository<Answer>(projectId: string, read: (repoPath: string) => Promise<Answer[]>): Promise<Answer[][]> {
     const { repoPaths, readFailure } = await this.lookUpRepositories(projectId);
-    const readings = await Promise.all(repoPaths.map((repoPath) => read(repoPath).catch(asReadFailure)));
+    const readings = await Promise.all(repoPaths.map((repoPath) => read(repoPath).catch(readFailureOrRethrow)));
     const { answers, readFailure: listingFailure } = splitReadings<Answer[]>(readings);
     const failure = readFailure ?? listingFailure;
     if (answers.length === 0 && failure) throw failure;
@@ -150,7 +150,7 @@ export class WorktreeService {
   private async lookUpRepositories(projectId: string): Promise<{ repoPaths: string[]; readFailure?: GitReadFailure }> {
     if (!this.deps.projects.get(projectId)) throw new ProjectNotFoundError(projectId);
     const directories = this.deps.sessions.list().filter((session) => session.projectId === projectId).map((session) => session.directory);
-    const lookups = await Promise.all([...new Set(directories)].map((directory) => mainWorktreeOf(directory, this.deps.env).catch(asReadFailure)));
+    const lookups = await Promise.all([...new Set(directories)].map((directory) => mainWorktreeOf(directory, this.deps.env).catch(readFailureOrRethrow)));
     const { answers, readFailure } = splitReadings<string | undefined>(lookups);
     const repoPaths = [...new Set(answers.filter((answer): answer is string => answer !== undefined))];
     return { repoPaths, readFailure };

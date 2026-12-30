@@ -3,7 +3,7 @@ import { basename, sep } from 'node:path';
 import { OpenFleetError, type WorktreeDecision } from '@openfleet/shared';
 import type { GhRepositoryPullRequestsPort, ListedPullRequest } from '../github/ghPullRequestPort.js';
 import { commitsBeyondOf, upstreamStateOf, type RepoWorktree, type UpstreamState } from '../git/worktreeInventory.js';
-import { asReadFailure, GitReadFailure } from '../git/worktrees.js';
+import { readFailureOrRethrow,GitReadFailure } from '../git/worktrees.js';
 import { log } from '../logger.js';
 import type { ProjectRepository } from '../projects/projectRepository.js';
 import { decideWorktreeRemoval, type KnownPullRequest, type PullRequestKnowledge, type WorktreeRemovalDecision } from './worktreeRemovalDecision.js';
@@ -381,7 +381,7 @@ export class WorktreeGcService {
   private async removeIfStillRemovable({ projectId, repoPath, entry }: { projectId: string; repoPath: string; entry: DecidedWorktree }): Promise<boolean> {
     const { record } = entry;
     const worktreePath = entry.worktree.path;
-    const candidates = await this.candidatesOf(repoPath).catch(asReadFailure);
+    const candidates = await this.candidatesOf(repoPath).catch(readFailureOrRethrow);
     // An unreadable repository says nothing about the worktree: its decision stands.
     if (candidates instanceof GitReadFailure) return false;
     const current = candidates.find(({ path }) => path === worktreePath);
