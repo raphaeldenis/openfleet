@@ -4,7 +4,7 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import { NgTemplateOutlet } from '@angular/common';
 import { ActivatedRoute, Router } from '@angular/router';
 import { map } from 'rxjs';
-import { ARBITER_ROLE, MANAGER_ROLE, type ManagerView, type Project, type ReopenMode, type Session } from '@openfleet/shared';
+import { countsAgainstChildrenCap, MANAGER_ROLE, type ManagerView, type Project, type ReopenMode, type Session } from '@openfleet/shared';
 import { compactElapsedLabel, elapsedSecondsSince } from '../design/elapsed-time';
 import { FleetApiService } from '../core/fleet-api.service';
 import { FleetEventsService } from '../core/fleet-events.service';
@@ -373,13 +373,8 @@ export class ManagerDashboardComponent {
     this.events.sessions().filter((s) => s.parentId === this.managerId()),
   );
 
-  /** Applies the daemon's children cap rule to the live sessions, as the view's childrenCount stays unchanged when a child closes. */
-  protected readonly cappedChildrenCount = computed(() =>
-    this.children().filter((child) => {
-      const isActive = child.state !== 'closed' || child.restartPending === true;
-      return isActive && child.role !== ARBITER_ROLE;
-    }).length,
-  );
+  /** Counts from the live sessions, as the view's childrenCount stays unchanged when a child closes. */
+  protected readonly cappedChildrenCount = computed(() => this.children().filter(countsAgainstChildrenCap).length);
 
   protected readonly attentionNote = computed(() => {
     const count = this.children().filter((child) => this.needsAttention(child)).length;

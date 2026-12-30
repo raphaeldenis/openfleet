@@ -1,7 +1,7 @@
 import { accessSync, closeSync, constants, existsSync, lstatSync, openSync, readSync, realpathSync, statSync, type Stats } from 'node:fs';
 import { basename, dirname, isAbsolute, join, normalize, sep } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
-import { ARBITER_ROLE, MANAGER_ROLE, MAX_MISSION_BYTES, OpenFleetError, type HeldMessage, type NotificationTrigger, type ReopenMode, type ErrorCode, type ErrorEnvelope, type PermissionMode, type RuntimeAttention, type Session, type SessionCloseReason, type SessionSpec, type WorktreeWarning } from '@openfleet/shared';
+import { ARBITER_ROLE, countsAgainstChildrenCap, MANAGER_ROLE,MAX_MISSION_BYTES, OpenFleetError, type HeldMessage, type NotificationTrigger, type ReopenMode, type ErrorCode, type ErrorEnvelope, type PermissionMode, type RuntimeAttention, type Session, type SessionCloseReason, type SessionSpec, type WorktreeWarning } from '@openfleet/shared';
 import { carryLoggedRef, rememberLoggedRef } from '../errors/loggedRef.js';
 import { EventBus } from '../events/eventBus.js';
 import { createWorktreeWithHook, overlayOf, postCreateHookOf } from '../git/worktreeCreation.js';
@@ -23,7 +23,7 @@ import { nodeHandoffFileReader } from '../notes/nodeHandoffFileReader.js';
 import { HumanDraft } from './humanDraft.js';
 import { SessionInsertRefusedError } from './sessionInsertRefusedError.js';
 import { inTransaction } from '../db/transaction.js';
-import { countsAgainstChildrenCap, GLOBAL_CHILDREN_CAP } from '../managers/managerView.js';
+import { GLOBAL_CHILDREN_CAP } from '../managers/managerView.js';
 import { MessageQueue, type ChildExchange } from './messageQueue.js';
 import { fixedText, idField, notice, sessionNameField, type Notice } from './daemonNotice.js';
 import { DeliveryReconciler, promptDigestsInTranscript } from './deliveryReconciler.js';

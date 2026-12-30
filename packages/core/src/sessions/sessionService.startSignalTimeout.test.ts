@@ -1,11 +1,10 @@
-import type { ServerEvent } from '@openfleet/shared';
+import { countsAgainstChildrenCap, type ServerEvent } from '@openfleet/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { openDatabase } from '../db/database.js';
 import { describeError } from '../errors/describeError.js';
 import { EventBus } from '../events/eventBus.js';
 import { FakeHarness } from '../harness/fakeHarness.js';
 import { recentLogLines } from '../logger.js';
-import { countsAgainstChildrenCap } from '../managers/managerView.js';
 import { SessionService } from './sessionService.js';
 
 const START_SIGNAL_TIMEOUT_MS = 60_000;

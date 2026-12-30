@@ -1,4 +1,4 @@
-import { ARBITER_ROLE, CONTRACT_VERSION, configDirHarnessRefusalOf, DEFAULT_ESCALATION_POLICY, effortRefusalOf, MANAGER_ROLE, ManagerSpecSchema, ModelIdSchema, PERMISSION_MODES, type Approval, type Session } from '@openfleet/shared';
+import { ARBITER_ROLE, CONTRACT_VERSION, configDirHarnessRefusalOf, countsAgainstChildrenCap,DEFAULT_ESCALATION_POLICY, effortRefusalOf, MANAGER_ROLE, ManagerSpecSchema, ModelIdSchema, PERMISSION_MODES, type Approval, type Session } from '@openfleet/shared';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { existsSync, realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -23,7 +23,7 @@ import { baseReadVerdictOf, type BaseNotReadEnforcement } from '../managers/base
 import { NOTE_NOT_READ_RULE_ID, noteReadVerdictOf, type NoteNotReadEnforcement } from '../managers/noteReadGuard.js';
 import type { DenialJournal } from '../policy/ports.js';
 import type { NoteRepository } from '../notes/noteRepository.js';
-import { countsAgainstChildrenCap, toManagerView, type ManagerBaseIdentity } from '../managers/managerView.js';
+import { toManagerView, type ManagerBaseIdentity } from '../managers/managerView.js';
 import { log } from '../logger.js';
 import type { PulseScheduler } from '../managers/pulseScheduler.js';
 import { guardedFor, ok, refuse } from './toolResults.js';
