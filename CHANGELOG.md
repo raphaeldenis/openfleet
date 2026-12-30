@@ -151,6 +151,10 @@ The MCP tool contract of the OpenFleet server. One section per `contract_version
 
 Migrations: `054_project_shared_repo`: `projects.shared_repo`. `058_session_attended`: `sessions.attended` (default 0, no backfill) and the trigger `sessions_attended_is_fixed_at_creation`. `059_session_read_directories`: `sessions.read_directories` (nullable, default `NULL`, no backfill). `063_activity_log`: table `activity_log` and four indexes (additive).
 
+### Fixed
+
+- UI-NOTES-CODE-BLOCK-SQUASH01 (desktop only; no tool, route, input schema, migration, error code or `contract_version` change): in a note that scrolls, code blocks, tables and the "Show the rest" button keep their full height instead of being squashed.
+
 ## 15 — 2026-10-30
 
 One page gathers the changes of contract 15, the BREAKING entries vs 14, the new variables and the migrations: [docs/contract-15.md](docs/contract-15.md). Several contract 15 entries sit in the section "Unreleased" above; the entries below and above stay the record.
