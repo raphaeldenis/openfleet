@@ -13,7 +13,8 @@ import { SessionActionsComponent } from './session-actions.component';
 import { restoreFocusWhenFree } from './handoff/handoff-focus';
 import { HandoffPreviewHostComponent } from './handoff/handoff-preview-host.component';
 import { closeStatusFor } from './session-close-status';
-import { clockTimeOf } from '../core/clock-time';
+import { tickingNowWhile } from '../design/shared-clock';
+import { absoluteDateLabel, ageLabel } from '../notes/note-age';
 
 const ATTENDED_TEXT = 'Yes - you sit beside this manager';
 const SUPERVISED_TEXT = 'No - supervised: its questions go through the escalation ladder';
@@ -54,8 +55,8 @@ const SUPERVISED_TEXT = 'No - supervised: its questions go through the escalatio
         }
         <div class="chips-row">
           <of-state-chip [state]="session().state" [since]="runningSince()" [detail]="exitDetail()" [isFailure]="isClosedOnError()" />
-          @if (closedAt(); as time) {
-            <span class="closed-meta" data-testid="session-closed-at">{{ time }}</span>
+          @if (closedSince(); as closed) {
+            <span class="closed-meta" data-testid="session-closed-at" [attr.title]="closed.title">{{ closed.age }}</span>
           }
           @if (session().modelDriftedFrom; as previousModel) {
             <span class="drift-chip" data-testid="session-drift-chip" [attr.title]="'The model changed under this session; it was ' + previousModel"><span class="drift-glyph" aria-hidden="true">⇄</span> drift</span>
@@ -109,7 +110,7 @@ const SUPERVISED_TEXT = 'No - supervised: its questions go through the escalatio
           Write handoff
         </button>
         @if (isResumeOffered()) {
-          <button type="button" class="of-btn of-btn--primary" data-testid="session-details-resume" [disabled]="isResuming()" (click)="resume()">
+          <button type="button" class="of-btn of-btn--primary" data-testid="session-details-resume" [attr.title]="resumeTitle()" [disabled]="isResuming()" (click)="resume()">
             ↻ Resume
           </button>
         }
@@ -184,7 +185,17 @@ export class SessionDetailsComponent {
     const { state, exitCode, closeReason } = this.session();
     return state === 'closed' && closedSessionPresentationFor({ exitCode, reason: closeReason }).cardTone === 'error';
   });
-  protected readonly closedAt = computed(() => (this.session().state === 'closed' ? clockTimeOf(this.session().stateSince) : ''));
+  private readonly now = tickingNowWhile(computed(() => this.session().state === 'closed'));
+  protected readonly closedSince = computed(() => {
+    const { state, stateSince } = this.session();
+    if (state !== 'closed') return undefined;
+    const closingDate = absoluteDateLabel(stateSince);
+    return closingDate === null ? undefined : { age: ageLabel(stateSince, this.now()), title: `State since ${closingDate}` };
+  });
+  protected readonly resumeTitle = computed(() => {
+    const workplace = this.session().worktree === undefined ? 'folder' : 'worktree';
+    return `Resume in the same ${workplace} with prior context`;
+  });
   protected readonly isResuming = computed(() => this.requests.isBusy(this.sessionId(), 'resume'));
   protected readonly isResumeOffered = computed(() => {
     const { state, exitCode, closeReason } = this.session();
