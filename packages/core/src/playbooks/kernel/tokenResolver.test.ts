@@ -68,8 +68,8 @@ describe('resolveTemplate', () => {
     expect(resolution.secretNames).toEqual([]);
   });
 
-  it('leaves an unterminated opening as text', () => {
-    expect(resolveTemplate({ template: 'a {{inputs.branch', scope }).text).toBe('a {{inputs.branch');
+  it('refuses an unterminated opening instead of leaving it as text', () => {
+    expect(codeOfThrown(() => resolveTemplate({ template: 'a {{inputs.branch', scope }))).toBe('unknown_token');
   });
 
   it.each([

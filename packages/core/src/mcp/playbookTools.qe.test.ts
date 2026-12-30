@@ -243,6 +243,7 @@ describe('the templates checked at every save', () => {
     ['manual', { prompt: 'Check' }],
   ])('refuses a reference to the output of a %s cell in script args, script env and an http header, and allows {{inputs.x}} and a text slot', async (kind, args) => {
     const playbook = await created();
+    await call(lead, 'set_playbook_inputs', { playbook: playbook.id, inputs: [{ name: 'env', type: 'string' }] });
     await addCell(playbook.id, kind, args, { id: 'source' });
 
     const inArgs = await addCell(playbook.id, 'script', script({ args: ['{{steps.source.out}}'] }));

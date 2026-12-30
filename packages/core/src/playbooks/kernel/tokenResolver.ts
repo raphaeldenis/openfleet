@@ -9,6 +9,7 @@ type TemplateToken = { raw: string; start: number } & (
   | { kind: 'item' }
   | { kind: 'index' }
   | { kind: 'secret'; name: string }
+  | { kind: 'open' }
 );
 
 /** Where a template sits in a cell: it decides which tokens are allowed there. */
@@ -45,24 +46,55 @@ const PATH = '[A-Za-z0-9_-]+(?:\\.[A-Za-z0-9_-]+)*';
 const INPUT_REFERENCE = new RegExp(`^inputs\\.(${PATH})$`);
 const STEP_REFERENCE = new RegExp(`^steps\\.([A-Za-z0-9_-]+)\\.(${PATH})$`);
 const SECRET_REFERENCE_PREFIX = 'secret:';
+const OPENING = '{{';
+/** `{{open}}` is the escape: it is written as two literal braces. A closing `}}` needs none. */
+const ESCAPE_REFERENCE = 'open';
 
-const tokenOf = (raw: string, start: number): TemplateToken => {
+const strayOpening = (template: string, offset: number): KernelError =>
+  new KernelError('unknown_token', `a "{{" at ${placeOf(template, offset)} opens no token: expected inputs.<path>, steps.<id>.<field>, item, index or secret:<NAME>; write {{open}} for two literal braces.`);
+
+/** The line and column of an offset of a template, both counted from 1: a refusal points at the text without copying it. */
+const placeOf = (template: string, offset: number): string => {
+  const linesUpToTheOffset = template.slice(0, offset).split('\n');
+  return `line ${linesUpToTheOffset.length}, column ${linesUpToTheOffset.at(-1)!.length + 1}`;
+};
+
+const tokenOf = (template: string, raw: string, start: number): TemplateToken => {
   const reference = raw.slice(2, -2).trim();
+  if (reference === ESCAPE_REFERENCE) return { kind: 'open', raw, start };
   if (reference === 'item') return { kind: 'item', raw, start };
   if (reference === 'index') return { kind: 'index', raw, start };
   if (reference.startsWith(SECRET_REFERENCE_PREFIX)) {
     const name = reference.slice(SECRET_REFERENCE_PREFIX.length);
-    if (!SECRET_NAME.test(name)) throw new KernelError('invalid_secret_name', `"${name}" is not a secret name (letters, digits and underscores, not starting with a digit).`);
+    if (!SECRET_NAME.test(name)) throw new KernelError('invalid_secret_name', `the secret token at ${placeOf(template, start)} holds no secret name (letters, digits and underscores, not starting with a digit).`);
     return { kind: 'secret', name, raw, start };
   }
   const input = INPUT_REFERENCE.exec(reference);
   if (input) return { kind: 'inputs', path: input[1] ?? '', raw, start };
   const step = STEP_REFERENCE.exec(reference);
   if (step) return { kind: 'steps', stepId: step[1] ?? '', path: step[2] ?? '', raw, start };
-  throw new KernelError('unknown_token', `${raw} is not a token: expected inputs.<path>, steps.<id>.<field>, item, index or secret:<NAME>.`);
+  throw strayOpening(template, start);
 };
 
-const tokensOf = (template: string): TemplateToken[] => Array.from(template.matchAll(TOKEN_PATTERN), (match) => tokenOf(match[0], match.index));
+const tokensOf = (template: string): TemplateToken[] => Array.from(template.matchAll(TOKEN_PATTERN), (match) => tokenOf(template, match[0], match.index));
+
+/**
+ * Throws unknown_token for a "{{" that opens no token: the resolver would leave it as written, and the command would receive the token text.
+ * The one validator of the writes and of the runs; its message holds a line and a column, never the text.
+ */
+export const assertEveryOpeningIsAToken = (template: string): void => {
+  const theEnd = { start: template.length, raw: '' };
+  let literalStart = 0;
+  for (const { start, raw } of [...tokensOf(template), theEnd]) {
+    const strayOffset = template.slice(literalStart, start).indexOf(OPENING);
+    if (strayOffset >= 0) throw strayOpening(template, literalStart + strayOffset);
+    literalStart = start + raw.length;
+  }
+};
+
+/** The inputs a template reads, each by the name of its declaration (the first segment of the path) and the place of its token. */
+export const inputReferencesOf = (template: string): { name: string; place: string }[] =>
+  tokensOf(template).flatMap((token) => (token.kind === 'inputs' ? [{ name: token.path.split('.')[0]!, place: placeOf(template, token.start) }] : []));
 
 /** The ids of the steps whose output the tokens of a text read. Throws unknown_token or invalid_secret_name for a malformed token. */
 export const stepIdsReferencedByTemplate = (template: string): string[] =>
@@ -131,6 +163,8 @@ const textOf = (value: unknown, token: TemplateToken): string => {
 
 const valueOfToken = (token: TemplateToken, scope: ResolutionScope, usedSecretNames: Set<string>): string => {
   switch (token.kind) {
+    case 'open':
+      return OPENING;
     case 'inputs':
       return textOf(valueAtDottedPath(scope.inputs, token.path), token);
     case 'steps':
@@ -152,8 +186,10 @@ const valueOfToken = (token: TemplateToken, scope: ResolutionScope, usedSecretNa
  * Replaces every token of `template` by its value, in one pass: a value that itself looks like a token is not expanded.
  * An object value is written as canonical JSON; a null or absent value is unresolved.
  * Returns the text and the names of the secrets it now holds, so the caller can mask them in every output.
+ * Throws unknown_token for a "{{" that opens no token, so token text is never executed.
  */
 export const resolveTemplate = ({ template, scope }: { template: string; scope: ResolutionScope }): Resolution => {
+  assertEveryOpeningIsAToken(template);
   const tokens = tokensOf(template);
   const usedSecretNames = new Set<string>();
   let text = '';

@@ -2,7 +2,7 @@ import {
   ERROR_CODES, MAX_FLOW_BYTES, MAX_PLAYBOOK_CELLS, OpenFleetError, type ErrorCode, type PlaybookCell, type PlaybookFlow, type PlaybookInputDeclaration,
 } from '@openfleet/shared';
 import { KernelError } from './kernel/kernelError.js';
-import { findTemplateViolations, type TemplateSlot, type UntrustedSources } from './kernel/tokenResolver.js';
+import { assertEveryOpeningIsAToken, findTemplateViolations, inputReferencesOf, type TemplateSlot, type UntrustedSources } from './kernel/tokenResolver.js';
 
 type PathStep = string | number;
 type Leaf = { text: string; path: readonly PathStep[]; isObjectKey: boolean };
@@ -48,6 +48,31 @@ const slotOf = (kind: string, leaf: Leaf): TemplateSlot => {
   return SLOT_BY_FIELD[kind]?.[String(field)] ?? 'text';
 };
 
+/** The fields of a cell a run substitutes tokens in; a label, an edge, a predicate or a retry is read as written. */
+const SUBSTITUTED_FIELDS: Readonly<Record<string, readonly string[]>> = {
+  script: ['args', 'env'],
+  http: ['url', 'headers', 'auth', 'body'],
+  readFromStore: ['storeID', 'columns', 'whereColumnID', 'whereValue', 'sortColumnID'],
+  writeToStore: ['storeID', 'rowMappings', 'naturalKeyColumnID'],
+  manual: ['prompt'],
+  subPlaybook: ['inputs'],
+};
+
+const isSubstituted = (kind: string, leaf: Leaf): boolean => (SUBSTITUTED_FIELDS[kind] ?? []).includes(String(leaf.path[0]));
+
+/** A substituted field holds no "{{" outside a token and reads only declared inputs. The field name comes from the schema, so the message copies nothing of the cell. */
+function assertSubstitutedLeafIsSound({ cellId, leaf, declaredInputs }: { cellId: string; leaf: Leaf; declaredInputs: ReadonlySet<string> }): void {
+  const owner = `cell ${cellId}, field ${String(leaf.path[0])}`;
+  try {
+    assertEveryOpeningIsAToken(leaf.text);
+    const undeclared = inputReferencesOf(leaf.text).find(({ name }) => !declaredInputs.has(name));
+    if (undeclared !== undefined) throw new OpenFleetError('unknown_token', `${owner}, the token at ${undeclared.place} names no declared input: declare it, or write {{open}} for two literal braces.`);
+  } catch (error) {
+    if (error instanceof KernelError) throw new OpenFleetError(wireErrorOf(error).code, `${owner}, ${error.message}`);
+    throw error;
+  }
+}
+
 const forEachRootStepOf = (forEach: string): string | undefined => {
   const [namespace, stepId] = forEach.split('.');
   return namespace === 'steps' ? stepId : undefined;
@@ -81,9 +106,13 @@ function assertLeafIsAllowed(owner: string, leaf: Leaf, slot: TemplateSlot, untr
 function assertTemplatesAreAllowed({ inputs, flow }: SoundDocument): void {
   const untrustedStepIds = untrustedStepIdsOf(flow.cells);
   for (const leaf of leavesOf(inputs)) assertLeafIsAllowed(INPUTS_OWNER, leaf, 'text', undefined);
+  const declaredInputs = new Set(inputs.map((input) => input.name));
   for (const cell of flow.cells) {
     const untrusted: UntrustedSources = { stepIds: untrustedStepIds, isItemUntrusted: iteratesUntrustedData(cell, flow.cells, untrustedStepIds) };
-    for (const leaf of leavesOf(cell)) assertLeafIsAllowed(`cell ${cell.id}`, leaf, slotOf(cell.kind, leaf), untrusted);
+    for (const leaf of leavesOf(cell)) {
+      if (isSubstituted(cell.kind, leaf)) assertSubstitutedLeafIsSound({ cellId: cell.id, leaf, declaredInputs });
+      assertLeafIsAllowed(`cell ${cell.id}`, leaf, slotOf(cell.kind, leaf), untrusted);
+    }
   }
 }
 
