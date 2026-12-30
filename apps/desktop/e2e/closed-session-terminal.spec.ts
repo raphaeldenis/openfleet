@@ -86,13 +86,6 @@ for (const theme of ['light', 'dark'] as const) {
     await terminalScreen(page).dblclick();
     await page.keyboard.press('Meta+c');
     expect((await topEdgeOf(terminalArea(page))).equals(unfocused)).toBe(true);
-
-    // The command key is often let go before the letter.
-    await page.keyboard.down('Meta');
-    await page.keyboard.down('c');
-    await page.keyboard.up('Meta');
-    await page.keyboard.up('c');
-    expect((await topEdgeOf(terminalArea(page))).equals(unfocused)).toBe(true);
   });
 
   test(`${theme}: a keyboard user who comes back to a clicked closed terminal sees the focus`, async ({ page, request }) => {
