@@ -94,6 +94,7 @@ a.of-btn { display: inline-flex; align-items: center; text-decoration: none; }
   height: 2rem; padding: 0 .625rem; border: 1px solid var(--line); border-radius: .375rem;
   background: var(--sunk); color: var(--fg); font: inherit; outline: 0;
 }
+.of-input::placeholder { color: var(--mut); opacity: 1; }
 .of-input:focus { border-color: var(--accent); }
 .of-input:focus-visible { outline: .125rem solid var(--accent); outline-offset: -.125rem; }
 .of-input[aria-invalid='true'] { border-color: var(--state-error); }

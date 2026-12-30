@@ -33,7 +33,7 @@ let nextSettingSequence = 0;
       @if (timeoutSummary(); as summary) {
         <p class="line">{{ summary }}</p>
       }
-      <p class="line warning">{{ securityWarning }}</p>
+      <p class="line warning"><span class="warning-icon" aria-hidden="true">⚠</span><span>{{ securityWarning }}</span></p>
       @if (isEditing()) {
         <div class="card-body" role="group" aria-label="Edit the post-create hook" [attr.aria-busy]="pending() || null" (keydown.escape)="cancelOnEscape($event)">
           <div class="of-field">
@@ -72,7 +72,8 @@ let nextSettingSequence = 0;
     .card-title { margin: 0; flex: none; font-size: .8125rem; font-weight: 600; }
     .script { flex: 1; min-width: 0; font-family: var(--mono); font-size: .75rem; color: var(--mut); overflow-wrap: anywhere; }
     .line { margin: 0; padding: 0 .875rem .625rem; font-size: .6875rem; color: var(--mut); }
-    .warning { color: var(--fg); }
+    .warning { display: flex; gap: .375rem; padding-block: .5rem; color: var(--fg); background: color-mix(in oklch, var(--state-waiting-permission) 10%, var(--panel)); }
+    .warning-icon { color: var(--state-waiting-permission); }
     .card-body { display: flex; flex-direction: column; gap: 1rem; padding: .75rem .875rem; border-top: 1px solid var(--line); background: var(--sunk); }
     .timeout { max-width: 8rem; }
     .hint { font-size: .75rem; color: var(--mut); }
