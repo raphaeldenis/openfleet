@@ -88,6 +88,18 @@ describe('TablesViewComponent project memory', () => {
     expect(await screen.findByText('“table of p1” has no rows')).toBeVisible();
   });
 
+  it('offers no new table while the project of the link is unknown', async () => {
+    await openApp('/tables?projectId=p-gone');
+    await screen.findByText('Project not found', { exact: true });
+    const addTable = screen.getByRole('button', { name: 'New table' });
+
+    expect(addTable).toBeDisabled();
+
+    await userEvent.selectOptions(await projectSelect(), 'p2');
+
+    await vi.waitFor(() => expect(addTable).toBeEnabled());
+  });
+
   it('says the project is not found, showing none, when the link names an unknown project', async () => {
     const { api } = await openApp('/tables?projectId=p-gone');
 

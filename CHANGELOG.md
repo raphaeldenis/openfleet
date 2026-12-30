@@ -14,7 +14,7 @@ The MCP tool contract of the OpenFleet server. One section per `contract_version
 
 - STATE-01e-PERF01 (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; performance change, no visible change): the durations, countdowns and overdue marks share one 1 s clock, which runs only while something on screen reads it, instead of one interval per state chip, panel and card. The size of a working state is measured once per state instead of every second.
 
-- TABLES-REMEMBER-PROJECT (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; behaviour change): Fixed: Tables remembers the project chosen in its select and writes it in the URL (`?projectId`), and a link to an unknown project shows "Project not found" instead of looking like the first project.
+- TABLES-REMEMBER-PROJECT (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; behaviour change): Fixed: Tables remembers the project chosen in its select and writes it in the URL (`?projectId`), and a link to an unknown project shows "Project not found" instead of looking like the first project; "New table" is disabled there.
 
 - CMD-POLICY-HEREDOC-SCANNER01 (core only; no tool, route, input schema, migration or config format change): the command policy and the findings gate read a here-document body inside a command substitution both as data and as shell text, and judge the commands of both readings; a shell option cluster ending in `o` or `O` takes its argument.
 

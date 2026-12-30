@@ -81,7 +81,7 @@ const describeCellFailure = (error: unknown): string => {
           }
         </select>
       }
-      <of-table-list [stores]="stores()" [activeStoreId]="activeStoreId()" (selected)="openStore($event)" (addRequested)="startCreatingTable()" />
+      <of-table-list [stores]="stores()" [activeStoreId]="activeStoreId()" [isAddDisabled]="isUnknownProject()" (selected)="openStore($event)" (addRequested)="startCreatingTable()" />
       <span class="spacer"></span>
       <div class="toggle" role="group" aria-label="Layout">
         <button type="button" class="of-focus-ring" data-testid="tables-toggle-grid" [class.on]="viewMode() === 'grid'" [attr.aria-pressed]="viewMode() === 'grid'" (click)="viewMode.set('grid')">▦ Grid</button>
@@ -594,6 +594,7 @@ export class TablesViewComponent {
   }
 
   protected startCreatingTable(): void {
+    if (this.isUnknownProject()) return;
     if (this.activeProjectId() === undefined) {
       this.actionError.set('No project to create a table in yet.');
       return;
