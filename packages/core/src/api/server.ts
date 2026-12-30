@@ -37,6 +37,7 @@ import { registerDocsRootRoutes } from './docsRootRoutes.js';
 import type { DocsRootSettings } from '../notes/docsRootSettings.js';
 import { registerHandoffRoutes, type HandoffRouteDeps } from './handoffRoutes.js';
 import { registerNoteRoutes } from './noteRoutes.js';
+import { registerSearchRoutes } from './searchRoutes.js';
 import { registerProjectRoutes } from './projectRoutes.js';
 import { registerWorktreeRoutes } from './worktreeRoutes.js';
 import { registerGovernanceE2eRoutes } from './governanceE2eRoutes.js';
@@ -234,6 +235,7 @@ export async function startServer(deps: ServerDeps): Promise<{ url: string; rout
   if (deps.playbooks) registerPlaybookRoutes(router, { playbooks: deps.playbooks, running: deps.playbookRunning });
   if (deps.integrations && deps.integrationViews) registerIntegrationRoutes(router, { integrations: deps.integrations, views: deps.integrationViews });
   if (deps.notes && deps.noteRepo && deps.docs) registerNoteRoutes(router, { notes: deps.notes, noteRepo: deps.noteRepo, docs: deps.docs });
+  if (deps.projects && deps.noteRepo) registerSearchRoutes(router, { projects: deps.projects, noteRepo: deps.noteRepo, playbooks: deps.playbooks, storeRepo: deps.storeRepo });
 
   const handleHook = hooksHandler(deps);
 

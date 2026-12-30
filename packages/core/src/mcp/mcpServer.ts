@@ -43,6 +43,7 @@ import { registerNoteVersionTools } from './noteVersionTools.js';
 import { registerProjectProfileTools } from './projectProfileTools.js';
 import { registerProjectTools } from './projectTools.js';
 import { registerScheduledEventTools } from './scheduledEventTools.js';
+import { registerSearchTools } from './searchTools.js';
 import { registerCiWatchTools } from './ciWatchTools.js';
 import { registerGithubReadTools } from './githubReadTools.js';
 import type { GhPullRequestReader } from '../github/ghPullRequestReader.js';
@@ -150,6 +151,7 @@ export function createMcpHandler(deps: { triggers?: TriggerService; triggerFires
       deps.managers.recordNoteRead({ sessionId: caller.id, noteId, noteRev, response: response as Record<string, unknown> }) };
     registerNoteTools(toolServer, missionNoteReadingDeps);
     registerNoteVersionTools(toolServer, noteToolDeps);
+    registerSearchTools(toolServer, { sources: { projects: deps.projects, noteRepo: deps.noteRepo, playbooks: deps.playbooks, storeRepo: deps.storeRepo }, caller });
     registerProjectTools(toolServer, { projects: deps.projects, noteRepo: deps.noteRepo, caller });
     registerWorktreeTools(toolServer, { worktrees: new WorktreeService({ projects: deps.projects, sessions: deps.sessions, worktreesRoot: deps.worktreesRoot, gcState: deps.worktreeGcState }), caller });
     registerWorkingStateTools(toolServer, { workingStates: deps.workingStates, sessions: deps.sessions, caller, ...(deps.askUserGate && { askUserGate: deps.askUserGate }) });
