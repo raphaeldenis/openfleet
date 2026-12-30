@@ -531,10 +531,29 @@ describe('when git is missing for the daemon', () => {
 
     expect(isError(result)).toBe(false);
   });
+});
 
-  it('a repository path that does not exist stays outside_own_repository', async () => {
-    const result = await callAsLead('create_worktree', { repo_path: join(repoPath, 'no-such'), branch_name: 'task/x' });
+describe('the repository check on a directory that does not exist', () => {
+  it('reads a missing repo_path as outside_own_repository', async () => {
+    const client = await connect(leadToken);
+
+    const result = await client.callTool({ name: 'create_worktree', arguments: { repo_path: join(repoPath, 'no-such'), branch_name: 'task/x' } });
 
     expect(textOf(result)).toContain('error outside_own_repository');
+  });
+
+  it('spawns when the project lists a removed session directory before the matching repository', async () => {
+    const otherProjectId = newId();
+    projects.insert({ id: otherProjectId, name: 'Quenthira', docsFolderPath: null, createdAt: 'now' });
+    const removedDirectory = tempDirs.make('of-mcp-removed-');
+    await startSession({ directory: removedDirectory, projectId: otherProjectId });
+    rmSync(removedDirectory, { recursive: true });
+    const { token } = await startSession({ directory: repoPath, projectId: otherProjectId });
+    const directory = await aWorktree('task/quenthira');
+
+    const result = await (await connect(token)).callTool({ name: 'create_session', arguments: { directory, name: 'Zorbulax' } });
+
+    expect(textOf(result)).not.toContain('error ');
+    expect(isError(result)).toBe(false);
   });
 });

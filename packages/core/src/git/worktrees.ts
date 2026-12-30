@@ -109,7 +109,7 @@ export async function sameGitRepository(pathA: string, pathB: string): Promise<b
   return commonDirA !== undefined && commonDirA === commonDirB;
 }
 
-/** Returns undefined for a path that is no git repository; throws `git_unavailable` when git itself cannot run. */
+/** Returns undefined for a path that is no git repository; throws `git_unavailable` when the git executable is not found. */
 async function gitCommonDir(cwd: string): Promise<string | undefined> {
   // A missing cwd fails the spawn with the same ENOENT as a missing git binary.
   if (!isDirectory(cwd)) return undefined;

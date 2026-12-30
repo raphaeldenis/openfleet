@@ -4,7 +4,7 @@ The MCP tool contract of the OpenFleet server. One section per `contract_version
 
 ## Unreleased — no contract_version change
 
-- REL03-INPUT-FOLLOWUP01 git missing (core only; no tool, route, input schema, output schema, migration, error code or `contract_version` change; behaviour change): Fixed: when git is not available to the daemon, `create_worktree`, `list_worktrees`, `remove_worktree` and `create_session` answer `git_unavailable` where their repository check answered `outside_own_repository` or `directory_not_in_project`; `create_session` still spawns in a directory that needs no git check to be accepted.
+- REL03-INPUT-FOLLOWUP01 git missing (core only; no tool, route, input schema, output schema, migration, error code or `contract_version` change; behaviour change): Fixed: when the git executable is not found, `create_worktree`, `list_worktrees`, `remove_worktree` and `create_session` answer `git_unavailable` where their repository check answered `outside_own_repository` or `directory_not_in_project`; `create_session` still spawns in a directory that needs no git check to be accepted.
 
 - SHUTDOWN-LATE-STOPS01 (core only; no tool, route, input schema, migration, error code or `contract_version` change; behaviour change): Fixed: once the daemon is shutting down it no longer wakes a manager about a silent or idle child, and it starts no new arbiter. An arbiter's opinion reported during the shutdown is still recorded, and a batch left without an arbiter is picked up at the next boot.
 
