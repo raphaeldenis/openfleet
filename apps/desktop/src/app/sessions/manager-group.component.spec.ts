@@ -56,6 +56,12 @@ describe('ManagerGroupComponent', () => {
     expect(countdown).toHaveAttribute('title', 'Pulses paused');
   });
 
+  it('user hears that a manager is paused from the name of its row', async () => {
+    await renderGroup([forge], [managerView('m2', { pulseEnabled: false })]);
+
+    expect(screen.getByRole('button', { name: 'Forge — idle — Pulses paused' })).toBeTruthy();
+  });
+
   it('user opens the manager dashboard by clicking a closed manager', async () => {
     const { router } = await renderGroup([capitaine], [managerView('m1')]);
     const navigate = vi.spyOn(router, 'navigate').mockResolvedValue(true);

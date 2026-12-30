@@ -8,7 +8,9 @@ The MCP tool contract of the OpenFleet server. One section per `contract_version
 
 - UI-MOCKUP-DRIFT-QA-LOT5 long note (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; behaviour change): Fixed: a long note cut at its render budget shows a "Long note" card with the number of elements shown and in total, around "Show the rest".
 
-- UI-MOCKUP-DRIFT-QA-LOT5 diagnostics export (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; behaviour change): Fixed: the export success line of Settings › Diagnostics sits above the rows and ends with "to the folder you picked."
+- UI-MOCKUP-DRIFT-QA-LOT5 diagnostics export (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; behaviour change): Fixed: the export success line of Settings › Diagnostics sits above the rows and ends with "to the folder you picked." The confirmation of "Copy reference list" also shows above the rows.
+
+- UI-MOCKUP-DRIFT-QA-LOT5 paused manager (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; behaviour change): Fixed: in the sidebar a paused manager shows a dash instead of a countdown, with the tooltip "Pulses paused", and the accessible name of its row says so.
 
 - UI-TRIGGERS-MOCKUP-RUN-INPUTS01 (desktop only; no tool, route, input schema, migration, error code or `contract_version` change): Run on a playbook that declares inputs asks for them first; the values are read at submit, sent with the run and neither stored nor logged by the desktop, and an empty field is left to the declared default (so an empty text cannot replace a non-empty default). Escape closes the New playbook form. The Triggers tab comes first and is selected by default. The detail of a trigger says who owns it (`Owned by <name> (manager)`, or `Owned by You` when no manager does), in place of the Owner row, and an owned, disarmed trigger shows a "Needs arming" banner. Ownership does not say who created the trigger: the daemon records no origin.
 

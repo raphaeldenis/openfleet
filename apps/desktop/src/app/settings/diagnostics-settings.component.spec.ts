@@ -102,6 +102,7 @@ describe('Settings → Diagnostics → export bundle', () => {
     await userEvent.click(exportButton());
 
     const failure = await screen.findByRole('alert');
+    expect(failure).toHaveTextContent('The bundle was not written — the daemon did not answer – start it and try again.');
     const firstRow = screen.getByText('Export diagnostics bundle…');
     expect(failure.compareDocumentPosition(firstRow)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   });
