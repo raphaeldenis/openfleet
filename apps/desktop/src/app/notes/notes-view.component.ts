@@ -145,7 +145,7 @@ async function fetchAllPages<T>(fetchPage: (request: PageRequest) => Promise<Pag
             <div class="note-updated" role="status" data-testid="note-updated-notice">
               <span class="note-updated-title"><span class="note-updated-icon" aria-hidden="true">↻</span> {{ isUpdatedFromDisk() ? 'Updated from disk · ' + diskChangeAge() : 'This note was updated' }}</span>
               @if (isUpdatedFromDisk()) {
-                <span class="note-updated-reason">The file changed outside the app. A new revision was added to History; nothing of yours was overwritten.</span>
+                <span class="note-updated-reason">The file changed outside the app. A new revision was added to History; earlier versions are kept.</span>
                 <button type="button" class="of-btn of-btn--secondary of-btn--compact" (click)="showInHistory()">Show in History</button>
               }
             </div>

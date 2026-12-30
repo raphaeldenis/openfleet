@@ -76,14 +76,14 @@ describe('NotesViewComponent last change', () => {
     expect(screen.getByRole('button', { name: 'History' })).toHaveAttribute('aria-pressed', 'true');
   });
 
-  it('tells the reader that the disk change overwrote nothing of theirs', async () => {
+  it('tells the reader that earlier versions are kept after a disk change', async () => {
     const { writeRevisionTwo } = await renderView();
 
     writeRevisionTwo('disk');
     await screen.findByRole('button', { name: 'Show in History' });
 
     expect(screen.getByTestId('note-updated-notice')).toHaveTextContent(
-      'The file changed outside the app. A new revision was added to History; nothing of yours was overwritten.',
+      'The file changed outside the app. A new revision was added to History; earlier versions are kept.',
     );
   });
 
