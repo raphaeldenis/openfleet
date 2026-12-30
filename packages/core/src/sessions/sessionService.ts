@@ -636,6 +636,9 @@ export class SessionService {
     const repoPath = this.realDirectoryOf(spec.repoPath);
     this.assertHarnessAccepts({ harness: spec.harness, directory: repoPath });
     this.assertProjectExists(spec.projectId);
+    // A CLI that cannot run is refused before the worktree and branch exist: the same request stays retryable.
+    this.harnessFor(spec.harness).assertInstalled?.();
+    await this.assertHarnessHealthy(spec.harness);
     const growthWarning = await this.judgeWorktreeGrowth({ projectId: spec.projectId, directory: repoPath });
     const project = spec.projectId === undefined ? undefined : this.projects.get(spec.projectId);
     const hook = postCreateHookOf(project);

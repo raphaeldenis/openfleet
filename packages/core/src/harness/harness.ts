@@ -65,6 +65,8 @@ export interface Harness {
   start(launch: HarnessLaunch): HarnessHandle;
   // The executable `start` runs, when it is one file the daemon can probe with `--version`. A harness without one omits it.
   binaryPath?(): string | undefined;
+  // Throws the refusal `start` gives for a CLI that is not installed, for callers that write to disk before they start. A harness that cannot tell omits it.
+  assertInstalled?(): void;
   // Whether a resume of this conversation can succeed: the CLI refuses (exit 1) a conversation it has no file for.
   // A harness that cannot tell omits it and its conversations are assumed to exist.
   conversationExists?(conversation: { sessionId: string; cliSessionId: string; directory: string; configDir?: string }): ConversationPresence;
