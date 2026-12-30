@@ -1,12 +1,15 @@
 import { render, screen, waitFor } from '@testing-library/angular/zoneless';
 import userEvent from '@testing-library/user-event';
 import { inputBinding, signal } from '@angular/core';
+import { provideRouter } from '@angular/router';
 import type { DataStore } from '@openfleet/shared';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { FleetApiService } from '../core/fleet-api.service';
 import { TablesViewComponent } from './tables-view.component';
 
 const NOW = '2026-09-29T10:00:00.000Z';
+
+afterEach(() => localStorage.clear());
 const store = (id: string, displayName: string): DataStore => ({ id, projectId: 'p1', displayName, createdAt: NOW, updatedAt: NOW });
 const page = <T>(items: T[]) => ({ items, total: items.length, limit: 100, offset: 0 });
 
@@ -30,7 +33,7 @@ async function renderViewOnBacklog() {
   const api = fakeApiWithTwoEmptyTables();
   const linkedStoreId = signal<string | undefined>('s1');
   await render(TablesViewComponent, {
-    providers: [{ provide: FleetApiService, useValue: api }],
+    providers: [{ provide: FleetApiService, useValue: api }, provideRouter([])],
     bindings: [inputBinding('projectId', () => 'p1'), inputBinding('storeId', linkedStoreId)],
   });
   await screen.findByText('“backlog” has no rows');
@@ -39,7 +42,7 @@ async function renderViewOnBacklog() {
 
 const renderViewLinkedTo = (storeId: string | undefined) =>
   render(TablesViewComponent, {
-    providers: [{ provide: FleetApiService, useValue: fakeApiWithTwoEmptyTables() }],
+    providers: [{ provide: FleetApiService, useValue: fakeApiWithTwoEmptyTables() }, provideRouter([])],
     bindings: [inputBinding('projectId', () => 'p1'), inputBinding('storeId', () => storeId)],
   });
 
@@ -60,7 +63,7 @@ describe('TablesViewComponent opened on a linked table', () => {
   it('labels an unknown table "Table not found" and asks for no rows of it', async () => {
     const api = fakeApiWithTwoEmptyTables();
     await render(TablesViewComponent, {
-      providers: [{ provide: FleetApiService, useValue: api }],
+      providers: [{ provide: FleetApiService, useValue: api }, provideRouter([])],
       bindings: [inputBinding('projectId', () => 'p1'), inputBinding('storeId', () => 's-deleted')],
     });
 
@@ -74,7 +77,7 @@ describe('TablesViewComponent opened on a linked table', () => {
     const linkedStoreId = signal<string | undefined>(undefined);
     const api = fakeApiWithTwoEmptyTables();
     await render(TablesViewComponent, {
-      providers: [{ provide: FleetApiService, useValue: api }],
+      providers: [{ provide: FleetApiService, useValue: api }, provideRouter([])],
       bindings: [inputBinding('projectId', () => 'p1'), inputBinding('storeId', linkedStoreId)],
     });
     expect(await screen.findByText('“backlog” has no rows')).toBeVisible();
@@ -90,7 +93,7 @@ describe('TablesViewComponent opened on a linked table', () => {
     const api = fakeApiWithTwoEmptyTables();
     api.listDataStores.mockResolvedValueOnce(page([store('s1', 'backlog')]));
     await render(TablesViewComponent, {
-      providers: [{ provide: FleetApiService, useValue: api }],
+      providers: [{ provide: FleetApiService, useValue: api }, provideRouter([])],
       bindings: [inputBinding('projectId', () => 'p1'), inputBinding('storeId', () => 's2')],
     });
 
@@ -143,7 +146,7 @@ describe('TablesViewComponent opened on a linked table', () => {
   it('opens the first table when the link no longer names the missing one', async () => {
     const linkedStoreId = signal<string | undefined>('s-deleted');
     await render(TablesViewComponent, {
-      providers: [{ provide: FleetApiService, useValue: fakeApiWithTwoEmptyTables() }],
+      providers: [{ provide: FleetApiService, useValue: fakeApiWithTwoEmptyTables() }, provideRouter([])],
       bindings: [inputBinding('projectId', () => 'p1'), inputBinding('storeId', linkedStoreId)],
     });
     await screen.findByTestId('tables-not-found');
@@ -157,7 +160,7 @@ describe('TablesViewComponent opened on a linked table', () => {
     const api = fakeApiWithTwoEmptyTables();
     api.listProjects.mockResolvedValue(page([{ id: 'p1', name: 'openfleet', docsFolderPath: null }, { id: 'p2', name: 'other', docsFolderPath: null }]));
     await render(TablesViewComponent, {
-      providers: [{ provide: FleetApiService, useValue: api }],
+      providers: [{ provide: FleetApiService, useValue: api }, provideRouter([])],
       bindings: [inputBinding('projectId', () => 'p1'), inputBinding('storeId', () => 's-deleted')],
     });
     await screen.findByTestId('tables-not-found');
@@ -171,7 +174,7 @@ describe('TablesViewComponent opened on a linked table', () => {
   it('opens the linked table when the link changes while the view stays on the same project', async () => {
     const linkedStoreId = signal<string | undefined>(undefined);
     await render(TablesViewComponent, {
-      providers: [{ provide: FleetApiService, useValue: fakeApiWithTwoEmptyTables() }],
+      providers: [{ provide: FleetApiService, useValue: fakeApiWithTwoEmptyTables() }, provideRouter([])],
       bindings: [inputBinding('projectId', () => 'p1'), inputBinding('storeId', linkedStoreId)],
     });
     expect(await screen.findByText('“backlog” has no rows')).toBeVisible();
@@ -185,7 +188,7 @@ describe('TablesViewComponent opened on a linked table', () => {
     const linkedStoreId = signal<string | undefined>(undefined);
     const api = fakeApiWithTwoEmptyTables();
     await render(TablesViewComponent, {
-      providers: [{ provide: FleetApiService, useValue: api }],
+      providers: [{ provide: FleetApiService, useValue: api }, provideRouter([])],
       bindings: [inputBinding('projectId', () => 'p1'), inputBinding('storeId', linkedStoreId)],
     });
     expect(await screen.findByText('“backlog” has no rows')).toBeVisible();
