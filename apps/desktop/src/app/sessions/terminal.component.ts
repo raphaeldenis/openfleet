@@ -6,6 +6,15 @@ import { FleetEventsService } from '../core/fleet-events.service';
 import { ThemeService } from '../core/theme.service';
 import { terminalThemeFromTokens } from './terminal-theme';
 
+type Scroll = (terminal: Terminal) => void;
+
+const SCROLLBACK_KEYS: Readonly<Record<string, Scroll>> = {
+  PageUp: (terminal) => terminal.scrollPages(-1),
+  PageDown: (terminal) => terminal.scrollPages(1),
+  ArrowUp: (terminal) => terminal.scrollLines(-1),
+  ArrowDown: (terminal) => terminal.scrollLines(1),
+};
+
 @Component({
   selector: 'of-terminal',
   // flex: 1 1 auto + min-height: 0 lets this shrink below its content size — without min-height: 0 a
@@ -30,7 +39,7 @@ import { terminalThemeFromTokens } from './terminal-theme';
 })
 export class TerminalComponent implements OnDestroy {
   readonly sessionId = input.required<string>();
-  /** The terminal of a closed session leaves Tab to the browser, so keyboard focus moves past it. */
+  /** The terminal of a closed session is read-only: it sends nothing, its keys scroll the scrollback, and Tab moves past it. */
   readonly isSessionClosed = input(false);
   private readonly host = viewChild.required<ElementRef<HTMLDivElement>>('host');
   private readonly events = inject(FleetEventsService);
@@ -64,11 +73,15 @@ export class TerminalComponent implements OnDestroy {
       });
     });
 
-    // Blocks typing (xterm's own disableStdin) the instant the connection drops, so no keystroke typed
-    // offline can ever be sent — it unblocks as soon as the socket is open again.
+    // Blocks typing and pasting (xterm's own disableStdin) the instant the connection drops or the session
+    // closes, so no keystroke typed meanwhile can ever be sent. Without scrollOnUserInput, an input method
+    // composing in a closed terminal does not pull the scrollback down either.
     effect(() => {
       const isConnected = this.events.connected();
-      if (this.terminal) this.terminal.options.disableStdin = !isConnected;
+      const isClosed = this.isSessionClosed();
+      if (!this.terminal) return;
+      this.terminal.options.disableStdin = !isConnected || isClosed;
+      this.terminal.options.scrollOnUserInput = !isClosed;
     });
 
     effect(() => {
@@ -81,13 +94,19 @@ export class TerminalComponent implements OnDestroy {
 
   private attach(sessionId: string): void {
     const isConnected = untracked(() => this.events.connected());
-    const terminal = new Terminal({ cursorBlink: true, fontFamily: 'Menlo, monospace', fontSize: 13, scrollback: 5000, disableStdin: !isConnected, theme: terminalThemeFromTokens() });
+    const isClosed = untracked(() => this.isSessionClosed());
+    const terminal = new Terminal({ cursorBlink: true, fontFamily: 'Menlo, monospace', fontSize: 13, scrollback: 5000, disableStdin: !isConnected || isClosed, scrollOnUserInput: !isClosed, theme: terminalThemeFromTokens() });
     terminal.loadAddon(this.fit);
     terminal.open(this.host().nativeElement);
     // Returning false makes xterm ignore the key, leaving the browser's default action.
     terminal.attachCustomKeyEventHandler((event) => {
-      const isTabbingOutOfClosedSession = event.key === 'Tab' && this.isSessionClosed();
-      return !isTabbingOutOfClosedSession;
+      if (!this.isSessionClosed()) return true;
+      if (event.key === 'Tab') return false;
+      const scroll = this.scrollbackScrollOf(event);
+      if (!scroll) return true;
+      event.preventDefault();
+      scroll(terminal);
+      return false;
     });
     terminal.onData((data) => this.events.sendInput(sessionId, data));
     this.terminal = terminal;
@@ -103,6 +122,12 @@ export class TerminalComponent implements OnDestroy {
       terminal.write(data);
     });
     this.events.sendAttach(sessionId);
+  }
+
+  private scrollbackScrollOf(event: KeyboardEvent): Scroll | undefined {
+    const isShortcut = event.metaKey || event.ctrlKey || event.altKey;
+    const isPlainKeyPress = event.type === 'keydown' && !isShortcut;
+    return isPlainKeyPress ? SCROLLBACK_KEYS[event.key] : undefined;
   }
 
   private scheduleRefit(): void {

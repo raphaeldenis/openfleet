@@ -26,8 +26,15 @@ export async function isDirectoryInProject({ realDirectory, projectDirectories, 
   const folders = docsFolderPath === null ? knownDirectories : [...knownDirectories, docsFolderPath];
   const isRelatedByPath = folders.some((folder) => isInsideOrEqual(realDirectory, folder) || isInsideOrEqual(folder, realDirectory));
   if (isRelatedByPath) return true;
+  // A failing check proves nothing either way: a later directory can still match, and with no match the failure is the answer.
+  const failures: unknown[] = [];
   for (const known of knownDirectories.slice(0, MAX_REPOSITORY_CHECKS)) {
-    if (await sameGitRepository(known, realDirectory)) return true;
+    const isSameRepository = await sameGitRepository(known, realDirectory).catch((error: unknown) => {
+      failures.push(error);
+      return false;
+    });
+    if (isSameRepository) return true;
   }
+  if (failures.length > 0) throw failures[0];
   return false;
 }

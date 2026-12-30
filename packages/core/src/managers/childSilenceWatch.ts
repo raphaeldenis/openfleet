@@ -43,6 +43,7 @@ const isoOf = (instantMs: number): string => new Date(instantMs).toISOString();
  */
 export class ChildSilenceWatch {
   private readonly checksByChildId = new Map<string, SilenceCheck>();
+  private isStopped = false;
 
   constructor(private readonly deps: ChildSilenceWatchDeps) {
     deps.sessions.onAgentMessageSent((message) => this.observe(message));
@@ -67,8 +68,12 @@ export class ChildSilenceWatch {
     }
   }
 
-  /** Stops the timers and leaves the stored checks, which the next boot restores. */
+  /**
+   * Stops the timers and leaves the stored checks, which the next boot restores. A message observed afterwards stores
+   * its check without a timer, so it wakes nobody during the shutdown and the closing of its sessions keeps it.
+   */
   stop(): void {
+    this.isStopped = true;
     for (const check of this.checksByChildId.values()) check.cancel();
     this.checksByChildId.clear();
   }
@@ -107,6 +112,7 @@ export class ChildSilenceWatch {
   }
 
   private watch(details: Omit<SilenceCheck, 'cancel'>, delayMs: number): void {
+    if (this.isStopped) return;
     this.checksByChildId.get(details.childId)?.cancel();
     const check: SilenceCheck = { ...details, cancel: () => {} };
     check.cancel = this.deps.schedule(() => this.wakeManager(check), delayMs);

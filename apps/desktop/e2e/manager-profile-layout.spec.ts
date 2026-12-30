@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { signInAsAdmin, uniqueName, useFakeSessions } from './support/daemon';
+import { signInAsAdmin, uniqueName, useFakeSessions, waitForManagerProfile } from './support/daemon';
 
 const fakeSessions = useFakeSessions();
 const VIEWPORT = { width: 1200, height: 900 };
@@ -13,6 +13,7 @@ for (const theme of ['light', 'dark'] as const) {
       const manager = await fakeSessions.create(request, { name: uniqueName('Lead'), manager: { pulseSeconds: 3600, childrenCap: 2, mission: 'Ship the base' } });
 
       await page.goto(`/manager/${manager.id}`);
+      await waitForManagerProfile(page);
       const row = page.getByRole('group', { name: 'Pulse, children cap and model' });
       await expect(row).toBeVisible();
 

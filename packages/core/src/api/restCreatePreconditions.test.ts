@@ -72,7 +72,7 @@ describe('POST /api/sessions with repoPath and branchName', () => {
     expect(res.status).toBe(503);
     expect(body).toMatchObject({
       error: 'git_unavailable', kind: 'unavailable', retry: 'never',
-      message: 'git is not available to the daemon.', hint: 'Install git or start the daemon from a shell where git runs.',
+      message: 'git is not available to the daemon.', hint: 'Check that git is installed and runs on this repository from the shell that starts the daemon.',
     });
     expect(JSON.stringify(body)).not.toContain(scratch);
   });

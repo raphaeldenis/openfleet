@@ -1,8 +1,10 @@
 import { render, screen, waitFor, fireEvent, within } from '@testing-library/angular/zoneless';
 import userEvent from '@testing-library/user-event';
 import { inputBinding, signal } from '@angular/core';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { Session } from '@openfleet/shared';
+import { fakeClockElapser } from '../testing/session-view.testing';
+import { absoluteDateLabel } from '../notes/note-age';
 import { SessionDetailsComponent } from './session-details.component';
 import { ApiError, FleetApiService } from '../core/fleet-api.service';
 import { FleetEventsService } from '../core/fleet-events.service';
@@ -387,11 +389,33 @@ describe('SessionDetailsComponent', () => {
     expect(screen.getByTestId('session-details').textContent?.match(/exit 137/g)).toHaveLength(1);
   });
 
-  it('writes the closing time beside a closed session\'s chip', async () => {
-    const session = baseSession({ state: 'closed', exitCode: 1, stateSince: new Date(2026, 9, 5, 14, 2).toISOString() });
+  it.each([
+    ['with an exit code', { exitCode: 1 }],
+    ['with no exit code', {}],
+  ])('writes how long ago a session %s closed, and titles it with the date and time', async (_case, patch) => {
+    vi.useFakeTimers({ now: new Date(2026, 9, 5, 14, 14) });
+    onTestFinished(() => void vi.useRealTimers());
+    const closingInstant = new Date(2026, 9, 5, 14, 2).toISOString();
+    const session = baseSession({ state: 'closed', stateSince: closingInstant, ...patch });
+    const { fixture } = await render(SessionDetailsComponent, { bindings: [inputBinding('session', () => session)], providers: providersFor(session) });
+    const elapse = fakeClockElapser(fixture);
+
+    const closedAt = screen.getByTestId('session-closed-at');
+    expect(closedAt).toHaveTextContent(/^12 min ago$/);
+    expect(closedAt.title).toBe(`State since ${absoluteDateLabel(closingInstant)}`);
+
+    await elapse(60_000);
+    expect(closedAt).toHaveTextContent(/^13 min ago$/);
+  });
+
+  it.each([
+    ['a worktree session', { worktree: '/repo/.worktrees/t6' }, 'Resume in the same worktree with prior context'],
+    ['a session with no worktree', {}, 'Resume in the same folder with prior context'],
+  ])('titles the resume button of %s with where it resumes', async (_case, patch, title) => {
+    const session = baseSession({ state: 'closed', exitCode: 0, ...patch });
     await render(SessionDetailsComponent, { bindings: [inputBinding('session', () => session)], providers: providersFor(session) });
 
-    expect(screen.getByTestId('session-closed-at').textContent).toMatch(/^14[:.]02$/);
+    expect(screen.getByRole('button', { name: '↻ Resume' })).toHaveAttribute('title', title);
   });
 
   it('writes no closing line when the closing time is unreadable', async () => {

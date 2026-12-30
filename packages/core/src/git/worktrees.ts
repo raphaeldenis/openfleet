@@ -104,24 +104,31 @@ async function gitSucceeds(cwd: string, args: string[], env?: NodeJS.ProcessEnv)
   }
 }
 
-export async function sameGitRepository(pathA: string, pathB: string): Promise<boolean> {
-  const [commonDirA, commonDirB] = await Promise.all([gitCommonDir(pathA), gitCommonDir(pathB)]);
-  return commonDirA !== undefined && commonDirA === commonDirB;
+export async function sameGitRepository(knownPath: string, candidatePath: string): Promise<boolean> {
+  // The candidate is read first: outside any repository it matches nothing, even when git fails on the known path.
+  const candidateCommonDir = await gitCommonDir(candidatePath);
+  if (candidateCommonDir === undefined) return false;
+  return candidateCommonDir === (await gitCommonDir(knownPath));
 }
 
-/** Returns undefined for a path that is no git repository; throws `git_unavailable` when the git executable is not found. */
+const NOT_A_REPOSITORY = /not a git repository/;
+
+/** Returns undefined for a path that is no git repository; throws `git_unavailable` when git is not found or fails for another reason. */
 async function gitCommonDir(cwd: string): Promise<string | undefined> {
   // A missing cwd fails the spawn with the same ENOENT as a missing git binary.
   if (!isDirectory(cwd)) return undefined;
   try {
-    const { stdout } = await run(['rev-parse', '--git-common-dir'], { cwd });
+    // LC_ALL=C keeps git's "not a git repository" untranslated.
+    const { stdout } = await run(['rev-parse', '--git-common-dir'], { cwd, env: { ...process.env, LC_ALL: 'C' } });
     // realpathSync canonicalizes the result so two spellings of the same cwd (e.g. a raw session
     // directory vs. its realpath'd form) still compare equal — otherwise a caller stored with one
     // spelling could never match a repo_path/directory given with the other.
     return realpathSync(resolve(cwd, stdout.trim()));
   } catch (error) {
     if (error instanceof WorktreeError) throw error;
-    return undefined;
+    const isOutsideAnyRepository = NOT_A_REPOSITORY.test((error as { stderr?: string }).stderr ?? '');
+    if (isOutsideAnyRepository) return undefined;
+    throw new WorktreeError('git_unavailable', 'git failed while reading the repository.');
   }
 }
 

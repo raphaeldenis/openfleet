@@ -9,6 +9,7 @@ import { EventBus } from '../events/eventBus.js';
 import { makeRepo } from '../git/testRepo.js';
 import { FakeHarness } from '../harness/fakeHarness.js';
 import { childEnvironmentForGit } from '../process/childEnvironment.js';
+import { WORKTREE_ANSWER_LIFETIME_MS } from './sessionRepository.js';
 import { SessionService } from './sessionService.js';
 
 let root: string;
@@ -19,6 +20,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   vi.unstubAllEnvs();
+  vi.useRealTimers();
   rmSync(root, { recursive: true, force: true });
   rmSync(repo, { recursive: true, force: true });
 });
@@ -83,14 +85,47 @@ describe('the worktree a session records', () => {
       },
     ],
   ])('is no longer claimed once the worktree is %s', async (_label, remove) => {
+    vi.useFakeTimers({ toFake: ['performance'] });
     const sessions = boot();
     const directory = addLinkedWorktree();
     const created = await sessions.create(specIn(directory));
 
     remove(directory);
+    vi.advanceTimersByTime(WORKTREE_ANSWER_LIFETIME_MS);
 
     expect(sessions.get(created.id)?.worktree).toBeUndefined();
     expect(sessions.list().map((session) => session.worktree)).toEqual([undefined]);
+  });
+
+  it('is answered from the last look at the disk until that answer expires', async () => {
+    vi.useFakeTimers({ toFake: ['performance'] });
+    const sessions = boot();
+    const directory = addLinkedWorktree();
+    const created = await sessions.create(specIn(directory));
+
+    rmSync(directory, { recursive: true, force: true });
+    vi.advanceTimersByTime(WORKTREE_ANSWER_LIFETIME_MS - 1);
+
+    expect(sessions.list().map((session) => session.worktree)).toEqual([directory]);
+
+    vi.advanceTimersByTime(1);
+
+    expect(sessions.get(created.id)?.worktree).toBeUndefined();
+  });
+
+  it('is looked up again for a session created on a folder that just became a worktree', async () => {
+    vi.useFakeTimers({ toFake: ['performance'] });
+    const sessions = boot();
+    const directory = addLinkedWorktree();
+    await sessions.create(specIn(directory));
+    git(repo, 'worktree', 'remove', directory);
+    vi.advanceTimersByTime(WORKTREE_ANSWER_LIFETIME_MS);
+    sessions.list();
+    git(repo, 'worktree', 'add', directory, 'quenthira');
+
+    const created = await sessions.create({ ...specIn(directory), name: 'Quibbledax' });
+
+    expect(created.worktree).toBe(directory);
   });
 
   it.each([
