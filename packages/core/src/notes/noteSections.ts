@@ -174,26 +174,6 @@ export function planStaleSectionWrite({ baseBodyMd, currentBodyMd, heading, cont
   return { outcome: 'merge', bodyMd: replaceSection(currentBodyMd, wantedHeading, content) };
 }
 
-export interface StaleSectionIdWriteInput {
-  baseBodyMd: string;
-  currentBodyMd: string;
-  sectionId: string;
-  content: string;
-}
-
-/**
- * The by-id counterpart of `planStaleSectionWrite`: it merges when the id names a section in both bodies
- * and they hold as many sections of that title, so an identical twin added or removed never takes the write.
- */
-export function planStaleSectionWriteById({ baseBodyMd, currentBodyMd, sectionId, content }: StaleSectionIdWriteInput): StaleSectionWritePlan {
-  const readSection = identifySections(baseBodyMd).find((section) => section.sectionId === sectionId);
-  const currentSection = identifySections(currentBodyMd).find((section) => section.sectionId === sectionId);
-  const isTargetUntouched = readSection !== undefined && currentSection !== undefined
-    && countSectionsTitled(baseBodyMd, readSection.title) === countSectionsTitled(currentBodyMd, readSection.title);
-  if (!isTargetUntouched) return { outcome: 'conflict', conflictingSections: [readSection?.title ?? sectionId] };
-  return { outcome: 'merge', bodyMd: replaceSectionById(currentBodyMd, sectionId, content) };
-}
-
 function countSectionsTitled(bodyMd: string, heading: string): number {
   const wantedHeading = comparableHeading(heading);
   return listSections(bodyMd).filter((section) => comparableHeading(section.heading) === wantedHeading).length;

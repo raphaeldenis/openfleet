@@ -2,7 +2,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { OpenFleetError } from '@openfleet/shared';
 import { z } from 'zod';
 import { StaleRevisionError, VersionNotFoundError } from '../notes/noteService.js';
-import { planStaleSectionWrite, planStaleSectionWriteById, replaceSection, replaceSectionById, type StaleSectionWritePlan } from '../notes/noteSections.js';
+import { planStaleSectionWrite, replaceSection,replaceSectionById, type StaleSectionWritePlan } from '../notes/noteSections.js';
 import { noteSectionPage } from './noteSectionPage.js';
 import { createNoteToolSupport, type NoteToolDeps } from './noteToolSupport.js';
 import { guardedFor, refuse } from './toolResults.js';
@@ -16,11 +16,18 @@ const MISSING_EXPECTED_REV_MESSAGE = 'expected_rev is required to restore a note
 // One first try plus three retries after losing the CAS to a concurrent writer, as for append.
 const MAX_MERGE_ATTEMPTS = 4;
 
+const STALE_SECTION_ID_HINT = 'Call list_note_sections again, then write with its section_id and contentRev.';
+
 /** One section write, however the caller names the section. */
 interface SectionEdit {
   apply: (bodyMd: string) => string;
-  planStale: (bodies: { baseBodyMd: string; currentBodyMd: string }) => StaleSectionWritePlan;
+  /** Absent when a stale write is always refused. */
+  planStale?: (bodies: { baseBodyMd: string; currentBodyMd: string }) => StaleSectionWritePlan;
 }
+
+// An id is derived from bytes and rank, so on another revision it can name another section.
+const refusedStaleIdWrite = (currentRev: number) =>
+  new OpenFleetError('stale_revision', `the note revision is stale, current rev: ${currentRev}.`, { hint: STALE_SECTION_ID_HINT });
 
 const editByHeading = (heading: string, content: string): SectionEdit => ({
   apply: (bodyMd) => replaceSection(bodyMd, heading, content),
@@ -29,7 +36,6 @@ const editByHeading = (heading: string, content: string): SectionEdit => ({
 
 const editById = (sectionId: string, content: string): SectionEdit => ({
   apply: (bodyMd) => replaceSectionById(bodyMd, sectionId, content),
-  planStale: (bodies) => planStaleSectionWriteById({ ...bodies, sectionId, content }),
 });
 
 export function registerNoteVersionTools(server: McpServer, deps: RegisterNoteVersionToolsDeps): void {
@@ -45,7 +51,7 @@ export function registerNoteVersionTools(server: McpServer, deps: RegisterNoteVe
 
   interface SectionWrite { note: string; edit: SectionEdit; expectedRev: number }
 
-  /** Writes on the expected revision; when the note moved on, merges into the current revision if the target section is untouched, else refuses naming the conflicting sections. */
+  /** Writes on the expected revision. When the note moved on, a write by heading merges if the target section is untouched and else refuses naming the conflicting sections; a write by id refuses. */
   function writeSectionAgainstExpectedRev(projectId: string, { note, edit, expectedRev }: SectionWrite) {
     let lastRefusal: StaleRevisionError | undefined;
     for (let attempt = 0; attempt < MAX_MERGE_ATTEMPTS; attempt++) {
@@ -53,6 +59,7 @@ export function registerNoteVersionTools(server: McpServer, deps: RegisterNoteVe
       const isOnExpectedRev = current.rev === expectedRev;
       if (isOnExpectedRev) return noteSummary(writeBody(current, { bodyMd: edit.apply(current.bodyMd), expectedRev }));
 
+      if (!edit.planStale) throw refusedStaleIdWrite(current.rev);
       const base = noteRepo.getVersion(note, expectedRev);
       if (!base) throw new StaleRevisionError(current.rev);
       const plan = edit.planStale({ baseBodyMd: base.bodyMd, currentBodyMd: current.bodyMd });
@@ -95,8 +102,8 @@ export function registerNoteVersionTools(server: McpServer, deps: RegisterNoteVe
   server.registerTool('update_note_section', {
     description: 'Replace the content of a `##` section (send content without the heading line), named by exactly one of heading (the first section with that title) or section_id (from list_note_sections). '
       + 'A section runs from a `##` heading to the next `#` or `##`; replacing it replaces all of that, deeper headings included. '
-      + 'A section_id that is unknown, or whose section changed since it was read, is refused. '
-      + 'If expected_rev is stale but this section is unchanged since that rev, the write is merged onto the current revision (reply has merged: true); otherwise rejected with stale_revision, the current rev and the conflicting section titles; returns the new rev (id, title, folder, rev, shared, fileBacked), not the body',
+      + 'A write by section_id never merges: any expected_rev other than the current rev is rejected with stale_revision, so call list_note_sections again. An unknown section_id is refused. '
+      + 'A write by heading with a stale expected_rev is merged onto the current revision when this section is unchanged since that rev (reply has merged: true); otherwise rejected with stale_revision, the current rev and the conflicting section titles. Returns the new rev (id, title, folder, rev, shared, fileBacked), not the body',
     inputSchema: { note: z.string().min(1), heading: z.string().min(1).optional(), section_id: z.string().min(1).optional(), content: z.string(), expected_rev: z.number().int() },
   }, async ({ note, heading, section_id, content, expected_rev }) => {
     const scope = requireProject();

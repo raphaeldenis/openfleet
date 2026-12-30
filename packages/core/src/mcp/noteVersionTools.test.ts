@@ -609,7 +609,7 @@ describe('note version tools', () => {
       expect(await bodyOf(client, note.id)).toContain('entry 2');
     });
 
-    it('refuses with stale_revision and the section title when the section changed since a stale rev', async () => {
+    it('refuses with stale_revision when the section changed since a stale rev', async () => {
       const client = await connect(scopedToken);
       const note = await createNote(client);
       const sectionId = await sectionIdAt(client, note.id, 0);
@@ -617,7 +617,7 @@ describe('note version tools', () => {
 
       const result = await writeById(client, { note: note.id, section_id: sectionId, content: 'x', expected_rev: note.rev });
 
-      expect(errorText(result)).toMatch(/^error stale_revision: .*current rev: 2\. Conflicting sections: Log\. /);
+      expect(errorText(result)).toMatch(/^error stale_revision: .*current rev: 2\. /);
       expect(await bodyOf(client, note.id)).toContain('entry 2');
     });
 
@@ -633,16 +633,29 @@ describe('note version tools', () => {
       expect(await bodyOf(client, note.id)).toBe('## Log\nsame');
     });
 
-    it('merges a stale write on a suffixed duplicate after a section was inserted above', async () => {
+    it('never merges a stale write by id, even when its section is untouched', async () => {
       const client = await connect(scopedToken);
-      const note = await createNote(client, { body_md: '## Log\nfirst\n\n## Log (2)\nsecond' });
+      const note = await createNote(client, { body_md: '## A\none\n\n## B\ntwo' });
       const sectionId = await sectionIdAt(client, note.id, 1);
-      await client.callTool({ name: 'update_note', arguments: { note: note.id, body_md: '## New\nn\n\n## Log\nfirst\n\n## Log (2)\nsecond', expected_rev: note.rev } });
+      await client.callTool({ name: 'update_note', arguments: { note: note.id, body_md: '## A\nchanged\n\n## B\ntwo', expected_rev: note.rev } });
 
-      const updated = text(await writeById(client, { note: note.id, section_id: sectionId, content: 'second\nmore', expected_rev: note.rev }));
+      const result = await writeById(client, { note: note.id, section_id: sectionId, content: 'x', expected_rev: note.rev });
 
-      expect(updated.merged).toBe(true);
-      expect(await bodyOf(client, note.id)).toBe('## New\nn\n\n## Log\nfirst\n\n## Log (2)\nsecond\nmore');
+      expect(errorText(result)).toBe('error stale_revision: the note revision is stale, current rev: 2. Call list_note_sections again, then write with its section_id and contentRev. (retry: after_refresh)');
+      expect(await bodyOf(client, note.id)).toBe('## A\nchanged\n\n## B\ntwo');
+    });
+
+    it('never writes under another folder after the folders are reordered', async () => {
+      const client = await connect(scopedToken);
+      const note = await createNote(client, { body_md: '# Alice\n## Statut\nEn attente\n# Bob\n## Statut\nEn attente' });
+      const aliceId = await sectionIdAt(client, note.id, 0);
+      const reordered = '# Bob\n## Statut\nEn attente\n# Alice\n## Statut\nValidé';
+      await client.callTool({ name: 'update_note', arguments: { note: note.id, body_md: reordered, expected_rev: note.rev } });
+
+      const result = await writeById(client, { note: note.id, section_id: aliceId, content: 'Refusé', expected_rev: note.rev });
+
+      expect(errorText(result)).toContain('error stale_revision:');
+      expect(await bodyOf(client, note.id)).toBe(reordered);
     });
 
     it('refuses another project\'s note exactly like a missing one', async () => {

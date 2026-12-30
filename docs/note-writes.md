@@ -24,7 +24,7 @@ A note is read in full when its response has no `complete: false`, or when conti
 
 `expected_rev` is required. When it is the current rev, the section is replaced.
 
-When it is older, the daemon reads the body of revision `expected_rev` from `note_versions` and compares the target section there with the current body:
+When it is older and the section is named by `heading`, the daemon reads the body of revision `expected_rev` from `note_versions` and compares the target section there with the current body:
 
 - the section exists once in both and has the same content: the write is applied to the current revision (one atomic `UPDATE … WHERE rev = ?`, one new version row) and the reply carries `merged: true` with the new rev;
 - anything else (content changed, section deleted or created since, the title appears twice, no sections, unknown base revision): `stale_revision`. The message ends with `Conflicting sections: <titles>.` and the error `detail` is `{ currentRev, conflictingSections }`.
@@ -37,7 +37,7 @@ Sections are the `##` blocks. Nothing is merged inside a section.
 
 `section_id` is derived from the section (heading line to last non-blank line) and its rank among same-titled sections; nothing is stored. Two same-titled sections have two ids.
 
-`update_note_section` takes exactly one of `heading` or `section_id`. An id that matches no section (unknown, or the section changed since it was read) is `invalid_body` on the current revision and `stale_revision` when `expected_rev` is stale. A stale write by id merges when the id names a section in both revisions and they hold as many sections of that title.
+`update_note_section` takes exactly one of `heading` or `section_id`. A write by id never merges: any `expected_rev` other than the current rev is `stale_revision`, whatever happened to the section, and the caller lists the sections again. An id that matches no section of the current revision is `invalid_body`.
 
 ## `restore_note_version`
 
