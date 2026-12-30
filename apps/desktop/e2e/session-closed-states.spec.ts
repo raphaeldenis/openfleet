@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { exitFakeCli, sessionStateLabel, signInAsAdmin, useFakeSessions } from './support/daemon';
+import { exitFakeCli, fulfillWithJson, interceptDaemonGet, sessionStateLabel,signInAsAdmin, useFakeSessions } from './support/daemon';
 
 const fakeSessions = useFakeSessions();
 
@@ -76,6 +76,10 @@ test('a session that closes without ever recording a state says so and logs no c
   page.on('console', (message) => {
     if (message.type() === 'error') consoleErrors.push(`${message.text()} ${message.location().url}`);
   });
+  const stateRequests: string[] = [];
+  page.on('request', (sent) => {
+    if (sent.url().endsWith('/working-state')) stateRequests.push(sent.url());
+  });
   const session = await fakeSessions.create(request, { name: 'Said nothing' });
   await openSessionThatIsIdle(page, session);
   await expect(page.getByTestId('state-panel-none')).toHaveText('No state recorded yet');
@@ -84,10 +88,32 @@ test('a session that closes without ever recording a state says so and logs no c
 
   await expect(page.getByTestId('state-panel-none')).toHaveText('No state was recorded before this session closed.');
   await page.waitForLoadState('networkidle');
+  expect(stateRequests).toEqual([]);
   expect(consoleErrors).toEqual([]);
 });
 
-test('a closed session keeps showing its last state, read-only, in the State card',async ({ page, request }) => {
+test('a session that closes while its State card shows a live state keeps showing it', async ({ page, request }) => {
+  const session = await fakeSessions.create(request, { name: 'Spoke before closing' });
+  const liveState = { sessionId: session.id, updatedAt: new Date().toISOString(), plan: ['Ship the card layout'], todo: [], remaining: [], questionsForHuman: [], internalQuestions: [], blockers: [] };
+  // Writing a state takes the session's MCP token, which the daemon does not hand out, so the live feed is played here.
+  let announceState = () => {};
+  await page.routeWebSocket(/\/ws\?/, (socket) => {
+    socket.connectToServer();
+    announceState = () => socket.send(JSON.stringify({ type: 'session.working_state', state: liveState }));
+  });
+  await interceptDaemonGet(page, `/api/sessions/${session.id}/working-state`, (route) => fulfillWithJson(route, 200, liveState));
+  await openSessionThatIsIdle(page, session);
+  const stateCard = page.getByTestId('state-panel');
+  announceState();
+  await expect(stateCard.getByTestId('state-section-plan')).toContainText('Ship the card layout');
+
+  await exitFakeCli(request, session.id, { code: 0 });
+
+  await expect(stateCard.getByTestId('state-panel-updated')).toHaveText(/^last state · read-only · \d{2}[:.]\d{2}$/);
+  await expect(stateCard.getByTestId('state-section-plan')).toContainText('Ship the card layout');
+});
+
+test('a closed session keeps showing its last state, read-only, in the State card', async({ page, request }) => {
   const session = await fakeSessions.create(request, { name: 'Left a state' });
   const lastState = { sessionId: session.id, updatedAt: new Date().toISOString(), plan: ['Ship the card layout'], todo: [], remaining: [], questionsForHuman: [], internalQuestions: [], blockers: [] };
   await page.route(`**/api/sessions/${session.id}/working-state`, (route) => route.fulfill({ json: lastState }));
