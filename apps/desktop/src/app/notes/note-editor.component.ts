@@ -41,9 +41,9 @@ const NODES_PER_CHUNK = 2000;
             <p class="empty-body" data-testid="note-editor-empty-body">This note is empty.</p>
           }
           <ng-container [ngTemplateOutlet]="blockList" [ngTemplateOutletContext]="{ $implicit: blocks() }" />
-          @if (hiddenItemCount() > 0) {
+          @if (hasHiddenContent()) {
             <button type="button" class="of-btn of-btn--secondary show-rest" data-testid="note-editor-show-rest" (click)="showNextChunk()">
-              Show the rest ({{ hiddenItemCount() }} more items)
+              Show the rest
             </button>
           }
         </article>
@@ -150,7 +150,7 @@ export class NoteEditorComponent {
   private readonly renderBudget = computed(() => this.chunksShown() * this.nodesPerChunk());
   private readonly allBlocks = computed(() => parseMarkdownBlocks(this.note().bodyMd));
   protected readonly blocks = computed(() => takeWithinRenderBudget(this.allBlocks(), this.renderBudget()));
-  protected readonly hiddenItemCount = computed(() => countRenderCost(this.allBlocks()) - countRenderCost(this.blocks()));
+  protected readonly hasHiddenContent = computed(() => countRenderCost(this.blocks()) < countRenderCost(this.allBlocks()));
   protected readonly displayTitle = computed(() => displayTitleOf(this.note().title));
   protected readonly lastChangeAge = computed(() => ageLabel(this.note().updatedAt));
 
