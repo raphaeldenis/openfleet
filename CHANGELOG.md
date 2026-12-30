@@ -4,6 +4,8 @@ The MCP tool contract of the OpenFleet server. One section per `contract_version
 
 ## Unreleased — no contract_version change
 
+- RESTART-DURING-SHUTDOWN01 (core only; no tool, route, input schema, migration, error code or `contract_version` change; behaviour change): Fixed: the automatic restart of a crashed child no longer runs once the daemon is shutting down; it could relaunch a child that was closed at once, tell its manager it was restarted and resume it at the next boot.
+
 - T17P2-DESIGN02 read-only documents (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: the bar of a quoted passage in a rendered document (such as a manager's mission) is the same as in the note editor; it was barely visible in the dark theme.
 
 - UI-MANAGER-INTERVAL-TILE01 (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: on the manager screen the "Pulse interval" fact reads like the live strip (a 90 minute interval read "1 h"), and the strip has a space before "· every".

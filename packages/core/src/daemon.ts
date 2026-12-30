@@ -662,6 +662,8 @@ export async function startDaemon(config: Config, options: DaemonOptions = {}): 
     server.beginShutdown();
     clearInterval(expirySweep);
     unwatchDatabase();
+    // Before the bounded stops: a restart they leave time for relaunches a child that closeAll() closes at once.
+    childAutoRestarter.stop();
     pulseScheduler.stop();
     scheduledEvents.stop();
     sessionStateSource.stop();
@@ -678,7 +680,6 @@ export async function startDaemon(config: Config, options: DaemonOptions = {}): 
     fireRetention.stop();
     childSilence.stop();
     arbiters.stop();
-    childAutoRestarter.stop();
     idleChildWatcher.stop();
     contextNotice.stop();
     silentBlocks.stop();
