@@ -221,7 +221,7 @@ describe('the silence check when the daemon restarts while a child stays silent'
     expect(wakes).toEqual([]);
   });
 
-  it('forgets the check of a child closed by its user while the daemon is shutting down', async () => {
+  it('holds no row, timer or wake after the next boot for a child its user closed during the shutdown', async () => {
     await restartDaemon({
       stoppedForMs: MINUTE_MS,
       whileShuttingDown: async () => {
@@ -233,6 +233,7 @@ describe('the silence check when the daemon restarts while a child stays silent'
 
     expect(storedSilenceChecks()).toEqual([]);
     expect(livingTimers()).toEqual([]);
+    expect(silenceLinesToLead()).toEqual([]);
   });
 
   it('keeps one deadline when the manager messages the child again after the restart', async () => {
