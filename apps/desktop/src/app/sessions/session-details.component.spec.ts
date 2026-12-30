@@ -4,6 +4,7 @@ import { inputBinding, signal } from '@angular/core';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { Session } from '@openfleet/shared';
 import { fakeClockElapser } from '../testing/session-view.testing';
+import { absoluteDateLabel } from '../notes/note-age';
 import { SessionDetailsComponent } from './session-details.component';
 import { ApiError, FleetApiService } from '../core/fleet-api.service';
 import { FleetEventsService } from '../core/fleet-events.service';
@@ -394,13 +395,14 @@ describe('SessionDetailsComponent', () => {
   ])('writes how long ago a session %s closed, and titles it with the date and time', async (_case, patch) => {
     vi.useFakeTimers({ now: new Date(2026, 9, 5, 14, 14) });
     onTestFinished(() => void vi.useRealTimers());
-    const session = baseSession({ state: 'closed', stateSince: new Date(2026, 9, 5, 14, 2).toISOString(), ...patch });
+    const closingInstant = new Date(2026, 9, 5, 14, 2).toISOString();
+    const session = baseSession({ state: 'closed', stateSince: closingInstant, ...patch });
     const { fixture } = await render(SessionDetailsComponent, { bindings: [inputBinding('session', () => session)], providers: providersFor(session) });
     const elapse = fakeClockElapser(fixture);
 
     const closedAt = screen.getByTestId('session-closed-at');
     expect(closedAt).toHaveTextContent(/^12 min ago$/);
-    expect(closedAt.title).toMatch(/^State since .*2026.*(14|2)[:.]02/);
+    expect(closedAt.title).toBe(`State since ${absoluteDateLabel(closingInstant)}`);
 
     await elapse(60_000);
     expect(closedAt).toHaveTextContent(/^13 min ago$/);

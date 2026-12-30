@@ -120,7 +120,7 @@ const SUPERVISED_TEXT = 'No - supervised: its questions go through the escalatio
           [stateSince]="session().stateSince"
           [sessionName]="session().name"
           [interruptVisible]="false"
-          [hasWorktree]="session().worktree !== undefined"
+          [hasWorktree]="hasWorktree()"
         />
       </div>
       @if (isHandoffOpen()) {
@@ -192,10 +192,8 @@ export class SessionDetailsComponent {
     const closingDate = absoluteDateLabel(stateSince);
     return closingDate === null ? undefined : { age: ageLabel(stateSince, this.now()), title: `State since ${closingDate}` };
   });
-  protected readonly resumeTitle = computed(() => {
-    const workplace = this.session().worktree === undefined ? 'folder' : 'worktree';
-    return `Resume in the same ${workplace} with prior context`;
-  });
+  protected readonly hasWorktree = computed(() => this.session().worktree !== undefined);
+  protected readonly resumeTitle = computed(() => `Resume in the same ${this.hasWorktree() ? 'worktree' : 'folder'} with prior context`);
   protected readonly isResuming = computed(() => this.requests.isBusy(this.sessionId(), 'resume'));
   protected readonly isResumeOffered = computed(() => {
     const { state, exitCode, closeReason } = this.session();
