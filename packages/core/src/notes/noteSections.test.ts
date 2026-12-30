@@ -613,6 +613,12 @@ describe('deleteSectionById', () => {
     expect(deleteAt(body, index)).toBe(expected);
   });
 
+  it('keeps a # heading and its text byte for byte when the section before them goes', () => {
+    const body = '## A\n# Title\nprotected\n## B';
+
+    expect(deleteAt(body, 0)).toBe('# Title\nprotected\n## B');
+  });
+
   it('refuses an id that matches no section', () => {
     expect(() => deleteSectionById({ id: 'note', rev: 1, bodyMd: '## A\na' }, 'nope')).toThrow(SectionError);
   });

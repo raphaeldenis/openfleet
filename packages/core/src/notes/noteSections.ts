@@ -131,8 +131,11 @@ export function deleteSectionById(note: NoteRevision, sectionId: string): string
   const isFirstLine = section.startLine === 0;
   const keptByteOrderMark = isFirstLine ? (BYTE_ORDER_MARK_PATTERN.exec(note.bodyMd)?.[0] ?? '') : '';
   const remaining = joinLines(lines.slice(0, section.startLine)) + keptByteOrderMark + joinLines(lines.slice(section.endLine + 1));
+  const keptHeadings = parsed.headings.filter((heading) => heading.lineIndex !== section.startLine);
+  const removedLineCount = section.endLine - section.startLine + 1;
   return ensureStructure(remaining, {
-    outline: outlineOf(parsed.headings.filter((heading) => heading.lineIndex !== section.startLine)),
+    headingLines: headingLinesAfterEdit(keptHeadings, { editedLine: section.startLine, addedLineCount: -removedLineCount }),
+    outline: outlineOf(keptHeadings),
     sectionTexts: sectionTexts(parsed).filter((_text, index) => index !== sectionIndex),
   });
 }
@@ -184,7 +187,7 @@ function replaceLocated(bodyMd: string, parsed: ParsedBody, located: LocatedSect
 function ensureOnlySectionWritten(newBodyMd: string, parsed: ParsedBody, { section, sectionIndex, lines }: LocatedSection): string {
   const addedLineCount = splitLines(newBodyMd).length - lines.length;
   return ensureStructure(newBodyMd, {
-    headingLines: headingLinesOf(parsed.headings).map((line) => (line > section.startLine ? line + addedLineCount : line)),
+    headingLines: headingLinesAfterEdit(parsed.headings, { editedLine: section.startLine, addedLineCount }),
     outline: outlineOf(parsed.headings),
     sectionTexts: anyTextAt(sectionTexts(parsed), sectionIndex),
   });
@@ -289,6 +292,11 @@ function outlineEntry(level: number, text: string): string {
 }
 
 const headingLinesOf = (headings: Heading[]) => headings.map((heading) => heading.lineIndex);
+
+/** The line of each heading once the lines below `editedLine` move by `addedLineCount`. */
+function headingLinesAfterEdit(headings: Heading[], { editedLine, addedLineCount }: { editedLine: number; addedLineCount: number }): number[] {
+  return headingLinesOf(headings).map((line) => (line > editedLine ? line + addedLineCount : line));
+}
 
 /** What an edit leaves behind: the level 1 and 2 headings, and each `##` section's text (`undefined` for the one it writes). */
 interface ExpectedStructure {
