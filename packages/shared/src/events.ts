@@ -37,8 +37,8 @@ export type NoteChangeEvent =
 export type NeedsInputKind = 'permission' | 'input';
 
 /**
- * What happened to a session that deserves the human's attention. Carries identifiers, a tool name and a question count only:
- * never tool input or response, transcript, prompt or question text.
+ * What happened that deserves the human's attention. Carries identifiers, a tool name, counts and a repository name only:
+ * never tool input or response, transcript, prompt or question text, path or branch.
  * A client ignores a category it does not know.
  */
 export type NotificationTrigger =
@@ -49,7 +49,9 @@ export type NotificationTrigger =
   /** A `notify` trigger fired: the two ids only. The desktop reads the title of the trigger from the admin API and shows a fixed banner; no text of the trigger travels in the frame. */
   | { category: 'triggerNotice'; triggerId: string; fireId: string }
   /** The disk guard refused a spawn, a worktree creation or a resume: the free GiB and the threshold, as numbers, with an id per crossing under the threshold, which a replay to a new client repeats. */
-  | { category: 'diskLow'; freeGiB: number; minGiB: number; alertId: string };
+  | { category: 'diskLow'; freeGiB: number; minGiB: number; alertId: string }
+  /** A worktree creation found the limit of removable worktrees reached: the two counts and the repository name, never a path or a branch. */
+  | { category: 'worktreeGrowth'; removableCount: number; limit: number; repo: string };
 
 export type ServerEvent =
   | { type: 'snapshot'; sessions: Session[]; approvals: Approval[]; proposals?: GovernanceProposalView[]; escalations?: EscalationView[]; queuedCounts?: Record<string, number>; managers: ManagerView[]; workingStates?: WorkingState[]; workingStateMaxAgeMinutes?: number; workingStateMaxBytes?: number; todoSummaries?: TodoSummary[]; daemonIssues?: DaemonIssue[]; silentBlocks?: SilentBlock[] }
