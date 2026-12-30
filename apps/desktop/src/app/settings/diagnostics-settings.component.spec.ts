@@ -84,6 +84,29 @@ describe('Settings → Diagnostics → export bundle', () => {
     expect(screen.getByRole('button', { name: 'Reveal' })).toBeEnabled();
   });
 
+  it('says above the rows that the file went to the picked folder', async () => {
+    await renderDiagnostics(fakeExport());
+
+    await userEvent.click(exportButton());
+
+    const saved = await screen.findByTestId('diagnostics-saved');
+    expect(saved).toHaveTextContent(/^✓ Saved openfleet-diagnostics-\S+\.zip · \d+ (B|KB) to the folder you picked\.$/);
+    const firstRow = screen.getByText('Export diagnostics bundle…');
+    expect(saved.compareDocumentPosition(firstRow)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
+  it('says above the rows that the bundle was not written', async () => {
+    vi.stubGlobal('fetch', daemonIsSilent());
+    await renderDiagnostics(fakeExport());
+
+    await userEvent.click(exportButton());
+
+    const failure = await screen.findByRole('alert');
+    expect(failure).toHaveTextContent('The bundle was not written — the daemon did not answer – start it and try again.');
+    const firstRow = screen.getByText('Export diagnostics bundle…');
+    expect(failure.compareDocumentPosition(firstRow)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
   it('reveals the saved bundle from the Reveal button', async () => {
     const exporter = fakeExport();
     await renderDiagnostics(exporter);
@@ -156,6 +179,17 @@ describe('Settings → Diagnostics → copy reference list', () => {
     expect(status).toHaveAttribute('role', 'status');
     expect(status).toHaveAttribute('aria-live', 'polite');
     expect(writeText).toHaveBeenCalledWith('ref aaaaaaaa\nref bbbbbbbb\nref cccccccc');
+  });
+
+  it('confirms the copy above the rows', async () => {
+    stubClipboard(() => Promise.resolve());
+    await renderDiagnostics(fakeExport());
+
+    await userEvent.click(copyButton());
+
+    const confirmation = await screen.findByText('Copied · 3 references');
+    const firstRow = screen.getByText('Export diagnostics bundle…');
+    expect(confirmation.compareDocumentPosition(firstRow)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   });
 
   it('copies nothing and says so when the daemon has no reference yet', async () => {

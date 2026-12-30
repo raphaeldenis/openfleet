@@ -36,6 +36,7 @@ const testRoutes: Routes = [
       { path: 'inbox', component: StubInboxComponent },
       { path: 'components', component: StubComponentsComponent },
       { path: 'settings', component: StubSettingsComponent },
+      { path: 'new', component: StubHomeComponent },
       { path: 'session/:sessionId', component: StubSessionComponent },
     ],
   },
@@ -645,6 +646,52 @@ describe('AppShellComponent', () => {
 
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(root.querySelector('[data-testid="command-palette"]')).toBeNull();
+  });
+
+  it('opens the new session form on ⌘T, and keeps the key from the browser', async () => {
+    const { harness } = await setUp();
+    const commandT = new KeyboardEvent('keydown', { key: 't', metaKey: true, bubbles: true, cancelable: true });
+
+    document.dispatchEvent(commandT);
+    await harness.fixture.whenStable();
+
+    expect(TestBed.inject(Router).url).toBe('/new');
+    expect(commandT.defaultPrevented).toBe(true);
+  });
+
+  it.each([
+    { combination: 'Ctrl+T, which the terminal reads', modifiers: { ctrlKey: true } },
+    { combination: '⇧⌘T', modifiers: { metaKey: true, shiftKey: true } },
+    { combination: '⌥⌘T', modifiers: { metaKey: true, altKey: true } },
+  ])('stays where it is on $combination', async ({ modifiers }) => {
+    const { harness } = await setUp();
+    const keydown = new KeyboardEvent('keydown', { key: 't', bubbles: true, cancelable: true, ...modifiers });
+
+    document.dispatchEvent(keydown);
+    await harness.fixture.whenStable();
+
+    expect(TestBed.inject(Router).url).toBe('/');
+    expect(keydown.defaultPrevented).toBe(false);
+  });
+
+  it.each([
+    { where: 'a text field has the focus', markup: '<input data-focused />' },
+    { where: 'a modal dialog is open', markup: '<div role="dialog" aria-modal="true"><button data-focused></button></div>' },
+  ])('stays where it is on ⌘T while $where', async ({ markup }) => {
+    const { harness } = await setUp();
+    const host = document.createElement('div');
+    host.innerHTML = markup;
+    document.body.append(host);
+    const focused = host.querySelector<HTMLElement>('[data-focused]')!;
+    focused.focus();
+    const commandT = new KeyboardEvent('keydown', { key: 't', metaKey: true, bubbles: true, cancelable: true });
+
+    focused.dispatchEvent(commandT);
+    await harness.fixture.whenStable();
+    host.remove();
+
+    expect(TestBed.inject(Router).url).toBe('/');
+    expect(commandT.defaultPrevented).toBe(true);
   });
 
   it('opens Settings on ⌘,', async () => {

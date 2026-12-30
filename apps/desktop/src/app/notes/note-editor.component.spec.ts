@@ -243,6 +243,32 @@ describe('NoteEditorComponent', () => {
       expect(screen.queryByTestId('note-editor-show-rest')).not.toBeInTheDocument();
     });
 
+    it('a card after the last shown block says how much of the note is on screen', async () => {
+      await renderChunkedEditor({ note: aNoteView({ bodyMd: bodyOfParagraphs(30) }) });
+
+      const card = screen.getByRole('group', { name: 'Long note' });
+      expect(card).toHaveTextContent(
+        'Long note · showing the first 25 elements of 30. Rendering stops here so the app stays responsive.',
+      );
+      expect(within(card).getByRole('button', { name: 'Show the rest' })).toBeInTheDocument();
+      const lastShown = screen.getAllByTestId('note-editor-paragraph').at(-1)!;
+      expect(lastShown.compareDocumentPosition(card)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    });
+
+    it('the card groups thousands in its numbers', async () => {
+      await renderEditor({ note: aNoteView({ bodyMd: bodyOfParagraphs(1500) }), nodesPerChunk: 1200 });
+
+      expect(screen.getByRole('group', { name: 'Long note' })).toHaveTextContent('showing the first 1,200 elements of 1,500.');
+    });
+
+    it('"Show the rest" removes the card once the whole note is on screen', async () => {
+      await renderChunkedEditor({ note: aNoteView({ bodyMd: bodyOfParagraphs(30) }) });
+
+      await userEvent.click(screen.getByRole('button', { name: 'Show the rest' }));
+
+      expect(screen.queryByRole('group', { name: 'Long note' })).not.toBeInTheDocument();
+    });
+
     it('the button that reveals the rest reads "Show the rest"', async () => {
       await renderChunkedEditor({ note: aNoteView({ bodyMd: '- x\n'.repeat(30) }) });
 

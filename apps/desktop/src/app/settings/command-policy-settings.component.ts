@@ -205,14 +205,15 @@ const DEGRADED_ISSUE_CODE = 'hook_fail_open';
     h2 { margin: .5rem 0 0; }
     .table-card { overflow-x: auto; }
     table { width: 100%; border-collapse: collapse; font-size: .75rem; }
-    th, td { padding: .5rem .625rem; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+    th, td { padding: .5rem .375rem; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
     thead th { font-weight: 600; color: var(--mut); }
     tbody tr:last-child > * { border-bottom: 0; }
     tbody tr[data-enabled='0'] { color: var(--mut); }
     .rule-name { font-weight: 400; }
     .rule-name-lines { display: flex; flex-direction: column; gap: .125rem; }
+    .rule-id { white-space: nowrap; font-size: .6875rem; }
     .reason { color: var(--mut); overflow-wrap: break-word; }
-    .alternative { color: var(--mut); overflow-wrap: break-word; min-width: 10rem; }
+    .alternative { color: var(--mut); overflow-wrap: break-word; min-width: 6rem; }
     .decision[data-decision='deny'] { background: color-mix(in oklch, var(--state-error) 14%, transparent); color: var(--fg); }
     .decision[data-decision='ask'] { background: color-mix(in oklch, var(--state-waiting-permission) 14%, transparent); color: var(--fg); }
     .decision[data-decision='allow'] { background: color-mix(in oklch, var(--state-idle) 14%, transparent); color: var(--fg); }

@@ -115,6 +115,18 @@ describe('the manager profile', () => {
       expect(factOf('Model')).toHaveTextContent('sonnet');
     });
 
+    it.each([
+      { when: 'the launch answered', session: { resolvedModel: 'claude-sonnet-5-5' }, shown: 'claude-sonnet-5-5' },
+      { when: 'no launch answered yet', session: {}, shown: 'model unknown · requested sonnet' },
+      { when: 'a switch waits for the end of the turn', session: { resolvedModel: 'claude-opus-5-6' }, shown: 'claude-opus-5-6' },
+    ])('user reads the observed model in the header and in the facts when $when', async ({ session, shown }) => {
+      await openProfile({ session: sessionOf(session) });
+      await screen.findByRole('region', { name: 'Profile' });
+
+      expect(within(factOf('Model')).getByRole('definition').textContent?.trim()).toBe(shown);
+      expect(within(screen.getByTestId('manager-dashboard-meta')).getByText(shown)).toHaveAttribute('title', expect.stringContaining('requested sonnet'));
+    });
+
     describe('the escalations still waiting for a human answer', () => {
       const escalationOf = (id: string, managerId = 'm1'): EscalationView => ({ id, managerId, ticket: `CCM-${id}`, status: 'pending', body: 'Escalation', createdAt: TEN_MINUTES_AGO, questions: [] });
 
@@ -261,6 +273,49 @@ describe('the manager profile', () => {
       return api;
     };
 
+    describe('a manager with no requested model', () => {
+      const openWithoutModel = async () => {
+        const api = fakeApi();
+        await openProfile({ api, session: sessionOf({ model: undefined }) });
+        await screen.findByRole('button', { name: 'Save' });
+        return { api, modelField: screen.getByRole('combobox', { name: 'Requested model' }) };
+      };
+
+      it('user sees a neutral default entry chosen, not a model', async () => {
+        const { modelField } = await openWithoutModel();
+
+        expect(modelField).toHaveDisplayValue('default');
+        expect(screen.getByTestId('manager-changes-count')).toHaveTextContent('No changes');
+      });
+
+      it('user saves another field and no model is written', async () => {
+        const { api } = await openWithoutModel();
+
+        await userEvent.click(screen.getByRole('button', { name: 'Increase children cap' }));
+        await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+        await waitFor(() => expect(api.updateManager).toHaveBeenCalledWith('m1', { childrenCap: 5 }));
+      });
+
+      it('user picks the first rung and saves it', async () => {
+        const { api, modelField } = await openWithoutModel();
+
+        await userEvent.selectOptions(modelField, 'haiku');
+        await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+        await waitFor(() => expect(api.updateManager).toHaveBeenCalledWith('m1', { model: 'haiku' }));
+      });
+
+      it('user picks a model then goes back to default and has nothing to save', async () => {
+        const { modelField } = await openWithoutModel();
+
+        await userEvent.selectOptions(modelField, 'opus');
+        await userEvent.selectOptions(modelField, 'default');
+
+        expect(screen.getByTestId('manager-changes-count')).toHaveTextContent('No changes');
+      });
+    });
+
     it('user finds the edit form already open, with Save off until something changes', async () => {
       await openEditor();
 
@@ -277,7 +332,7 @@ describe('the manager profile', () => {
 
       expect(within(row).getByRole('spinbutton', { name: 'Pulse cadence' })).toBeTruthy();
       expect(within(row).getByRole('spinbutton', { name: 'Children cap' })).toBeTruthy();
-      expect(within(row).getByRole('combobox', { name: 'Model' })).toBeTruthy();
+      expect(within(row).getByRole('combobox', { name: 'Requested model' })).toBeTruthy();
       expect(screen.queryByRole('group', { name: 'Pulse cadence presets' })).toBeNull();
     });
 
@@ -285,7 +340,7 @@ describe('the manager profile', () => {
       await openEditor();
 
       await userEvent.click(screen.getByRole('button', { name: 'Increase children cap' }));
-      await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Model' }), 'opus');
+      await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Requested model' }), 'opus');
 
       expect(screen.getByTestId('manager-changes-count')).toHaveTextContent('2 changed');
       expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
@@ -320,7 +375,7 @@ describe('the manager profile', () => {
     it('user changes the model and saves it', async () => {
       const api = await openEditor();
 
-      await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Model' }), 'opus');
+      await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Requested model' }), 'opus');
       await userEvent.click(screen.getByRole('button', { name: 'Save' }));
 
       await waitFor(() => expect(api.updateManager).toHaveBeenCalledWith('m1', { model: 'opus' }));

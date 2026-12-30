@@ -9,6 +9,7 @@ export interface UsageTokens {
   readonly cacheCreationInputTokens: number;
   /** The sum of the priced buckets; null when none of them is priced. */
   readonly costUsd: number | null;
+  readonly hasUnpricedUsage: boolean;
 }
 
 export interface ModelTotals extends UsageTokens {
@@ -40,6 +41,7 @@ function totalsOf(rows: readonly UsageDailyRow[]): UsageTokens {
     cacheReadInputTokens: sum((row) => row.cacheReadInputTokens),
     cacheCreationInputTokens: sum((row) => row.cacheCreationInputTokens),
     costUsd: pricedCosts.length === 0 ? null : pricedCosts.reduce((total, cost) => total + cost, 0),
+    hasUnpricedUsage: pricedCosts.length < rows.length,
   };
 }
 
@@ -52,6 +54,32 @@ function groupBy<T>(items: readonly T[], keyOf: (item: T) => string): Map<string
     groups.set(key, group);
   }
   return groups;
+}
+
+export interface UsageHeadline {
+  /** Zero when the day has no entry; null when some of its usage has no price. */
+  readonly spendTodayUsd: number | null;
+  readonly isTodayPartlyUnpriced: boolean;
+  readonly totalTokens: number;
+  readonly cacheReadShare: number;
+}
+
+/** Today's spend, and the tokens of all the days with the share of them read from cache. */
+export function headlineOf(days: readonly DayTotals[], todayUtc: string): UsageHeadline {
+  const today = days.find((day) => day.dayUtc === todayUtc);
+  const cacheReadTokens = days.reduce((total, day) => total + day.cacheReadInputTokens, 0);
+  const totalTokens = days.reduce(
+    (total, day) => total + day.inputTokens + day.outputTokens + day.cacheReadInputTokens + day.cacheCreationInputTokens,
+    0,
+  );
+  const isTodayPartlyUnpriced = today?.hasUnpricedUsage ?? false;
+  const pricedSpendToday = today ? today.costUsd : 0;
+  return {
+    spendTodayUsd: isTodayPartlyUnpriced ? null : pricedSpendToday,
+    isTodayPartlyUnpriced,
+    totalTokens,
+    cacheReadShare: totalTokens === 0 ? 0 : cacheReadTokens / totalTokens,
+  };
 }
 
 /** One entry per UTC day, most recent first, each split by model. */

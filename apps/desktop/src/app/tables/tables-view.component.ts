@@ -87,6 +87,9 @@ const describeCellFailure = (error: unknown): string => {
         <button type="button" class="of-focus-ring" data-testid="tables-toggle-grid" [class.on]="viewMode() === 'grid'" [attr.aria-pressed]="viewMode() === 'grid'" (click)="viewMode.set('grid')">▦ Grid</button>
         <button type="button" class="of-focus-ring" data-testid="tables-toggle-kanban" [class.on]="viewMode() === 'kanban'" [attr.aria-pressed]="viewMode() === 'kanban'" (click)="viewMode.set('kanban')">▥ Kanban</button>
       </div>
+      @if (statusNotDoneFilter(); as notDone) {
+        <button type="button" class="quick-filter of-focus-ring" [attr.aria-pressed]="activeFilter()?.key === notDone.key" (click)="chooseFilter(activeFilter()?.key === notDone.key ? '' : notDone.key)">Filter · status ≠ done</button>
+      }
       @if (filterChoices().length > 0) {
         <select class="scope of-focus-ring" aria-label="Filter rows" (change)="chooseFilter($any($event.target).value)">
           <option value="" [selected]="activeFilter() === null">Filter</option>
@@ -225,6 +228,11 @@ const describeCellFailure = (error: unknown): string => {
       height: 1.625rem; padding: 0 .5rem; border: 1px solid var(--line); border-radius: .375rem;
       background: var(--sunk); color: var(--fg); font: inherit; font-size: .75rem;
     }
+    .quick-filter {
+      height: 1.625rem; padding: 0 .625rem; border: 1px solid var(--line); border-radius: .375rem;
+      background: var(--panel); color: var(--fg); font: inherit; font-size: .75rem; cursor: pointer; white-space: nowrap;
+    }
+    .quick-filter[aria-pressed='true'] { background: var(--active) }
     .spacer { flex: 1 }
     .toggle { display: flex; padding: .125rem; border: 1px solid var(--line); border-radius: .375rem; background: var(--sunk) }
     .toggle button {
@@ -385,6 +393,12 @@ export class TablesViewComponent {
       })),
     ),
   );
+  protected readonly statusNotDoneFilter = computed(() => {
+    const statusColumn = selectColumnsWithOptions(this.columns()).find((column) => column.displayName.toLowerCase() === 'status');
+    const doneOption = statusColumn?.options?.find((option) => option.label.toLowerCase() === 'done');
+    if (!statusColumn || !doneOption) return undefined;
+    return this.filterChoices().find((choice) => choice.key === `${statusColumn.id}:${doneOption.id}`);
+  });
   /** Belongs to the open table: it goes back to none when another table opens. */
   protected readonly activeFilter = linkedSignal<string | null, RowFilter | null>({ source: this.activeStoreId, computation: () => null });
 

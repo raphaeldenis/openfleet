@@ -390,6 +390,21 @@ describe('the project home page', () => {
       expect(within(managers).getByTestId('manager-row-meta')).toHaveTextContent('sonnet · pulse 5 min · 2/8');
     });
 
+    it('user reads the observed model of each row, and that it is unknown before the launch answers', async () => {
+      const capitaineView = { sessionId: 'm1', pulseSeconds: 300, childrenCap: 8, childrenCount: 2 };
+      await openAt('/project/p-fleet', {
+        sessions: [manager({ model: 'sonnet', resolvedModel: 'claude-opus-5-6' }), worker({ model: 'haiku' })],
+        managers: [capitaineView],
+      });
+
+      const managers = await screen.findByRole('region', { name: 'Managers' });
+      const sessionsRegion = screen.getByRole('region', { name: 'Sessions' });
+
+      expect(within(managers).getByTestId('manager-row-meta')).toHaveTextContent('claude-opus-5-6 · pulse 5 min · 2/8');
+      expect(within(managers).getByTestId('manager-row-meta')).toHaveAttribute('title', 'claude-opus-5-6 · requested sonnet');
+      expect(within(sessionsRegion).getByTitle('model unknown · requested haiku').textContent?.trim()).toBe('model unknown · requested haiku');
+    });
+
     it('user is told there is no manager and no session yet', async () => {
       await openAt('/project/p-fleet');
 

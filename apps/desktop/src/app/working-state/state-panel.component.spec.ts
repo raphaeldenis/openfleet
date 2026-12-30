@@ -158,6 +158,21 @@ describe('StatePanelComponent', () => {
       expect(screen.getByTestId('state-panel-none')).toHaveTextContent('No state was recorded before this session closed.');
     });
 
+    it('user does not make the daemon read the state of a session the app saw close without one', async () => {
+      const closed = sessionOf({ state: 'closed' });
+      const events = { ...fakeWorkingStateEvents({ sessions: [closed] }), sessionIdsClosedWithoutState: signal<ReadonlySet<string>>(new Set(['s1'])) };
+      const getWorkingState = neverWrittenState();
+
+      const { fixture } = await render(StatePanelComponent, {
+        bindings: [inputBinding('session', () => closed)],
+        providers: [{ provide: FleetEventsService, useValue: events }, { provide: FleetApiService, useValue: { getWorkingState } }],
+      });
+      await fixture.whenStable();
+
+      expect(screen.getByTestId('state-panel-none')).toHaveTextContent('No state was recorded before this session closed.');
+      expect(getWorkingState).not.toHaveBeenCalled();
+    });
+
     it('user reads that the last state of a closed session could not be read', async () => {
       const unreachable = vi.fn().mockRejectedValue(new Error('offline'));
 

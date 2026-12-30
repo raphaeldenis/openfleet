@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, type ElementRef, afterRenderEffect,
 import { Router } from '@angular/router';
 import { MANAGER_ROLE, type Session } from '@openfleet/shared';
 import { showInvisibleControlsAsEscapes } from '../core/bidi-escapes';
+import { isCommandShortcut, isShortcutHeldBack } from '../core/command-shortcut';
 import { FleetEventsService } from '../core/fleet-events.service';
 import { SidebarState } from '../core/sidebar-state';
 import { OpenTabs } from './open-tabs';
@@ -10,6 +11,7 @@ import { OpenTabs } from './open-tabs';
 @Component({
   selector: 'of-session-tab-bar',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  host: { '(document:keydown)': 'closeShownTabOnCommandW($event)' },
   template: `
     <button type="button" class="icon" aria-label="Toggle sidebar" title="Toggle sidebar (⌘B)" (click)="sidebar.toggle()">◧</button>
     <nav class="tabs" aria-label="Open sessions">
@@ -28,11 +30,11 @@ import { OpenTabs } from './open-tabs';
             <span class="dot" aria-hidden="true" [attr.data-state]="tab.state"></span>
             <span class="name">{{ nameOf(tab) }}</span>
           </button>
-          <button type="button" class="close" [attr.aria-label]="'Close tab ' + nameOf(tab)" title="Close tab" (click)="close(tab)">×</button>
+          <button type="button" class="close" [attr.aria-label]="'Close tab ' + nameOf(tab)" title="Close tab (⌘W)" (click)="close(tab)">×</button>
         </span>
       }
       </div>
-      <button type="button" class="icon" aria-label="New session" title="New session" (click)="openNewSession()">+</button>
+      <button type="button" class="icon" aria-label="New session" title="New session (⌘T)" (click)="openNewSession()">+</button>
     </nav>
     <ng-content />
   `,
@@ -81,6 +83,16 @@ export class SessionTabBarComponent {
 
   protected nameOf(session: Session): string {
     return showInvisibleControlsAsEscapes(session.name);
+  }
+
+  /** With no tab for the screen the key stays with the system. A held key closes one tab only. */
+  protected closeShownTabOnCommandW(event: KeyboardEvent): void {
+    if (!isCommandShortcut(event, 'w')) return;
+    const shownTab = this.tabs().find((tab) => tab.id === this.shownSessionId());
+    if (!shownTab) return;
+    event.preventDefault();
+    const isIgnored = event.repeat || isShortcutHeldBack(event);
+    if (!isIgnored) this.close(shownTab);
   }
 
   protected show(session: Session): void {

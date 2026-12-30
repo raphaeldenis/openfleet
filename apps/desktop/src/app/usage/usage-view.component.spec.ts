@@ -1,6 +1,6 @@
 import { render, screen, within } from '@testing-library/angular/zoneless';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FleetApiService } from '../core/fleet-api.service';
 import type { UsageDailyRow } from '../core/usage-daily-parser';
 import { UsageViewComponent } from './usage-view.component';
@@ -46,6 +46,57 @@ describe('UsageViewComponent', () => {
     expect(row).toHaveTextContent('18,000');
     expect(row).toHaveTextContent('1,000');
     expect(row).toHaveTextContent('$0.52');
+  });
+
+  describe('headline tiles, on 2026-10-30', () => {
+    beforeEach(() => vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-10-30T12:00:00Z') }));
+    afterEach(() => vi.useRealTimers());
+
+    const tile = (name: string) => screen.findByRole('group', { name });
+
+    it('shows what today has cost, leaving earlier days out', async () => {
+      await renderUsage(() => Promise.resolve([bucket(), bucket({ sessionId: 's2', costUsd: 0.1 }), bucket({ dayUtc: '2026-10-29', costUsd: 5 })]));
+
+      expect(await tile('Spend today')).toHaveTextContent('$0.52');
+    });
+
+    it('shows $0.00 when nothing is recorded today, and n/a when today is unpriced', async () => {
+      let rows = [bucket({ dayUtc: '2026-10-29' })];
+      await renderUsage(() => Promise.resolve(rows));
+      expect(await tile('Spend today')).toHaveTextContent('$0.00');
+
+      rows = [bucket({ costStatus: 'unpriced', costUsd: null })];
+      await userEvent.click(screen.getByRole('button', { name: '30 days' }));
+
+      expect(await tile('Spend today')).toHaveTextContent('n/a');
+    });
+
+    it('says that some usage has no price instead of showing the priced part as the whole of today', async () => {
+      await renderUsage(() => Promise.resolve([bucket(), bucket({ model: 'haiku', costStatus: 'unpriced', costUsd: null })]));
+
+      const spend = await tile('Spend today');
+
+      expect(spend).toHaveTextContent('n/a');
+      expect(spend).toHaveTextContent('some usage has no price');
+      expect(spend).not.toHaveTextContent('$');
+    });
+
+    it('totals the tokens of the picked range with the share read from cache', async () => {
+      await renderUsage(() => Promise.resolve([bucket(), bucket({ dayUtc: '2026-10-29' })]));
+
+      const tokens = await tile('Tokens');
+
+      expect(tokens).toHaveTextContent('22.1k');
+      expect(tokens).toHaveTextContent('82% cache read · 7 days');
+    });
+
+    it('shows no tile when there is no usage', async () => {
+      await renderUsage(() => Promise.resolve([]));
+      await screen.findByTestId('usage-empty');
+
+      expect(screen.queryByRole('group', { name: 'Spend today' })).toBeNull();
+      expect(screen.queryByRole('group', { name: 'Tokens' })).toBeNull();
+    });
   });
 
   it('shows n/a for the cost of a day with no priced usage', async () => {

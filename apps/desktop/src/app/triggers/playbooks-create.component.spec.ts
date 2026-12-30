@@ -64,6 +64,19 @@ describe('New playbook', () => {
     expect(screen.getByLabelText('Name')).toHaveValue('Nightly');
   });
 
+  it('closes the form on Escape without creating anything and puts the focus back on New playbook', async () => {
+    const createPlaybook = vi.fn(() => Promise.resolve(created));
+    await renderPlaybooks({ api: { createPlaybook } });
+    await userEvent.click(await screen.findByRole('button', { name: 'New playbook' }));
+    await userEvent.type(screen.getByLabelText('Name'), 'Release');
+
+    await userEvent.keyboard('{Escape}');
+
+    expect(screen.queryByRole('form', { name: 'New playbook' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'New playbook' })).toHaveFocus();
+    expect(createPlaybook).not.toHaveBeenCalled();
+  });
+
   it('keeps the form and says why when the daemon refuses', async () => {
     const createPlaybook = vi.fn(() => Promise.reject(new ApiError(400, 'bad request', 'validation_failed')));
     await renderPlaybooks({ api: { createPlaybook } });

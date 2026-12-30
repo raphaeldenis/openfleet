@@ -7,9 +7,11 @@ import { FleetEventsService } from '../core/fleet-events.service';
 import { WatchedSession } from '../core/watched-session';
 import { StateChipComponent } from '../design/state-chip.component';
 import { countdownLabel, countdownSecondsUntil } from '../managers/manager-countdown';
+import { PAUSED_COUNTDOWN_PLACEHOLDER, PULSES_PAUSED_HEADER } from '../managers/pulse-pause';
 
 interface ManagerRow {
   readonly session: Session;
+  readonly isPaused?: boolean;
   readonly view: ManagerView | undefined;
   readonly countdown: string;
   readonly countdownTip: string;
@@ -36,7 +38,7 @@ const NO_PULSE_LABEL = '—';
                 [class.closed]="row.session.state === 'closed'"
                 [attr.aria-current]="row.session.id === watchedSessionId() ? 'true' : null"
                 [attr.data-testid]="'manager-row-' + row.session.id"
-                [attr.aria-label]="visibleNameOf(row.session) + ' — ' + row.session.state"
+                [attr.aria-label]="accessibleNameOf(row)"
                 (click)="open(row.session)"
               >
                 <span class="tile" aria-hidden="true">{{ row.session.emoji }}</span>
@@ -95,14 +97,21 @@ export class ManagerGroupComponent {
         const view = views.find((candidate) => candidate.sessionId === session.id);
         const isClosed = session.state === 'closed';
         const hasNoPulse = isClosed || !view;
-        const countdown = hasNoPulse ? NO_PULSE_LABEL : countdownLabel(countdownSecondsUntil(view.nextPulseAt, now));
-        const countdownTip = hasNoPulse ? 'No pulse — manager closed' : `Next pulse in ${countdown}`;
-        return { session, view, countdown, countdownTip };
+        if (hasNoPulse) return { session, view, countdown: NO_PULSE_LABEL, countdownTip: 'No pulse — manager closed' };
+        const isPaused = view.pulseEnabled === false;
+        if (isPaused) return { session, view, isPaused, countdown: PAUSED_COUNTDOWN_PLACEHOLDER, countdownTip: PULSES_PAUSED_HEADER };
+        const countdown = countdownLabel(countdownSecondsUntil(view.nextPulseAt, now));
+        return { session, view, countdown, countdownTip: `Next pulse in ${countdown}` };
       });
   });
 
   protected visibleNameOf(session: Session): string {
     return showInvisibleControlsAsEscapes(session.name);
+  }
+
+  protected accessibleNameOf({ session, isPaused }: ManagerRow): string {
+    const nameAndState = `${this.visibleNameOf(session)} — ${session.state}`;
+    return isPaused ? `${nameAndState} — ${PULSES_PAUSED_HEADER}` : nameAndState;
   }
 
   protected open(session: Session): void {

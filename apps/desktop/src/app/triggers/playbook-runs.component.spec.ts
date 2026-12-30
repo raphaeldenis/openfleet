@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../core/fleet-api.service';
 import type { PlaybookRunStepView, PlaybookRunView, PlaybookView } from '../core/playbook-trigger-views';
+import { absoluteDateLabel } from '../notes/note-age';
 import { renderTriggers, type FakeApi } from './triggers-spec-support';
 
 const playbook: PlaybookView = {
@@ -45,6 +46,23 @@ describe('Playbook runs', () => {
     const entries = within(await screen.findByRole('list', { name: 'Runs of the playbook' })).getAllByRole('button');
     expect(entries.map((entry) => entry.getAttribute('data-testid'))).toEqual(['run-new', 'run-old']);
     expect(listPlaybookRuns).toHaveBeenCalledWith('pb1');
+  });
+
+  it('shows when a run started as a local date and time, not as the raw timestamp', async () => {
+    await openPlaybook({ listPlaybookRuns: vi.fn(() => Promise.resolve([run()])) });
+
+    const entry = await screen.findByTestId('run-r1');
+
+    expect(entry).toHaveTextContent(absoluteDateLabel('2026-11-05T11:00:00Z')!);
+    expect(entry).not.toHaveTextContent('2026-11-05T11:00:00Z');
+  });
+
+  it('says "1 cell" for a playbook of one cell', async () => {
+    const single = { ...playbook, flow: { cells: playbook.flow.cells.slice(0, 1) } };
+
+    await openPlaybook({ listPlaybooks: vi.fn(() => Promise.resolve([single])) });
+
+    expect(screen.getByRole('button', { name: /Release/ })).toHaveTextContent('1 cell · rev. 3');
   });
 
   it('starts a run and shows the result of each cell, the ones not reached included', async () => {

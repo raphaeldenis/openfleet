@@ -61,9 +61,11 @@ async function verticalGapsAroundTerminal(page: Page) {
     const sessionView = document.querySelector('of-session-view')!.getBoundingClientRect();
     const terminalHost = document.querySelector('[data-testid="terminal"]')!.getBoundingClientRect();
     const renderedScreen = document.querySelector('[data-testid="terminal"] .xterm-screen')!.getBoundingClientRect();
+    const tabBar = document.querySelector('[data-testid="terminal-tab-bar"]')!.getBoundingClientRect();
     return {
       aboveHost: terminalHost.top - sessionView.top,
-      belowHost: sessionView.bottom - terminalHost.bottom,
+      betweenHostAndTabBar: tabBar.top - terminalHost.bottom,
+      belowTabBar: sessionView.bottom - tabBar.bottom,
       unusedByRows: terminalHost.bottom - renderedScreen.bottom,
     };
   });
@@ -71,7 +73,7 @@ async function verticalGapsAroundTerminal(page: Page) {
 
 for (const viewport of viewports) {
   for (const panel of panelStates) {
-    test(`the terminal fills the session view top to bottom with the ${panel.name} right panel at ${viewport.width}×${viewport.height}`, async ({ page, request }) => {
+    test(`the terminal fills the session view from the top down to the tab bar with the ${panel.name} right panel at ${viewport.width}×${viewport.height}`, async ({ page, request }) => {
       await page.setViewportSize(viewport);
       await signInAsAdmin(page);
       const session = await fakeSessions.create(request, { name: 'Vertical' });
@@ -80,7 +82,9 @@ for (const viewport of viewports) {
       await openSessionWithPanel(page, { sessionId: session.id, isPanelOpen: panel.isOpen });
 
       await expect.poll(async () => (await verticalGapsAroundTerminal(page)).aboveHost).toBeLessThanOrEqual(VERTICAL_TOLERANCE_PX);
-      await expect.poll(async () => (await verticalGapsAroundTerminal(page)).belowHost).toBeLessThanOrEqual(VERTICAL_TOLERANCE_PX);
+      await expect.poll(async () => (await verticalGapsAroundTerminal(page)).betweenHostAndTabBar).toBeLessThanOrEqual(VERTICAL_TOLERANCE_PX);
+      await expect.poll(async () => (await verticalGapsAroundTerminal(page)).belowTabBar).toBeLessThanOrEqual(VERTICAL_TOLERANCE_PX);
+      await expect(page.getByTestId('terminal-tab-bar')).toBeInViewport({ ratio: 1 });
       await expect.poll(async () => (await verticalGapsAroundTerminal(page)).unusedByRows).toBeLessThan(ONE_TERMINAL_ROW_PX);
       await expect(page.getByTestId('right-panel-session-toggle')).toBeVisible();
     });

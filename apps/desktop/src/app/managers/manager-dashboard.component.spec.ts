@@ -341,12 +341,33 @@ describe('ManagerDashboardComponent', () => {
       });
     const isBefore = (first: HTMLElement, second: HTMLElement) => Boolean(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING);
 
-    it('user reads the profile of a live manager first, then its dashboard', async () => {
+    it('user reaches the live controls of a manager under its header, above the profile', async () => {
       const { fixture } = await renderManager(MANAGER_SESSION);
       await fixture.whenStable();
 
       const profile = await screen.findByRole('region', { name: 'Profile' });
-      expect(isBefore(profile, screen.getByTestId('manager-dashboard-live'))).toBe(true);
+      const liveControls = screen.getByTestId('manager-dashboard-live');
+      expect(isBefore(screen.getByTestId('manager-dashboard'), liveControls)).toBe(true);
+      expect(isBefore(liveControls, profile)).toBe(true);
+    });
+
+    it('user reads the emoji and state of a live manager once, in its header', async () => {
+      const { fixture } = await renderManager(MANAGER_SESSION);
+      await fixture.whenStable();
+
+      const header = screen.getByTestId('manager-dashboard');
+      const liveControls = screen.getByTestId('manager-dashboard-live');
+      expect(within(header).getByTestId('state-chip')).toBeTruthy();
+      expect(within(liveControls).queryByTestId('state-chip')).toBeNull();
+      expect(header).toHaveTextContent(MANAGER_SESSION.emoji);
+      expect(liveControls).not.toHaveTextContent(MANAGER_SESSION.emoji);
+    });
+
+    it('user reads the children of a live manager below its profile', async () => {
+      const { fixture } = await renderManager(MANAGER_SESSION);
+      await fixture.whenStable();
+
+      const profile = await screen.findByRole('region', { name: 'Profile' });
       expect(isBefore(profile, screen.getByRole('heading', { name: 'Children' }))).toBe(true);
     });
 
@@ -598,6 +619,31 @@ describe('ManagerDashboardComponent', () => {
       providers: [provideRouter([]), { provide: ActivatedRoute, useValue: activatedRouteFor('m1') }, { provide: FleetEventsService, useValue: fake }, { provide: FleetApiService, useValue: governanceApi }],
     });
     expect(screen.getByTestId('manager-dashboard-countdown')).toHaveTextContent('9:40');
+  });
+
+  it('labels the countdown "Next pulse" and says how often the manager pulses', async () => {
+    const fake = fakeEvents({ sessions: [MANAGER_SESSION], managers: [{ ...MANAGER_VIEW, pulseSeconds: 600 }] });
+    await render(ManagerDashboardComponent, {
+      providers: [provideRouter([]), { provide: ActivatedRoute, useValue: activatedRouteFor('m1') }, { provide: FleetEventsService, useValue: fake }, { provide: FleetApiService, useValue: governanceApi }],
+    });
+
+    const strip = screen.getByTestId('manager-dashboard-live');
+    expect(strip).toHaveTextContent('Next pulse');
+    expect(strip).toHaveTextContent('· every 10 min');
+  });
+
+  it.each([
+    { pulseSeconds: 7200, interval: 'every 2 h' },
+    { pulseSeconds: 5400, interval: 'every 90 min' },
+    { pulseSeconds: 90, interval: 'every 1.5 min' },
+    { pulseSeconds: 30, interval: 'every 30 s' },
+  ])('says "$interval" for a pulse of $pulseSeconds seconds', async ({ pulseSeconds, interval }) => {
+    const fake = fakeEvents({ sessions: [MANAGER_SESSION], managers: [{ ...MANAGER_VIEW, pulseSeconds }] });
+    await render(ManagerDashboardComponent, {
+      providers: [provideRouter([]), { provide: ActivatedRoute, useValue: activatedRouteFor('m1') }, { provide: FleetEventsService, useValue: fake }, { provide: FleetApiService, useValue: governanceApi }],
+    });
+
+    expect(screen.getByTestId('manager-dashboard-live')).toHaveTextContent(`· ${interval}`);
   });
 
   it('shows the children cap as a mini capacity meter next to the N/cap count', async () => {
