@@ -4,10 +4,10 @@ import { field, sessionNameField, SESSION_NAME_MAX_CHARS } from '../sessions/dae
 import type { DescribeError, SessionService } from '../sessions/sessionService.js';
 import { profileRecallOf } from './managerProfileRecall.js';
 import { isPulseEnabled, type ManagerRecord, type ManagerRepository } from './managerRepository.js';
-import { countsAgainstChildrenCap, toManagerView, type DeniedCommandCounts, type ManagerBaseIdentity } from './managerView.js';
+import { toManagerView, type DeniedCommandCounts, type ManagerBaseIdentity } from './managerView.js';
 import { nextPulseAt } from './pulseTiming.js';
 import { STALE_IN_PROGRESS_ROW_MS } from './staleRows.js';
-import { OpenFleetError, PULSE_WAKE_REASONS, type PulseWakeReason, type RuntimeAttention } from '@openfleet/shared';
+import { countsAgainstChildrenCap, OpenFleetError, PULSE_WAKE_REASONS, type PulseWakeReason, type RuntimeAttention } from '@openfleet/shared';
 
 export const PULSE_MESSAGE = '[pulse] Re-read your mission and continue: check your children, unblock them, record what you did.';
 

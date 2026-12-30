@@ -169,7 +169,7 @@ describe('the refusal of a harness when a closed or open session starts again', 
     const harness = new HarnessThatRefuses();
     const { service, session, directory } = await closedSession(harness);
 
-    const reopened = service.reopen(session.id);
+    const reopened = await service.reopen(session.id);
 
     expect(reopened.id).toBe(session.id);
     expect(harness.launches.map((launch) => launch.directory)).toEqual([directory, directory]);

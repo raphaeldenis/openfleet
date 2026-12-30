@@ -14,6 +14,23 @@ function apiErrorOf(envelope: ErrorEnvelope): ApiError {
 }
 
 describe('copyFor', () => {
+  it.each(['send', 'rename', 'save_handoff', 'save_project', 'load_todos'] as const)('says a bare 413 is too large on %s, which has its own fallback', (action) => {
+    const { text } = copyFor(new ApiError(413, 'POST → 413'), { action });
+
+    expect(text).toBe('The request is too large.');
+  });
+
+  it('counts a bare 429 as worth trying again', () => {
+    expect(retryOfError(new ApiError(429, 'POST → 429'))).toBe('later');
+  });
+
+  it.each(['resume', 'reopen_manager'] as const)('never says to try again when %s is refused because claude is not found', (action) => {
+    const { text } = copyFor(new ApiError(503, 'POST → 503', 'claude_not_found'), { action });
+
+    expect(text).toContain('claude command is not on the daemon’s PATH');
+    expect(text).not.toContain('try again');
+  });
+
   describe.each(ALL_CODES)('the code %s', (code) => {
     const envelope = envelopeOf(code, code === 'internal_error' ? { id: '3f9a1c2e' } : {});
     const { text } = copyFor(apiErrorOf(envelope), { action: 'generic' });

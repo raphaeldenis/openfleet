@@ -7,6 +7,7 @@ import { map } from 'rxjs';
 import { showInvisibleControlsAsEscapes } from '../core/bidi-escapes';
 import { FleetApiService } from '../core/fleet-api.service';
 import { FleetEventsService } from '../core/fleet-events.service';
+import { liveChildrenCountOf } from '../managers/live-children-count';
 import { compactElapsedLabel } from '../design/elapsed-time';
 import { ErrorLineComponent } from '../design/error-line.component';
 import { moveFocusWithinListbox } from '../design/listbox-keyboard';
@@ -348,7 +349,7 @@ export class ProjectHomeComponent {
     const view = this.events.managers().find((candidate) => candidate.sessionId === session.id);
     const model = observedModelLabelOf(session);
     if (!view) return model;
-    return [model, `pulse ${compactElapsedLabel(view.pulseSeconds)}`, `${view.childrenCount}/${view.childrenCap}`].join(' · ');
+    return [model, `pulse ${compactElapsedLabel(view.pulseSeconds)}`, `${liveChildrenCountOf(this.events.sessions(), session.id)}/${view.childrenCap}`].join(' · ');
   }
 
   protected visibleNameOf(session: Session): string {

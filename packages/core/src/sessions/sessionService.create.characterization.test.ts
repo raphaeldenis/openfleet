@@ -229,7 +229,7 @@ describe('readDirectories', () => {
     await sessions.close(session.id);
     rmSync(removed, { recursive: true });
 
-    sessions.reopen(session.id);
+    await sessions.reopen(session.id);
 
     expect(harness.launches[1]!.readDirectories).toEqual([kept]);
   });
@@ -241,7 +241,7 @@ describe('readDirectories', () => {
     await sessions.close(session.id);
     rmSync(removed, { recursive: true });
 
-    sessions.reopen(session.id);
+    await sessions.reopen(session.id);
 
     expect(harness.launches[1]).not.toHaveProperty('readDirectories');
   });
@@ -262,7 +262,7 @@ describe('harness.start arguments across the launch paths', () => {
     const session = await sessions.create({ ...specIn(link), model: 'test-model', effort: 'high' });
     await vi.advanceTimersByTimeAsync(launchOutputTimeoutMs);
     await sessions.close(session.id);
-    sessions.reopen(session.id);
+    await sessions.reopen(session.id);
 
     const expected = { sessionId: session.id, directory: target, effort: 'high', model: 'test-model', displayName: '🤖 Builder', hookUrl: `${BASE_URL}/hooks/<token>`, mcpUrl: `${BASE_URL}/mcp` };
     expect(harness.launches.map(commonFieldsOf)).toEqual([expected, expected, expected]);

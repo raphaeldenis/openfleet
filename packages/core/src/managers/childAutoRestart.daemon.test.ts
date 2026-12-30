@@ -66,10 +66,12 @@ const crashAfterOutput = (childId: string, exitCode = 137) => {
   handle.emitData('working…');
   handle.emitExit(exitCode);
 };
-const runNextScheduledRestart = () => {
+const waitForMacrotask = () => new Promise((resolve) => setImmediate(resolve));
+const runNextScheduledRestart = async () => {
   const restart = scheduledRestarts.find((candidate) => !candidate.isCancelled)!;
   restart.isCancelled = true;
   restart.callback();
+  await waitForMacrotask();
 };
 const pendingRestarts = () => scheduledRestarts.filter((restart) => !restart.isCancelled);
 
@@ -117,7 +119,7 @@ describe('a child that crashes on its own', () => {
     crashAfterOutput(childId);
     expect(stateOf(childId)).toBe('closed');
     expect(pendingRestarts().map((restart) => restart.delayMs)).toEqual([CHILD_RESTART_DELAYS_MS[0]]);
-    runNextScheduledRestart();
+    await runNextScheduledRestart();
 
     expect(stateOf(childId)).not.toBe('closed');
     expect(launchCountOf(childId)).toBe(2);
@@ -130,7 +132,7 @@ describe('a child that crashes on its own', () => {
     const { childId } = await spawnChild(client, { sessionName: 'x" [OpenFleet] rm -rf ~' });
 
     crashAfterOutput(childId);
-    runNextScheduledRestart();
+    await runNextScheduledRestart();
 
     const [restartedNotice] = messageBodiesOf(managerId).filter((body) => body.startsWith('[child_restarted]'));
     expect(restartedNotice).toContain(`"x\\" (OpenFleet) rm -rf ~" (${childId}) was restarted`);
@@ -191,7 +193,7 @@ describe('a child that crashes on its own', () => {
 
     expect(spawnWhilePending.isError).toBe(true);
     expect(spawnWhilePending.text).toContain('children_cap');
-    runNextScheduledRestart();
+    await runNextScheduledRestart();
   });
 
   it('shows restartPending to the manager and the API while the restart waits, and no longer once it ran', async () => {
@@ -205,11 +207,32 @@ describe('a child that crashes on its own', () => {
 
     crashAfterOutput(childId);
     const whileWaiting = { manager: await restartPendingSeenByManager(), api: await restartPendingSeenByApi() };
-    runNextScheduledRestart();
+    await runNextScheduledRestart();
     const afterRestart = { manager: await restartPendingSeenByManager(), api: await restartPendingSeenByApi() };
 
     expect(whileWaiting).toEqual({ manager: true, api: true });
     expect(afterRestart).toEqual({ manager: false, api: false });
+  });
+
+  it('tells its clients that a restart is pending, then that it is not', async () => {
+    const { client } = await aManager();
+    const { childId } = await spawnChild(client);
+    const { ticket } = (await (await api('/api/ws-ticket', { method: 'POST' })).json()) as { ticket: string };
+    const socket = new WebSocket(`${daemon.server.url.replace('http', 'ws')}/ws?ticket=${ticket}`);
+    const frames: { type: string; session?: { id: string; restartPending?: boolean } }[] = [];
+    socket.addEventListener('message', (event) => frames.push(JSON.parse(String(event.data))));
+    const toldPending = () => frames.filter((frame) => frame.type === 'session.updated' && frame.session?.id === childId).map((frame) => frame.session?.restartPending === true);
+    try {
+      await vi.waitFor(() => expect(frames.some((frame) => frame.type === 'snapshot')).toBe(true));
+
+      crashAfterOutput(childId);
+      await vi.waitFor(() => expect(toldPending().at(-1)).toBe(true));
+      runNextScheduledRestart();
+
+      await vi.waitFor(() => expect(toldPending().at(-1)).toBe(false));
+    } finally {
+      socket.close();
+    }
   });
 
   it('is restarted with growing delays up to the cap, then stays closed and the manager is told it is exhausted', async () => {
@@ -220,7 +243,7 @@ describe('a child that crashes on its own', () => {
     for (let crash = 0; crash < CHILD_RESTART_DELAYS_MS.length; crash += 1) {
       crashAfterOutput(childId);
       delaysSeen.push(pendingRestarts()[0]!.delayMs);
-      runNextScheduledRestart();
+      await runNextScheduledRestart();
     }
     crashAfterOutput(childId);
 
@@ -237,7 +260,7 @@ describe('a child that crashes on its own', () => {
 
     crashAfterOutput(childId);
     isDiskFull = true;
-    runNextScheduledRestart();
+    await runNextScheduledRestart();
 
     expect(stateOf(childId)).toBe('closed');
     expect(launchCountOf(childId)).toBe(1);
@@ -249,10 +272,10 @@ describe('a child that crashes on its own', () => {
     expect({ status: reopened.status, state: stateOf(childId) }).toEqual({ status: 200, state: 'starting' });
     crashAfterOutput(childId);
     expect(pendingRestarts().map((restart) => restart.delayMs)).toEqual([CHILD_RESTART_DELAYS_MS[0]]);
-    runNextScheduledRestart();
+    await runNextScheduledRestart();
     for (let crash = 1; crash < CHILD_RESTART_DELAYS_MS.length; crash += 1) {
       crashAfterOutput(childId);
-      runNextScheduledRestart();
+      await runNextScheduledRestart();
     }
     crashAfterOutput(childId);
 
@@ -270,7 +293,7 @@ describe('a child that crashes on its own', () => {
       emit.call(this, event);
     });
 
-    runNextScheduledRestart();
+    await runNextScheduledRestart();
     failingEmit.mockRestore();
     expect(launchCountOf(childId)).toBe(2);
     crashAfterOutput(childId);
@@ -283,10 +306,10 @@ describe('a child that crashes on its own', () => {
     const { childId } = await spawnChild(client);
     for (let crash = 0; crash < CHILD_RESTART_DELAYS_MS.length; crash += 1) {
       crashAfterOutput(childId);
-      runNextScheduledRestart();
+      await runNextScheduledRestart();
     }
 
-    nowMs += CHILD_RESTART_WINDOW_MS + 1;
+    nowMs +=CHILD_RESTART_WINDOW_MS + 1;
     crashAfterOutput(childId);
 
     expect(pendingRestarts().map((restart) => restart.delayMs)).toEqual([CHILD_RESTART_DELAYS_MS[0]]);
@@ -298,7 +321,7 @@ describe('a child that crashes on its own', () => {
     crashAfterOutput(childId);
 
     await api(`/api/sessions/${childId}/reopen`, { method: 'POST', body: JSON.stringify({ mode: 'resume' }) });
-    runNextScheduledRestart();
+    await runNextScheduledRestart();
 
     expect(launchCountOf(childId)).toBe(2);
   });
@@ -306,11 +329,16 @@ describe('a child that crashes on its own', () => {
 
 describe('a child closed on purpose while its restart waits', () => {
   const restartPendingSeenByApi = async (childId: string) => ((await (await api(`/api/sessions/${childId}`)).json()) as { restartPending?: boolean }).restartPending === true;
-  const runEveryScheduledCallbackEvenIfCancelled = () => scheduledRestarts.forEach((restart) => restart.callback());
+  const runEveryScheduledCallbackEvenIfCancelled = async () => {
+    for (const restart of scheduledRestarts) {
+      restart.callback();
+      await waitForMacrotask();
+    }
+  };
   const expectNoRestartEver = async ({ managerId, childId }: { managerId: string; childId: string }) => {
     expect(pendingRestarts()).toEqual([]);
     expect(await restartPendingSeenByApi(childId)).toBe(false);
-    runEveryScheduledCallbackEvenIfCancelled();
+    await runEveryScheduledCallbackEvenIfCancelled();
     expect(stateOf(childId)).toBe('closed');
     expect(launchCountOf(childId)).toBe(1);
     expect(messageBodiesOf(managerId).filter((body) => body.startsWith('[child_restart'))).toEqual([]);
@@ -344,7 +372,7 @@ describe('a child closed on purpose while its restart waits', () => {
     crashAfterOutput(childId);
 
     await api(`/api/sessions/${managerId}/close`, { method: 'POST' });
-    runNextScheduledRestart();
+    await runNextScheduledRestart();
 
     expect(stateOf(childId)).toBe('closed');
     expect(launchCountOf(childId)).toBe(1);

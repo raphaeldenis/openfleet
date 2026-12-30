@@ -1,5 +1,6 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import { readE2eAdminToken } from '../../../scripts/e2e/e2eHome';
+import { measureContrastRatio, resolveTokenColor } from './support/colors';
 import { api, fulfillWithJson, interceptDaemonGet } from './support/daemon';
 
 const token = readE2eAdminToken();
@@ -9,44 +10,6 @@ const THEMES = ['light', 'dark'] as const;
 const VIEWPORTS = [{ width: 1200, height: 800 }, { width: 1440, height: 900 }];
 
 type Theme = (typeof THEMES)[number];
-
-async function measureContrastRatio(page: Page, testIdOrSelector: string): Promise<number> {
-  return page.evaluate((selector) => {
-    const element = document.querySelector(selector);
-    if (!element) throw new Error(`no element matches ${selector}`);
-
-    const canvas = document.createElement('canvas');
-    canvas.width = canvas.height = 1;
-    const context = canvas.getContext('2d', { willReadFrequently: true })!;
-    const toRgba = (cssColor: string): [number, number, number, number] => {
-      context.clearRect(0, 0, 1, 1);
-      context.fillStyle = '#000';
-      context.fillStyle = cssColor;
-      context.fillRect(0, 0, 1, 1);
-      const [r, g, b, a] = context.getImageData(0, 0, 1, 1).data;
-      return [r, g, b, a / 255];
-    };
-    const luminance = ([r, g, b]: number[]) => {
-      const [lr, lg, lb] = [r, g, b].map((channel) => {
-        const c = channel / 255;
-        return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-      });
-      return 0.2126 * lr + 0.7152 * lg + 0.0722 * lb;
-    };
-
-    let backgroundColor: number[] = [255, 255, 255];
-    for (let node: Element | null = element; node; node = node.parentElement) {
-      const [r, g, b, a] = toRgba(getComputedStyle(node).backgroundColor);
-      if (a === 1) {
-        backgroundColor = [r, g, b];
-        break;
-      }
-    }
-    const textColor = toRgba(getComputedStyle(element).color).slice(0, 3);
-    const [lighter, darker] = [luminance(textColor), luminance(backgroundColor)].sort((a, b) => b - a);
-    return (lighter + 0.05) / (darker + 0.05);
-  }, testIdOrSelector);
-}
 
 const headers = { 'content-type': 'application/json', authorization: `Bearer ${token}` };
 
@@ -73,22 +36,11 @@ async function openSessionUnderTheme(page: Page, request: APIRequestContext, the
   await expect(page.getByTestId('session-details')).toBeVisible();
 }
 
-async function resolveTokenFillColor(page: Page, tokenName: string): Promise<string> {
-  return page.evaluate((name) => {
-    const probe = document.createElement('span');
-    probe.style.backgroundColor = `var(${name})`;
-    document.body.appendChild(probe);
-    const resolved = getComputedStyle(probe).backgroundColor;
-    probe.remove();
-    return resolved;
-  }, tokenName);
-}
-
 async function expectDangerButtonReadable(page: Page, testId: string) {
   const dangerButton = page.getByTestId(testId);
   await expect(dangerButton).toBeVisible();
-  const expectedFill = await resolveTokenFillColor(page, '--state-error-fill');
-  const expectedLabel = await resolveTokenFillColor(page, '--on-state');
+  const expectedFill = await resolveTokenColor(page, '--state-error-fill');
+  const expectedLabel = await resolveTokenColor(page, '--on-state');
 
   await expect(dangerButton).toHaveCSS('background-color', expectedFill);
   await expect(dangerButton).toHaveCSS('color', expectedLabel);
@@ -131,7 +83,7 @@ for (const theme of THEMES) {
 
       const backLink = page.getByTestId('not-found').getByRole('link', { name: 'Back to Sessions' });
       await expect(backLink).toBeVisible();
-      await expect(backLink).toHaveCSS('color', await resolveTokenFillColor(page, '--accent'));
+      await expect(backLink).toHaveCSS('color', await resolveTokenColor(page, '--accent'));
       expect(await measureContrastRatio(page, '[data-testid="not-found"] a')).toBeGreaterThanOrEqual(MINIMUM_TEXT_CONTRAST);
     });
   }

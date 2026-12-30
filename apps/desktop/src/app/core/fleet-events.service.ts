@@ -366,7 +366,7 @@ export class FleetEventsService {
       case 'session.created': return this.upsertSession(event.session);
       case 'session.state': return this.patchSession(event.sessionId, { state: event.state, stateSince: event.stateSince });
       case 'session.closed':
-        return this.patchSession(event.sessionId, { state: 'closed', exitCode: event.exitCode, closeReason: parseSessionCloseReason(event.reason) });
+        return this.markClosed(event);
       case 'session.updated': return this.upsertSession(event.session);
       case 'session.output':
         this.output(event.sessionId).next(event.data);
@@ -510,6 +510,15 @@ export class FleetEventsService {
   private patchSession(id: string, patch: Partial<Session>): void {
     this.noteClosureWithoutState(id, patch.state);
     this.sessions.update((all) => all.map((s) => (s.id === id ? withReadableCloseReason(withoutStaleClosure({ ...s, ...patch })) : s)));
+  }
+
+  // The event carries no stateSince, so the close starts it here, unless a full row of the closed session already gave the daemon's.
+  private markClosed({ sessionId, exitCode, reason }: Extract<ServerEvent, { type: 'session.closed' }>): void {
+    const isAlreadyClosed = this.sessions().some((s) => s.id === sessionId && s.state === 'closed');
+    this.patchSession(sessionId, {
+      state: 'closed', exitCode, closeReason: parseSessionCloseReason(reason),
+      ...(!isAlreadyClosed && { stateSince: new Date().toISOString() }),
+    });
   }
 
   // A session closed while this client was connected never received a closedAt from the daemon; stamping it on

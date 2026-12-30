@@ -149,12 +149,6 @@ describe('TableKanbanComponent', () => {
 
       expect(screen.getByTestId('kanban-card-r9')).toHaveFocus();
       expect(getComputedStyle(screen.getByTestId('kanban-details-r9')).webkitLineClamp).toBe('unset');
-      // Kept until TEST-KEYBOARD-FOCUS-GUARD01 replaces them with browser tests.
-      const cardRules = Array.from(document.styleSheets)
-        .flatMap((sheet) => Array.from(sheet.cssRules).map((rule) => rule.cssText))
-        .filter((rule) => rule.startsWith('.card'));
-      expect(cardRules).toContainEqual(expect.stringMatching(/:focus-visible\s+\.details.*-webkit-line-clamp: unset/));
-      expect(cardRules.filter((rule) => rule.includes('max-height'))).toEqual([expect.stringContaining(':not(:focus-visible)')]);
     });
 
     it('user sees a bounded card that keeps its content on one column', async () => {

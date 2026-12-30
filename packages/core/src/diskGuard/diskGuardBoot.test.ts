@@ -29,11 +29,11 @@ describe('the log of a boot under the disk threshold', () => {
     expect(diskLinesSince(lineCount)[0]).toContain('resume: no session is relaunched');
   });
 
-  it('still writes the alert line when the refused caller logs nothing itself', () => {
+  it('still writes the alert line when the refused caller logs nothing itself', async () => {
     const service = bootUnderTheThreshold();
     const lineCount = recentLogLines().length;
 
-    expect(() => service.assertEnoughDiskSpace()).toThrow();
+    await expect(service.assertEnoughDiskSpace()).rejects.toThrow();
 
     expect(diskLinesSince(lineCount)).toHaveLength(1);
   });

@@ -112,7 +112,7 @@ describe('QE — scheduler lifecycle and timer leaks', () => {
     handle.emitExit(0);
     world.scheduler.stop();
 
-    world.sessions.reopen(manager.id);
+    await world.sessions.reopen(manager.id);
 
     expect(armedTimerCount(world.scheduler)).toBe(0);
   });
@@ -208,7 +208,7 @@ describe('QE — child close wake', () => {
     world.sessions.applyInput(manager.id, hook(manager.id, { hook_event_name: 'UserPromptSubmit' }));
     world.sessions.applyInput(manager.id, hook(manager.id, { hook_event_name: 'Stop' }));
 
-    world.sessions.reopen(child.id);
+    await world.sessions.reopen(child.id);
     world.harness.handles[world.harness.handles.length - 1]!.emitExit(2);
     vi.advanceTimersByTime(SUBMIT_KEYSTROKE_DELAY_MS);
 

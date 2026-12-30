@@ -1,4 +1,4 @@
-import { isMissionWritable, MANAGER_ROLE, MAX_MISSION_DELTA_BYTES, OpenFleetError, UpdateManagerSchema, type ManagerMode, type ManagerProfile, type ManagerSpec, type ManagerView, type ScapeImportStatus, type Session, type SessionSpec, type UpdateManager } from '@openfleet/shared';
+import { countsAgainstChildrenCap, isMissionWritable, MANAGER_ROLE, MAX_MISSION_DELTA_BYTES, OpenFleetError, UpdateManagerSchema, type ManagerMode, type ManagerProfile, type ManagerSpec, type ManagerView, type ScapeImportStatus, type Session, type SessionSpec, type UpdateManager } from '@openfleet/shared';
 import type { EventBus } from '../events/eventBus.js';
 import { NoteNotFoundError } from '../notes/noteService.js';
 import type { CreateSessionOptions, SessionService } from '../sessions/sessionService.js';
@@ -6,7 +6,7 @@ import { StoreNotFoundError } from '../stores/dataStoreRepository.js';
 import { managerFirstPromptOf } from './managerFirstPrompt.js';
 import { isPulseEnabled, modeOf, type ManagerRecord, type ManagerRepository } from './managerRepository.js';
 import { DEFAULT_HEARTBEAT_SECONDS } from '../workingState/workingStateSettings.js';
-import { countsAgainstChildrenCap, toManagerView, type DeniedCommandCounts, type ManagerBaseIdentity } from './managerView.js';
+import { toManagerView, type DeniedCommandCounts, type ManagerBaseIdentity } from './managerView.js';
 import { isNoteReadInFull, noteReadEventOf, progressAfterOwedMentionRead, progressAfterRead } from './noteReadGuard.js';
 
 export interface PulseSchedulerLike {

@@ -3,6 +3,8 @@ import { tickingNow } from '../design/shared-clock';
 import type { ManagerView, Session } from '@openfleet/shared';
 import { showInvisibleControlsAsEscapes } from '../core/bidi-escapes';
 import { FleetApiService } from '../core/fleet-api.service';
+import { FleetEventsService } from '../core/fleet-events.service';
+import { liveChildrenCountOf } from './live-children-count';
 import { PulseRingComponent } from '../design/pulse-ring.component';
 import { OverdueChipComponent } from '../working-state/overdue-chip.component';
 import { countdownLabel, countdownSecondsUntil } from './manager-countdown';
@@ -16,7 +18,7 @@ import { PAUSED_COUNTDOWN_PLACEHOLDER, PULSES_PAUSED_HEADER, PulsePauseAction, p
   imports: [PulseRingComponent, OverdueChipComponent, ManagerLinksComponent],
   template: `
     <div class="card" [attr.data-testid]="'manager-' + manager().sessionId + '-card'">
-      <span [attr.data-testid]="'manager-' + manager().sessionId + '-children'">{{ manager().childrenCount }}/{{ manager().childrenCap }}</span>
+      <span [attr.data-testid]="'manager-' + manager().sessionId + '-children'">{{ liveChildrenCount() }}/{{ manager().childrenCap }}</span>
       <of-pulse-ring [fractionElapsed]="fractionElapsed()" [label]="pulseRingLabel()" />
       @if (isPaused()) {
         <span [attr.data-testid]="'manager-' + manager().sessionId + '-pulse-header'">{{ pulsesPausedHeader }}</span>
@@ -67,6 +69,9 @@ export class ManagerCardComponent {
   protected readonly pulse = new PulseNowAction(this.api);
   protected readonly pauseAction = new PulsePauseAction(this.api);
   private readonly now = tickingNow();
+  private readonly events = inject(FleetEventsService);
+
+  protected readonly liveChildrenCount = computed(() => liveChildrenCountOf(this.events.sessions(), this.manager().sessionId));
 
   protected readonly isSessionClosed = computed(() => this.session()?.state === 'closed');
 

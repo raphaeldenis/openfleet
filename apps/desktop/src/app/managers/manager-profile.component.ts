@@ -3,9 +3,10 @@ import type { ManagerProfile, ManagerView, ScapeImportStatus, Session } from '@o
 import { copyFor } from '../core/error-copy';
 import { FleetApiService } from '../core/fleet-api.service';
 import { FleetEventsService } from '../core/fleet-events.service';
-import { compactElapsedLabel } from '../design/elapsed-time';
 import { MarkdownViewComponent } from '../notes/markdown-view.component';
 import { modelHintOf, observedModelLabelOf } from '../sessions/session-model-label';
+import { liveChildrenCountOf } from './live-children-count';
+import { pulseIntervalLabel } from './manager-countdown';
 import { baseLineOf } from './manager-base-line';
 import { ManagerProfileEditorComponent } from './manager-profile-editor.component';
 
@@ -46,8 +47,8 @@ const IMPORT_LINE_BY_STATUS: Record<ScapeImportStatus, string | undefined> = {
             <dl class="facts">
               <div class="fact"><dt>Pulse interval</dt><dd>{{ pulseLabel() }}</dd></div>
               <div class="fact"><dt>Children cap</dt><dd>{{ current.manager.childrenCap }}</dd>
-                @if (current.manager.childrenCount > current.manager.childrenCap) {
-                  <span class="excess" role="status">{{ current.manager.childrenCount }} active > cap {{ current.manager.childrenCap }}</span>
+                @if (liveChildrenCount() > current.manager.childrenCap) {
+                  <span class="excess" role="status">{{ liveChildrenCount() }} active > cap {{ current.manager.childrenCap }}</span>
                 }
               </div>
               <div class="fact"><dt>Model</dt><dd class="model-name" [title]="modelHintOf(session())">{{ observedModelLabelOf(session()) }}</dd></div>
@@ -130,11 +131,12 @@ export class ManagerProfileComponent {
   });
   protected readonly pulseLabel = computed(() => {
     const pulseSeconds = this.profile()?.manager.pulseSeconds;
-    return pulseSeconds === undefined ? NOT_KNOWN : compactElapsedLabel(pulseSeconds);
+    return pulseSeconds === undefined ? NOT_KNOWN : pulseIntervalLabel(pulseSeconds);
   });
 
   private readonly sessionId = computed(() => this.session().id);
   private readonly events = inject(FleetEventsService);
+  protected readonly liveChildrenCount = computed(() => liveChildrenCountOf(this.events.sessions(), this.sessionId()));
   protected readonly openEscalationCount = computed(() => this.events.escalations().filter((escalation) => escalation.managerId === this.sessionId()).length);
   private readonly announcedManager = computed(() => this.events.managers().find((manager) => manager.sessionId === this.sessionId()));
 

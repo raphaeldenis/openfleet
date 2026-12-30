@@ -1,4 +1,4 @@
-import { ARBITER_ROLE, CONTRACT_VERSION, configDirHarnessRefusalOf, DEFAULT_ESCALATION_POLICY, effortRefusalOf, MANAGER_ROLE, ManagerSpecSchema, ModelIdSchema, PERMISSION_MODES, type Approval, type Session } from '@openfleet/shared';
+import { ARBITER_ROLE, CONTRACT_VERSION, configDirHarnessRefusalOf, countsAgainstChildrenCap, DEFAULT_ESCALATION_POLICY, effortRefusalOf, MANAGER_ROLE, ManagerSpecSchema, ModelIdSchema, PERMISSION_MODES, type Approval, type Session } from '@openfleet/shared';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { existsSync, realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -23,7 +23,7 @@ import { baseReadVerdictOf, type BaseNotReadEnforcement } from '../managers/base
 import { NOTE_NOT_READ_RULE_ID, noteReadVerdictOf, type NoteNotReadEnforcement } from '../managers/noteReadGuard.js';
 import type { DenialJournal } from '../policy/ports.js';
 import type { NoteRepository } from '../notes/noteRepository.js';
-import { countsAgainstChildrenCap, toManagerView, type ManagerBaseIdentity } from '../managers/managerView.js';
+import { toManagerView, type ManagerBaseIdentity } from '../managers/managerView.js';
 import { log } from '../logger.js';
 import type { PulseScheduler } from '../managers/pulseScheduler.js';
 import { guardedFor, ok, refuse } from './toolResults.js';
@@ -251,7 +251,7 @@ export function registerTools(server: McpServer, deps: RegisterToolsDeps): void 
   server.registerTool('create_worktree', { description: 'Create an isolated git worktree for a task. If your project configures a post-create script it runs in the new worktree; a failing script never fails the call, it adds a warnings entry (reason timeout, exit_nonzero, not_executable, not_found, unsafe_permissions or spawn_failed)', inputSchema: { repo_path: z.string(), branch_name: z.string(), base_ref: z.string().optional().describe('Existing branch, tag or commit sha of the repository the new branch starts from; defaults to the current HEAD of repo_path') } }, async ({ repo_path, branch_name, base_ref }) => {
     const isCallersOwnRepo = await sameGitRepository(caller.directory, repo_path);
     if (!isCallersOwnRepo) return refuse('outside_own_repository', 'repo_path must be the git repository of your own session directory');
-    sessions.assertEnoughDiskSpace();
+    await sessions.assertEnoughDiskSpace();
     const project = caller.projectId ? deps.projects.get(caller.projectId) : undefined;
     const growthWarning = await sessions.judgeWorktreeGrowth({ projectId: caller.projectId, directory: repo_path });
     const hook = postCreateHookOf(project);

@@ -919,6 +919,23 @@ describe('the daily system-activity line', () => {
       expect(dailyLines).toEqual([lineWithoutFree]);
     });
 
+    it('is carried when the probe answers later', async () => {
+      service = buildService({ freeBytes: async () => 57.9 * GIB });
+
+      await service.runAllProjects();
+
+      expect(dailyLines).toEqual([`${lineWithoutFree} free=57`]);
+    });
+
+    it('is omitted when the probe gives up, and the line is still written once', async () => {
+      service = buildService({ freeBytes: () => Promise.reject(new Error('the free-space probe did not answer in time')) });
+
+      await Promise.all([service.runAllProjects(), service.runAllProjects()]);
+      await service.runAllProjects();
+
+      expect(dailyLines).toEqual([lineWithoutFree]);
+    });
+
     it('is zero when the volume is full', async () => {
       service = buildService({ freeBytes: () => 0 });
 

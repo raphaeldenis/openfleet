@@ -189,11 +189,12 @@ export class AppShellComponent {
     void this.versions.loadAppVersion();
   }
 
-  /** The toggle button swaps with the sidebar it controls, so focus moves to the one that replaces it. */
+  /** Toggling replaces everything the sidebar holds, so focus held inside it moves to the new toggle button. */
   protected toggleSidebar(): void {
-    const isFocusOnToggle = document.activeElement?.hasAttribute('data-sidebar-toggle') ?? false;
+    const sidebarElement = this.host.nativeElement.querySelector('[data-testid="app-nav"]');
+    const isFocusInSidebar = sidebarElement?.contains(document.activeElement) ?? false;
     this.sidebar.toggle();
-    if (!isFocusOnToggle) return;
+    if (!isFocusInSidebar) return;
     afterNextRender(() => this.host.nativeElement.querySelector<HTMLButtonElement>('[data-sidebar-toggle]')?.focus(), { injector: this.injector });
   }
 

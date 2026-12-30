@@ -437,6 +437,7 @@ export async function startDaemon(config: Config, options: DaemonOptions = {}): 
   const sessionStartContext = new SessionStartContext({ db, workingStates, settings: workingStateSettings, clock: () => new Date().toISOString(), managerBase: shippedManagerBase });
   const handoverLedger = new HandoverLedger({ db, clock: () => new Date().toISOString(), patterns: workingStateSettings.handoverPatterns });
   const contextNotice = new ContextNotice({ sessions, managers: managerRepository, settings: contextNoticeSettings });
+  contextNotice.reconcileStoredNotices();
   const todos = new TodoTracker({ sessions, bus });
   const { silentBlockMinutes, unattendedSilentBlockSeconds } = loadPermissionSettings(modelConfigPath);
   const isManager = (sessionId: string) => managerRepository.get(sessionId) !== undefined;

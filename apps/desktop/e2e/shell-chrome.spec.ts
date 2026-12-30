@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { exitFakeCli, sessionStateLabel, signInAsAdmin, useFakeSessions } from './support/daemon';
+import { exitFakeCli, sessionStateLabel, signInAsAdmin, uniqueName, useFakeSessions } from './support/daemon';
 
 const MINIMUM_READABLE_CONTRAST = 4.5;
 const SINGLE_LINE_HEIGHT_FACTOR = 1.6;
@@ -91,11 +91,13 @@ test('the terminal follows the theme toggle without a reload', async ({ page, re
   await expect.poll(() => viewport.evaluate((element) => getComputedStyle(element).backgroundColor)).not.toBe(darkBackground);
 });
 
-test('sidebar nav links are never underlined, at rest, hovered, focused or selected', async ({ page }) => {
+test('sidebar nav links are never underlined, at rest, hovered, focused or selected', async ({ page, request }) => {
   await signInAsAdmin(page, { rightPanel: 'open' });
+  // "Manager profile" is a link only while some manager is open, and other specs open and close theirs on the shared daemon.
+  await fakeSessions.create(request, { name: uniqueName('Nav'), manager: { pulseSeconds: 3600, childrenCap: 2, mission: 'Keep the Manager profile link' } });
   await page.goto('/inbox');
   const links = page.locator('a.nav-item');
-  await expect(links.first()).toBeVisible();
+  await expect(page.locator('a.nav-item[data-testid="nav-mgrprofile"]')).toBeVisible();
   const underlineOf = (link: Locator) => link.evaluate((element) => getComputedStyle(element).textDecorationLine);
 
   for (const link of await links.all()) expect(await underlineOf(link)).toBe('none');

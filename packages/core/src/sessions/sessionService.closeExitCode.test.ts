@@ -83,7 +83,7 @@ const closedByRefusedResume = async (): Promise<ClosedSession> => {
   harness.markPrompted(id);
   await service.close(id);
   harness.conversationsRefusedOnResume.add(id);
-  service.reopen(id);
+  await service.reopen(id);
   await sleep(5);
   return { service, events, sessionId: id };
 };
