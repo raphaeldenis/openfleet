@@ -273,6 +273,69 @@ describe('createWorktree with baseRef', () => {
   });
 });
 
+describe('createWorktree when git is found but fails', () => {
+  const corruptConfigOf = (repoPath: string) => writeFileSync(join(repoPath, '.git', 'config'), '[core\n');
+  const hideConfigOf = (repoPath: string) => chmodSync(join(repoPath, '.git', 'config'), 0o000);
+
+  it.each([
+    ['a corrupt config, without a base ref', corruptConfigOf, undefined],
+    ['a corrupt config, with an existing base ref', corruptConfigOf, 'main'],
+    ['an unreadable config, without a base ref', hideConfigOf, undefined],
+    ['an unreadable config, with an existing base ref', hideConfigOf, 'main'],
+  ])('answers git_unavailable for %s and creates nothing', async (_label, breakRepository, baseRef) => {
+    const repoPath = makeRepo();
+    const worktreesRoot = mkdtempSync(join(tmpdir(), 'of-wt-'));
+    breakRepository(repoPath);
+
+    const refusal = createWorktree({ repoPath, branchName: 'task/broken', worktreesRoot, baseRef });
+
+    await expect(refusal).rejects.toMatchObject({ code: 'git_unavailable', message: 'git failed while reading the repository.' });
+    expect(existsSync(join(worktreesRoot, 'task-broken'))).toBe(false);
+    expect(existsSync(join(repoPath, '.git', 'refs', 'heads', 'task', 'broken'))).toBe(false);
+  });
+
+  it('answers git_unavailable when git fails only on the base ref lookup', async () => {
+    const repoPath = makeRepo();
+    const worktreesRoot = mkdtempSync(join(tmpdir(), 'of-wt-'));
+    const binDirectory = mkdtempSync(join(tmpdir(), 'of-broken-git-'));
+    writeFileSync(join(binDirectory, 'git'), '#!/bin/sh\ncase "$*" in *refs/heads/*) exit 1 ;; esac\necho "fatal: unable to read /nonexistent/object" >&2\nexit 128\n');
+    chmodSync(join(binDirectory, 'git'), 0o700);
+
+    const refusal = createWorktree({ repoPath, branchName: 'task/lookup', worktreesRoot, baseRef: 'main', env: { ...process.env, PATH: binDirectory } });
+
+    await expect(refusal).rejects.toMatchObject({ code: 'git_unavailable', message: 'git failed while reading the repository.' });
+    expect(existsSync(join(worktreesRoot, 'task-lookup'))).toBe(false);
+  });
+
+  it.each([
+    ['an unknown sha', () => '0123456789012345678901234567890123456789'],
+    ['a tag of a tree', (repoPath: string) => tagOf(repoPath, 'HEAD^{tree}')],
+    ['a branch name in a repository with a garbled ref file', (repoPath: string) => { writeFileSync(join(repoPath, '.git', 'refs', 'heads', 'garbled'), 'garbled\n'); return 'garbled'; }],
+  ])('still answers invalid_base_ref for %s', async (_label, baseRefIn) => {
+    const repoPath = makeRepo();
+
+    const refusal = createWorktree({ repoPath, branchName: 'task/absent', worktreesRoot: mkdtempSync(join(tmpdir(), 'of-wt-')), baseRef: baseRefIn(repoPath) });
+
+    await expect(refusal).rejects.toMatchObject({ code: 'invalid_base_ref' });
+  });
+
+  it.each([
+    ['without a base ref', undefined, 'git_failed'],
+    ['with a base ref', 'main', 'invalid_base_ref'],
+  ])('keeps the answer for a directory outside any repository, %s', async (_label, baseRef, code) => {
+    const repoPath = mkdtempSync(join(tmpdir(), 'of-not-a-repo-'));
+
+    const refusal = createWorktree({ repoPath, branchName: 'task/outside', worktreesRoot: mkdtempSync(join(tmpdir(), 'of-wt-')), baseRef });
+
+    await expect(refusal).rejects.toMatchObject({ code });
+  });
+
+  function tagOf(repoPath: string, object: string): string {
+    execFileSync('git', ['tag', 'not-a-commit', object], { cwd: repoPath, env: childEnvironmentForGit(process.env) });
+    return 'not-a-commit';
+  }
+});
+
 describe('sameGitRepository', () => {
   it('is true for two directories inside the same repository', async () => {
     const repoPath = makeRepo();

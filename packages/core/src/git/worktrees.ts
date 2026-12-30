@@ -59,13 +59,8 @@ const isPlainRefSpelling = (baseRef: string): boolean => {
 /** Returns the commit sha the ref names; refuses a ref that is malformed or does not resolve to a commit of the repository. */
 async function resolveBaseRefCommit(input: { repoPath: string; baseRef: string; env?: NodeJS.ProcessEnv }): Promise<string> {
   if (!isPlainRefSpelling(input.baseRef)) return refuseBaseRef();
-  try {
-    const { stdout } = await run(['rev-parse', '--verify', '--quiet', '--end-of-options', `${input.baseRef}^{commit}`], { cwd: input.repoPath, env: input.env });
-    return stdout.trim();
-  } catch (error) {
-    if (error instanceof WorktreeError) throw error;
-    return refuseBaseRef();
-  }
+  const commit = await findRevision({ repoPath: input.repoPath, revision: `${input.baseRef}^{commit}`, env: input.env });
+  return commit ?? refuseBaseRef();
 }
 
 export async function createWorktree(input: { repoPath: string; branchName: string; worktreesRoot: string; baseRef?: string; env?: NodeJS.ProcessEnv }): Promise<{ path: string; branch: string }> {
@@ -75,7 +70,7 @@ export async function createWorktree(input: { repoPath: string; branchName: stri
   const worktreePath = join(input.worktreesRoot, input.branchName.replaceAll('/', '-'));
   if (existsSync(worktreePath)) throw new WorktreeError('exists', `worktree already exists: ${worktreePath}`);
 
-  const branchExists = await gitSucceeds(input.repoPath, ['rev-parse', '--verify', `refs/heads/${input.branchName}`], input.env);
+  const branchExists = (await findRevision({ repoPath: input.repoPath, revision: `refs/heads/${input.branchName}`, env: input.env })) !== undefined;
   const hasBaseRef = input.baseRef !== undefined;
   if (hasBaseRef && branchExists) throw new WorktreeError('invalid_base_ref', 'base_ref only applies to a new branch: this branch already exists.');
   const baseCommit = hasBaseRef ? await resolveBaseRefCommit({ repoPath: input.repoPath, baseRef: input.baseRef!, env: input.env }) : undefined;
@@ -94,13 +89,24 @@ export async function createWorktree(input: { repoPath: string; branchName: stri
   return { path: worktreePath, branch: input.branchName };
 }
 
-async function gitSucceeds(cwd: string, args: string[], env?: NodeJS.ProcessEnv): Promise<boolean> {
+const NOT_A_REPOSITORY = /not a git repository/;
+// `rev-parse --verify --quiet` exits with this status when the revision names nothing.
+const NO_SUCH_REVISION_STATUS = 1;
+const gitReadFailure = () => new WorktreeError('git_unavailable', 'git failed while reading the repository.');
+
+const isOutsideAnyRepository = (error: unknown): boolean => NOT_A_REPOSITORY.test((error as { stderr?: string }).stderr ?? '');
+
+/** Returns the sha the revision names, or undefined when it names nothing; throws `git_unavailable` when git fails to answer. */
+async function findRevision(input: { repoPath: string; revision: string; env?: NodeJS.ProcessEnv }): Promise<string | undefined> {
   try {
-    await run(args, { cwd, env });
-    return true;
+    // LC_ALL=C keeps git's "not a git repository" untranslated.
+    const { stdout } = await run(['rev-parse', '--verify', '--quiet', '--end-of-options', input.revision], { cwd: input.repoPath, env: { ...(input.env ?? process.env), LC_ALL: 'C' } });
+    return stdout.trim();
   } catch (error) {
     if (error instanceof WorktreeError) throw error;
-    return false;
+    const isMissingRevision = (error as { code?: unknown }).code === NO_SUCH_REVISION_STATUS;
+    if (isMissingRevision || isOutsideAnyRepository(error)) return undefined;
+    throw gitReadFailure();
   }
 }
 
@@ -110,8 +116,6 @@ export async function sameGitRepository(knownPath: string, candidatePath: string
   if (candidateCommonDir === undefined) return false;
   return candidateCommonDir === (await gitCommonDir(knownPath));
 }
-
-const NOT_A_REPOSITORY = /not a git repository/;
 
 /** Returns undefined for a path that is no git repository; throws `git_unavailable` when git is not found or fails for another reason. */
 async function gitCommonDir(cwd: string): Promise<string | undefined> {
@@ -126,9 +130,8 @@ async function gitCommonDir(cwd: string): Promise<string | undefined> {
     return realpathSync(resolve(cwd, stdout.trim()));
   } catch (error) {
     if (error instanceof WorktreeError) throw error;
-    const isOutsideAnyRepository = NOT_A_REPOSITORY.test((error as { stderr?: string }).stderr ?? '');
-    if (isOutsideAnyRepository) return undefined;
-    throw new WorktreeError('git_unavailable', 'git failed while reading the repository.');
+    if (isOutsideAnyRepository(error)) return undefined;
+    throw gitReadFailure();
   }
 }
 
