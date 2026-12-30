@@ -544,7 +544,7 @@ describe('a child keeps bumping into the same rule', () => {
   it('counts a rule per child: three refusals spread over three children make no message', async () => {
     await bootDaemon({ settings: enforcing() });
     const parent = await createSession();
-    const children = [await createChildOf(parent.id), await createChildOf(parent.id), await createChildOf(parent.id)];
+    const children = [await createChildOf(parent.id), await createChildOf(parent.id, { name: 'Worker-2' }), await createChildOf(parent.id, { name: 'Worker-3' })];
 
     for (const child of children) await preToolUse(child.id, bash('rm -rf x'));
 
