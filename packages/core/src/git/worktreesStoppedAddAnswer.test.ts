@@ -51,5 +51,13 @@ describe('the answer to a worktree add that is stopped', () => {
     expect(answer.message).toContain('worktrees/task-stopped in the OpenFleet home');
     expect(answer.message).not.toContain('~');
     expect(answer.hint).toContain('git worktree list');
+    expect(answer.message).toContain('the new branch task/stopped');
+  }, TEST_TIMEOUT_MS);
+
+  it('mentions no leftover branch when the branch existed before the call', async () => {
+    const answer = await answerOfAStoppedAdd({ branchName: 'task/kept', isExistingBranch: true });
+
+    expect(answer.message).toContain('worktrees/task-kept in the OpenFleet home');
+    expect(answer.message).not.toContain('branch');
   }, TEST_TIMEOUT_MS);
 });
