@@ -533,6 +533,95 @@ describe('when git is missing for the daemon', () => {
   });
 });
 
+describe('when git is found but fails', () => {
+  const GIT_FAILED = 'error git_unavailable: git failed';
+  const callAs = async (token: string, name: string, args: Record<string, unknown>) => (await connect(token)).callTool({ name, arguments: args });
+  const putGitOnPath = (script: string) => {
+    const binDirectory = tempDirs.make('of-mcp-broken-git-');
+    writeFileSync(join(binDirectory, 'git'), `#!/bin/sh\n${script}\n`);
+    chmodSync(join(binDirectory, 'git'), 0o700);
+    vi.stubEnv('PATH', `${binDirectory}:${process.env.PATH}`);
+  };
+  const breakGit = () => putGitOnPath('echo "xcrun: error: invalid active developer path (/nonexistent)" >&2\nexit 1');
+  const corruptConfigOf = (repository: string) => writeFileSync(join(repository, '.git', 'config'), '[core\n');
+  const aProjectWithSessionsIn = async (directories: string[]): Promise<string> => {
+    const otherProjectId = newId();
+    projects.insert({ id: otherProjectId, name: 'Quenthira', docsFolderPath: null, createdAt: 'now' });
+    let lastToken = '';
+    for (const directory of directories) lastToken = (await startSession({ directory, projectId: otherProjectId })).token;
+    return lastToken;
+  };
+  afterEach(() => { vi.unstubAllEnvs(); });
+
+  it.each([
+    ['create_worktree', () => ({ repo_path: repoPath, branch_name: 'task/broken-git' })],
+    ['list_worktrees', () => ({})],
+    ['remove_worktree', () => ({ path: join(worktreesRoot, 'any') })],
+  ])('%s says that git failed, without a path', async (name, args) => {
+    breakGit();
+
+    const result = await callAs(leadToken, name, args());
+
+    expect(isError(result)).toBe(true);
+    expect(textOf(result)).toContain(GIT_FAILED);
+    expect(textOf(result)).not.toContain('/');
+  });
+
+  it('create_session outside the worktrees root says that git failed and spawns nothing', async () => {
+    const directory = join(repoPath, 'packages');
+    mkdirSync(directory);
+    const launchesBefore = harness.launches.length;
+    breakGit();
+
+    const result = await callAs(leadToken, 'create_session', { directory, name: 'Zorbulax' });
+
+    expect(textOf(result)).toContain(GIT_FAILED);
+    expect(harness.launches).toHaveLength(launchesBefore);
+  });
+
+  it('create_session in a worktree that only git can tie to the project says that git failed and spawns nothing', async () => {
+    const directory = await aWorktree('task/quenthira');
+    const launchesBefore = harness.launches.length;
+    breakGit();
+
+    const result = await callAs(leadToken, 'create_session', { directory, name: 'Zorbulax' });
+
+    expect(textOf(result)).toContain(GIT_FAILED);
+    expect(harness.launches).toHaveLength(launchesBefore);
+  });
+
+  it('says that git failed on a repo_path whose config is corrupt', async () => {
+    const otherRepo = realpathSync(makeRepo());
+    corruptConfigOf(otherRepo);
+
+    const result = await callAs(leadToken, 'list_worktrees', { repo_path: otherRepo });
+
+    expect(textOf(result)).toContain(GIT_FAILED);
+    expect(textOf(result)).not.toContain('/');
+  });
+
+  it('keeps outside_own_repository for a directory outside any repository, whatever the language of git', async () => {
+    const outside = tempDirs.make('of-mcp-outside-');
+    putGitOnPath(`if [ "$LC_ALL" != C ]; then echo "fatal : ni ceci ni un dépôt git" >&2; exit 128; fi\nPATH='${process.env.PATH}' exec git "$@"`);
+    vi.stubEnv('LC_ALL', 'fr_FR.UTF-8');
+
+    const result = await callAs(leadToken, 'list_worktrees', { repo_path: outside });
+
+    expect(textOf(result)).toContain('error outside_own_repository');
+  });
+
+  it('spawns when another session directory of the project has a broken repository listed before the matching one', async () => {
+    const brokenRepo = realpathSync(makeRepo());
+    const token = await aProjectWithSessionsIn([brokenRepo, repoPath]);
+    const directory = await aWorktree('task/quenthira');
+    corruptConfigOf(brokenRepo);
+
+    const result = await callAs(token, 'create_session', { directory, name: 'Zorbulax' });
+
+    expect(isError(result)).toBe(false);
+  });
+});
+
 describe('the repository check on a directory that does not exist', () => {
   it('reads a missing repo_path as outside_own_repository', async () => {
     const client = await connect(leadToken);

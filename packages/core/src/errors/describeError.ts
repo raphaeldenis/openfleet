@@ -76,7 +76,7 @@ const WORKTREE_ENTRY_BY_CODE: Record<WorktreeError['code'], (error: WorktreeErro
   exists: () => ({ code: 'worktree_exists', message: 'the worktree already exists.' }),
   git_failed: () => undefined,
   directory_missing: () => ({ code: 'directory_missing', message: 'the repository directory does not exist.', hint: 'Check the repository path, then create the session again.' }),
-  git_unavailable: () => ({ code: 'git_unavailable', message: 'git is not available to the daemon.', hint: 'Install git or start the daemon from a shell where git runs.' }),
+  git_unavailable: (error) => ({ code: 'git_unavailable', message: error.message, hint: 'Install git or start the daemon from a shell where git runs.' }),
 };
 
 const PROJECT_NOT_FOUND_ENTRY: Entry = { code: 'project_not_found', message: 'the project does not exist.' };
