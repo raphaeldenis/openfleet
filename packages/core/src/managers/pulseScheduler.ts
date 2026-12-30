@@ -143,11 +143,13 @@ export class PulseScheduler {
     });
   }
 
+  /** Arms from the last pulse every live manager that has no heartbeat running; a heartbeat already armed keeps its deadline. */
   start(): void {
     this.isStopped = false;
     for (const record of this.deps.managers.list()) {
-      const isRunning = isPulseEnabled(record) && this.isManagerAlive(record.sessionId);
-      if (isRunning) this.arm(record);
+      const hasArmedHeartbeat = this.timers.has(record.sessionId);
+      const needsArming = !hasArmedHeartbeat && isPulseEnabled(record) && this.isManagerAlive(record.sessionId);
+      if (needsArming) this.arm(record);
     }
   }
 
