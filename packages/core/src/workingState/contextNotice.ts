@@ -41,10 +41,35 @@ export class ContextNotice {
     this.measure(session);
   }
 
+  /**
+   * Aligns the stored notices on the settings read at boot: drops the one of a session nobody watches, and brings the
+   * others down to a threshold of the current grid, without measuring.
+   */
+  reconcileStoredNotices(): void {
+    for (const session of this.deps.sessions.list()) this.reconcileStoredNoticeOf(session);
+  }
+
   /** Cancels every pending delayed measure so none fires once the daemon closes its database. */
   stop(): void {
     for (const cancel of this.cancelRemeasureBySessionId.values()) cancel();
     this.cancelRemeasureBySessionId.clear();
+  }
+
+  private reconcileStoredNoticeOf(session: Session): void {
+    const storedThreshold = session.contextNoticeTokens;
+    if (storedThreshold === undefined) return;
+    if (!this.isWatched(session)) return this.clearIfRaised(session);
+
+    const gridThreshold = this.highestThresholdReached(session, storedThreshold);
+    if (gridThreshold === storedThreshold) return;
+    this.deps.sessions.setContextNoticeTokens(session.id, gridThreshold ?? null);
+  }
+
+  private highestThresholdReached(session: Session, contextTokens: number): number | undefined {
+    const { firstAt, every } = this.thresholdsOf(session);
+    if (contextTokens < firstAt) return undefined;
+    const stepsPastFirstThreshold = Math.floor((contextTokens - firstAt) / every);
+    return firstAt + stepsPastFirstThreshold * every;
   }
 
   private armRemeasure(sessionId: string): void {
@@ -76,12 +101,9 @@ export class ContextNotice {
     const contextTokens = this.deps.sessions.contextTokensOfLatestTurn(sessionId);
     if (contextTokens === undefined) return;
 
-    const { firstAt, every } = this.thresholdsOf(session);
-    const isUnderFirstThreshold = contextTokens < firstAt;
-    if (isUnderFirstThreshold) return this.clearIfRaised(session);
+    const crossedThreshold = this.highestThresholdReached(session, contextTokens);
+    if (crossedThreshold === undefined) return this.clearIfRaised(session);
 
-    const stepsPastFirstThreshold = Math.floor((contextTokens - firstAt) / every);
-    const crossedThreshold = firstAt + stepsPastFirstThreshold * every;
     const isNewHighestThreshold = crossedThreshold > (session.contextNoticeTokens ?? 0);
     if (isNewHighestThreshold) this.deps.sessions.setContextNoticeTokens(sessionId, crossedThreshold);
   }
