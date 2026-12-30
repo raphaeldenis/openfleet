@@ -127,6 +127,19 @@ second run on `main`.
 "Manager missions"). They are imported as they are; the ceiling is not a refusal
 at import time. **VERIFIED** (REP2, OLD).
 
+### What the note import carries
+
+| Scape note field | In OpenFleet |
+| --- | --- |
+| `content` (with `contentFormat`) | the Markdown body, one version per Scape version |
+| `isShared` | the note's shared flag |
+| `yjsState` | excluded |
+| `contentKind` | not imported, because OpenFleet has no column for it |
+
+`yjsState` is the state of Scape's collaborative editor. OpenFleet has no such
+editor and takes the text of a note from `content`, so the state stays in the
+Scape database.
+
 ## 2. Preconditions
 
 | # | Precondition | Label |
