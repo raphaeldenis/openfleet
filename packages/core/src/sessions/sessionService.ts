@@ -6,7 +6,7 @@ import { carryLoggedRef, rememberLoggedRef } from '../errors/loggedRef.js';
 import { EventBus } from '../events/eventBus.js';
 import { createWorktreeWithHook, overlayOf, postCreateHookOf } from '../git/worktreeCreation.js';
 import type { Harness, HarnessHandle } from '../harness/harness.js';
-import { DiskGuard } from '../diskGuard/diskGuard.js';
+import { DiskGuard, type RefusalContext } from '../diskGuard/diskGuard.js';
 import type { PtyUsageWarning } from '../process/ptyUsageWarning.js';
 import type { LeftoverProcessesWatch } from '../process/leftoverProcesses/leftoverProcessesWatch.js';
 import type { WorktreeGrowthGuard, WorktreeGrowthWarning } from '../worktrees/worktreeGrowthGuard.js';
@@ -560,8 +560,8 @@ export class SessionService {
   }
 
   /** Throws `disk_space_low` while the disk is under the free-space threshold; removing a worktree never asks. */
-  assertEnoughDiskSpace(): void {
-    this.deps.diskGuard?.assertEnoughDiskSpace();
+  assertEnoughDiskSpace(context?: RefusalContext): void {
+    this.deps.diskGuard?.assertEnoughDiskSpace(context);
   }
 
   async create(spec: SessionSpec, options?: CreateSessionOptions): Promise<Session> {
@@ -1768,7 +1768,7 @@ export class SessionService {
   /** True, with one warning that says what stays as it is, while the disk is under the threshold. */
   private isDiskUnderThreshold({ whatStays }: { whatStays: string }): boolean {
     try {
-      this.assertEnoughDiskSpace();
+      this.assertEnoughDiskSpace({ isLoggedByCaller: true });
       return false;
     } catch (error) {
       if (!(error instanceof OpenFleetError) || error.code !== 'disk_space_low') throw error;
