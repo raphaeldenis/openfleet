@@ -66,7 +66,7 @@ type LifecycleBanner = { kind: 'resuming'; isFresh: boolean } | { kind: 'strip';
           </div>
           <div #terminalArea class="terminal-group" tabindex="-1" role="group" aria-label="Terminal" data-testid="terminal-area"
             [class.terminal-group--closed]="s.state === 'closed'" [class.terminal-group--pointer-used]="isPointerUsedInTerminal()"
-            (pointerdown)="isPointerUsedInTerminal.set(true)" (keyup)="isPointerUsedInTerminal.set(false)">
+            (pointerdown)="isPointerUsedInTerminal.set(true)" (keyup)="showFocusRingToKeyboardUser($event)">
             <of-terminal [sessionId]="s.id" [isSessionClosed]="s.state === 'closed'" />
           </div>
           @if (pendingApproval(); as approval) {
@@ -309,6 +309,11 @@ export class SessionViewComponent {
     await this.requests.run({ sessionId, kind: 'resume', message: reopenErrorFor, action: () => this.api.reopenSession(sessionId) });
     const isRefusedOnScreen = sessionId === this.sessionId() && this.resumeError() !== null;
     if (isRefusedOnScreen) this.keyboardResume.restoreFocusIfAwaited({ sessionId, target: () => this.resumeButton()?.nativeElement, injector: this.injector });
+  }
+
+  /** Only Tab tells a keyboard user apart: the keys of a copy shortcut also come from a mouse user. */
+  protected showFocusRingToKeyboardUser({ key }: KeyboardEvent): void {
+    if (key === 'Tab') this.isPointerUsedInTerminal.set(false);
   }
 
   protected askToStartFresh(): void {

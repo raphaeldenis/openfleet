@@ -77,6 +77,36 @@ for (const theme of ['light', 'dark'] as const) {
     await expect(terminalInput(page)).toBeFocused();
     expect((await topEdgeOf(terminalArea(page))).equals(unfocused)).toBe(true);
   });
+
+  test(`${theme}: copying a mouse selection in a closed terminal draws no focus ring`, async ({ page, request }) => {
+    await openClosedSession(page, request, { theme });
+    await scrollUpWithTheWheel(page);
+    const unfocused = await topEdgeOf(terminalArea(page));
+
+    await terminalScreen(page).dblclick();
+    await page.keyboard.press('Meta+c');
+    expect((await topEdgeOf(terminalArea(page))).equals(unfocused)).toBe(true);
+
+    // The command key is often let go before the letter.
+    await page.keyboard.down('Meta');
+    await page.keyboard.down('c');
+    await page.keyboard.up('Meta');
+    await page.keyboard.up('c');
+    expect((await topEdgeOf(terminalArea(page))).equals(unfocused)).toBe(true);
+  });
+
+  test(`${theme}: a keyboard user who comes back to a clicked closed terminal sees the focus`, async ({ page, request }) => {
+    await openClosedSession(page, request, { theme });
+    const unfocused = await topEdgeOf(terminalArea(page));
+    await terminalScreen(page).click();
+
+    await page.keyboard.press('Tab');
+    await expect(terminalInput(page)).not.toBeFocused();
+    await page.keyboard.press('Shift+Tab');
+
+    await expect(terminalInput(page)).toBeFocused();
+    expect((await topEdgeOf(terminalArea(page))).equals(unfocused)).toBe(false);
+  });
 }
 
 test('the terminal area shows the focus it receives after a resume by keyboard', async ({ page, request }) => {
