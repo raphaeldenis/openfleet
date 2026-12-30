@@ -178,6 +178,18 @@ describe('FleetEventsService', () => {
       expect(received).toEqual([]);
     });
 
+    it('keeps a trigger for a listener that starts after the frame arrived, as the banners load after the socket opens', async () => {
+      const service = new FleetEventsService();
+      await service.connect();
+      const diskLow = { category: 'diskLow', freeGiB: 12.3, minGiB: 20, alertId: 'a1' };
+      FakeWebSocket.instances[0]!.dispatchMessage({ type: 'notification.trigger', ...diskLow });
+
+      const received: unknown[] = [];
+      service.notificationTriggers.subscribe((trigger) => received.push(trigger));
+
+      expect(received).toEqual([diskLow]);
+    });
+
     it('keeps ignoring an event type it does not know, as an older desktop does for a newer daemon', async () => {
       const { socket, received } = await connectedSocket();
 

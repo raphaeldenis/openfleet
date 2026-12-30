@@ -305,7 +305,17 @@ describe('NotificationDispatcher', () => {
   });
 
   describe('a low disk alert', () => {
-    const diskLow = (freeGiB: number): NotificationTrigger => ({ category: 'diskLow', freeGiB, minGiB: 20 });
+    const diskLow = (freeGiB: number, alertId = 'a1'): NotificationTrigger => ({ category: 'diskLow', freeGiB, minGiB: 20, alertId });
+
+    it('announces an alert once, however many reconnections replay it, then announces the next one', async () => {
+      const { shown, raise } = startDispatcher({});
+
+      await raise(diskLow(12.3));
+      await raise(diskLow(12.3));
+      await raise(diskLow(12.3, 'a2'));
+
+      expect(shown).toHaveLength(2);
+    });
 
     it('shows a fixed banner carrying the free GiB and the threshold only, and opens the Inbox', async () => {
       const { shown, raise } = startDispatcher({});

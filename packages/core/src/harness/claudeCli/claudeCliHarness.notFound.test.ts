@@ -1,4 +1,5 @@
-import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -6,6 +7,7 @@ import { OpenFleetError } from '@openfleet/shared';
 import { openDatabase } from '../../db/database.js';
 import { describeError } from '../../errors/describeError.js';
 import { EventBus } from '../../events/eventBus.js';
+import { recentLogLines } from '../../logger.js';
 import { SessionService } from '../../sessions/sessionService.js';
 
 const spawn = vi.fn();
@@ -94,5 +96,54 @@ describe('creating a claude-cli session when claude is not on the daemon PATH', 
     await sessions.create(spec(scratch));
 
     expect(spawn).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('creating a claude-cli session in a new worktree when claude cannot run', () => {
+  const git = (repoPath: string, ...args: string[]) => execFileSync('git', ['-C', repoPath, ...args], { encoding: 'utf8' });
+
+  function repository() {
+    const repoPath = join(scratch, 'repo');
+    mkdirSync(repoPath);
+    git(repoPath, 'init', '-q');
+    git(repoPath, '-c', 'user.name=t', '-c', 'user.email=t@example.test', 'commit', '-q', '--allow-empty', '-m', 'init');
+    return repoPath;
+  }
+
+  const brokenClaude = () => {
+    writeFileSync(join(binWithClaude, 'claude'), '#!/bin/sh\nexit 1\n');
+    return binWithClaude;
+  };
+
+  it.each([
+    { code: 'claude_not_found', binDirectory: () => emptyBin },
+    { code: 'harness_binary_broken', binDirectory: brokenClaude },
+  ])('refuses with $code before creating any worktree, branch or session', async ({ code, binDirectory }) => {
+    const repoPath = repository();
+    const { sessions } = bootSessions({ PATH: binDirectory() });
+
+    const failure = await sessions.createInWorktree({ ...spec(repoPath), repoPath, branchName: 'feat/new' }).catch((error: unknown) => error);
+
+    expect(failure).toMatchObject({ code });
+    expect(git(repoPath, 'branch', '--list', 'feat/new')).toBe('');
+    expect(existsSync(join(scratch, 'worktrees'))).toBe(false);
+    expect(sessions.list()).toEqual([]);
+  });
+
+  it.each([
+    { code: 'claude_not_found', binDirectory: () => emptyBin },
+    { code: 'harness_binary_broken', binDirectory: brokenClaude },
+  ])('logs one $code refusal line holding only the harness and the code', async ({ code, binDirectory }) => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const repoPath = repository();
+    const { sessions } = bootSessions({ PATH: binDirectory() });
+    const linesBefore = recentLogLines().length;
+
+    await sessions.createInWorktree({ ...spec(repoPath), repoPath, branchName: 'feat/new' }).catch(() => undefined);
+
+    const refusals = recentLogLines().slice(linesBefore)
+      .map((line) => JSON.parse(line) as { msg: string })
+      .filter((record) => record.msg === 'worktree creation refused: the harness cannot run');
+    expect(refusals).toEqual([{ ts: expect.any(String), level: 'warn', msg: 'worktree creation refused: the harness cannot run', code, harness: 'claude-cli' }]);
   });
 });
