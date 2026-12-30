@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/angular/zoneless';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/angular/zoneless';
 import userEvent from '@testing-library/user-event';
 import { inputBinding, signal } from '@angular/core';
 import { describe, expect, it, vi } from 'vitest';
@@ -178,6 +178,25 @@ describe('what a closed session shows, per close reason', () => {
     expect(strip()).not.toHaveTextContent(/timed out/i);
     expect(card()).toHaveTextContent('Not running');
     expect(screen.getByRole('button', { name: /resume in worktree/i })).toBeEnabled();
+  });
+});
+
+describe('the terminal of a closed session', () => {
+  it('leaves Tab to the browser, so focus can move past it', async () => {
+    // Arrange
+    const { fixture } = await render(SessionViewComponent, {
+      bindings: [inputBinding('sessionId', () => 's1')],
+      providers: [{ provide: FleetApiService, useValue: {} }],
+    });
+    const daemon = await connectFakeDaemon(fixture);
+    await daemon.send({ type: 'snapshot', sessions: [openSession()], approvals: [], managers: [] });
+
+    // Act
+    await daemon.send({ type: 'session.closed', sessionId: 's1', exitCode: 0 });
+
+    // Assert
+    const isLeftToBrowser = fireEvent.keyDown(screen.getByRole('textbox', { name: 'Terminal input' }), { key: 'Tab', keyCode: 9 });
+    expect(isLeftToBrowser).toBe(true);
   });
 });
 
