@@ -16,7 +16,7 @@ export const adminHeaders = { 'content-type': 'application/json', authorization:
 /** The daemon outlives a spec file and refuses the name of an open session of the same project, so a parallel worker needs its own name. */
 export const uniqueName = (prefix: string) => `${prefix} ${randomUUID().slice(0, 8)}`;
 
-const CORS_HEADERS ={ 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' };
+const CORS_HEADERS = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' };
 
 /** The right panel starts as a first launch finds it (closed) unless `rightPanel` stores 'open' or 'closed' as the user's choice. */
 export async function signInAsAdmin(page: Page, { theme, rightPanel = 'unchosen' }: { theme?: 'light' | 'dark'; rightPanel?: 'open' | 'closed' | 'unchosen' } = {}): Promise<void> {
