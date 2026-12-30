@@ -207,10 +207,10 @@ function refusalFor(reason: WorktreeRefusalReason, liveSessionId: string | undef
   return new OpenFleetError('constraint_violation', message, { hint, detail: { reason } });
 }
 
-/** The instruction comes first, so that a capped message keeps it: what a stopped git leaves reads as uncommitted deletions. */
+/** A half-deleted worktree lists as dirty, whose advice is to commit: this message says the opposite first. */
 function stoppedRemovalError(): OpenFleetError {
   return new OpenFleetError('constraint_violation', 'do not commit what is left: git was stopped while removing the worktree, which may be half deleted, and the missing files would be committed as deletions.', {
-    hint: 'The branch is kept. To finish, delete the worktree directory, then run git worktree prune in its repository.',
+    hint: 'First run git status in the worktree and save any files to keep; then delete its directory and run git worktree prune in the repository. The branch is kept.',
     detail: { reason: 'removal_refused' },
   });
 }

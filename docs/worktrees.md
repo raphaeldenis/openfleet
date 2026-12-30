@@ -99,7 +99,7 @@ It refuses, and leaves everything in place, when the worktree:
 
 `constraint_violation` answers carry `detail.reason`; the MCP error text names it as `(reason: dirty)`. A path that is not a worktree of the project's repositories answers `not_found` and nothing is deleted.
 
-**A stopped removal is not a refusal.** Git has 10 minutes to delete the worktree. A git stopped before it ends, by that bound or by a signal, can leave the worktree half deleted: the answer carries `removal_refused` with a message that says not to commit what is left, and how to finish.
+**A stopped removal may leave part of the worktree.** Git has 10 minutes to delete the worktree. A git stopped before it ends, by that bound or by a signal, can leave the worktree half deleted: the answer carries `removal_refused` with a message that says not to commit what is left, and how to finish.
 
 **Ignored files are not protected.** Files git ignores (`node_modules`, `.env`, build output) do not make a worktree dirty and are deleted with it. `ignoredFileCount` in the result says how many went.
 
