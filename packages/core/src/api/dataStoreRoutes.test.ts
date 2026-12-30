@@ -445,7 +445,7 @@ describe('data store REST routes', () => {
       expect(empty.status).toBe(400);
       expect(noName.status).toBe(400);
       expect(ghost.status).toBe(404);
-      expect(await ghost.json()).toMatchObject({ error: 'project_not_found', kind: 'not_found', retry: 'never' });
+      expect(await ghost.json()).toMatchObject({ error: 'project_not_found', kind: 'not_found', retry: 'never', message: 'the project does not exist.' });
     });
 
     it('refuses a store name over 200 characters with 400 and accepts exactly 200', async () => {

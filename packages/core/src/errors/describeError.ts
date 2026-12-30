@@ -79,6 +79,8 @@ const WORKTREE_ENTRY_BY_CODE: Record<WorktreeError['code'], (error: WorktreeErro
   git_unavailable: () => ({ code: 'git_unavailable', message: 'git is not available to the daemon.', hint: 'Install git or start the daemon from a shell where git runs.' }),
 };
 
+const PROJECT_NOT_FOUND_ENTRY: Entry = { code: 'project_not_found', message: 'the project does not exist.' };
+
 // A database that cannot take work answers internal (500): waiting a second fixes nothing, a restart may.
 const DB_STUCK_ENTRY: Entry = { code: 'db_stuck', message: 'the database is not accepting work.', hint: 'restart the daemon.' };
 
@@ -105,7 +107,7 @@ const RULES: Rule[] = [
   when(PayloadTooLargeError, asIs('payload_too_large')),
   when(InvalidJsonBodyError, asDetail('invalid_json', 'the request body is not valid JSON.')),
   (error) => (isNamedZodError(error) ? { code: 'invalid_body', message: 'the request body is invalid.', detail: error.message } : undefined),
-  (error) => (isForeignKeyError(error) ? { code: 'project_not_found', message: 'the project does not exist.' } : undefined),
+  (error) => (isForeignKeyError(error) ? PROJECT_NOT_FOUND_ENTRY : undefined),
   when(StuckConnectionError, () => DB_STUCK_ENTRY),
   (error) => (isDatabaseUnavailableError(error) ? DB_STUCK_ENTRY : undefined),
 
@@ -138,7 +140,7 @@ const RULES: Rule[] = [
   when(NoteFileUnreadableError, () => ({ code: 'file_unreadable', message: 'the note file cannot be read.', hint: 'restore the docs folder or the file permissions, then retry.' })),
   when(PathEscapesDocsFolderError, () => ({ code: 'path_escapes_docs_folder', message: 'the path escapes the docs folder.' })),
   when(NoteTooLargeError, asIs('note_too_large')),
-  when(ProjectNotFoundError, asIs('project_not_found')),
+  when(ProjectNotFoundError, () => PROJECT_NOT_FOUND_ENTRY),
 
   when(StoreNotFoundError, () => ({ code: 'not_found', message: 'the data store does not exist.' })),
   when(RowNotFoundError, () => ({ code: 'not_found', message: 'the row does not exist.' })),
