@@ -41,6 +41,13 @@ describe('NoteListComponent', () => {
     expect(screen.getByTestId('note-list-item-n7')).toHaveTextContent('Untitled');
   });
 
+  it('user reads the full title of a note whose long title is cut in the list by hovering it', async () => {
+    const longTitle = 'Daemon protocol: how a session announces its state to the desktop app after a restart';
+    await renderList({ notes: [aNoteSummary({ id: 'n1', title: longTitle })] });
+
+    expect(screen.getByTitle(longTitle)).toHaveTextContent(longTitle);
+  });
+
   it('user sees when each note was last updated', async () => {
     const twoMinutesAgo = new Date(Date.now() - 2 * 60_000).toISOString();
     await renderList({ notes: [aNoteSummary({ id: 'n1', updatedAt: twoMinutesAgo })] });

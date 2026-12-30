@@ -66,7 +66,7 @@ function groupNameOf(note: NoteSummary): GroupName {
               (focus)="focusedId.set(note.id)"
               (keydown)="moveFocusWithArrowKeys($event)"
             >
-              <span class="title">{{ displayTitleOf(note.title) }}</span>
+              <span class="title" [attr.title]="displayTitleOf(note.title)">{{ displayTitleOf(note.title) }}</span>
               <span class="meta">{{ ageOf(note) }}</span>
             </button>
           </div>
