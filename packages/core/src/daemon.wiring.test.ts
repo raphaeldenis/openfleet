@@ -725,10 +725,16 @@ describe('context notice of a booted daemon', () => {
     expect(sessions.find((session) => session.id === manager.id)?.contextNoticeTokens).toBe(6000);
   });
 
-  const noticesAfterRestart = async (contextNotice: object, storedNotices: Record<string, number>) => {
+  const noticesAfterRestart = async (contextNotice: object, storedNotices: Record<string, number>, { childIds = [], plainIds = [] }: { childIds?: string[]; plainIds?: string[] } = {}) => {
     const ids = Object.keys(storedNotices);
+    const managerIds = ids.filter((id) => !childIds.includes(id) && !plainIds.includes(id));
+    const seededSessionOf = (id: string): SeededSession => {
+      if (childIds.includes(id)) return { id, state: 'idle', parentId: managerIds[0] };
+      if (plainIds.includes(id)) return { id, state: 'idle' };
+      return { id, state: 'idle', role: 'manager' };
+    };
     await bootDaemon({ contextNotice }, { seedPreviousRun: (config) => {
-      seedPreviousRun(config, { managerIds: ids, sessions: ids.map((id) => ({ id, state: 'idle', role: 'manager' })) });
+      seedPreviousRun(config, { managerIds, sessions: ids.map(seededSessionOf) });
       const db = openDatabase(config.dbPath);
       for (const [id, tokens] of Object.entries(storedNotices)) new SessionRepository(db).setContextNoticeTokens(id, tokens);
       db.close();
@@ -743,9 +749,21 @@ describe('context notice of a booted daemon', () => {
     expect(notices).toEqual({ lead: undefined });
   });
 
-  it('brings each stored notice down to a threshold of the new grid, and drops the one under its first threshold', async () => {
-    const notices = await noticesAfterRestart({ firstAt: 200_000, every: 200_000 }, { under: 100_000, between: 500_000, onGrid: 600_000 });
+  it('drops the stored notices of a child and a plain session the settings do not watch, and keeps the manager one', async () => {
+    const notices = await noticesAfterRestart({ roles: { manager: true, child: false } }, { lead: 400_000, worker: 400_000, solo: 400_000 }, { childIds: ['worker'], plainIds: ['solo'] });
 
-    expect(notices).toEqual({ under: undefined, between: 400_000, onGrid: 600_000 });
+    expect(notices).toEqual({ lead: 400_000, worker: undefined, solo: undefined });
+  });
+
+  it('brings each stored notice down to a threshold of the new grid, and drops the one under its first threshold', async () => {
+    const notices = await noticesAfterRestart({ firstAt: 200_000, every: 150_000 }, { under: 100_000, between: 450_000, onGrid: 500_000 });
+
+    expect(notices).toEqual({ under: undefined, between: 350_000, onGrid: 500_000 });
+  });
+
+  it('keeps a stored notice equal to the first threshold and drops the one just below it', async () => {
+    const notices = await noticesAfterRestart({ firstAt: 200_000, every: 150_000 }, { atFirst: 200_000, justBelow: 199_999 });
+
+    expect(notices).toEqual({ atFirst: 200_000, justBelow: undefined });
   });
 });
