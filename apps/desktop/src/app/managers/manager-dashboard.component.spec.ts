@@ -621,6 +621,17 @@ describe('ManagerDashboardComponent', () => {
     expect(screen.getByTestId('manager-dashboard-countdown')).toHaveTextContent('9:40');
   });
 
+  it('labels the countdown "Next pulse" and says how often the manager pulses', async () => {
+    const fake = fakeEvents({ sessions: [MANAGER_SESSION], managers: [{ ...MANAGER_VIEW, pulseSeconds: 600 }] });
+    await render(ManagerDashboardComponent, {
+      providers: [provideRouter([]), { provide: ActivatedRoute, useValue: activatedRouteFor('m1') }, { provide: FleetEventsService, useValue: fake }, { provide: FleetApiService, useValue: governanceApi }],
+    });
+
+    const strip = screen.getByTestId('manager-dashboard-live');
+    expect(strip).toHaveTextContent('Next pulse');
+    expect(strip).toHaveTextContent('· every 10 min');
+  });
+
   it('shows the children cap as a mini capacity meter next to the N/cap count', async () => {
     const fake = fakeEvents({ sessions: [MANAGER_SESSION, CHILD_SESSION], managers: [MANAGER_VIEW] });
     await render(ManagerDashboardComponent, {

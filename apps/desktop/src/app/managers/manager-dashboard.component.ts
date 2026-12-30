@@ -131,8 +131,13 @@ const STATES_NEEDING_ATTENTION: readonly Session['state'][] = ['waiting_permissi
                 <div class="pulse-text">
                   @if (isPaused()) {
                     <span data-testid="manager-dashboard-pulse-header" class="pulse-header">{{ pulsesPausedHeader }}</span>
+                  } @else {
+                    <span class="pulse-header">Next pulse</span>
                   }
-                  <span data-testid="manager-dashboard-countdown" class="mono">{{ countdownLabelText() }}</span>
+                  <span class="mono">
+                    <span data-testid="manager-dashboard-countdown">{{ countdownLabelText() }}</span>
+                    @if (pulseIntervalText(); as interval) { <span>· every {{ interval }}</span> }
+                  </span>
                   @if (isPaused()) {
                     <span><span class="paused-glyph" aria-hidden="true">❚❚&nbsp;</span><span data-testid="manager-dashboard-wake" class="paused-wake">{{ pausedWakeLine }}</span></span>
                   }
@@ -385,6 +390,12 @@ export class ManagerDashboardComponent {
   protected readonly countdownSeconds = computed(() => {
     const manager = this.manager();
     return manager ? countdownSecondsUntil(manager.nextPulseAt, this.now()) : null;
+  });
+
+  /** Null while the pulses are paused, and for a manager with no interval. */
+  protected readonly pulseIntervalText = computed(() => {
+    const pulseSeconds = this.manager()?.pulseSeconds ?? 0;
+    return this.isPaused() || pulseSeconds <= 0 ? null : compactElapsedLabel(pulseSeconds);
   });
 
   private readonly projects = signal<readonly Project[]>([]);
