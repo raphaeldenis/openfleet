@@ -4,6 +4,8 @@ The MCP tool contract of the OpenFleet server. One section per `contract_version
 
 ## Unreleased — no contract_version change
 
+- T17P2-DESIGN02 (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: on the Notes screen, hovering a title in the note list shows it in full, and the bar of a quoted passage stands out from the page (it was barely visible in the dark theme; it is also slightly stronger in the light theme).
+
 - UI-WORKING-STATE-404-ON-CLOSE01 (desktop only; no tool, route, input schema, migration, error code or `contract_version` change): Fixed: closing a session that never recorded a state no longer logs a 404 console error. A session already closed when the app starts can still log it.
 
 - UI-SWEEP-AFTER-LOT6-01 disk notice (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: the notice for a note changed on disk says how long ago ("Updated from disk · 2 min ago", counting while shown; the age is counted from when the change was picked up, not from the file edit) and that earlier versions are kept.
