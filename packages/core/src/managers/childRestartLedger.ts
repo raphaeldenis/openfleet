@@ -1,11 +1,18 @@
 import type { DatabaseSync } from 'node:sqlite';
 
-/** The restarts the daemon made of each child, kept to bound them in a sliding window. */
+/** The restarts the daemon makes of each child, kept to bound them in a sliding window. */
 export class ChildRestartLedger {
   constructor(private readonly db: DatabaseSync) {}
 
-  record(sessionId: string, at: string): void {
-    this.db.prepare('INSERT INTO child_restarts (session_id, at) VALUES (?, ?)').run(sessionId, at);
+  /** Returns the id of the recorded restart, for `remove`. */
+  record(sessionId: string, at: string): number {
+    const { lastInsertRowid } = this.db.prepare('INSERT INTO child_restarts (session_id, at) VALUES (?, ?)').run(sessionId, at);
+    return Number(lastInsertRowid);
+  }
+
+  /** Withdraws a restart that did not happen. */
+  remove(restartId: number): void {
+    this.db.prepare('DELETE FROM child_restarts WHERE rowid = ?').run(restartId);
   }
 
   /** The restarts of the child recorded at or after `windowStart`. */

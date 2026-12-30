@@ -22,6 +22,7 @@ let daemon: Daemon;
 let fakeHarness: FakeHarness;
 let nowMs: number;
 let scheduledRestarts: ScheduledRestart[];
+let isDiskFull = false;
 let spawnedChildCount = 0;
 
 const api = (path: string, init: RequestInit = {}) =>
@@ -76,6 +77,7 @@ beforeAll(async () => {
   nowMs = Date.parse('2026-10-29T10:00:00.000Z');
   scheduledRestarts = [];
   daemon = await startDaemon(config, {
+    diskGuardProbe: () => (isDiskFull ? 0 : Number.MAX_SAFE_INTEGER),
     childRestart: {
       clock: () => nowMs,
       schedule: (callback, delayMs) => {
@@ -89,6 +91,7 @@ beforeAll(async () => {
 });
 beforeEach(() => {
   scheduledRestarts.length = 0;
+  isDiskFull = false;
 });
 afterAll(async () => {
   await Promise.all(openClients.map((client) => client.close()));
@@ -218,6 +221,35 @@ describe('a child that crashes on its own', () => {
     expect(pendingRestarts()).toEqual([]);
     expect(stateOf(childId)).toBe('closed');
     expect(launchCountOf(childId)).toBe(1 + CHILD_RESTART_DELAYS_MS.length);
+    expect(messageBodiesOf(managerId).some((body) => body.startsWith('[child_restart_exhausted]'))).toBe(true);
+  });
+
+  it('spends no restart when the reopen is refused for lack of disk space: it stays closed, then accepted restarts count up to the cap', async () => {
+    const { id: managerId, client } = await aManager();
+    const { childId } = await spawnChild(client);
+
+    crashAfterOutput(childId);
+    isDiskFull = true;
+    runNextScheduledRestart();
+
+    expect(stateOf(childId)).toBe('closed');
+    expect(launchCountOf(childId)).toBe(1);
+    expect(pendingRestarts()).toEqual([]);
+    expect(messageBodiesOf(managerId).some((body) => body.startsWith('[harness_exited]') && body.includes('could not be restarted'))).toBe(true);
+
+    isDiskFull = false;
+    const reopened = await api(`/api/sessions/${childId}/reopen`, { method: 'POST', body: JSON.stringify({ mode: 'resume' }) });
+    expect({ status: reopened.status, state: stateOf(childId) }).toEqual({ status: 200, state: 'starting' });
+    crashAfterOutput(childId);
+    expect(pendingRestarts().map((restart) => restart.delayMs)).toEqual([CHILD_RESTART_DELAYS_MS[0]]);
+    runNextScheduledRestart();
+    for (let crash = 1; crash < CHILD_RESTART_DELAYS_MS.length; crash += 1) {
+      crashAfterOutput(childId);
+      runNextScheduledRestart();
+    }
+    crashAfterOutput(childId);
+
+    expect(pendingRestarts()).toEqual([]);
     expect(messageBodiesOf(managerId).some((body) => body.startsWith('[child_restart_exhausted]'))).toBe(true);
   });
 

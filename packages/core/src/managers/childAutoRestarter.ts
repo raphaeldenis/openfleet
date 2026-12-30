@@ -17,7 +17,7 @@ export interface ChildAutoRestarterDeps {
   bus: EventBus;
   sessions: ChildRestartSessions;
   managers: Pick<ManagerRepository, 'get'>;
-  ledger: Pick<ChildRestartLedger, 'record' | 'countSince'>;
+  ledger: Pick<ChildRestartLedger, 'record' | 'remove' | 'countSince'>;
   clock: () => number;
   /** Runs the callback after the delay; the returned function cancels it. */
   schedule: (callback: () => void, delayMs: number) => () => void;
@@ -133,13 +133,24 @@ export class ChildAutoRestarter {
     }
 
     const { nameField, idOfChildField } = this.fieldsOf(child);
-    this.deps.ledger.record(childId, new Date(this.deps.clock()).toISOString());
+    // Recorded before the launch: a restart that cannot be counted is not made.
+    const restartId = this.deps.ledger.record(childId, new Date(this.deps.clock()).toISOString());
     try {
       this.deps.sessions.reopen(childId, { mode: 'resume' });
       this.tell(managerId, notice('child_restarted')`${nameField} (${idOfChildField}) was restarted after a crash (restart ${attempt} of ${CHILD_RESTART_DELAYS_MS.length}).`);
     } catch (error) {
       log('warn', `child restart: ${childId} could not be reopened`, error);
+      this.withdraw(restartId);
       this.tell(managerId, notice('harness_exited')`${nameField} (${idOfChildField}) crashed and could not be restarted: it stays closed.`);
+    }
+  }
+
+  // A refused restart spends nothing of the cap. A withdrawal that fails leaves it counted, and the manager is still told.
+  private withdraw(restartId: number): void {
+    try {
+      this.deps.ledger.remove(restartId);
+    } catch (error) {
+      log('warn', `child restart: the refused restart ${restartId} stays counted`, error);
     }
   }
 
