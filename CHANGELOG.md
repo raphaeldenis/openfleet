@@ -6,6 +6,8 @@ The MCP tool contract of the OpenFleet server. One section per `contract_version
 
 - UI-MANAGER-SAVE-FOCUS-BODY01 (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: on a manager's profile, focus stays on Save while the profile saves and after it, whether the save succeeds or fails. A Save button that has nothing to send now takes the keyboard focus, and is announced as unavailable.
 
+- UI-RESUME-TOOLTIP-PRIOR-CONTEXT01 (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: the tooltip of a closed session's Resume button reads "with prior context if the conversation still exists", because the daemon starts without resuming when the conversation is gone.
+
 - CORE-PROJECT-MEMBERSHIP-BROKEN-DIR01 (core only; no tool, route, input schema, migration, error code or `contract_version` change; behaviour change): Fixed: `create_session` toward a directory of an unrelated git repository answers `directory_not_in_project` when git cannot read one of the project's session directories, instead of `git_unavailable`. A missing git, or a git that cannot read the requested directory, is still reported as `git_unavailable`.
 - UI-MANAGER-PROFILE-LATE-SHIFT01 (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: on the manager screen, when the profile arrives late or changes, a focused element that is on screen at that moment stays on screen; the page scrolls just enough to show it.
 
