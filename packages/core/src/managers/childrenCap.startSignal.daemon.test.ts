@@ -8,7 +8,8 @@ import { loadConfig, type Config } from '../config.js';
 import { startDaemon, type Daemon } from '../daemon.js';
 import { createTempDirTracker } from '../tempDirTracker.js';
 
-const START_SIGNAL_TIMEOUT_MS = 400;
+// The manager session arms this timer too, so it outlasts a loaded setup, and it stays under the 30 s launch-output timeout that the fake clock would fire first.
+const START_SIGNAL_TIMEOUT_MS = 20_000;
 const tempDirs = createTempDirTracker();
 let config: Config;
 let daemon: Daemon;
