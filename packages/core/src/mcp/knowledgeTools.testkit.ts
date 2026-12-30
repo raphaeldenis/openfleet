@@ -45,7 +45,7 @@ export async function startKnowledgeFixture() {
   });
   async function createSession(options: { projectId?: string | null; [key: string]: unknown } = {}) {
     const { projectId = 'p', ...sessionOptions } = options;
-    const response = await api('/api/sessions', { method: 'POST', body: JSON.stringify({ directory: root, name: 'Reader', harness: 'fake', emoji: '🤖', ...sessionOptions }) });
+    const response = await api('/api/sessions', { method: 'POST', body: JSON.stringify({ directory: root, name: `Reader ${crypto.randomUUID()}`, harness: 'fake', emoji: '🤖', ...sessionOptions }) });
     if (response.status !== 201) throw new Error(`fixture session: ${response.status} ${await response.text()}`);
     const session = await response.json() as Session;
     db.prepare('UPDATE sessions SET project_id = ? WHERE id = ?').run(projectId, session.id);

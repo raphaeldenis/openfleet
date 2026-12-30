@@ -68,7 +68,7 @@ const sendHook = async (id: string, event: Record<string, unknown>, cliSessionId
 };
 
 const runningSession = async () => {
-  const id = ((await (await postJson('/api/sessions', { directory: '/tmp', name: 'G', harness: 'fake', model: 'opus' })).json()) as { id: string }).id;
+  const id = ((await (await postJson('/api/sessions', { directory: '/tmp', name: `G ${crypto.randomUUID()}`, harness: 'fake', model: 'opus' })).json()) as { id: string }).id;
   await sendHook(id, { hook_event_name: 'SessionStart' });
   return id;
 };

@@ -71,7 +71,7 @@ async function serve(daemon: ReturnType<typeof bootDaemon>) {
   server = await startServer({ host: '127.0.0.1', port: 0, adminToken: 'admin', sessions, approvals, managers, pulseScheduler, bus, modelTable: DEFAULT_MODEL_TABLE, modelConfigPath: join(scratch, 'config.json') });
 }
 
-const createSession = (daemon: ReturnType<typeof bootDaemon>) => daemon.sessions.create({ name: 'a', emoji: '🤖', directory: scratch, harness: 'claude-cli' });
+const createSession = (daemon: ReturnType<typeof bootDaemon>) => daemon.sessions.create({ name: `a ${crypto.randomUUID()}`, emoji: '🤖', directory: scratch, harness: 'claude-cli' });
 const reopenOverRest = (sessionId: string) => fetch(`${server!.url}/api/sessions/${sessionId}/reopen`, { method: 'POST', headers: { authorization: 'Bearer admin' } });
 const failureEventsAfter = (events: Array<Record<string, unknown>>, from: number) => events.slice(from).filter((event) => ['session.closed', 'error', 'session.reopened'].includes(String(event.type)));
 

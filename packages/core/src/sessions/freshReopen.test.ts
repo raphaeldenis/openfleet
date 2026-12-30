@@ -41,7 +41,7 @@ const serviceOn = (database: DatabaseSync, fakeHarness: FakeHarness) =>
 
 const lastLaunch = () => harness.launches.at(-1)!;
 const spawnChild = async ({ brief, parentId }: { brief?: string; parentId?: string } = {}) =>
-  sessions.create({ directory, name: 'child', emoji: '🧒', harness: 'fake', seededPrompt: brief, parentId });
+  sessions.create({ directory, name: `child ${crypto.randomUUID()}`, emoji: '🧒', harness: 'fake', seededPrompt: brief, parentId });
 const closeThenReopenFresh = async (sessionId: string) => {
   await sessions.close(sessionId);
   return sessions.reopen(sessionId, { mode: 'fresh' });

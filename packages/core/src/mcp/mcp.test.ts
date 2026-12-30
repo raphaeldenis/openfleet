@@ -696,7 +696,7 @@ describe('create_session guardrails', () => {
     sessions.applyInput(parentId, { kind: 'hook', event: { session_id: 'x', hook_event_name: 'SessionStart' } } as never);
     // The caller's own directory must itself be that repo for the "own repository" branch to apply —
     // recreate the parent session there instead of reusing the /tmp fixture from beforeEach.
-    const repoParent = await sessions.create({ directory: repoPath, name: 'Lead', harness: 'fake', emoji: '🧭' });
+    const repoParent = await sessions.create({ directory: repoPath, name: 'RepoLead', harness: 'fake', emoji: '🧭' });
     const repoParentToken = harness.launches.find((l) => l.sessionId === repoParent.id)!.mcpToken;
     const client = await connect(repoParentToken);
     const result = await client.callTool({ name: 'create_session', arguments: { directory: subdirectoryOf(repoPath), name: 'Gimli' } });

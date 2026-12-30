@@ -68,7 +68,12 @@ const writeState = (writtenAtIso: string, sections: WorkingStateSections = SMALL
   db.prepare('INSERT OR REPLACE INTO session_working_states (session_id, sections_json, updated_at) VALUES (?, ?, ?)').run(managerId, JSON.stringify(sections), writtenAtIso);
 };
 const writeStateNow = (sections: WorkingStateSections = SMALL_STATE) => writeState(new Date().toISOString(), sections);
-const spawnChild = (name: string, directory = '/tmp') => sessions.create({ directory, name, harness: 'fake', emoji: '🧒', parentId: managerId });
+// The parent is linked after the creation: these tests need more live children than the global cap lets `create` spawn, a fleet that reopens can still reach.
+const spawnChild = async (name: string, directory = '/tmp') => {
+  const child = await sessions.create({ directory, name, harness: 'fake', emoji: '🧒' });
+  db.prepare('UPDATE sessions SET parent_id = ? WHERE id = ?').run(managerId, child.id);
+  return child;
+};
 const setChildDirectory = (id: string, directory: string) => db.prepare('UPDATE sessions SET directory = ? WHERE id = ?').run(directory, id);
 const transcriptNamed = (fileName: string) => {
   const dir = join(claudeConfigDir, 'projects', '-tmp-manager');

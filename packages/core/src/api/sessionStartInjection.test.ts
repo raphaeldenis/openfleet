@@ -72,8 +72,12 @@ const writeStateWrittenMinutesAgo = (minutesAgo: number, sections: WorkingStateS
   db.prepare('INSERT OR REPLACE INTO session_working_states (session_id, sections_json, updated_at) VALUES (?, ?, ?)').run(managerId, JSON.stringify(sections), writtenAt);
   return writtenAt;
 };
-const spawnChild = (name: string, extra: { parentId?: string; directory?: string; model?: string } = {}) =>
-  sessions.create({ directory: extra.directory ?? '/tmp', name, harness: 'fake', emoji: '🧒', parentId: extra.parentId ?? managerId, ...(extra.model ? { model: extra.model } : {}) });
+// The parent is linked after the creation: these tests need more live children than the global cap lets `create` spawn, a fleet that reopens can still reach.
+const spawnChild = async (name: string, extra: { parentId?: string; directory?: string; model?: string } = {}) => {
+  const child = await sessions.create({ directory: extra.directory ?? '/tmp', name, harness: 'fake', emoji: '🧒', ...(extra.model ? { model: extra.model } : {}) });
+  db.prepare('UPDATE sessions SET parent_id = ? WHERE id = ?').run(extra.parentId ?? managerId, child.id);
+  return child;
+};
 const transcriptPathNamed = (fileName: string) => {
   const projectDirectory = join(claudeConfigDir, 'projects', '-tmp-manager');
   mkdirSync(projectDirectory, { recursive: true });

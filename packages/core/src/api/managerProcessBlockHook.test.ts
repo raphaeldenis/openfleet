@@ -139,7 +139,9 @@ describe('the Process block of a manager context', () => {
     const managerId = await aManagerLinkedToNote(`## Process\n${PIPELINE}`);
     db.prepare('UPDATE managers SET mission_text = ? WHERE session_id = ?').run(`HEAD-OF-MISSION ${'m'.repeat(40_000)}`, managerId);
     for (let index = 0; index < 40; index += 1) {
-      await sessions.create({ directory: `/tmp/${'d'.repeat(180)}`, name: `Child-${String(index).padStart(2, '0')}`, harness: 'fake', emoji: '🧒', parentId: managerId });
+      // Linked after the creation: more live children than the global cap lets `create` spawn, a fleet that reopens can still reach.
+      const child = await sessions.create({ directory: `/tmp/${'d'.repeat(180)}`, name: `Child-${String(index).padStart(2, '0')}`, harness: 'fake', emoji: '🧒' });
+      db.prepare('UPDATE sessions SET parent_id = ? WHERE id = ?').run(managerId, child.id);
     }
 
     const context = await sessionStarted(managerId, 'compact');

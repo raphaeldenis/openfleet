@@ -10,7 +10,7 @@ import { SessionService } from './sessionService.js';
 const RESUME_TIMEOUT_MS = 25;
 const WAIT_PAST_RESUME_TIMEOUT_MS = 60;
 const FLEET_SIZE = 6;
-const spec = { name: 'worker', emoji: '🤖', directory: '/tmp', harness: 'fake' } as const;
+const spec = { get name() { return `worker ${crypto.randomUUID()}`; }, emoji: '🤖', directory: '/tmp', harness: 'fake' as const };
 
 type Database = ReturnType<typeof openDatabase>;
 

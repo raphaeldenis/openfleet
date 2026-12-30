@@ -31,7 +31,9 @@ async function addManager(world: ReturnType<typeof setup>, name: string, options
   return { manager, handle };
 }
 const addChild = async (world: ReturnType<typeof setup>, parentId: string, name: string) => {
-  const child = await world.sessions.create({ directory: '/tmp', name, emoji: '🛠️', harness: 'fake', parentId });
+  // Linked after the creation: some tests need more live children than the global cap lets `create` spawn, a fleet that reopens can still reach.
+  const child = await world.sessions.create({ directory: '/tmp', name, emoji: '🛠️', harness: 'fake' });
+  world.db.prepare('UPDATE sessions SET parent_id = ? WHERE id = ?').run(parentId, child.id);
   return { child, handle: world.harness.handles[world.harness.handles.length - 1]! };
 };
 

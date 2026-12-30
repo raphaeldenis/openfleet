@@ -70,7 +70,7 @@ const listed = async (id: string) => (await listSessions()).find((session) => se
 const transcriptPathOf = (cliSessionId: string) => join(projectDirectory, `${cliSessionId}.jsonl`);
 
 const createSession = async (model?: string) => {
-  const created = (await (await postJson('/api/sessions', { directory: '/tmp', name: 'G', harness: 'fake', model })).json()) as ListedSession;
+  const created = (await (await postJson('/api/sessions', { directory: '/tmp', name: `G ${crypto.randomUUID()}`, harness: 'fake', model })).json()) as ListedSession;
   transcriptPath = transcriptPathOf(created.id);
   harness.markPrompted(created.id);
   return created.id;

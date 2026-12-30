@@ -80,7 +80,7 @@ const sendHook = async (id: string, event: Record<string, unknown>) => {
 };
 
 const idleSessionReportingHooks = async () => {
-  const created = (await (await postJson('/api/sessions', { directory: '/tmp', name: 'G', harness: 'fake' })).json()) as { id: string };
+  const created = (await (await postJson('/api/sessions', { directory: '/tmp', name: `G ${crypto.randomUUID()}`, harness: 'fake' })).json()) as { id: string };
   harness.markPrompted(created.id);
   await sendHook(created.id, { hook_event_name: 'SessionStart' });
   return created.id;

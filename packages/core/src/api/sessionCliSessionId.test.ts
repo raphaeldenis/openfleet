@@ -49,7 +49,7 @@ const postJson = (path: string, body: unknown = {}) => api(path, { method: 'POST
 
 const transcriptPathOf = (cliSessionId: string) => `/tmp/of-transcripts/${cliSessionId}.jsonl`;
 
-const createSession = async () => ((await (await postJson('/api/sessions', { directory: '/tmp', name: 'G', harness: 'fake', model: 'opus' })).json()) as { id: string }).id;
+const createSession = async () => ((await (await postJson('/api/sessions', { directory: '/tmp', name: `G ${crypto.randomUUID()}`, harness: 'fake', model: 'opus' })).json()) as { id: string }).id;
 
 const sendHook = async (id: string, event: Record<string, unknown>, cliSessionId: string = id) => {
   const { hookToken } = (await (await api(`/api/sessions/${id}/tokens`)).json()) as { hookToken: string };

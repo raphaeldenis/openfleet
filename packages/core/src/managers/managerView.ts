@@ -18,6 +18,9 @@ export const countsAgainstChildrenCap = (child: Pick<Session, 'role' | 'state' |
   return isActive && !isArbiter;
 };
 
+/** How many children, across all managers and other parents, may count against a cap at the same time. */
+export const GLOBAL_CHILDREN_CAP = 12;
+
 export interface ManagerBaseIdentity {
   version: number;
   sha: string;

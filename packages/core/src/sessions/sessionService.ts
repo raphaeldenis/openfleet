@@ -22,6 +22,8 @@ import { NoteRepository } from '../notes/noteRepository.js';
 import { nodeHandoffFileReader } from '../notes/nodeHandoffFileReader.js';
 import { HumanDraft } from './humanDraft.js';
 import { SessionInsertRefusedError } from './sessionInsertRefusedError.js';
+import { inTransaction } from '../db/transaction.js';
+import { countsAgainstChildrenCap, GLOBAL_CHILDREN_CAP } from '../managers/managerView.js';
 import { MessageQueue, type ChildExchange } from './messageQueue.js';
 import { fixedText, idField, notice, sessionNameField, type Notice } from './daemonNotice.js';
 import { DeliveryReconciler, promptDigestsInTranscript } from './deliveryReconciler.js';
@@ -461,6 +463,8 @@ function trimToTail(text: string, maxLength: number): string {
 }
 
 /** Only a manager without a parent can be attended: a child, whatever it asks for, never is. */
+const comparableName = (name: string): string => name.trim().toLowerCase();
+
 function isCreatedAttended({ attended, role, parentId }: SessionSpec): boolean {
   const isParentlessManager = role === MANAGER_ROLE && parentId === undefined;
   return attended === true && isParentlessManager;
@@ -584,9 +588,13 @@ export class SessionService {
     const mcpToken = newToken();
     const now = new Date().toISOString();
     this.throwIfInsertRefused(options?.assertCanInsert);
-    this.repo.insert({ id, name: spec.name, emoji: spec.emoji, directory: spec.directory, worktree: null, model: spec.model ?? null,
-      parent_id: spec.parentId ?? null, role: spec.role ?? null, harness: spec.harness, state: 'starting', state_since: now, hook_token: hookToken, mcp_token: mcpToken,
-      permission_mode: spec.permissionMode ?? null, branch: options?.branch ?? null, project_id: spec.projectId ?? null, effort: spec.effort ?? null, config_dir: spec.configDir ?? null, attended: isCreatedAttended(spec), read_directories: spec.readDirectories, created_at: now });
+    inTransaction(this.deps.db, 'insert_session', () => {
+      this.assertWithinGlobalChildrenCap(spec);
+      this.assertNameFree(spec);
+      this.repo.insert({ id, name: spec.name, emoji: spec.emoji, directory: spec.directory, worktree: null, model: spec.model ?? null,
+        parent_id: spec.parentId ?? null, role: spec.role ?? null, harness: spec.harness, state: 'starting', state_since: now, hook_token: hookToken, mcp_token: mcpToken,
+        permission_mode: spec.permissionMode ?? null, branch: options?.branch ?? null, project_id: spec.projectId ?? null, effort: spec.effort ?? null, config_dir: spec.configDir ?? null, attended: isCreatedAttended(spec), read_directories: spec.readDirectories, created_at: now });
+    });
     // Captured now so a later reopen can tell a directory that still resolves the same way apart from an
     // in-between symlink swap from one whose path never resolved to a real directory at all.
     if (existsSync(spec.directory)) this.repo.setDirectoryRealpath(id, startDirectory === spec.directory ? realpathSync.native(spec.directory) : startDirectory);
@@ -641,7 +649,10 @@ export class SessionService {
     const project = spec.projectId === undefined ? undefined : this.projects.get(spec.projectId);
     const hook = postCreateHookOf(project);
     const overlay = overlayOf(project, this.deps.worktreesRoot);
-    const worktree = await createWorktreeWithHook({ repoPath, branchName: spec.branchName, worktreesRoot: this.deps.worktreesRoot, env: this.deps.env, hook, overlay });
+    // Asked before the worktree exists, and again at the insert: creating the worktree awaits.
+    this.assertWithinGlobalChildrenCap(spec);
+    this.assertNameFree(spec);
+    const worktree =await createWorktreeWithHook({ repoPath, branchName: spec.branchName, worktreesRoot: this.deps.worktreesRoot, env: this.deps.env, hook, overlay });
     const session = await this.create({ ...spec, directory: worktree.path }, { branch: worktree.branch });
     return { ...session, ...(worktree.warnings && { warnings: worktree.warnings }), ...(growthWarning && { growthWarning }) };
   }
@@ -713,6 +724,26 @@ export class SessionService {
     // A rejecting async guard must not surface as an unhandled rejection.
     void Promise.resolve(verdict).catch(() => {});
     throw new SessionInsertRefusedError();
+  }
+
+  /** Throws `children_cap` for a counted child (it has a parent and is not the arbiter) while GLOBAL_CHILDREN_CAP children count, whoever their parents are. */
+  private assertWithinGlobalChildrenCap({ parentId, role }: Pick<SessionSpec, 'parentId' | 'role'>): void {
+    const isCountedChild = parentId !== undefined && countsAgainstChildrenCap({ role, state: 'starting' });
+    if (!isCountedChild) return;
+    const countedChildren = this.list().filter((session) => session.parentId !== undefined && countsAgainstChildrenCap(session)).length;
+    if (countedChildren < GLOBAL_CHILDREN_CAP) return;
+    throw new OpenFleetError('children_cap', `global children cap reached (${countedChildren}/${GLOBAL_CHILDREN_CAP})`);
+  }
+
+  /** Throws `session_name_taken` when another open session of the same project (or of none) has the name; the arbiter neither takes nor is refused a name. */
+  private assertNameFree({ name, projectId, role, renamedSessionId }: { name: string; projectId?: string; role?: string; renamedSessionId?: string }): void {
+    if (role === ARBITER_ROLE) return;
+    const wantedName = comparableName(name);
+    const holder = this.repo.list().find((session) => {
+      const isAnotherOpenSession = session.id !== renamedSessionId && session.state !== 'closed' && session.role !== ARBITER_ROLE;
+      return isAnotherOpenSession && session.projectId === projectId && comparableName(session.name) === wantedName;
+    });
+    if (holder) throw new OpenFleetError('session_name_taken', `the name is taken by the open session ${holder.id}`);
   }
 
   private assertProjectExists(projectId: string | undefined): void {
@@ -955,8 +986,13 @@ export class SessionService {
 
   // Renaming only changes the label — allowed on a closed session too, since it does not touch the process.
   rename(sessionId: string, patch: { name?: string; emoji?: string }): Session {
-    this.require(sessionId);
-    this.repo.setNameAndEmoji(sessionId, patch);
+    const current = this.require(sessionId);
+    inTransaction(this.deps.db, 'rename_session', () => {
+      const takesAnotherName = patch.name !== undefined && comparableName(patch.name) !== comparableName(current.name);
+      const isTakingNameWhileOpen = takesAnotherName && current.state !== 'closed';
+      if (isTakingNameWhileOpen) this.assertNameFree({ name: patch.name!, projectId: current.projectId, role: current.role, renamedSessionId: sessionId });
+      this.repo.setNameAndEmoji(sessionId, patch);
+    });
     const session = this.repo.get(sessionId)!;
     this.deps.bus.emit({ type: 'session.updated', session });
     return session;
