@@ -135,8 +135,9 @@ const subtreeKeyOf = (sessionId: string) => `session.${sessionId}`;
     .show-closed { align-self: flex-start; margin: .25rem .75rem }
     .group-title { display: flex; align-items: center; gap: .375rem; padding: .4rem .75rem .125rem }
     .group-title h3 { flex: 1; min-width: 0; margin: 0; font-size: .6875rem; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--mut) }
-    .project-home { color: inherit; text-decoration: none }
+    .project-home { display: inline-flex; align-items: center; min-height: 1.5rem; color: inherit; text-decoration: none }
     .project-home:hover, .project-home:focus-visible { color: var(--fg) }
+    .project-home:focus-visible { outline: .125rem solid var(--accent); outline-offset: .125rem }
     .new-in-project { flex: none; padding: 0 .25rem; color: var(--mut); font-size: .875rem; line-height: 1; text-decoration: none }
     .new-in-project:hover, .new-in-project:focus-visible { color: var(--fg) }
     .empty { padding: .4rem .75rem; font-size: .75rem; color: var(--mut) }

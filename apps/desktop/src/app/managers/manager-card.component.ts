@@ -26,14 +26,14 @@ import { PAUSED_COUNTDOWN_PLACEHOLDER, PULSES_PAUSED_HEADER, PulsePauseAction, p
       }
       <button
         type="button"
-        class="of-btn of-btn--secondary"
+        class="of-btn of-btn--secondary of-btn--compact"
         [attr.data-testid]="'manager-' + manager().sessionId + '-pulse'"
         [disabled]="pulse.pending() || isSessionClosed() || isPaused()"
         (click)="pulseNow()"
       >Pulse now</button>
       <button
         type="button"
-        class="of-btn of-btn--secondary"
+        class="of-btn of-btn--secondary of-btn--compact"
         [class.of-btn--paused]="isPaused()"
         [attr.data-testid]="'manager-' + manager().sessionId + '-pause'"
         [attr.aria-label]="pauseButtonName()"
@@ -44,6 +44,7 @@ import { PAUSED_COUNTDOWN_PLACEHOLDER, PULSES_PAUSED_HEADER, PulsePauseAction, p
       <of-manager-links [manager]="manager()" [projectId]="session()?.projectId" [managerName]="session()?.name" />
       @if (displayedMessage(); as message) {
         <span
+          class="pulse-message"
           [attr.data-testid]="'manager-' + manager().sessionId + '-pulse-message'"
           [attr.role]="message.kind === 'error' ? 'alert' : 'status'"
         >{{ message.text }}</span>
@@ -55,6 +56,7 @@ import { PAUSED_COUNTDOWN_PLACEHOLDER, PULSES_PAUSED_HEADER, PulsePauseAction, p
       display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .5rem;
       padding: .125rem .5rem .5rem 1.6rem; font-size: .6875rem; color: var(--mut);
     }
+    .pulse-message[role='alert'] { color: var(--state-error-fill) }
   `,
 })
 export class ManagerCardComponent {
