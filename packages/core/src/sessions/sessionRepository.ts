@@ -45,11 +45,13 @@ function exitCodeOf(r: Row): number | undefined {
   return isSentinelBesideItsReason ? undefined : r.exit_code;
 }
 
-/** A recorded worktree is claimed only while it is one on disk: removals happen through the daemon and by hand. */
-const worktreeStillThere = (recorded: string | null): string | undefined => (recorded !== null && isLinkedWorktreeRoot(recorded) ? recorded : undefined);
+/** How long a look at the disk answers for a worktree: a removed one is claimed for less than this. */
+export const WORKTREE_ANSWER_LIFETIME_MS = 2000;
 
-const toSession = (r: Row): Session => ({
-  id: r.id, name: r.name, emoji: r.emoji, directory: r.directory, worktree: worktreeStillThere(r.worktree),
+interface WorktreeAnswer { isLinkedWorktree: boolean; expiresAt: number }
+
+const toSession = (r: Row, worktree: string | undefined): Session => ({
+  id: r.id, name: r.name, emoji: r.emoji, directory: r.directory, worktree,
   branch: r.branch ?? undefined,
   model: r.model ?? undefined,
   resolvedModel: r.resolved_model ?? undefined, cliVersion: r.cli_version ?? undefined, modelDriftedFrom: r.model_drifted_from ?? undefined,
@@ -69,7 +71,25 @@ export class SessionRepository {
   // ponytail: in memory, so a session that closes before its new launch answers shows the earlier id again after a daemon restart.
   private readonly idsLaunchedWithoutAnswer = new Set<string>();
 
+  private readonly worktreeAnswers = new Map<string, WorktreeAnswer>();
+
   constructor(private readonly db: DatabaseSync) {}
+
+  /** A recorded worktree is claimed only while it is one on disk: removals happen through the daemon and by hand. */
+  private worktreeStillThere(recorded: string | null): string | undefined {
+    if (recorded === null) return undefined;
+    return this.isLinkedWorktreeAsLastSeen(recorded) ? recorded : undefined;
+  }
+
+  private isLinkedWorktreeAsLastSeen(directory: string): boolean {
+    // Monotonic: a wall clock set backwards would keep an answer alive for as long as the jump.
+    const now = performance.now();
+    const lastAnswer = this.worktreeAnswers.get(directory);
+    if (lastAnswer && now < lastAnswer.expiresAt) return lastAnswer.isLinkedWorktree;
+    const isLinkedWorktree = isLinkedWorktreeRoot(directory);
+    this.worktreeAnswers.set(directory, { isLinkedWorktree, expiresAt: now + WORKTREE_ANSWER_LIFETIME_MS });
+    return isLinkedWorktree;
+  }
 
   markLaunchedWithoutAnswer(id: string): void {
     this.idsLaunchedWithoutAnswer.add(id);
@@ -77,7 +97,7 @@ export class SessionRepository {
 
   // The stored id stays, as the baseline of the drift comparison: the view hides it while it does not describe the session.
   private toSessionView(row: Row): Session {
-    const session = toSession(row);
+    const session = toSession(row, this.worktreeStillThere(row.worktree));
     const isClosedUnderAnotherModel = row.state === 'closed' && row.resolved_for_model !== row.model;
     const isResolvedModelHidden = isClosedUnderAnotherModel || this.idsLaunchedWithoutAnswer.has(row.id);
     return isResolvedModelHidden ? { ...session, resolvedModel: undefined, modelDriftedFrom: undefined } : session;
@@ -86,6 +106,8 @@ export class SessionRepository {
   insert(row: NewSessionRow): void {
     const hasReadDirectories = (row.read_directories ?? []).length > 0;
     const rowWithProject = { ...row, project_id: row.project_id ?? null, effort: row.effort ?? null, config_dir: row.config_dir ?? null, attended: row.attended === true ? 1 : 0, read_directories: hasReadDirectories ? JSON.stringify(row.read_directories) : null };
+    // A new session is answered from the disk as it is now: its folder may have changed since the last look.
+    if (row.worktree !== null) this.worktreeAnswers.delete(row.worktree);
     this.db.prepare(`INSERT INTO sessions (id, name, emoji, directory, worktree, model, parent_id, role, harness, state, state_since, hook_token, mcp_token, permission_mode, branch, project_id, effort, config_dir, attended, read_directories, created_at)
       VALUES (@id, @name, @emoji, @directory, @worktree, @model, @parent_id, @role, @harness, @state, @state_since, @hook_token, @mcp_token, @permission_mode, @branch, @project_id, @effort, @config_dir, @attended, @read_directories, @created_at)`).run(rowWithProject as never);
   }
