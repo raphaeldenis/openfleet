@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
+import { afterNextRender, ChangeDetectionStrategy, Component, computed, effect, inject, Injector, input, signal, untracked } from '@angular/core';
 import type { ManagerProfile, ManagerView, ScapeImportStatus, Session } from '@openfleet/shared';
 import { copyFor } from '../core/error-copy';
 import { FleetApiService } from '../core/fleet-api.service';
@@ -117,6 +117,7 @@ export class ManagerProfileComponent {
   readonly session = input.required<Session>();
 
   private readonly api = inject(FleetApiService);
+  private readonly injector = inject(Injector);
 
   protected readonly observedModelLabelOf = observedModelLabelOf;
   protected readonly modelHintOf = modelHintOf;
@@ -166,14 +167,33 @@ export class ManagerProfileComponent {
       const loaded = await this.api.getManagerProfile(sessionId);
       const isStillShown = this.sessionId() === sessionId;
       if (!isStillShown) return;
+      this.keepFocusInView();
       this.profile.set(loaded);
       this.status.set('ready');
     } catch (error) {
       const isStillShown = this.sessionId() === sessionId;
       if (!isStillShown) return;
+      this.keepFocusInView();
       this.failureReason.set(copyFor(error, { action: 'generic' }).text);
       this.status.set('failed');
     }
+  }
+
+  /** The answer changes this block's height and moves what follows: a focused element the reader sees stays on screen. */
+  private keepFocusInView(): void {
+    const focused = document.activeElement;
+    if (!focused || focused === document.body) return;
+    const boxBefore = focused.getBoundingClientRect();
+    const isSeenByReader = boxBefore.bottom > 0 && boxBefore.top < window.innerHeight;
+    if (!isSeenByReader) return;
+    afterNextRender(
+      () => {
+        const box = focused.getBoundingClientRect();
+        const isPushedOut = box.top < 0 || box.bottom > window.innerHeight;
+        if (isPushedOut) focused.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      },
+      { injector: this.injector },
+    );
   }
 
   protected async applySaved(saved: ManagerView): Promise<void> {
