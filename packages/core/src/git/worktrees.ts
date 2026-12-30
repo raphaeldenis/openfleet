@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import { existsSync, realpathSync, statSync } from 'node:fs';
-import { isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
 import { childEnvironmentForGit } from '../process/childEnvironment.js';
 import { maskedSecrets } from '../redact.js';
@@ -29,7 +29,7 @@ export async function run(args: string[], options: GitRunOptions): Promise<{ std
 }
 
 export class WorktreeError extends Error {
-  constructor(public readonly code: 'invalid_branch' | 'invalid_base_ref' | 'exists' | 'git_failed' | 'directory_missing' | 'git_unavailable', message: string) {
+  constructor(public readonly code: 'invalid_branch' | 'invalid_base_ref' | 'exists' | 'git_failed' | 'directory_missing' | 'git_unavailable', message: string, public readonly hint?: string) {
     super(message);
   }
 }
@@ -65,10 +65,15 @@ const isTimedOut = (error: unknown): boolean => {
 };
 
 // The instruction comes first: the caller's answer is cut to a length that a long branch or path exceeds.
-const unfinishedWorktreeAdd = (worktreePath: string, branchName: string) => new WorktreeError(
-  'git_unavailable',
-  `Check what it left before retrying: git was stopped for taking too long to add the worktree, and a hook may still be running. It may have left ${worktreePath} and the branch ${branchName}.`,
-);
+// The answer shortens the OpenFleet home to "~", which reads as the user home: the directory is named relative to the OpenFleet home instead.
+const unfinishedWorktreeAdd = (worktreePath: string, branchName: string) => {
+  const directoryInOpenFleetHome = `${basename(dirname(worktreePath))}/${basename(worktreePath)}`;
+  return new WorktreeError(
+    'git_unavailable',
+    `Check what it left before retrying: git was stopped for taking too long to add the worktree, and a hook may still be running. It may have left ${directoryInOpenFleetHome} in the OpenFleet home and the branch ${branchName}.`,
+    'Run git worktree list in the repository to see the full path of what is left.',
+  );
+};
 
 const isDirectory = (path: string): boolean => existsSync(path) && statSync(path).isDirectory();
 

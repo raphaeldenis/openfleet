@@ -160,7 +160,7 @@ describe('createWorktree with a git that does not finish', () => {
     const creation = createWorktree({ repoPath, branchName: 'task/hanging-hook', worktreesRoot, timeouts: { worktreeAddMs: WORKTREE_ADD_BOUND_MS } });
 
     const worktreePath = join(worktreesRoot, 'task-hanging-hook');
-    await expect(creation).rejects.toMatchObject({ code: 'git_unavailable', message: expect.stringContaining(worktreePath) });
+    await expect(creation).rejects.toMatchObject({ code: 'git_unavailable' });
     expect(existsSync(join(worktreePath, '.git'))).toBe(true);
     expect(git(repoPath, 'branch', '--list', 'task/hanging-hook')).toContain('task/hanging-hook');
     expect(git(repoPath, 'worktree', 'list', '--porcelain')).toContain('refs/heads/task/hanging-hook');
