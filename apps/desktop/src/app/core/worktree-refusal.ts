@@ -13,7 +13,7 @@ export const REFUSAL_COPY_BY_REASON: Record<WorktreeRefusalReason, RefusalCopy> 
   detached: { what: 'Its HEAD is detached, so its commits would be lost' },
   dirty: { what: 'It has uncommitted, staged or untracked files', fix: 'commit or discard them first' },
   in_use: { what: 'A session is working in it', fix: 'close that session first' },
-  missing: { what: 'Its folder is gone', fix: 'prune it with git' },
+  missing: { what: 'Its folder is gone', fix: 'run git worktree remove <path> in its repository' },
   status_failed: { what: 'Git could not check its status, so it is not provably clean' },
   submodules: { what: 'It holds initialized submodules', fix: 'remove it with git' },
   removal_refused: { what: 'Git did not remove it' },

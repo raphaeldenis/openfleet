@@ -336,6 +336,20 @@ describe('removeWorktree', () => {
     });
   });
 
+  it('advises for a missing worktree the command that drops its registration and no other', async () => {
+    const fixture = aFixture();
+    const vanished = await aWorktree(fixture, 'task/vanished');
+    const unmounted = await aWorktree(fixture, 'task/unmounted');
+    rmSync(vanished, { recursive: true });
+    rmSync(unmounted, { recursive: true });
+
+    const refusal = await removeWorktree({ ...fixture, worktreePath: vanished }).then(() => undefined, (error: unknown) => error);
+
+    expect(describeError(refusal).hint).toBe('Run git worktree remove <path> in its repository: it drops that registration only.');
+    git(fixture.repoPath, 'worktree', 'remove', vanished);
+    expect(worktreePathsOf(fixture.repoPath)).toEqual([fixture.repoPath, unmounted]);
+  });
+
   it('when git refuses and keeps the worktree, points to git status, which answers there, and names no cause', async () => {
     const fixture = aFixture();
     const worktree = await aWorktree(fixture, 'task/refused');

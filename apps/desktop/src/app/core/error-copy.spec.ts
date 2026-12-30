@@ -317,6 +317,10 @@ describe('copyFor', () => {
       expect(refusalSentence('removal_refused')).toBe('Git did not remove it.');
     });
 
+    it('advises for a missing folder the removal of that worktree alone', () => {
+      expect(refusalSentence('missing')).toBe('Its folder is gone — run git worktree remove <path> in its repository.');
+    });
+
     it('says the worktree was not removed when the refusal names no known reason', () => {
       expect(copyFor(refusal('constraint_violation', 'something_new'), { action: 'remove_worktree' }).text).toBe('The worktree was not removed.');
     });

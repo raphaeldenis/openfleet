@@ -190,7 +190,7 @@ export async function commitsBeyondOf(worktree: RepoWorktree, commit: string, en
 const REFUSAL_TEXT: Record<Exclude<WorktreeRefusalReason, 'in_use'>, { message: string; hint: string }> = {
   main: { message: 'the main worktree cannot be removed.', hint: 'Remove a linked worktree instead.' },
   outside_root: { message: 'only worktrees that OpenFleet created can be removed.', hint: 'Remove it with git, from its repository.' },
-  missing: { message: 'the worktree directory is gone, there is nothing to remove.', hint: 'Prune it with git, from its repository.' },
+  missing: { message: 'the worktree directory is gone, there is nothing to remove.', hint: 'Run git worktree remove <path> in its repository: it drops that registration only.' },
   locked: { message: 'the worktree is locked.', hint: 'Unlock it with git first.' },
   detached: { message: 'the worktree has a detached HEAD: its commits would be lost.', hint: 'Check out a branch in it first.' },
   status_failed: { message: 'the worktree state cannot be read.', hint: 'Retry; check the worktree with git status.' },
