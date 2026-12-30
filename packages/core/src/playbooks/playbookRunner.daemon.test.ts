@@ -674,3 +674,18 @@ describe('a "{{" that opens no token, at run time', () => {
     expect(readFileSync(marker('argument'), 'utf8')).toBe('{{.Name}} me');
   });
 });
+
+describe('a stored cell that the writes refuse for an untrusted value, at run time', () => {
+  it('stops before its command starts', async () => {
+    const f = await boot();
+    writeScript('say.sh', `touch "${marker('started')}"`);
+    const playbook = await createPlaybook(f, [scriptCell('say', 'say.sh')]);
+    f.db.prepare('UPDATE playbooks SET flow_json = ? WHERE id = ?').run(JSON.stringify({ cells: [{ ...scriptCell('say', 'say.sh'), args: ['{{steps.say.output}}'], env: {} }] }), playbook.id);
+    expect((await approve(f, playbook.id)).status).toBe(200);
+
+    const run = await runToTheEnd(f, playbook.id);
+
+    expect(run).toMatchObject({ status: 'failed', errorCode: 'untrusted_reference' });
+    expect(existsSync(marker('started'))).toBe(false);
+  });
+});

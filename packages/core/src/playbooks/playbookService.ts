@@ -160,7 +160,10 @@ export class PlaybookService {
     const parsedFlow = flow === undefined ? undefined : { ...flow, cells: flow.cells.map(parsePlaybookCell) };
     const sound = { inputs: parsedInputs ?? current.inputs, flow: parsedFlow ?? current.flow };
     const writesNoCell = parsedFlow === undefined;
-    const { secretNames } = assertPlaybookIsSound(sound, { writtenCellIds: writesNoCell ? new Set() : writtenCellIds });
+    const changesWhatIsChecked = !writesNoCell || parsedInputs !== undefined;
+    const secretNames = changesWhatIsChecked
+      ? assertPlaybookIsSound(sound, { writtenCellIds: writesNoCell ? new Set() : writtenCellIds }).secretNames
+      : secretNamesReferencedBy(sound);
     const checkedContent: PlaybookContent = {
       ...unchecked,
       ...(name !== undefined && { name: nameOf(name) }),

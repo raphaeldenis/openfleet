@@ -163,3 +163,50 @@ describe('writing a reference to an input the playbook does not declare', () => 
     expect(added.isError).toBe(false);
   });
 });
+
+describe('the slot, untrusted and secret checks, on a write that leaves the faulty cell alone', () => {
+  const READS_A_STEP = '{{steps.c1.output}}';
+  const UNTRUSTED = /untrusted/;
+  const cell = (id: string, args: string[]) => ({ id, kind: 'script', ...script(args), env: {} });
+  const storedWithAFaultyCell = async () => {
+    const playbook = await created();
+    const cells = [cell('c1', ['ok']), cell('c2', [READS_A_STEP]), cell('c3', ['ok'])];
+    fixture.db.prepare('UPDATE playbooks SET flow_json = ? WHERE id = ?').run(JSON.stringify({ cells }), playbook.id);
+    return playbook;
+  };
+
+  it('refuses a forEach edge that makes the {{item}} of another cell untrusted', async () => {
+    const playbook = await created();
+    await addScript(playbook, ['ok']);
+    await call('add_playbook_cell', { playbook: playbook.id, expected_rev: 2, kind: 'script', args: script(['{{item}}']) });
+
+    const updated = await call('update_playbook_cell', { playbook: playbook.id, expected_rev: 3, cell_id: 'c1', args: { next: [{ to: 'c2', forEach: 'steps.c1.output' }] } });
+
+    expect(updated.text).toMatch(UNTRUSTED);
+  });
+
+  it.each([
+    ['an update of another cell', 'update_playbook_cell', { cell_id: 'c1', args: { args: ['still ok'] } }],
+    ['the deletion of another cell', 'delete_playbook_cell', { cell_id: 'c3' }],
+    ['a reorder', 'reorder_playbook_cells', { order: ['c1', 'c3', 'c2'] }],
+    ['a change of the inputs', 'set_playbook_inputs', { inputs: DECLARED }],
+  ])('refuses %s', async (_label, tool, args) => {
+    const playbook = await storedWithAFaultyCell();
+
+    const written = await call(tool, { playbook: playbook.id, expected_rev: 1, ...args });
+
+    expect(written.text).toMatch(UNTRUSTED);
+  });
+
+  it.each([
+    ['renamed', { name: 'renamed' }],
+    ['locked', { agentLocked: true }],
+    ['unlocked', { agentLocked: false }],
+  ])('lets the playbook be %s', async (_label, change) => {
+    const playbook = await storedWithAFaultyCell();
+
+    const response = await api(`/api/playbooks/${playbook.id}`, 'PUT', { expectedRev: 1, ...change });
+
+    expect(response.status).toBe(200);
+  });
+});

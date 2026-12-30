@@ -107,11 +107,11 @@ function assertTemplatesAreAllowed({ inputs, flow }: SoundDocument, writtenCellI
   const untrustedStepIds = untrustedStepIdsOf(flow.cells);
   for (const leaf of leavesOf(inputs)) assertLeafIsAllowed(INPUTS_OWNER, leaf, 'text', undefined);
   const declaredInputs = new Set(inputs.map((input) => input.name));
-  const writtenCells = writtenCellIds === undefined ? flow.cells : flow.cells.filter((cell) => writtenCellIds.has(cell.id));
-  for (const cell of writtenCells) {
+  for (const cell of flow.cells) {
+    const isWritten = writtenCellIds?.has(cell.id) ?? true;
     const untrusted: UntrustedSources = { stepIds: untrustedStepIds, isItemUntrusted: iteratesUntrustedData(cell, flow.cells, untrustedStepIds) };
     for (const leaf of leavesOf(cell)) {
-      if (isSubstituted(cell.kind, leaf)) assertSubstitutedLeafIsSound({ cellId: cell.id, leaf, declaredInputs });
+      if (isWritten && isSubstituted(cell.kind, leaf)) assertSubstitutedLeafIsSound({ cellId: cell.id, leaf, declaredInputs });
       assertLeafIsAllowed(`cell ${cell.id}`, leaf, slotOf(cell.kind, leaf), untrusted);
     }
   }
@@ -227,7 +227,7 @@ function assertGraphIsSound(cells: readonly PlaybookCell[]): void {
 
 /**
  * Checks a playbook the way every save does: the caps, the graph, and every template in the slot it stands in.
- * With `writtenCellIds`, only the templates of those cells are checked, so a stored cell that a write refuses does not block a write that leaves it alone; the run checks every template again.
+ * With `writtenCellIds`, the "{{" and declared-input rule applies to those cells only, so a stored cell that breaks it does not block a write that leaves it alone. Every other check covers the whole document; the run checks every template again.
  * Returns the names of the secrets it references. Throws OpenFleetError with the code of the first refusal.
  */
 export function assertPlaybookIsSound(document: SoundDocument, { writtenCellIds }: { writtenCellIds?: ReadonlySet<string> } = {}): { secretNames: string[] } {
