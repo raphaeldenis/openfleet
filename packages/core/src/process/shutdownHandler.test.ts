@@ -1,5 +1,7 @@
-import { describe, expect, it, vi } from 'vitest';
-import { installShutdownHandler } from './shutdownHandler.js';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { installShutdownHandler, MAX_SHUTDOWN_TOTAL_MS } from './shutdownHandler.js';
 
 function fakeProcess() {
   const listeners = new Map<string, () => void>();
@@ -93,5 +95,64 @@ describe('installShutdownHandler', () => {
     expect(proc.exit).toHaveBeenCalledWith(3);
     expect(proc.exit).toHaveBeenCalledTimes(1);
     vi.useRealTimers();
+  });
+});
+
+describe('installShutdownHandler, signal during boot', () => {
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  function signalDuringBoot() {
+    const { proc, fire } = fakeProcess();
+    let finishBoot = () => {};
+    const bootSettled = new Promise<void>((resolve) => { finishBoot = resolve; });
+    const closeNeverEnds = async () => { await bootSettled; await new Promise<void>(() => {}); };
+    installShutdownHandler(closeNeverEnds, proc, { bootSettled });
+    fire('SIGTERM');
+    return { proc, finishBoot };
+  }
+
+  async function expectForcedExitAt(proc: NodeJS.Process, millisecondsFromNow: number) {
+    await vi.advanceTimersByTimeAsync(millisecondsFromNow - 1);
+    expect(proc.exit).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(proc.exit).toHaveBeenCalledExactlyOnceWith(3);
+  }
+
+  it.each([
+    { bootEndsAt: 9_900, forcedExitAt: 11_500 },
+    { bootEndsAt: 9_500, forcedExitAt: 11_500 },
+    { bootEndsAt: 8_000, forcedExitAt: 11_000 },
+    { bootEndsAt: 1_000, forcedExitAt: 10_000 },
+  ])('exits with code 3 at $forcedExitAt ms when the boot ends $bootEndsAt ms after the signal and the close hangs', async ({ bootEndsAt, forcedExitAt }) => {
+    const { proc, finishBoot } = signalDuringBoot();
+
+    await vi.advanceTimersByTimeAsync(bootEndsAt);
+    finishBoot();
+
+    await expectForcedExitAt(proc, forcedExitAt - bootEndsAt);
+  });
+
+  it('exits with code 3 at 10 s when the boot never ends', async () => {
+    const { proc } = signalDuringBoot();
+
+    await expectForcedExitAt(proc, 10_000);
+  });
+
+  it('keeps the guard delay when the boot ended before the signal', async () => {
+    const { proc, fire } = fakeProcess();
+    installShutdownHandler(() => new Promise<void>(() => {}), proc, { guardTimeoutMs: 500, bootSettled: Promise.resolve() });
+    await vi.advanceTimersByTimeAsync(0);
+
+    fire('SIGTERM');
+
+    await expectForcedExitAt(proc, 500);
+  });
+
+  it('caps the total below the delay after which the desktop app kills the daemon', () => {
+    const desktopSupervisor = readFileSync(join(import.meta.dirname, '../../../../apps/desktop/src-tauri/src/daemon.rs'), 'utf8');
+    const graceSeconds = /GRACE_BEFORE_SIGKILL: Duration = Duration::from_secs\((\d+)\)/.exec(desktopSupervisor)?.[1];
+
+    expect(MAX_SHUTDOWN_TOTAL_MS).toBeLessThan(Number(graceSeconds) * 1000);
   });
 });
