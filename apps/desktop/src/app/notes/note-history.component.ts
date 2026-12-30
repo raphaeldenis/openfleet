@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, input, linkedSignal, output } from '@angular/core';
 import { ErrorLineComponent } from '../design/error-line.component';
-import { absoluteDateLabel, ageLabel } from './note-age';
+import { absoluteDateLabel, ageLabel } from '../design/age-label';
 import type { NoteVersionSummary } from '@openfleet/shared';
 
 @Component({

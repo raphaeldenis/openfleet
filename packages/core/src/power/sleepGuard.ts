@@ -136,8 +136,7 @@ export class SleepGuard {
   }
 
   private reconcilePower(): void {
-    const hasGeneratingSession = this.deps.sessions.list().some((session) => session.state === 'generating' && this.deps.sessions.hasLiveLaunch(session.id));
-    const needsAssertion = this.deps.enabled && hasGeneratingSession;
+    const needsAssertion = this.deps.enabled && this.deps.sessions.hasGeneratingLaunch();
     if (!needsAssertion) {
       this.powerAttempts = 0;
       return this.releasePower();

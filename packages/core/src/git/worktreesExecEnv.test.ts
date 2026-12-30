@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 // createWorktree refuses a repoPath that is not a directory before it runs git.
 const existingRepoPath = mkdtempSync(join(tmpdir(), 'of-exec-env-repo-'));
 
-const execFileCalls: Array<{ options: { env?: NodeJS.ProcessEnv; cwd?: string } }> = [];
+const execFileCalls: Array<{ options: { env?: NodeJS.ProcessEnv; cwd?: string; timeout?: number } }> = [];
 
 vi.mock('node:child_process', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:child_process')>();
@@ -19,13 +19,25 @@ vi.mock('node:child_process', async (importOriginal) => {
   };
 });
 
-const { createWorktree } = await import('./worktrees.js');
+const { createWorktree, run } = await import('./worktrees.js');
 
 describe('git subprocess environment', () => {
   // execFileCalls is module-scoped: without this, a later test's `length > 0` assertion could
   // pass on an earlier test's calls alone even if this test's own createWorktree call made none.
   beforeEach(() => {
     execFileCalls.length = 0;
+  });
+
+  it('bounds a git subprocess to 30 seconds when its caller names no timeout', async () => {
+    await run(['status'], { cwd: existingRepoPath });
+
+    expect(execFileCalls.map(({ options }) => options.timeout)).toEqual([30_000]);
+  });
+
+  it('keeps the default bounds when a caller passes its timeouts as undefined', async () => {
+    await createWorktree({ repoPath: existingRepoPath, branchName: 'feature/w', worktreesRoot: '/worktrees-does-not-exist', timeouts: { lookupMs: undefined, worktreeAddMs: undefined } });
+
+    expect(execFileCalls.map(({ options }) => options.timeout)).toEqual([30_000, 600_000]);
   });
 
   it('runs every git subprocess with an env scrubbed of host-identity markers, keeping PATH', async () => {

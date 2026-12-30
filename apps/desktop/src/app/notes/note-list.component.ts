@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, ElementRef, computed, inject, input, model, output, signal } from '@angular/core';
-import { ageLabel } from './note-age';
+import { ageLabel } from '../design/age-label';
 import { displayTitleOf } from './note-title';
 import type { NoteFolder, NoteSummary } from '@openfleet/shared';
 

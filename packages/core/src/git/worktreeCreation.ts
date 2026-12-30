@@ -4,7 +4,7 @@ import type { ProjectRecord } from '../projects/projectRepository.js';
 import { provideHooksDirectory } from './hooksPathProvision.js';
 import { provideOverlay } from './overlayProvision.js';
 import { runPostCreateHook } from './postCreateHook.js';
-import { createWorktree } from './worktrees.js';
+import { createWorktree, type GitTimeouts } from './worktrees.js';
 
 export interface PostCreateHook {
   script: string;
@@ -42,10 +42,11 @@ export interface CreatedWorktree {
  * A missing hooks directory, a missing overlay or a failing hook is reported as a warning and never fails the creation: the worktree exists whatever happened after.
  * A worktree that could not be created runs no hook. The only script that runs is the one the project configures; nothing found in the repository is executed.
  */
-export async function createWorktreeWithHook(input: { repoPath: string; branchName: string; baseRef?: string; worktreesRoot: string; env?: NodeJS.ProcessEnv; hook?: PostCreateHook; overlay?: Overlay }): Promise<CreatedWorktree> {
+export async function createWorktreeWithHook(input: { repoPath: string; branchName: string; baseRef?: string; worktreesRoot: string; env?: NodeJS.ProcessEnv; hook?: PostCreateHook; overlay?: Overlay; timeouts?: Partial<GitTimeouts> }): Promise<CreatedWorktree> {
   const { path, branch } = await createWorktree(input);
-  const hooksWarning = await provideHooksDirectory({ repoPath: input.repoPath, worktreePath: path, env: input.env });
-  const overlayWarning = input.overlay && await provideOverlay({ overlayDirectory: input.overlay.directory, worktreePath: path, env: input.env });
+  const lookupTimeoutMs = input.timeouts?.lookupMs;
+  const hooksWarning = await provideHooksDirectory({ repoPath: input.repoPath, worktreePath: path, env: input.env, timeoutMs: lookupTimeoutMs });
+  const overlayWarning = input.overlay && await provideOverlay({ overlayDirectory: input.overlay.directory, worktreePath: path, env: input.env, timeoutMs: lookupTimeoutMs });
   const hookWarning = input.hook && await runPostCreateHook({
     script: input.hook.script, worktreePath: path, branch, repoPath: input.repoPath, projectId: input.hook.projectId, timeoutMs: input.hook.timeoutSeconds * MILLISECONDS_PER_SECOND,
   });

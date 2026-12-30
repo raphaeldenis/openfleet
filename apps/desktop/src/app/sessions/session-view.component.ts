@@ -12,6 +12,7 @@ import { type LifecycleStrip, closedSessionPresentationFor } from './closed-sess
 import { SessionActionsComponent } from './session-actions.component';
 import { TerminalComponent } from './terminal.component';
 import { restoreFocusWhenFree } from './handoff/handoff-focus';
+import { KeyboardResume } from './keyboard-resume';
 import { RightPanelSessionToggleComponent } from './right-panel-session-toggle.component';
 import { OpenTabs } from './open-tabs';
 import { SessionTabBarComponent } from './session-tab-bar.component';
@@ -80,7 +81,7 @@ type LifecycleBanner = { kind: 'resuming'; isFresh: boolean } | { kind: 'strip';
             }
             <span class="closed-actions">
               @if (closed.isResumeOffered) {
-                <button #resumeButton type="button" class="of-btn of-btn--primary" data-testid="resume-session" [disabled]="resuming()" (click)="resume(s.id)">
+                <button #resumeButton type="button" class="of-btn of-btn--primary" data-testid="resume-session" [disabled]="resuming()" (click)="resume(s.id, $event)">
                   {{ resumeLabel() }}
                 </button>
               }
@@ -164,6 +165,7 @@ export class SessionViewComponent {
   private readonly events = inject(FleetEventsService);
   private readonly api = inject(FleetApiService);
   private readonly requests = inject(SessionRequestsService);
+  private readonly keyboardResume = inject(KeyboardResume);
   private readonly earlyEscapeHint = inject(EarlyEscapeHintService);
   protected readonly resuming = computed(() => this.requests.isBusy(this.sessionId(), 'resume'));
   protected readonly resumeError = computed(() => this.requests.errorOf(this.sessionId(), 'resume'));
@@ -299,13 +301,14 @@ export class SessionViewComponent {
     if (isLive || pending.hasBeenStarting) this.freshStart.set(undefined);
   }
 
-  async resume(sessionId: string): Promise<void> {
+  async resume(sessionId: string, clickEvent: MouseEvent): Promise<void> {
+    this.keyboardResume.recordResumeClick({ sessionId, clickEvent });
     this.confirmingFreshOfSessionId.set(undefined);
     this.freshStart.set(undefined);
     const reopenErrorFor = (error: unknown) => copyFor(error, { action: 'resume' }).text;
     await this.requests.run({ sessionId, kind: 'resume', message: reopenErrorFor, action: () => this.api.reopenSession(sessionId) });
     const isRefusedOnScreen = sessionId === this.sessionId() && this.resumeError() !== null;
-    if (isRefusedOnScreen) restoreFocusWhenFree({ target: () => this.resumeButton()?.nativeElement, injector: this.injector });
+    if (isRefusedOnScreen) this.keyboardResume.restoreFocusIfAwaited({ sessionId, target: () => this.resumeButton()?.nativeElement, injector: this.injector });
   }
 
   protected askToStartFresh(): void {

@@ -4,7 +4,7 @@ import { FleetApiService } from '../core/fleet-api.service';
 import type { PlaybookRunView, PlaybookView } from '../core/playbook-trigger-views';
 import { BannerComponent } from '../design/banner.component';
 import { ErrorLineComponent } from '../design/error-line.component';
-import { absoluteDateLabel } from '../notes/note-age';
+import { absoluteDateLabel } from '../design/age-label';
 import { LOADING, failedLoadOf, loadedValueOf, type Load } from './load-state';
 import { cellResultsOf } from './playbook-run-cells';
 import { PlaybookRunInputsComponent } from './playbook-run-inputs.component';

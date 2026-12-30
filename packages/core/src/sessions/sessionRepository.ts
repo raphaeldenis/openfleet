@@ -128,6 +128,9 @@ export class SessionRepository {
   list(): Session[] {
     return (this.db.prepare('SELECT * FROM sessions ORDER BY created_at').all() as unknown as Row[]).map((row) => this.toSessionView(row));
   }
+  idsInState(state: SessionState): string[] {
+    return (this.db.prepare('SELECT id FROM sessions WHERE state = ?').all(state) as { id: string }[]).map((row) => row.id);
+  }
   // exit_code and close_reason describe a close, so they go as soon as the session leaves 'closed'. closed_at also marks a
   // reopened session as "closed, coming back" for the whole 'starting' window, so it only goes once the
   // session is live (any state past 'starting').

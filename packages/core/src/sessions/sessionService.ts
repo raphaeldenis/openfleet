@@ -1828,6 +1828,7 @@ export class SessionService {
     return { ...this.runtime.project(session), policyEnforcement: isPolicyActive ? harnessEnforcement : 'none', ...(readinessDetail !== undefined && { readinessDetail }) };
   }
   hasLiveLaunch(id: string): boolean { return this.handles.has(id); }
+  hasGeneratingLaunch(): boolean { return this.repo.idsInState('generating').some((id) => this.hasLiveLaunch(id)); }
   runtimeProgressOf(id: string): RuntimeProgress | undefined {
     return this.hasLiveLaunch(id) ? this.runtime.progress(id, this.trustedTranscriptFileOf(id)) : undefined;
   }

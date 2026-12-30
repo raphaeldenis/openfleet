@@ -1,4 +1,4 @@
-import { compactElapsedLabel, elapsedSecondsSince } from '../design/elapsed-time';
+import { compactElapsedLabel, elapsedSecondsSince } from './elapsed-time';
 
 export function ageLabel(isoDate: string, nowMs: number = Date.now()): string {
   const label = compactElapsedLabel(elapsedSecondsSince(isoDate, nowMs));

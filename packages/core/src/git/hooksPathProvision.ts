@@ -6,9 +6,9 @@ import { isPathWithin, run } from './worktrees.js';
 const PATH_SEPARATORS = /[\\/]/;
 const PARENT_SEGMENT = '..';
 
-async function hooksPathOf(repoPath: string, env?: NodeJS.ProcessEnv): Promise<string | undefined> {
+async function hooksPathOf({ repoPath, env, timeoutMs }: { repoPath: string; env?: NodeJS.ProcessEnv; timeoutMs?: number }): Promise<string | undefined> {
   try {
-    const { stdout } = await run(['config', '--local', '--get', 'core.hooksPath'], { cwd: repoPath, env });
+    const { stdout } = await run(['config', '--local', '--get', 'core.hooksPath'], { cwd: repoPath, env, timeoutMs });
     return stdout.trim() || undefined;
   } catch {
     return undefined;
@@ -29,8 +29,8 @@ function isPlainDirectoryWithin(directory: string, root: string): boolean {
  * An absolute or `..` hooks path, a symbolic-link directory and a directory leaving the repository are left alone; symbolic links
  * inside the directory are not copied. Answers the warning to report when the repository configures a hooks directory that could not be provided.
  */
-export async function provideHooksDirectory(input: { repoPath: string; worktreePath: string; env?: NodeJS.ProcessEnv }): Promise<HooksPathMissingWarning | undefined> {
-  const hooksPath = await hooksPathOf(input.repoPath, input.env);
+export async function provideHooksDirectory(input: { repoPath: string; worktreePath: string; env?: NodeJS.ProcessEnv; timeoutMs?: number }): Promise<HooksPathMissingWarning | undefined> {
+  const hooksPath = await hooksPathOf(input);
   if (hooksPath === undefined || !isRelativeWithoutParentSegment(hooksPath)) return undefined;
 
   const missingHooks: HooksPathMissingWarning = { type: 'hooks_path_missing', hooksPath };
