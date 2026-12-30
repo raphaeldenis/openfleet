@@ -173,7 +173,7 @@ function creationModeFrom(queryParams: ParamMap | undefined): CreationMode {
     .project-empty { display: flex; align-items: center; gap: .25rem; margin: 0; font-size: .75rem; color: var(--mut) }
     .project-empty .of-btn { padding: 0 .25rem }
     .of-row { display: flex; gap: 1rem }
-    .of-row .of-field { flex: 1 }
+    .of-row .of-field { flex: 1; min-width: 0 }
     .of-row .of-field--emoji { flex: none; width: 3.5rem }
     .prompt-input { height: auto; min-height: 7.5rem; padding: .625rem .75rem; resize: vertical; line-height: 1.6 }
     .optional { font-weight: 400; font-size: .6875rem; color: var(--mut) }

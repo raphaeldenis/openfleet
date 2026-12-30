@@ -1,0 +1,93 @@
+import { render, screen, within } from '@testing-library/angular/zoneless';
+import { signal } from '@angular/core';
+import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
+import { EMPTY, of } from 'rxjs';
+import { beforeEach, describe, expect, it } from 'vitest';
+import type { Approval, WorkingState } from '@openfleet/shared';
+import { ManagerDashboardComponent } from './manager-dashboard.component';
+import { FleetApiService } from '../core/fleet-api.service';
+import { FleetEventsService } from '../core/fleet-events.service';
+import { stateOf } from '../working-state/working-state-fixtures';
+
+const MANAGER_SESSION = { id: 'm1', name: 'Lead', emoji: '🧭', role: 'manager', state: 'idle', harness: 'claude-cli' };
+const CHILD_SESSION = { id: 'c1', name: 'Worker', emoji: '🔧', parentId: 'm1', state: 'waiting_input', harness: 'claude-cli' };
+
+const gatedPush: Approval = { id: 'a1', sessionId: 'c1', toolName: 'Bash', toolInput: { command: 'git push' }, status: 'pending', createdAt: new Date().toISOString() };
+
+interface Fleet { states?: WorkingState[]; approvals?: Approval[]; knownEscalationIds?: string[] }
+
+async function renderChildRow({ states = [], approvals = [], knownEscalationIds = [] }: Fleet = {}) {
+  const events = {
+    sessions: signal([MANAGER_SESSION, CHILD_SESSION]),
+    approvals: signal(approvals),
+    proposals: signal([]),
+    escalations: signal([]),
+    knownEscalationIds: signal<ReadonlySet<string>>(new Set(knownEscalationIds)),
+    queuedCountOf: () => 0,
+    reconnectCount: signal(0),
+    lawChanges: EMPTY,
+    managers: signal([]),
+    snapshotReceived: signal(true),
+    workingStates: signal(new Map(states.map((state) => [state.sessionId, state]))),
+    workingStatesReported: signal(true),
+    workingStateMaxAgeMinutes: signal<number | undefined>(30),
+    workingStateMaxBytes: signal<number | undefined>(6144),
+    deliveredMessageIds: signal<ReadonlySet<string>>(new Set()),
+  };
+  const api = { getManagerGovernance: () => Promise.resolve({ resourceGrants: [], pending: [], queued: [], denied: [], history: [], governanceEvictedDenials: 0 }) };
+  await render(ManagerDashboardComponent, {
+    providers: [
+      provideRouter([]),
+      { provide: ActivatedRoute, useValue: { paramMap: of(convertToParamMap({ id: 'm1' })) } },
+      { provide: FleetEventsService, useValue: events },
+      { provide: FleetApiService, useValue: api },
+    ],
+  });
+  return within(screen.getByTestId('manager-dashboard-child-c1'));
+}
+
+const childState = (patch: Partial<WorkingState>) => stateOf({ sessionId: 'c1', ...patch });
+
+describe('ManagerDashboardComponent children table, what each child waits on', () => {
+  beforeEach(() => localStorage.clear());
+
+  it('user reads the open questions of a child in the "Pending question" column', async () => {
+    const row = await renderChildRow({ states: [childState({ questionsForHuman: ['Block or dismiss banner?', 'Which cap?'] })] });
+
+    expect(screen.getByText('Pending question')).toBeTruthy();
+    expect(row.getByText('Block or dismiss banner?')).toBeTruthy();
+    expect(row.getByText('Which cap?')).toBeTruthy();
+  });
+
+  it('user reads the gated call a child waits on', async () => {
+    const row = await renderChildRow({ approvals: [gatedPush] });
+
+    expect(row.getByText('Bash: git push (gated)')).toBeTruthy();
+  });
+
+  it('user reads a dash when a child waits on nothing', async () => {
+    const row = await renderChildRow({ states: [childState({})] });
+
+    expect(row.getByTestId('child-pending-question').textContent?.trim()).toBe('—');
+    expect(row.getByTestId('child-last-turn').textContent?.trim()).toBe('—');
+  });
+
+  it('user sees "blocked" for a child whose state lists a blocker, with the blocker on hover', async () => {
+    const row = await renderChildRow({ states: [childState({ blockers: ['Disk is full'] })] });
+
+    expect(row.getByText('blocked').closest('[title]')?.getAttribute('title')).toBe('Disk is full');
+  });
+
+  it('user does not see the line of a settled escalation as a pending question', async () => {
+    const row = await renderChildRow({ states: [childState({ questionsForHuman: ['[esc:e1] Ship today?'] })], knownEscalationIds: ['e1'] });
+
+    expect(row.queryByText(/Ship today/)).toBeNull();
+  });
+
+  it('user does not see a question again once their reply to it is delivered', async () => {
+    localStorage.setItem('openfleet.answeredReplies', JSON.stringify({ c1: { deliveredAt: new Date(Date.now() + 60_000).toISOString(), answeredLines: ['Which cap?'] } }));
+    const row = await renderChildRow({ states: [childState({ questionsForHuman: ['Which cap?'] })] });
+
+    expect(row.queryByText('Which cap?')).toBeNull();
+  });
+});

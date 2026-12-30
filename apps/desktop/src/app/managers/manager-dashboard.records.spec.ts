@@ -55,7 +55,7 @@ async function renderManagerBoundTo(binding: Binding, api: object, secondBinding
     managers: signal([{ ...MANAGER, ...binding }, { ...MANAGER, sessionId: 'm2', ...secondBinding }]),
     approvals: signal([]), proposals: signal([]), escalations: signal([]),
     knownEscalationIds: signal(new Set()), queuedCountOf: () => 0, reconnectCount: signal(0), lawChanges: EMPTY, noteChanges,
-    snapshotReceived: signal(true), workingStates: signal(new Map()), workingStatesReported: signal(false),
+    snapshotReceived: signal(true), deliveredMessageIds: signal(new Set<string>()), workingStates: signal(new Map()), workingStatesReported: signal(false),
     workingStateMaxAgeMinutes: signal(30), workingStateMaxBytes: signal(6144),
   };
   const { fixture } = await render(ManagerDashboardComponent, {

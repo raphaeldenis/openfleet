@@ -4,6 +4,9 @@ The MCP tool contract of the OpenFleet server. One section per `contract_version
 
 ## Unreleased — no contract_version change
 
+- STATE-01e-FOLLOWUP01 pending question (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): on the manager screen the Children table has a "Pending question" column with each child's gated tool call and unanswered open questions, and a "Last turn" column that reads "blocked" when the child's state lists a blocker.
+- STATE-01e-FOLLOWUP01 state chip (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: a state chip keeps its label on one line, and the Children table scrolls sideways when its column is narrow.
+- STATE-01e-FOLLOWUP01 permission modes (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: on the New session page the permission-mode rows stay inside their card when the right panel is open.
 - T17P2-DESIGN02 read-only documents (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: the bar of a quoted passage in a rendered document (such as a manager's mission) is the same as in the note editor; it was barely visible in the dark theme.
 
 - UI-MANAGER-INTERVAL-TILE01 (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: on the manager screen the "Pulse interval" fact reads like the live strip (a 90 minute interval read "1 h"), and the strip has a space before "· every".

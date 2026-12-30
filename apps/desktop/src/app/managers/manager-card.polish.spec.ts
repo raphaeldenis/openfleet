@@ -46,7 +46,7 @@ const eventsOfOneManager = () => ({
   lawChanges: EMPTY,
   noteChanges: EMPTY,
   managers: signal([linkedManager]),
-  snapshotReceived: signal(true),
+  snapshotReceived: signal(true), deliveredMessageIds: signal(new Set<string>()),
   workingStates: signal(new Map()),
   workingStatesReported: signal(false),
   workingStateMaxAgeMinutes: signal<number | undefined>(30),

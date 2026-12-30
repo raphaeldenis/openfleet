@@ -15,7 +15,7 @@ const pausedManager = { sessionId: 'm1', pulseSeconds: 1800, pulseEnabled: false
 const events = {
   sessions: signal([session]), approvals: signal([]), proposals: signal([]), escalations: signal([]),
   knownEscalationIds: signal(new Set<string>()), queuedCountOf: () => 0, reconnectCount: signal(0), lawChanges: EMPTY,
-  managers: signal([pausedManager]), snapshotReceived: signal(true), workingStates: signal(new Map()),
+  managers: signal([pausedManager]), snapshotReceived: signal(true), deliveredMessageIds: signal(new Set<string>()), workingStates: signal(new Map()),
   workingStatesReported: signal(false), workingStateMaxAgeMinutes: signal(30), workingStateMaxBytes: signal(6144),
 };
 
