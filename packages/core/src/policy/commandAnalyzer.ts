@@ -29,6 +29,20 @@ export interface SimpleCommand {
 
 export interface CommandAnalysis { status: AnalysisStatus; commands: SimpleCommand[] }
 
+export interface CommandReading {
+  heredocs: ShellReading;
+  /** True when a cluster of shell options ending in `o` or `O` takes the next argument, not only an option listed by itself. */
+  doesClusterTakeValue: boolean;
+}
+
+/** Bodies read as shell text, and only listed options take a value. */
+export const PLAIN_READING: CommandReading = { heredocs: 'heredoc_bodies_as_text', doesClusterTakeValue: false };
+const READINGS: readonly CommandReading[] = [
+  { heredocs: 'heredoc_bodies_as_data', doesClusterTakeValue: true },
+  { heredocs: 'heredoc_bodies_as_text', doesClusterTakeValue: true },
+  PLAIN_READING,
+];
+
 interface Placement { origin: CommandOrigin; depth: number }
 interface PendingHeredoc { body: string; expandsSubstitutions: boolean }
 interface PendingCommand {
@@ -71,7 +85,7 @@ const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
 const isAssignment = (text: string): boolean => ASSIGNMENT.test(text);
 const basenameOf = (path: string): string => path.slice(path.lastIndexOf('/') + 1);
 
-function parseShellInvocation(args: string[], takesValue: (option: string) => boolean): ShellInvocation {
+function parseShellInvocation(args: string[], { doesClusterTakeValue }: Pick<CommandReading, 'doesClusterTakeValue'>): ShellInvocation {
   let index = 0;
   let hasCommandOption = false;
   let hasStdinOption = false;
@@ -88,25 +102,12 @@ function parseShellInvocation(args: string[], takesValue: (option: string) => bo
       hasCommandOption = hasCommandOption || arg.includes('c');
       hasStdinOption = hasStdinOption || arg.includes('s');
     }
-    index += takesValue(arg) ? 2 : 1;
+    const isClusterWithValue = doesClusterTakeValue && !isLongOption && SHELL_CLUSTER_TAKING_A_VALUE.test(arg);
+    index += SHELL_OPTIONS_WITH_VALUE.has(arg) || isClusterWithValue ? 2 : 1;
   }
   if (hasCommandOption) return { inlineScript: args[index], readsStdin: false };
   const hasScriptFile = index < args.length;
   return { readsStdin: hasStdinOption || !hasScriptFile };
-}
-
-const isListedOptionWithValue = (option: string): boolean => SHELL_OPTIONS_WITH_VALUE.has(option);
-const isClusterTakingValue = (option: string): boolean => !option.startsWith('--') && SHELL_CLUSTER_TAKING_A_VALUE.test(option);
-
-/**
- * The ways a shell call can be read: a cluster ending in `o` or `O` takes the next argument, or only an option listed by
- * itself does. Both are kept, since a cluster can hold the name of its value and shells disagree.
- */
-function shellInvocationsOf(args: string[]): ShellInvocation[] {
-  const byList = parseShellInvocation(args, isListedOptionWithValue);
-  const byCluster = parseShellInvocation(args, (option) => isListedOptionWithValue(option) || isClusterTakingValue(option));
-  const readTheSame = byList.inlineScript === byCluster.inlineScript && byList.readsStdin === byCluster.readsStdin;
-  return readTheSame ? [byList] : [byList, byCluster];
 }
 
 function dropLeadingKeywords(words: WordToken[]): WordToken[] {
@@ -162,10 +163,10 @@ class AnalysisRun {
   hasBareAssignment = false;
   private isStopped = false;
 
-  constructor(private readonly reading: ShellReading) {}
+  constructor(private readonly reading: CommandReading) {}
 
   analyzeScript(source: string, context: Placement): void {
-    const { tokens, isPartial } = scanShell(source, this.reading);
+    const { tokens, isPartial } = scanShell(source, this.reading.heredocs);
     if (isPartial) this.markPartial();
     const state: ScriptState = { pending: emptyPending(), redirectAwaitingTarget: undefined, subshellDepth: 0, pipeFeedsNext: false };
     for (const token of tokens) {
@@ -237,7 +238,7 @@ class AnalysisRun {
 
   private analyzeHeredocExpansions(heredoc: PendingHeredoc, context: Placement): void {
     if (!heredoc.expandsSubstitutions) return;
-    const { scripts, isPartial } = substitutionScriptsOf(heredoc.body, this.reading);
+    const { scripts, isPartial } = substitutionScriptsOf(heredoc.body, this.reading.heredocs);
     if (isPartial) this.markPartial();
     for (const script of scripts) this.analyzeNested(script, 'substitution', context);
   }
@@ -268,10 +269,9 @@ class AnalysisRun {
       return;
     }
     if (!SHELL_PROGRAMS.has(command.program)) return;
-    for (const invocation of shellInvocationsOf(command.args)) {
-      if (invocation.inlineScript !== undefined) this.analyzeNested(invocation.inlineScript, 'inline_shell', placement);
-      else if (invocation.readsStdin) this.analyzeStdinScript(command, placement);
-    }
+    const invocation = parseShellInvocation(command.args, this.reading);
+    if (invocation.inlineScript !== undefined) this.analyzeNested(invocation.inlineScript, 'inline_shell', placement);
+    else if (invocation.readsStdin) this.analyzeStdinScript(command, placement);
   }
 
   private analyzeStdinScript(command: SimpleCommand, placement: Placement): void {
@@ -321,14 +321,14 @@ function mergedCommands(first: SimpleCommand[], second: SimpleCommand[]): Simple
   return [...first, ...added];
 }
 
-/** The worse of two statuses, except that the limits are exceeded only when both readings exceed them. */
-function mergedStatus(first: AnalysisStatus, second: AnalysisStatus): AnalysisStatus {
-  if (first === 'limit_exceeded' && second === 'limit_exceeded') return 'limit_exceeded';
-  return first === 'complete' && second === 'complete' ? 'complete' : 'partial';
+/** The worst of the statuses, except that the limits are exceeded only when every reading exceeds them. */
+function mergedStatus(statuses: AnalysisStatus[]): AnalysisStatus {
+  if (statuses.every((status) => status === 'limit_exceeded')) return 'limit_exceeded';
+  return statuses.every((status) => status === 'complete') ? 'complete' : 'partial';
 }
 
-/** The analysis of the text as one family of shells reads it. */
-export function analyzeReading(text: string, reading: ShellReading): CommandAnalysis {
+/** The analysis of the text under one reading of it. */
+export function analyzeReading(text: string, reading: CommandReading = PLAIN_READING): CommandAnalysis {
   if (text.length > MAX_COMMAND_CHARS) return { status: 'limit_exceeded', commands: [] };
   const run = new AnalysisRun(reading);
   run.analyzeScript(text, { origin: 'top', depth: 0 });
@@ -339,11 +339,14 @@ export function analyzeReading(text: string, reading: ShellReading): CommandAnal
 /**
  * Reads shell text into the simple commands it runs, looking through quotes, pipes, groups, substitutions, heredocs,
  * `sh -c`, `eval`, `find -exec` and transparent wrappers. Variables and globs are not expanded.
- * Where shells disagree on the text, the commands of every reading are reported.
+ * Where shells disagree on the text, the commands of every reading are reported. Each reading has its own limits, so
+ * none of them takes commands away from another.
  * Never throws; a text it cannot fully read is reported as `partial` with everything readable kept.
  */
 export function analyzeCommand(text: string): CommandAnalysis {
-  const asData = analyzeReading(text, 'heredoc_bodies_as_data');
-  const asText = analyzeReading(text, 'heredoc_bodies_as_text');
-  return { status: mergedStatus(asData.status, asText.status), commands: mergedCommands(asData.commands, asText.commands) };
+  const analyses = READINGS.map((reading) => analyzeReading(text, reading));
+  return {
+    status: mergedStatus(analyses.map((analysis) => analysis.status)),
+    commands: analyses.map((analysis) => analysis.commands).reduce(mergedCommands),
+  };
 }
