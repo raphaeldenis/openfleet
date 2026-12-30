@@ -137,7 +137,7 @@ const STATES_NEEDING_ATTENTION: readonly Session['state'][] = ['waiting_permissi
                   }
                   <span data-testid="manager-dashboard-countdown" class="mono">{{ countdownLabelText() }}</span>
                   @if (isPaused()) {
-                    <span data-testid="manager-dashboard-wake" class="paused-wake">{{ pausedWakeLine }}</span>
+                    <span><span class="paused-glyph" aria-hidden="true">❚❚&nbsp;</span><span data-testid="manager-dashboard-wake" class="paused-wake">{{ pausedWakeLine }}</span></span>
                   }
                 </div>
               </div>
@@ -268,7 +268,8 @@ const STATES_NEEDING_ATTENTION: readonly Session['state'][] = ['waiting_permissi
     .pulse { display: flex; align-items: center; gap: .5rem; font-size: .6875rem }
     .pulse-text { display: flex; flex-direction: column; line-height: 1.3 }
     .pulse-header { color: var(--mut) }
-    .paused-wake { color: var(--state-waiting-permission) }
+    .paused-glyph { color: var(--state-waiting-permission) }
+    .paused-wake { color: var(--fg) }
     .pulse-message[role='alert'] { color: var(--state-error-fill) }
     .mono { font-family: var(--mono) }
     .children { border: 1px solid var(--line); border-radius: .625rem; background: var(--panel) }

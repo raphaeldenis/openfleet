@@ -12,6 +12,7 @@ import { ApiError, FleetApiService } from '../core/fleet-api.service';
 import { OperatorNonceMinter } from '../core/operator-nonce-minter';
 import type { TriggerView } from '../core/playbook-trigger-views';
 import { BannerComponent } from '../design/banner.component';
+import { ErrorLineComponent } from '../design/error-line.component';
 import { approvalReviewOf, previewOf } from './approval-review';
 import { LOADING, failedLoadOf, loadedValueOf, mapLoad, type Load } from './load-state';
 import { FIRE_REASON_LABELS, LEDGER_STATE_LABELS, conditionText, runText, whenText } from './rule-text';
@@ -64,7 +65,7 @@ const humanProofIsUnavailable = () => new ApiError(403, 'the desktop app gave no
 @Component({
   selector: 'of-triggers-panel',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [BannerComponent, NgTemplateOutlet, TriggerEditorComponent],
+  imports: [BannerComponent, ErrorLineComponent, NgTemplateOutlet, TriggerEditorComponent],
   template: `
     <div class="split">
       <nav class="list" aria-label="Triggers">
@@ -169,7 +170,7 @@ const humanProofIsUnavailable = () => new ApiError(403, 'the desktop app gave no
               }
             </dl>
             <p data-testid="review-digest">Digest to approve, read-only: <code>{{ trigger.reviewDigest ?? 'unavailable' }}</code></p>
-            @if (armBlockedReason(); as reason) { <p class="error" data-testid="arm-blocked">{{ reason }}</p> }
+            @if (armBlockedReason(); as reason) { <p class="error" data-testid="arm-blocked"><of-error-line>{{ reason }}</of-error-line></p> }
             <div class="actions">
               @if (armingStateOf(trigger) !== 'armed') {
                 <button type="button" class="of-btn of-btn--compact" [attr.aria-label]="'Arm revision ' + trigger.contentRev" [disabled]="isWriting() || armBlockedReason() !== undefined" (click)="arm(trigger)">Arm</button>
@@ -213,7 +214,7 @@ const humanProofIsUnavailable = () => new ApiError(403, 'the desktop app gave no
 
     <ng-template #writeAlertLine>
       @if (writeFailure(); as failure) {
-        <p #writeAlert tabindex="-1" class="error" role="alert" data-testid="write-error">{{ failure.message }}</p>
+        <p #writeAlert tabindex="-1" class="error" role="alert" data-testid="write-error"><of-error-line>{{ failure.message }}</of-error-line></p>
       }
     </ng-template>
 
@@ -238,9 +239,9 @@ const humanProofIsUnavailable = () => new ApiError(403, 'the desktop app gave no
     .row-head { align-self: stretch; display: flex; align-items: center; gap: .375rem; }
     .row-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
     .row-state { flex: none; padding: 0 .3125rem; border-radius: .1875rem; background: var(--sunk); font-family: var(--mono); font-size: .6875rem; white-space: nowrap; }
-    .row-state[data-state='needs arming'] { color: var(--state-waiting-permission); }
-    .row-state[data-state='armed'] { color: var(--state-idle); }
-    .row-state[data-state='error'] { color: var(--state-error); }
+    .row-state[data-state='needs arming'] { color: var(--fg); box-shadow: inset 0 0 0 1px var(--state-waiting-permission); }
+    .row-state[data-state='armed'] { color: var(--fg); box-shadow: inset 0 0 0 1px var(--state-idle); }
+    .row-state[data-state='error'] { color: var(--fg); box-shadow: inset 0 0 0 1px var(--state-error); }
     .create { margin-bottom: .5rem; }
     .filters { display: flex; flex-wrap: wrap; gap: .25rem; padding-bottom: .5rem; }
     .chip { height: 1.375rem; padding: 0 .4375rem; border: 1px solid var(--line); border-radius: .6875rem; background: var(--panel); color: var(--fg); font: inherit; font-size: .6875rem; cursor: pointer; }
@@ -255,11 +256,11 @@ const humanProofIsUnavailable = () => new ApiError(403, 'the desktop app gave no
     .review-text { white-space: pre-wrap; overflow-wrap: anywhere; }
     .conditions { margin: 0; padding-left: 1.25rem; }
     .fires li { display: flex; flex-wrap: wrap; gap: .5rem; padding: .25rem 0; }
-    .state[data-state='needs_review'] { color: var(--state-error); }
-    .pill { display: inline-block; margin-right: .5rem; padding: 0 .5rem; border-radius: 999px; background: var(--sunk); color: var(--fg); font-weight: 500; }
-    .pill[data-state='lapsed'] { color: var(--state-error); }
-    .error { color: var(--state-error); margin: 0; }
-    .notice { margin: 0; color: var(--state-error); font-weight: 500; }
+    .state[data-state='needs_review'] { padding: 0 .3125rem; border-radius: .1875rem; color: var(--fg); box-shadow: inset 0 0 0 1px var(--state-error); }
+    .pill {display: inline-block; margin-right: .5rem; padding: 0 .5rem; border-radius: 999px; background: var(--sunk); color: var(--fg); font-weight: 500; }
+    .pill[data-state='lapsed'] { color: var(--fg); box-shadow: inset 0 0 0 1px var(--state-error); }
+    .error { margin: 0; }
+    .notice { margin: 0; padding-left: .5rem; color: var(--fg); border-left: 2px solid transparent; border-left-color: var(--state-error); font-weight: 500; }
     .actions { display: flex; flex-wrap: wrap; gap: .5rem; }
     .skeleton { height: 8rem; margin: .5rem; border-radius: .625rem; background: var(--sunk); }
     .empty { display: flex; flex-direction: column; gap: .25rem; padding: 2rem 1rem; text-align: center; color: var(--mut); }

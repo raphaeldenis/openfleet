@@ -137,7 +137,7 @@ const EXPORT_FORMATS: Record<ExportFormat, { mimeType: string; serialize: (rows:
                       <td><div class="tagged"><span class="kind" [attr.data-kind]="row.actorKind">{{ row.actorKind }}</span><span class="long-value">{{ text(row.actorLabel) }}</span></div></td>
                       <td class="action"><div class="long-value">{{ text(row.action) }}</div></td>
                       <td><div class="tagged">@if (row.entityKind) {<span class="entity-kind">{{ text(row.entityKind) }}</span>}<span class="long-value">{{ entityName(row) }}</span></div></td>
-                      <td class="outcome" [attr.data-outcome]="row.outcome">{{ row.outcome }}</td>
+                      <td><span class="outcome" [attr.data-outcome]="row.outcome">{{ row.outcome }}</span></td>
                       <td class="row-actions">
                         @if (sessionIdOf(row); as sessionId) {
                           <a class="session-link" [routerLink]="['/session', sessionId]" [attr.aria-label]="'Open session of ' + row.action">Session</a>
@@ -202,7 +202,7 @@ const EXPORT_FORMATS: Record<ExportFormat, { mimeType: string; serialize: (rows:
     .day th { padding-block: .25rem; color: var(--mut); font-size: .6875rem; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; }
     .time, .action { font-family: var(--mono); }
     .kind, .entity-kind { padding: 0 .25rem; border-radius: .1875rem; background: var(--sunk); color: var(--mut); font-size: .6875rem; }
-    .outcome[data-outcome='denied'], .outcome[data-outcome='error'] { color: var(--state-error); }
+    .outcome[data-outcome='denied'], .outcome[data-outcome='error'] { padding: 0 .25rem; border-radius: .1875rem; color: var(--fg); box-shadow: inset 0 0 0 1px var(--state-error); }
     .detail td { background: var(--sunk); outline: none; }
     dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: .25rem 1rem; margin: 0; }
     dt { color: var(--mut); }

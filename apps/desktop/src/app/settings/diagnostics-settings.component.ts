@@ -3,6 +3,7 @@ import { FleetApiService } from '../core/fleet-api.service';
 import { DiagnosticsExport } from '../core/diagnostics-export';
 import { buildBundle, sizeLabelOf } from './diagnostics-bundle';
 import { copiedReferencesLabel, referenceListText, referencesOf } from './diagnostics-references';
+import { ErrorLineComponent } from '../design/error-line.component';
 import { SettingsRowComponent } from './settings-row.component';
 
 type ExportState =
@@ -30,7 +31,7 @@ const COPY_FAILURE_TEXT = {
 @Component({
   selector: 'of-diagnostics-settings',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [SettingsRowComponent],
+  imports: [ErrorLineComponent, SettingsRowComponent],
   template: `
     <section class="panel" data-testid="settings-diagnostics">
       <h1>Diagnostics</h1>
@@ -63,14 +64,14 @@ const COPY_FAILURE_TEXT = {
         <p class="line" role="status" data-testid="diagnostics-saved"><span class="ok">✓</span> Saved {{ saved.fileName }} · {{ saved.sizeLabel }}</p>
       }
       @if (failedText(); as failure) {
-        <p class="line" role="alert" data-testid="diagnostics-failed"><span class="bad">✕</span> {{ failure }}</p>
+        <p class="line" role="alert" data-testid="diagnostics-failed"><of-error-line>{{ failure }}</of-error-line></p>
       }
       @if (revealError()) {
-        <p class="line" role="alert" data-testid="diagnostics-reveal-error"><span class="bad">✕</span> Couldn’t show the bundle in Finder.</p>
+        <p class="line" role="alert" data-testid="diagnostics-reveal-error"><of-error-line>Couldn’t show the bundle in Finder.</of-error-line></p>
       }
       <p class="hint" role="status" aria-live="polite" data-testid="diagnostics-copy-status">{{ copyStatus() }}</p>
       @if (copyFailure(); as failure) {
-        <p class="line" role="alert" data-testid="diagnostics-copy-failed"><span class="bad">✕</span> {{ failure }}</p>
+        <p class="line" role="alert" data-testid="diagnostics-copy-failed"><of-error-line>{{ failure }}</of-error-line></p>
       }
     </section>
   `,
@@ -86,9 +87,7 @@ const COPY_FAILURE_TEXT = {
     .hint { margin: 0; font-size: .75rem; color: var(--mut); }
     .hint:empty { position: absolute; }
     .line { margin: 0; display: flex; gap: .5rem; font-size: .75rem; color: var(--fg); }
-    .ok { color: var(--s-idle); }
-    .bad { color: var(--state-error); }
-  `,
+    .ok { color: var(--s-idle); }  `,
 })
 export class DiagnosticsSettingsComponent {
   private readonly api = inject(FleetApiService);
