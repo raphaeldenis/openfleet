@@ -225,7 +225,7 @@ const STATES_NEEDING_ATTENTION: readonly Session['state'][] = ['waiting_permissi
                         @let waits = waitsOf(child);
                         <span class="col-turn" data-testid="child-last-turn">
                           @if (waits.blockers.length > 0) {
-                            <span class="blocked" tabindex="0" role="group" [attr.aria-label]="visibleNameOf(child) + ', blocked: ' + waits.blockers.join('; ')" (focus)="revealFocused($event)">
+                            <span class="blocked" tabindex="0" role="group" [attr.aria-label]="visibleNameOf(child) + ', blocked: ' + waits.blockers.join('; ')" (keyup.tab)="revealReached($event)" (keyup.shift.tab)="revealReached($event)">
                               <span class="blocked-chip mono" [title]="waits.blockers.join('\\n')"><span class="blocked-dot" aria-hidden="true"></span>blocked</span>
                               @for (blocker of waits.blockers; track $index) {
                                 <span class="blocker-text">{{ blocker }}</span>
@@ -237,7 +237,7 @@ const STATES_NEEDING_ATTENTION: readonly Session['state'][] = ['waiting_permissi
                         </span>
                         <span class="col-question" data-testid="child-pending-question">
                           @for (line of waits.pendingLines; track line.key) {
-                            <span class="pending-line" tabindex="0" role="group" [attr.aria-label]="visibleNameOf(child) + ': ' + fullLineOf(line)" [title]="fullLineOf(line)" (focus)="revealFocused($event)">
+                            <span class="pending-line" tabindex="0" role="group" [attr.aria-label]="visibleNameOf(child) + ': ' + fullLineOf(line)" [title]="fullLineOf(line)" (keyup.tab)="revealReached($event)" (keyup.shift.tab)="revealReached($event)">
                               <span class="pending-text">{{ line.text }}</span>
                               @if (line.marker) {
                                 <span>{{ line.marker }}</span>
@@ -435,13 +435,11 @@ export class ManagerDashboardComponent {
   protected readonly fullLineOf = fullLineOf;
 
   /**
-   * Brings the whole item focused from the keyboard into view: the browser leaves a partly visible one where it is.
-   * A click, or a window shown again, focuses without `:focus-visible` and scrolls nothing.
+   * Brings the whole item reached with Tab or Shift+Tab into view: the browser leaves a partly visible one where it is.
+   * It listens to those keys and not to `focus`, so a click or a window shown again scrolls nothing.
    */
-  protected revealFocused({ target }: FocusEvent): void {
-    const item = target as HTMLElement;
-    if (!item.matches(':focus-visible')) return;
-    item.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+  protected revealReached({ target }: Event): void {
+    (target as HTMLElement).scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
   }
 
   protected waitsOf({ id }: Session): ChildWaits {

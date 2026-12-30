@@ -45,10 +45,11 @@ test('a click or a returning window leaves a cut question where the reader put i
   const line = row.getByRole('group', { name: `${name}: ${QUESTION}` });
   const offsets = () => line.evaluate((element) => ({ table: element.closest('.table')!.scrollLeft, page: document.querySelector('main.outlet')!.scrollTop }));
   // Half of the line below the window, and its right part past the table's edge.
-  await line.evaluate((element) => {
+  const cutByTheWindow = () => line.evaluate((element) => {
     const box = element.getBoundingClientRect();
     document.querySelector('main.outlet')!.scrollTop -= innerHeight - box.height / 2 - box.top;
   });
+  await cutByTheWindow();
   const before = await offsets();
   const box = (await line.boundingBox())!;
 
@@ -59,6 +60,20 @@ test('a click or a returning window leaves a cut question where the reader put i
   // A window that is shown again fires `focus` anew on the element that holds it.
   await line.dispatchEvent('focus');
   expect(await offsets(), 'offsets after the window returns').toEqual(before);
+
+  // Any reading key makes the browser show keyboard focus on a line that the mouse focused.
+  await page.keyboard.press('PageUp');
+  let lastSeen = '';
+  await expect.poll(async () => {
+    const seen = JSON.stringify(await offsets());
+    const isStill = seen === lastSeen;
+    lastSeen = seen;
+    return isStill;
+  }, { message: 'the page stops scrolling', intervals: [200] }).toBe(true);
+  await cutByTheWindow();
+  const beforeReturn = await offsets();
+  await line.dispatchEvent('focus');
+  expect(await offsets(), 'offsets after a reading key and the window returns').toEqual(beforeReturn);
 });
 
 for (const width of [1200, 1440, 1920]) {
@@ -96,5 +111,10 @@ for (const width of [1200, 1440, 1920]) {
     await page.keyboard.press('Tab');
     expect(await linesAreCut(question), 'question cut again after focus leaves').toBe(true);
     expect((await row.boundingBox())!.height).toBe(restingHeight);
+
+    await table.evaluate((element) => (element.scrollLeft = 0));
+    await page.keyboard.press('Shift+Tab');
+    await expect(questionLine).toBeFocused();
+    await expectBetweenSides(questionLine, table, { margin: FOCUS_RING_PX, what: 'ring of the question reached backwards' });
   });
 }
