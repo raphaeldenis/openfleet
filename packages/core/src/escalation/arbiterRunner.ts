@@ -104,23 +104,18 @@ export class ArbiterRunner {
   /** Starts the arbiter of a batch, or hands the batch to the human when the runs of the ticket are used up or the arbiter cannot start twice. */
   async launch(batchId: string): Promise<LaunchOutcome> {
     if (this.isStopped) return { status: 'idle' };
+    const isDeferred = this.cancelLaunchRetryByBatchId.has(batchId);
     this.cancelLaunchRetry(batchId);
-    const { repository } = this.deps;
-    const batch = repository.findBatch(batchId);
-    if (batch === undefined) return { status: 'idle' };
-    const waitingQuestions = repository.questionsOfBatch(batchId).filter((question) => question.route === 'arbiter' && question.status === 'open');
-    const hasNothingToArbitrate = waitingQuestions.length === 0;
-    if (hasNothingToArbitrate) return { status: 'idle' };
-
-    const policy = escalationPolicyOf(this.deps.projects, this.deps.sessions.get(batch.managerId)?.projectId);
-    const runsOfTicket = repository.arbiterRunsOfTicket({ managerId: batch.managerId, ticket: batch.ticket });
-    const isQuotaUsedUp = runsOfTicket >= policy.maxArbiterRunsPerTicket;
-    if (isQuotaUsedUp) return this.failClosed(batchId, ARBITER_QUOTA_REASON);
-    if (this.isDiskLow()) return this.deferLaunch(batchId);
-
-    repository.addArbiterRun(batchId);
+    let debit: ReturnType<ArbiterRunner['debitRun']>;
     try {
-      await this.spawnFor({ batchId, model: resolveModel(this.deps.modelTable, policy.arbiterModel) });
+      debit = this.debitRun(batchId);
+    } catch (error) {
+      if (isDeferred) this.deferLaunch(batchId);
+      throw error;
+    }
+    if ('outcome' in debit) return debit.outcome;
+    try {
+      await this.spawnFor({ batchId, model: debit.model });
       return { status: 'running' };
     } catch (error) {
       log('warn', `arbiter: the arbiter of batch ${batchId} could not start`, error);
@@ -143,6 +138,25 @@ export class ArbiterRunner {
     run.refusedOpinions += 1;
     const isGivenUpOn = run.refusedOpinions >= MAX_REFUSED_OPINIONS;
     if (isGivenUpOn) void this.retire(arbiterSessionId);
+  }
+
+  /** Debits one run of the ticket and answers the model to spawn, or the outcome of a launch that spends none. */
+  private debitRun(batchId: string): { model: string } | { outcome: LaunchOutcome } {
+    const { repository } = this.deps;
+    const batch = repository.findBatch(batchId);
+    if (batch === undefined) return { outcome: { status: 'idle' } };
+    const waitingQuestions = repository.questionsOfBatch(batchId).filter((question) => question.route === 'arbiter' && question.status === 'open');
+    const hasNothingToArbitrate = waitingQuestions.length === 0;
+    if (hasNothingToArbitrate) return { outcome: { status: 'idle' } };
+
+    const policy = escalationPolicyOf(this.deps.projects, this.deps.sessions.get(batch.managerId)?.projectId);
+    const runsOfTicket = repository.arbiterRunsOfTicket({ managerId: batch.managerId, ticket: batch.ticket });
+    const isQuotaUsedUp = runsOfTicket >= policy.maxArbiterRunsPerTicket;
+    if (isQuotaUsedUp) return { outcome: this.failClosed(batchId, ARBITER_QUOTA_REASON) };
+    if (this.isDiskLow()) return { outcome: this.deferLaunch(batchId) };
+
+    repository.addArbiterRun(batchId);
+    return { model: resolveModel(this.deps.modelTable, policy.arbiterModel) };
   }
 
   private isDiskLow(): boolean {

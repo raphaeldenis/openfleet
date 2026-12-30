@@ -500,6 +500,35 @@ describe('ArbiterRunner — the disk is under the free-space threshold', () => {
     expect(pendingTimersOf(scheduled)).toHaveLength(1);
   });
 
+  it('keeps one pending retry when the retry fails before the run is debited, and starts the arbiter on the next one', async () => {
+    const { runner, state, addArbiterRun, created, escalateBatchToHuman, scheduled } = aRunnerOnAFullDisk();
+    await runner.launch(BATCH_ID);
+    state.isDiskLow = false;
+    addArbiterRun.mockImplementationOnce(() => { throw new Error('database is locked'); });
+
+    pendingTimersOf(scheduled).at(-1)!.run();
+    await settle();
+
+    expect(created).toEqual([]);
+    expect(escalateBatchToHuman).not.toHaveBeenCalled();
+    pendingTimersOf(scheduled).at(-1)!.run();
+    await settle();
+    expect(created).toHaveLength(1);
+  });
+
+  it('keeps the retry when a later launch of a deferred batch fails before the run is debited', async () => {
+    const { runner, state, addArbiterRun, created, scheduled } = aRunnerOnAFullDisk();
+    await runner.launch(BATCH_ID);
+    state.isDiskLow = false;
+    addArbiterRun.mockImplementationOnce(() => { throw new Error('database is locked'); });
+
+    await expect(runner.launch(BATCH_ID)).rejects.toThrow('database is locked');
+    pendingTimersOf(scheduled).at(-1)!.run();
+    await settle();
+
+    expect(created).toHaveLength(1);
+  });
+
   it('still hands a used-up quota to the human as arbiter_quota', async () => {
     const { runner, repository, escalateBatchToHuman, scheduled } = aRunnerOnAFullDisk();
     repository.arbiterRunsOfTicket = () => 1_000;
