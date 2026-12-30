@@ -48,7 +48,7 @@ const BYTE_ORDER_MARK_PATTERN = /^\uFEFF/;
 const LINE_BREAK_PATTERN = /\r?\n/;
 const DEFAULT_LINE_BREAK = '\n';
 const STRUCTURE_CHANGE_MESSAGE = 'content would change the section structure';
-const UNKNOWN_SECTION_ID_MESSAGE = 'section_id matches no section: it is unknown or the section changed since it was read; call list_note_sections';
+const UNKNOWN_SECTION_ID_MESSAGE = 'section_id matches no section of this revision: an id is valid only for the contentRev it was listed with; call list_note_sections again';
 const SECTION_ID_HEX_CHARS = 16;
 
 /** A section edit the caller can fix by changing its input; its message names only that input. */
@@ -90,12 +90,19 @@ export interface IdentifiedSection {
   content: string;
 }
 
+/** The revision of a note that section ids are derived for. */
+export interface NoteRevision {
+  id: string;
+  rev: number;
+  bodyMd: string;
+}
+
 /**
- * Lists the `##` sections in order, each with an id derived from its bytes, the `#` heading it sits under and its
- * rank among same-titled sections under a heading of that title: the id holds while all three are unchanged.
+ * Lists the `##` sections in order, each with an id derived from the note id, the rev, its position and its text:
+ * an id is valid only for the revision it was listed with.
  */
-export function identifySections(bodyMd: string): IdentifiedSection[] {
-  return identified(parse(bodyMd)).map(({ located: _located, ...section }) => section);
+export function identifySections(note: NoteRevision): IdentifiedSection[] {
+  return identified(note, parse(note.bodyMd)).map(({ located: _located, ...section }) => section);
 }
 
 /** Tells whether a non-blank line sits outside every `##` section: before the first one, or under a `#` heading. */
@@ -106,34 +113,23 @@ export function hasContentOutsideSections(bodyMd: string): boolean {
 }
 
 /** Replaces the content of the section `sectionId` names, under the same rules as `replaceSection`. */
-export function replaceSectionById(bodyMd: string, sectionId: string, newContent: string): string {
-  const parsed = parse(bodyMd);
-  const target = identified(parsed).find((section) => section.sectionId === sectionId);
+export function replaceSectionById(note: NoteRevision, sectionId: string, newContent: string): string {
+  const parsed = parse(note.bodyMd);
+  const target = identified(note, parsed).find((section) => section.sectionId === sectionId);
   if (!target) throw new SectionError(UNKNOWN_SECTION_ID_MESSAGE);
-  return replaceLocated(bodyMd, parsed, target.located, newContent);
+  return replaceLocated(note.bodyMd, parsed, target.located, newContent);
 }
 
-function identified(parsed: ParsedBody): (IdentifiedSection & { located: LocatedSection })[] {
+function identified({ id, rev }: NoteRevision, parsed: ParsedBody): (IdentifiedSection & { located: LocatedSection })[] {
   const { lines, headings } = parsed;
   const texts = sectionTexts(parsed);
-  const seenByPlace = new Map<string, number>();
 
   return sectionsOf(headings, lines.length).map((section, sectionIndex) => {
-    const parentTitle = comparableHeading(parentTitleOf(headings, section));
-    const place = JSON.stringify([parentTitle, comparableHeading(section.heading)]);
-    const rank = seenByPlace.get(place) ?? 0;
-    seenByPlace.set(place, rank + 1);
     const located = { section, sectionIndex, lines, contentEnd: endOfContent(lines, section) };
     const text = texts[sectionIndex]!.replace(BYTE_ORDER_MARK_PATTERN, '');
-    const sectionId = createHash('sha256').update(JSON.stringify([parentTitle, rank, text])).digest('hex').slice(0, SECTION_ID_HEX_CHARS);
+    const sectionId = createHash('sha256').update(JSON.stringify([id, rev, sectionIndex, text])).digest('hex').slice(0, SECTION_ID_HEX_CHARS);
     return { sectionId, title: section.heading, text, content: contentOf(located), located };
   });
-}
-
-/** The title of the `#` heading the section sits under, empty when there is none. */
-function parentTitleOf(headings: Heading[], { startLine }: Section): string {
-  const parent = headings.findLast((heading) => heading.level < SECTION_LEVEL && heading.lineIndex < startLine);
-  return parent?.text ?? '';
 }
 
 function replaceLocated(bodyMd: string, parsed: ParsedBody, located: LocatedSection, newContent: string): string {

@@ -501,16 +501,26 @@ describe('note version tools', () => {
       expect(first.section_id).not.toBe(second.section_id);
     });
 
-    it('keeps an id while the section is unchanged and changes it with the section', async () => {
+    it('changes every id with each revision, even of an untouched section', async () => {
       const client = await connect(scopedToken);
       const note = await createNote(client, { body_md: '## A\none\n\n## B\ntwo' });
-      const [a, b] = (await listSectionsOf(client, note.id)).sections;
+      const [a] = (await listSectionsOf(client, note.id)).sections;
 
-      await client.callTool({ name: 'update_note', arguments: { note: note.id, body_md: '## New\nabove\n\n## A\none\n\n\n## B\ntwo changed', expected_rev: note.rev } });
-      const after = (await listSectionsOf(client, note.id)).sections;
+      await client.callTool({ name: 'update_note', arguments: { note: note.id, body_md: '## A\none\n\n## B\ntwo changed', expected_rev: note.rev } });
+      const [aAfter] = (await listSectionsOf(client, note.id)).sections;
 
-      expect(after[1].section_id).toBe(a.section_id);
-      expect(after[2].section_id).not.toBe(b.section_id);
+      expect(aAfter.section_id).not.toBe(a.section_id);
+    });
+
+    it('gives the same body in two notes different ids', async () => {
+      const client = await connect(scopedToken);
+      const first = await createNote(client, { body_md: '## A\none' });
+      const second = await createNote(client, { body_md: '## A\none' });
+
+      const [inFirst] = (await listSectionsOf(client, first.id)).sections;
+      const [inSecond] = (await listSectionsOf(client, second.id)).sections;
+
+      expect(inFirst.section_id).not.toBe(inSecond.section_id);
     });
 
     it.each([
@@ -564,14 +574,14 @@ describe('note version tools', () => {
     const sectionIdAt = async (client: Client_, noteId: string, index: number): Promise<string> =>
       (await listSectionsOf(client, noteId)).sections[index].section_id;
 
-    it('replaces the second of two same-titled sections and nothing else', async () => {
+    it('replaces the second of two identical sections and nothing else', async () => {
       const client = await connect(scopedToken);
-      const note = await createNote(client, { body_md: '## Log\nfirst\n\n## Log\nsecond\n\n# End\nkeep' });
+      const note = await createNote(client, { body_md: '## Log\nsame\n\n## Log\nsame\n\n# End\nkeep' });
 
       const updated = text(await writeById(client, { note: note.id, section_id: await sectionIdAt(client, note.id, 1), content: 'rewritten', expected_rev: note.rev }));
 
       expect(updated.rev).toBe(note.rev + 1);
-      expect(await bodyOf(client, note.id)).toBe('## Log\nfirst\n\n## Log\nrewritten\n\n# End\nkeep');
+      expect(await bodyOf(client, note.id)).toBe('## Log\nsame\n\n## Log\nrewritten\n\n# End\nkeep');
     });
 
     it.each([
@@ -671,13 +681,17 @@ describe('note version tools', () => {
       expect(await bodyOf(client, note.id)).toBe(reordered);
     });
 
-    it('keeps an id when its folder moves', async () => {
+    it('refuses an old id with the new rev after an identical twin is prepended under the same heading', async () => {
       const client = await connect(scopedToken);
-      const note = await createNote(client, { body_md: '# Alice\n## Statut\nEn attente\n# Bob\n## Statut\nEn attente' });
-      const bobId = await sectionIdAt(client, note.id, 1);
-      await client.callTool({ name: 'update_note', arguments: { note: note.id, body_md: '# Bob\n## Statut\nEn attente\n# Alice\n## Statut\nEn attente', expected_rev: note.rev } });
+      const note = await createNote(client, { body_md: '# Team\n## Status\nPending' });
+      const oldId = await sectionIdAt(client, note.id, 0);
+      const twinned = '# Team\n## Status\nPending\n## Status\nPending';
+      const moved = text(await client.callTool({ name: 'update_note', arguments: { note: note.id, body_md: twinned, expected_rev: note.rev } }));
 
-      expect(await sectionIdAt(client, note.id, 0)).toBe(bobId);
+      const result = await writeById(client, { note: note.id, section_id: oldId, content: 'Done', expected_rev: moved.rev });
+
+      expect(errorText(result)).toBe('error invalid_body: section_id matches no section of this revision: an id is valid only for the contentRev it was listed with; call list_note_sections again (retry: never)');
+      expect(await bodyOf(client, note.id)).toBe(twinned);
     });
 
     it('refuses another project\'s note exactly like a missing one', async () => {

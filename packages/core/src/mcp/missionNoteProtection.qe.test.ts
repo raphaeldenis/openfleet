@@ -76,7 +76,10 @@ function stateOf(noteId: string): NoteState {
   return { exists: row !== undefined, bodyMd: row?.body_md, rev: row?.rev, folder: row?.folder, versions: count };
 }
 
-const scopeSectionIdOf = (noteId: string) => identifySections(stateOf(noteId).bodyMd ?? '').find(({ title }) => title === 'Scope')?.sectionId ?? 'no-scope-section';
+const scopeSectionIdOf = (noteId: string) => {
+  const { bodyMd = '', rev = 0 } = stateOf(noteId);
+  return identifySections({ id: noteId, rev, bodyMd }).find(({ title }) => title === 'Scope')?.sectionId ?? 'no-scope-section';
+};
 
 interface WriteTool { tool: string; argumentsFor: (noteId: string, rev: number) => Json }
 const WRITE_TOOLS: WriteTool[] = [

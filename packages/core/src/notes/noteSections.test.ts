@@ -548,14 +548,15 @@ describe('replaceSectionById: bytes outside the target section', () => {
     for (let run = 0; run < 3000; run++) {
       const lineBreak = pick(['\n', '\r\n']);
       const body = Array.from({ length: 1 + Math.floor(random() * 14) }, () => pick(FRAGMENTS)).join(lineBreak) + pick(['', lineBreak]);
-      const sections = identifySections(body);
+      const note = { id: 'note', rev: 1, bodyMd: body };
+      const sections = identifySections(note);
       if (sections.length === 0) continue;
       const targetIndex = Math.floor(random() * sections.length);
       const target = sections[targetIndex]!;
 
       let written: string;
       try {
-        written = replaceSectionById(body, target.sectionId, pick(CONTENTS));
+        written = replaceSectionById(note, target.sectionId, pick(CONTENTS));
       } catch (error) {
         expect(error).toBeInstanceOf(SectionError);
         continue;

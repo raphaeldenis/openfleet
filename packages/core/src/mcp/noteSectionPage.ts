@@ -20,9 +20,9 @@ const sectionSummary = ({ sectionId, title, text, content }: IdentifiedSection) 
 });
 
 /** The sections of a note from `offset` (a section index), as many as fit the safe read size. */
-export function noteSectionPage({ rev, bodyMd }: Note, { offset }: { offset: number }) {
-  const header = { contentRev: rev, hasContentOutsideSections: hasContentOutsideSections(bodyMd) };
-  const remaining = identifySections(bodyMd).slice(offset).map(sectionSummary);
+export function noteSectionPage(note: Note, { offset }: { offset: number }) {
+  const header = { contentRev: note.rev, hasContentOutsideSections: hasContentOutsideSections(note.bodyMd) };
+  const remaining = identifySections(note).slice(offset).map(sectionSummary);
   const envelopeBytes = serializedBytes({ ...header, sections: [], truncated: true, nextOffset: Number.MAX_SAFE_INTEGER });
   const { items, truncated } = truncateToByteBudget(remaining, NOTE_READ_SAFE_BYTES - envelopeBytes, { bytesBetweenItems: 1 });
   return { ...header, sections: items, ...(truncated ? { truncated, nextOffset: offset + items.length } : {}) };
