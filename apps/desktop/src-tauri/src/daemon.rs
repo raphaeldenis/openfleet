@@ -474,21 +474,40 @@ fn boot(app: &AppHandle) {
     crate::panic_hook::attach_log(daemon_log.clone());
     state.record_daemon_log(daemon_log);
   }
-  if let Some(answer) = probe_health(HEALTH_ADDRESS, PROBE_TIMEOUT) {
-    state.record_event(DesktopEvent::DaemonReused);
-    state.on_reused(answer.version);
-    state.mark_output_ended();
-    return;
+  if reuse_or_spawn(&state, HEALTH_ADDRESS, SHUTTING_DOWN_DAEMON_WAIT, || spawn_sidecar(app)) {
+    wait_for_ready(&state, HEALTH_ADDRESS, READY_TIMEOUT, SLOW_START_EXTRA_BUDGET);
   }
-  wait_while_shutting_down(HEALTH_ADDRESS, SHUTTING_DOWN_DAEMON_WAIT);
-  match spawn_sidecar(app) {
-    Ok(()) => wait_for_ready(&state, HEALTH_ADDRESS, READY_TIMEOUT, SLOW_START_EXTRA_BUDGET),
-    Err(failure) => {
-      state.record_event(DesktopEvent::DaemonSpawnFailed { failure });
-      state.on_start_failed(StatusLine::SpawnFailed(failure));
-      state.mark_output_ended();
-    }
+}
+
+/// Reuses the daemon answering on `address`, otherwise calls `spawn` once the port is free; true when a daemon was spawned.
+/// A port still taken after `shutting_down_wait` fails the start: a second daemon does its boot work before it finds it cannot listen.
+fn reuse_or_spawn(state: &DaemonState, address: &str, shutting_down_wait: Duration, spawn: impl FnOnce() -> Result<(), SpawnFailure>) -> bool {
+  if reuse_healthy_daemon(state, address) {
+    return false;
   }
+  wait_while_shutting_down(address, shutting_down_wait);
+  if reuse_healthy_daemon(state, address) {
+    return false;
+  }
+  let spawned = if is_port_taken(address, PROBE_TIMEOUT) { Err(SpawnFailure::PortStillTaken) } else { spawn() };
+  let Err(failure) = spawned else { return true };
+  state.record_event(DesktopEvent::DaemonSpawnFailed { failure });
+  state.on_start_failed(StatusLine::SpawnFailed(failure));
+  state.mark_output_ended();
+  false
+}
+
+fn reuse_healthy_daemon(state: &DaemonState, address: &str) -> bool {
+  let Some(answer) = probe_health(address, PROBE_TIMEOUT) else { return false };
+  state.record_event(DesktopEvent::DaemonReused);
+  state.on_reused(answer.version);
+  state.mark_output_ended();
+  true
+}
+
+/// True when some process accepts connections on `address`, whatever it answers.
+fn is_port_taken(address: &str, timeout: Duration) -> bool {
+  address.parse::<SocketAddr>().is_ok_and(|socket_address| TcpStream::connect_timeout(&socket_address, timeout).is_ok())
 }
 
 /// Polls `/health` for `ready_timeout`, then keeps polling for `extra_budget` in the Slow state; Failed only comes from the process side.
@@ -873,6 +892,76 @@ mod tests {
     wait_while_shutting_down(&closed_address(), Duration::from_secs(30));
 
     assert!(started.elapsed() < Duration::from_secs(2));
+  }
+
+  const SHUTTING_DOWN_ANSWER: &str = "HTTP/1.1 503 Service Unavailable\r\n\r\n{\"ok\":false,\"status\":\"shutting_down\"}";
+  const PORT_STILL_TAKEN_COPY: &str = "the daemon was not started: port 7331 is still in use (an existing daemon still shutting down, or another program): quit OpenFleet, wait or stop that process, then open it again";
+
+  /// Answers each response in turn, then closes the port.
+  fn serve_then_free(responses: Vec<&'static str>) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap().to_string();
+    std::thread::spawn(move || {
+      for response in responses {
+        let Ok((mut stream, _)) = listener.accept() else { return };
+        let mut request = [0u8; 512];
+        let _ = stream.read(&mut request);
+        let _ = stream.write_all(response.as_bytes());
+      }
+    });
+    address
+  }
+
+  /// Runs the launch decision against `address` and returns the resulting status and whether a daemon was spawned.
+  fn launch_against(address: &str, shutting_down_wait: Duration) -> (DaemonStatus, bool) {
+    let state = DaemonState::new();
+    let mut has_spawned = false;
+    reuse_or_spawn(&state, address, shutting_down_wait, || {
+      has_spawned = true;
+      Ok(())
+    });
+    (state.snapshot(Instant::now()), has_spawned)
+  }
+
+  #[test]
+  fn a_daemon_still_shutting_down_after_the_wait_gets_no_second_daemon_and_says_why() {
+    let address = serve_always(SHUTTING_DOWN_ANSWER);
+
+    let (status, has_spawned) = launch_against(&address, SHORT);
+
+    assert!(!has_spawned);
+    assert_eq!(status.state, DaemonPhase::Failed);
+    assert_eq!(status.last_line().as_deref(), Some(PORT_STILL_TAKEN_COPY));
+  }
+
+  #[test]
+  fn another_program_holding_the_port_gets_no_daemon_and_says_why() {
+    let address = serve_always("HTTP/1.1 404 Not Found\r\n\r\n");
+
+    let (status, has_spawned) = launch_against(&address, SHORT);
+
+    assert!(!has_spawned);
+    assert_eq!(status.last_line().as_deref(), Some(PORT_STILL_TAKEN_COPY));
+  }
+
+  #[test]
+  fn a_daemon_that_frees_the_port_in_time_is_replaced_by_a_new_one() {
+    let address = serve_then_free(vec![SHUTTING_DOWN_ANSWER; 3]);
+
+    let (status, has_spawned) = launch_against(&address, Duration::from_secs(30));
+
+    assert!(has_spawned);
+    assert_eq!(status.state, DaemonPhase::Starting);
+  }
+
+  #[test]
+  fn a_daemon_that_answers_healthy_after_the_wait_is_reused() {
+    let address = serve_then_free(vec![SHUTTING_DOWN_ANSWER, SHUTTING_DOWN_ANSWER, "HTTP/1.1 200 OK\r\n\r\n{\"version\":\"9.9.9\"}", "HTTP/1.1 200 OK\r\n\r\n{\"version\":\"9.9.9\"}"]);
+
+    let (status, has_spawned) = launch_against(&address, SHORT * 2);
+
+    assert!(!has_spawned);
+    assert_eq!(status.state, DaemonPhase::Reused);
   }
 
   #[test]

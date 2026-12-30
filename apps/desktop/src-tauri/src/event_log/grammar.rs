@@ -1,5 +1,5 @@
 use super::daemon_line::is_catalogue_id;
-use super::event::{DaemonTextClass, ForeignTarget, ABSENT, OUTCOME_NOTHING_TO_STOP, SPAWN_CAUSE_BUNDLE_NOT_FOUND, SPAWN_CAUSE_IO, SPAWN_CAUSE_UNCLASSIFIED};
+use super::event::{DaemonTextClass, ForeignTarget, ABSENT, OUTCOME_NOTHING_TO_STOP, SPAWN_CAUSE_BUNDLE_NOT_FOUND, SPAWN_CAUSE_IO, SPAWN_CAUSE_PORT_TAKEN, SPAWN_CAUSE_UNCLASSIFIED};
 use super::field::{
   with_extra, DaemonPhase, EventName, IoKind, Level, PathClass, PathSource, SessionId, ShortId, StopOutcome, Stream, Ts, CODE_VALUES, ERROR_NAME_VALUES, MAX_FRAMES,
   SMALLEST_LENGTH_BUCKET,
@@ -235,7 +235,7 @@ macro_rules! field {
   };
 }
 
-const SPAWN_CAUSES: [&str; 3] = [SPAWN_CAUSE_BUNDLE_NOT_FOUND.text(), SPAWN_CAUSE_IO.text(), SPAWN_CAUSE_UNCLASSIFIED.text()];
+const SPAWN_CAUSES: [&str; 4] = [SPAWN_CAUSE_BUNDLE_NOT_FOUND.text(), SPAWN_CAUSE_IO.text(), SPAWN_CAUSE_UNCLASSIFIED.text(), SPAWN_CAUSE_PORT_TAKEN.text()];
 const STOP_OUTCOME_VALUES: [&str; StopOutcome::NAMES.len() + 1] = with_extra(&StopOutcome::NAMES, OUTCOME_NOTHING_TO_STOP.text());
 
 const DAEMON_SPAWN_FAILED_FIELDS: &[FieldSpec] = &[

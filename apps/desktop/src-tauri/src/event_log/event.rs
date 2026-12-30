@@ -8,6 +8,7 @@ use std::fmt;
 pub const SPAWN_CAUSE_BUNDLE_NOT_FOUND: Literal = Literal::new("bundle_not_found");
 pub const SPAWN_CAUSE_IO: Literal = Literal::new("io");
 pub const SPAWN_CAUSE_UNCLASSIFIED: Literal = Literal::new("unclassified");
+pub const SPAWN_CAUSE_PORT_TAKEN: Literal = Literal::new("port_taken");
 pub const OUTCOME_NOTHING_TO_STOP: Literal = Literal::new("nothing_to_stop");
 pub const ABSENT: Literal = Literal::new("none");
 
@@ -53,6 +54,8 @@ pub enum SpawnFailure {
   BundleNotFound(PathClass),
   Io(IoFailure),
   Unclassified(Opaque),
+  /// Nothing was spawned: another process still holds the daemon's port.
+  PortStillTaken,
 }
 
 /// The projection of one daemon JSON record; each field is read from the daemon by name and typed, never copied as text.
@@ -265,6 +268,7 @@ fn write_spawn_failure(line: &mut LineBuilder, failure: &SpawnFailure) {
       line.pair("cause", SPAWN_CAUSE_UNCLASSIFIED);
       line.pair("text", text);
     }
+    SpawnFailure::PortStillTaken => line.pair("cause", SPAWN_CAUSE_PORT_TAKEN),
   }
 }
 
@@ -337,6 +341,7 @@ mod tests {
       DesktopEvent::DaemonSpawnFailed { failure: SpawnFailure::BundleNotFound(PathClass::DaemonBundle) },
       DesktopEvent::DaemonSpawnFailed { failure: SpawnFailure::Io(io_failure(28)) },
       DesktopEvent::DaemonSpawnFailed { failure: SpawnFailure::Unclassified(opaque(text)) },
+      DesktopEvent::DaemonSpawnFailed { failure: SpawnFailure::PortStillTaken },
       DesktopEvent::DaemonStopRequested { pid: Pid(4242) },
       DesktopEvent::DaemonStopped { outcome: None },
       DesktopEvent::DaemonStopped { outcome: Some(StopOutcome::KilledAfterGrace) },
@@ -419,11 +424,11 @@ mod tests {
 
     #[test]
     fn a_literal_is_one_of_the_consts_of_the_event_module() {
-      let words = [SPAWN_CAUSE_BUNDLE_NOT_FOUND, SPAWN_CAUSE_IO, SPAWN_CAUSE_UNCLASSIFIED, OUTCOME_NOTHING_TO_STOP, ABSENT];
+      let words = [SPAWN_CAUSE_BUNDLE_NOT_FOUND, SPAWN_CAUSE_IO, SPAWN_CAUSE_UNCLASSIFIED, SPAWN_CAUSE_PORT_TAKEN, OUTCOME_NOTHING_TO_STOP, ABSENT];
 
       let rendered: Vec<String> = words.iter().map(|word| word.to_string()).collect();
 
-      assert_eq!(rendered, ["bundle_not_found", "io", "unclassified", "nothing_to_stop", "none"]);
+      assert_eq!(rendered, ["bundle_not_found", "io", "unclassified", "port_taken", "nothing_to_stop", "none"]);
     }
   }
 
