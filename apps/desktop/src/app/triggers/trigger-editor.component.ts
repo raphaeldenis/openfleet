@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, ElementRef, Injector, afterNextRend
 import { escapedControlsOf } from '@openfleet/shared';
 import { ConditionsEditorComponent } from './conditions-editor.component';
 import type { ConditionChange } from './conditions-draft';
+import { FIELD_STYLES } from './field-styles';
 import { loadedValueOf, type Load } from './load-state';
 import type { PlaybookChoice } from './playbook-choices';
 import type { OwnerChoice } from './owner-choices';
@@ -25,7 +26,7 @@ const valueOf = (event: Event) => (event.target as HTMLInputElement).value;
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [ConditionsEditorComponent],
   template: `
-    <form class="editor" [attr.aria-label]="isNew() ? 'New trigger' : 'Edit trigger'" data-testid="trigger-editor" (submit)="submitted.emit($event)">
+    <form class="editor" [attr.aria-label]="isNew() ? 'New trigger' : 'Edit trigger'" data-testid="trigger-editor" (submit)="submitted.emit($event)" (keydown.escape)="cancelled.emit()">
       <p class="muted">{{ isNew() ? 'A new trigger is not armed: review it, then arm it.' : 'Saving disarms the trigger: read the rule again and arm it once more.' }}</p>
       <label>Title <input #titleField type="text" [value]="draft().title" (input)="draftChange.emit({ title: valueOf($event) })" /></label>
 
@@ -205,14 +206,14 @@ const valueOf = (event: Event) => (event.target as HTMLInputElement).value;
       </div>
     </form>
   `,
-  styles: `
+  styles: [FIELD_STYLES, `
     .editor { display: flex; flex-direction: column; align-items: flex-start; gap: .5rem; }
     .editor label { display: flex; flex-direction: column; gap: .125rem; }
     fieldset { display: flex; flex-direction: column; gap: .5rem; border: 1px solid var(--line); border-radius: .5rem; padding: .5rem .75rem; margin: 0; }
     .muted { color: var(--mut); font-size: .8125rem; }
     .error { color: var(--state-error); margin: 0; }
     .actions { display: flex; flex-wrap: wrap; gap: .5rem; }
-  `,
+  `],
 })
 export class TriggerEditorComponent {
   readonly draft = input.required<TriggerEditDraft>();
