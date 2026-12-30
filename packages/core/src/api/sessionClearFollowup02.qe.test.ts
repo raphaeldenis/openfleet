@@ -321,7 +321,7 @@ describe('QE: a session with a message queued behind a /clear, closed inside the
 });
 
 describe('QE: a user closing over HTTP while a flush grace runs', () => {
-  it('sees /close answer 200 only after the grace, and a second /close of the closed session answer 200 at once', async () => {
+  it('sees /close answer 200 only after the grace, and a second /close of the closed session answer 200 while the clock stands still', async () => {
     await server.close();
     await bootDaemon({ clearInFlightTimeoutMs: 600, clearFlushGraceMs: 300 });
     const id = await runningSession();
