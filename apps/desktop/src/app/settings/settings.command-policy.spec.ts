@@ -212,6 +212,16 @@ describe('Settings → Command policy', () => {
     }
   });
 
+  it('lets the rule table shrink to its card: the id and the state wrap, and the state sits under its button', async () => {
+    await renderCommandPolicy();
+    const row = await screen.findByTestId('policy-rule-no-forced-recursive-rm');
+
+    expect(getComputedStyle(within(row).getByText('no-forced-recursive-rm')).whiteSpace).not.toBe('nowrap');
+    const stateText = within(row).getByText('Enabled');
+    expect(getComputedStyle(stateText.closest('td')!).whiteSpace).not.toBe('nowrap');
+    expect(getComputedStyle(stateText).display).toBe('block');
+  });
+
   it('says where the previous hand-edited file went after a save that dropped parts of it', async () => {
     await renderCommandPolicy({ save: (override) => Promise.resolve({ ...policyView({ override: override as CommandPolicyView['override'] }), previousFileKeptAs: 'command-policy.json.bak-2026-10-14T10-00-00-000Z' }) });
 

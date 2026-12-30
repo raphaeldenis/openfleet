@@ -116,12 +116,12 @@ const pluralFilesIgnored = (count: number): string => `${count} ignored ${count 
     .rows li { --row-indent: 1.5rem; --row-gap: .625rem; --glyph-width: .75rem; }
     .row { display: flex; align-items: center; gap: var(--row-gap); padding: .4375rem .875rem .4375rem var(--row-indent); font-size: .75rem; }
     .glyph { flex: none; width: var(--glyph-width); color: var(--mut); }
-    .session-link { color: var(--accent); text-decoration: underline; }
+    .state, .usage { font-size: .6875rem; color: var(--mut); white-space: nowrap; }
+    .session-link { display: inline-flex; align-items: center; min-height: 1.5rem; color: var(--accent); text-decoration: underline; }
     .session-link:focus-visible { outline: .125rem solid var(--accent); outline-offset: .125rem; }
     .identity { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: .125rem; }
     .branch { font-family: var(--mono); overflow-wrap: anywhere; }
     .path { font-family: var(--mono); font-size: .6875rem; color: var(--mut); overflow-wrap: anywhere; }
-    .state, .usage { font-size: .6875rem; color: var(--mut); white-space: nowrap; }
     .refusal { margin: 0; padding: 0 .875rem .4375rem calc(var(--row-indent) + var(--glyph-width) + var(--row-gap));font-size: .6875rem; color: var(--mut); }
     .confirm { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; padding: .5rem .875rem .5rem 1.5rem; background: color-mix(in oklch, var(--state-error) 8%, var(--panel)); font-size: .75rem; }
     .confirm-text { flex: 1 1 14rem; min-width: 0; overflow-wrap: anywhere; }

@@ -213,14 +213,12 @@ const JOURNALED_EXCERPT_MAX_CHARS = 200;
     tbody tr[data-enabled='0'] { color: var(--mut); }
     .rule-name { font-weight: 400; }
     .rule-name-lines { display: flex; flex-direction: column; gap: .125rem; }
-    .rule-id { white-space: nowrap; }
     .reason { color: var(--mut); overflow-wrap: break-word; }
     .alternative { color: var(--mut); overflow-wrap: break-word; min-width: 10rem; }
     .decision[data-decision='deny'] { background: color-mix(in oklch, var(--state-error) 14%, transparent); color: var(--fg); }
     .decision[data-decision='ask'] { background: color-mix(in oklch, var(--state-waiting-permission) 14%, transparent); color: var(--fg); }
     .decision[data-decision='allow'] { background: color-mix(in oklch, var(--state-idle) 14%, transparent); color: var(--fg); }
-    .state { white-space: nowrap; }
-    .state-text { margin-left: .375rem; color: var(--mut); }
+    .state-text { display: block; margin-top: .25rem; color: var(--mut); }
     .try { display: flex; flex-direction: column; gap: .5rem; }
     .try-options { display: flex; align-items: flex-end; gap: .75rem; flex-wrap: wrap; }
     .try .of-field { min-width: 0; max-width: 100%; }

@@ -134,6 +134,16 @@ describe('the worktrees of a project', () => {
       await waitFor(() => expect(TestBed.inject(Router).url).toBe('/session/s-gimli'));
     });
 
+    it('gives the session link the accent colour and a target of at least 24px', async () => {
+      const api = fakeApi({ [FLEET_ID]: [refused('in_use', { isInUse: true, inUseBySessionId: 's-gimli' })] });
+      await renderWorktrees({ api, sessions: [{ id: 's-gimli', name: 'Gimli' }] });
+
+      const link = getComputedStyle(await screen.findByRole('link', { name: 'In use by Gimli' }));
+
+      expect(link.color).toBe('var(--accent)');
+      expect(link.minHeight).toBe('1.5rem');
+    });
+
     it('offers no link when the session working in a worktree is unknown', async () => {
       const api = fakeApi({ [FLEET_ID]: [refused('in_use', { isInUse: true, inUseBySessionId: 's-gone' })] });
       await renderWorktrees({ api });
