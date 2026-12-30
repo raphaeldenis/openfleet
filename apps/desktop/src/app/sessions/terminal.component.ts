@@ -102,7 +102,11 @@ export class TerminalComponent implements OnDestroy {
     terminal.attachCustomKeyEventHandler((event) => {
       if (!this.isSessionClosed()) return true;
       if (event.key === 'Tab') return false;
-      return !this.scrollsScrollback(event, terminal);
+      const scroll = this.scrollbackScrollOf(event);
+      if (!scroll) return true;
+      event.preventDefault();
+      scroll(terminal);
+      return false;
     });
     terminal.onData((data) => this.events.sendInput(sessionId, data));
     this.terminal = terminal;
@@ -120,14 +124,10 @@ export class TerminalComponent implements OnDestroy {
     this.events.sendAttach(sessionId);
   }
 
-  private scrollsScrollback(event: KeyboardEvent, terminal: Terminal): boolean {
-    const scroll = SCROLLBACK_KEYS[event.key];
+  private scrollbackScrollOf(event: KeyboardEvent): Scroll | undefined {
     const isShortcut = event.metaKey || event.ctrlKey || event.altKey;
-    const isScrollbackPress = event.type === 'keydown' && scroll !== undefined && !isShortcut;
-    if (!isScrollbackPress) return false;
-    event.preventDefault();
-    scroll(terminal);
-    return true;
+    const isPlainKeyPress = event.type === 'keydown' && !isShortcut;
+    return isPlainKeyPress ? SCROLLBACK_KEYS[event.key] : undefined;
   }
 
   private scheduleRefit(): void {

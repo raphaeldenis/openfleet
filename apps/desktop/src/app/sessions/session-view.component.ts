@@ -64,8 +64,8 @@ type LifecycleBanner = { kind: 'resuming'; isFresh: boolean } | { kind: 'strip';
             <of-right-panel-session-toggle />
           </div>
           <div #terminalArea class="terminal-group" tabindex="-1" role="group" aria-label="Terminal" data-testid="terminal-area"
-            [class.terminal-group--closed]="s.state === 'closed'" [class.terminal-group--clicked]="isTerminalClicked()"
-            (pointerdown)="isTerminalClicked.set(true)" (keyup)="isTerminalClicked.set(false)">
+            [class.terminal-group--closed]="s.state === 'closed'" [class.terminal-group--pointer-used]="isPointerUsedInTerminal()"
+            (pointerdown)="isPointerUsedInTerminal.set(true)" (keyup)="isPointerUsedInTerminal.set(false)">
             <of-terminal [sessionId]="s.id" [isSessionClosed]="s.state === 'closed'" />
           </div>
           @if (pendingApproval(); as approval) {
@@ -122,7 +122,7 @@ type LifecycleBanner = { kind: 'resuming'; isFresh: boolean } | { kind: 'strip';
     .terminal-group:focus { outline: none; }
     /* The ring is an overlay because the terminal paints over an inset outline. xterm's textarea matches :focus-visible
        even on a click, so a closed terminal tells a click apart itself. */
-    .terminal-group:focus-visible::after, .terminal-group--closed:not(.terminal-group--clicked):focus-within::after {
+    .terminal-group:focus-visible::after, .terminal-group--closed:not(.terminal-group--pointer-used):focus-within::after {
       content: ''; position: absolute; inset: 0; z-index: 1; pointer-events: none; border: .125rem solid var(--accent);
     }
     .terminal-overlay-controls {
@@ -188,7 +188,7 @@ export class SessionViewComponent {
   private readonly cancelFreshButton = viewChild<ElementRef<HTMLButtonElement>>('cancelFreshButton');
   private readonly terminalArea = viewChild<ElementRef<HTMLElement>>('terminalArea');
 
-  protected readonly isTerminalClicked = signal(false);
+  protected readonly isPointerUsedInTerminal = signal(false);
 
   protected readonly isConfirmingFresh = computed(() => this.confirmingFreshOfSessionId() === this.sessionId());
 
