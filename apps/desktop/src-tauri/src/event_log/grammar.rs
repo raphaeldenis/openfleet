@@ -597,6 +597,7 @@ mod tests {
         (EventName::DaemonSpawnFailed, "cause=bundle_not_found path_class=daemon_bundle"),
         (EventName::DaemonSpawnFailed, "cause=io kind=timed_out errno=none"),
         (EventName::DaemonSpawnFailed, "cause=unclassified text=[text:16]"),
+        (EventName::DaemonSpawnFailed, "cause=port_taken"),
         (EventName::PathRepaired, "source=fallback"),
         (EventName::WriterDropped, "count=0"),
         (EventName::WriterLost, "count=3 kind=storage_full errno=28"),

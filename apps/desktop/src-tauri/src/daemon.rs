@@ -25,6 +25,8 @@ pub const GRACE_BEFORE_SIGKILL: Duration = Duration::from_secs(12);
 const LOG_FLUSH_TIMEOUT: Duration = Duration::from_secs(1);
 /// A dying daemon's shutdown is bounded by its 11.5 s guard; the launch waits this long for its port to free.
 pub const SHUTTING_DOWN_DAEMON_WAIT: Duration = Duration::from_secs(15);
+/// How long a port that no longer reports a shutdown may stay taken before the start fails.
+const PORT_RELEASE_GRACE: Duration = Duration::from_secs(3);
 const READY_POLL_INTERVAL: Duration = Duration::from_millis(250);
 const EXIT_POLL_INTERVAL: Duration = Duration::from_millis(50);
 const BOOT_REFUSAL_PREFIX: &str = "openfleet: refusing to boot";
@@ -489,6 +491,7 @@ fn reuse_or_spawn(state: &DaemonState, address: &str, shutting_down_wait: Durati
   if reuse_healthy_daemon(state, address) {
     return false;
   }
+  wait_while_port_taken(address, PORT_RELEASE_GRACE);
   let spawned = if is_port_taken(address, PROBE_TIMEOUT) { Err(SpawnFailure::PortStillTaken) } else { spawn() };
   let Err(failure) = spawned else { return true };
   state.record_event(DesktopEvent::DaemonSpawnFailed { failure });
@@ -503,6 +506,14 @@ fn reuse_healthy_daemon(state: &DaemonState, address: &str) -> bool {
   state.on_reused(answer.version);
   state.mark_output_ended();
   true
+}
+
+/// Blocks while `address` accepts connections, for at most `total`: a closing daemon releases its port shortly after its last 503.
+fn wait_while_port_taken(address: &str, total: Duration) {
+  let deadline = Instant::now() + total;
+  while Instant::now() < deadline && is_port_taken(address, PROBE_TIMEOUT) {
+    std::thread::sleep(READY_POLL_INTERVAL);
+  }
 }
 
 /// True when some process accepts connections on `address`, whatever it answers.
@@ -949,6 +960,37 @@ mod tests {
     let address = serve_then_free(vec![SHUTTING_DOWN_ANSWER; 3]);
 
     let (status, has_spawned) = launch_against(&address, Duration::from_secs(30));
+
+    assert!(has_spawned);
+    assert_eq!(status.state, DaemonPhase::Starting);
+  }
+
+  /// Answers `response` to every request for `open_for`, then closes the port.
+  fn serve_for(response: &'static str, open_for: Duration) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap().to_string();
+    listener.set_nonblocking(true).unwrap();
+    std::thread::spawn(move || {
+      let closes_at = Instant::now() + open_for;
+      while Instant::now() < closes_at {
+        let Ok((mut stream, _)) = listener.accept() else {
+          std::thread::sleep(Duration::from_millis(10));
+          continue;
+        };
+        let _ = stream.set_nonblocking(false);
+        let mut request = [0u8; 512];
+        let _ = stream.read(&mut request);
+        let _ = stream.write_all(response.as_bytes());
+      }
+    });
+    address
+  }
+
+  #[test]
+  fn a_daemon_that_frees_the_port_just_after_the_wait_is_replaced_by_a_new_one() {
+    let address = serve_for(SHUTTING_DOWN_ANSWER, SHORT * 4);
+
+    let (status, has_spawned) = launch_against(&address, SHORT);
 
     assert!(has_spawned);
     assert_eq!(status.state, DaemonPhase::Starting);
