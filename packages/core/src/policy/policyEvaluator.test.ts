@@ -180,6 +180,36 @@ describe('a here-document inside a command substitution is data', () => {
     expect(decisionOf(command)).toBe('allow');
   });
 
+  it.each([
+    ['bare', 'EOF', 'EOF'],
+    ['single-quoted', "'E F'", 'E F'],
+    ['double-quoted', '"E F"', 'E F'],
+    ['double-quoted with an escaped dollar', '"E\\$F"', 'E$F'],
+    ['double-quoted with an escaped quote', '"E\\"F"', 'E"F'],
+    ['double-quoted with an escaped backslash', '"E\\\\F"', 'E\\F'],
+    ['double-quoted with a literal backslash', '"E\\F"', 'E\\F'],
+    ['backslash-escaped', 'E\\ F', 'E F'],
+    ['ANSI-C quoted', "$'EOF'", 'EOF'],
+    ['ANSI-C quoted with an escape', "$'E\\x4fF'", 'EOF'],
+    ['ANSI-C quoted with an escaped quote', "$'E\\'F'", "E'F"],
+    ['locale quoted', '$"EOF"', 'EOF'],
+    ['made of several quoted parts', `E'O'"F"`, 'EOF'],
+    ['continued over two lines', 'E\\\nOF', 'EOF'],
+    ['written like a substitution', '$(a b)', '$(a b)'],
+    ['written like backticks', '`a b`', '`a b`'],
+    ['written like an expansion', '${a b}', '${a b}'],
+  ])('ends the body where the shell does with a delimiter %s', (_label, word, closing) => {
+    const command = `${messageHeredoc({ opening: `<<${word}`, body: anApostrophe, closing })} && rm -rf build`;
+
+    expect(verdictOf(command)).toMatchObject({ decision: 'deny', ruleId: 'no-forced-recursive-rm' });
+    expect(analyzeCommand(command).status).toBe('complete');
+  });
+
+  it('reads delimiters nested in one another without throwing', () => {
+    expect(() => analyzeCommand('echo $(cat <<'.repeat(5000))).not.toThrow();
+    expect(() => analyzeCommand('echo $(cat <<$(cat <<"'.repeat(2000))).not.toThrow();
+  });
+
   it('reports an unterminated heredoc as a partial analysis', () => {
     expect(analyzeCommand(`echo "$(cat <<'EOF'\nfix: don't crash\n)"`).status).toBe('partial');
   });

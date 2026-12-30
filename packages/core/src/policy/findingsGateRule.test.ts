@@ -80,6 +80,13 @@ describe('the findings gate rule delivered with the command policy', () => {
     expect(matchesTheGateRule(`${commitWithMessageHeredoc}\ngit push\n${createWithBodyHeredoc}`)).toBe(true);
   });
 
+  it.each([
+    ['an ANSI-C quoted delimiter', "$'EOF'", 'EOF'],
+    ['a double-quoted delimiter holding an escaped dollar', '"E\\$F"', 'E$F'],
+  ])('matches a pull request creation after a message heredoc with %s', (_label, word, closing) => {
+    expect(matchesTheGateRule(`git commit -m "$(cat <<${word}\nfix: rows\n${closing}\n)" && gh pr create --fill`)).toBe(true);
+  });
+
   it('does not see through a script file (documented limit)', () => {
     expect(matchesTheGateRule('bash ./open-pr.sh')).toBe(false);
   });

@@ -23,7 +23,6 @@ const ANSI_SIMPLE_ESCAPES = new Map([
 ]);
 const BLANK_CHARACTERS = new Set([' ', '\t', '\r']);
 const CONTROL_CHARACTERS = new Set([';', '&', '|', '(', ')']);
-const DELIMITER_TERMINATORS = new Set([...BLANK_CHARACTERS, ...CONTROL_CHARACTERS, '\n', '<', '>']);
 /** A `#` after one of these starts a word, hence a comment. `)` is left out: it also ends a `$(…)` in the middle of a word. */
 const COMMENT_PREDECESSORS = new Set([...BLANK_CHARACTERS, '\n', ';', '&', '|', '(']);
 
@@ -68,28 +67,20 @@ function readHeredocBody(source: string, from: number, { delimiter, stripsTabs, 
   return { lines, end: position, isTerminated: false };
 }
 
-/** Reads the delimiter word that follows `<<` or `<<-`, quotes removed. `delimiter` is absent when no word follows. */
-function readHeredocDelimiter(source: string, from: number): { delimiter: string | undefined; end: number } {
-  let position = from;
-  while (source[position] === ' ' || source[position] === '\t') position += 1;
-  const start = position;
-  let delimiter = '';
-  while (position < source.length && !DELIMITER_TERMINATORS.has(source[position] as string)) {
-    const character = source[position] as string;
-    if (character === "'" || character === '"') {
-      const closing = source.indexOf(character, position + 1);
-      const end = closing === -1 ? source.length : closing;
-      delimiter += source.slice(position + 1, end);
-      position = end + 1;
-    } else if (character === '\\') {
-      delimiter += source[position + 1] ?? '';
-      position += 2;
-    } else {
-      delimiter += character;
-      position += 1;
-    }
-  }
-  return { delimiter: position === start ? undefined : delimiter, end: position };
+/** A delimiter word holding a substitution that holds a heredoc is read by re-entering the scanner: this bounds that nesting. */
+const MAX_DELIMITER_NESTING = 5;
+let delimiterNesting = 0;
+
+/**
+ * Reads the delimiter word that follows `<<` or `<<-` with the scanner's own word reader, so both end a body on the same line.
+ * `delimiter` is absent when no word follows; the result is undefined past the nesting bound.
+ */
+function readHeredocDelimiter(source: string, from: number): { delimiter: string | undefined; end: number } | undefined {
+  if (delimiterNesting >= MAX_DELIMITER_NESTING) return undefined;
+  delimiterNesting += 1;
+  const word = new ShellScanner(source).readWordAt(from);
+  delimiterNesting -= 1;
+  return { delimiter: word.text, end: word.end };
 }
 
 /** Returns where the shell text resumes after the bodies of the pending here-documents, or -1 when one never ends. */
@@ -163,9 +154,10 @@ export function findClosingIndex(source: string, from: number, opener: 'paren' |
     }
     if (isCommandText && source.startsWith('<<', index)) {
       const stripsTabs = source[index + 2] === '-';
-      const { delimiter, end } = readHeredocDelimiter(source, index + (stripsTabs ? 3 : 2));
-      if (delimiter !== undefined) pendingHeredocs.push({ delimiter, stripsTabs });
-      index = end;
+      const word = readHeredocDelimiter(source, index + (stripsTabs ? 3 : 2));
+      if (word === undefined) return -1;
+      if (word.delimiter !== undefined) pendingHeredocs.push({ delimiter: word.delimiter, stripsTabs });
+      index = word.end;
       continue;
     }
     if (isCommandText && character === '\n') {
@@ -261,15 +253,33 @@ class ShellScanner {
     return this.source[this.position] as string;
   }
 
+  /** Reads the single word starting at `from`, leading blanks skipped. `text` is absent when something else comes first. */
+  readWordAt(from: number): { text: string | undefined; end: number } {
+    this.position = from;
+    while (this.position < this.source.length) {
+      const isLeadingBlank = !this.word.isStarted && BLANK_CHARACTERS.has(this.character);
+      if (isLeadingBlank) this.position += 1;
+      else if (this.isAtWordBoundary()) break;
+      else this.scanWordPart();
+    }
+    return { text: this.word.isStarted ? this.word.text : undefined, end: this.position };
+  }
+
   private scanNext(): void {
+    if (!this.isAtWordBoundary()) this.scanWordPart();
+    else if (BLANK_CHARACTERS.has(this.character)) this.skipBlank();
+    else if (this.character === '\n') this.scanNewline();
+    else if (this.character === '#') this.skipComment();
+    else if (this.redirectOperatorAt(this.position) !== undefined) this.scanRedirect();
+    else this.scanControl();
+  }
+
+  private isAtWordBoundary(): boolean {
     const character = this.character;
-    const isCommentStart = character === '#' && !this.word.isStarted;
-    if (BLANK_CHARACTERS.has(character)) this.skipBlank();
-    else if (character === '\n') this.scanNewline();
-    else if (isCommentStart) this.skipComment();
-    else if (this.redirectOperatorAt(this.position) !== undefined && !this.isProcessSubstitutionAt(this.position)) this.scanRedirect();
-    else if (CONTROL_CHARACTERS.has(character)) this.scanControl();
-    else this.scanWordPart();
+    if (BLANK_CHARACTERS.has(character) || character === '\n') return true;
+    if (character === '#') return !this.word.isStarted;
+    if (this.isProcessSubstitutionAt(this.position)) return false;
+    return this.redirectOperatorAt(this.position) !== undefined || CONTROL_CHARACTERS.has(character);
   }
 
   private skipBlank(): void {
