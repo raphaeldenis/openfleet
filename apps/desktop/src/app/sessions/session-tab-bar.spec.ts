@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/angular/zoneless';
+import { fireEvent, render, screen, within } from '@testing-library/angular/zoneless';
 import userEvent from '@testing-library/user-event';
 import { inputBinding, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
@@ -110,6 +110,69 @@ describe('Open session tab bar', () => {
     await show('s1');
     await userEvent.click(tabBar().getByRole('button', { name: 'Close tab Gimli' }));
     expect(navigate).toHaveBeenLastCalledWith(['/']);
+  });
+
+  it('user closes the tab shown with ⌘W and lands on the neighbouring one', async () => {
+    const { show, tabBar, navigate, view } = await openSessionView();
+    await show('s2');
+
+    const wasLeftToTheApp = fireEvent.keyDown(document, { key: 'w', code: 'KeyW', metaKey: true });
+    await view.fixture.whenStable();
+
+    expect(tabBar().queryByRole('button', { name: 'Nori' })).toBeNull();
+    expect(navigate).toHaveBeenLastCalledWith(['/session', 's1']);
+    expect(wasLeftToTheApp).toBe(false);
+  });
+
+  it('user on an AZERTY keyboard closes the tab with the key that types w', async () => {
+    const { navigate } = await openSessionView();
+
+    fireEvent.keyDown(document, { key: 'z', code: 'KeyW', metaKey: true });
+    expect(navigate).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(document, { key: 'w', code: 'KeyZ', metaKey: true });
+    expect(navigate).toHaveBeenLastCalledWith(['/']);
+  });
+
+  it.each([
+    { combination: 'Ctrl+W, which the terminal reads', modifiers: { ctrlKey: true } },
+    { combination: '⇧⌘W', modifiers: { metaKey: true, shiftKey: true } },
+    { combination: '⌥⌘W', modifiers: { metaKey: true, altKey: true } },
+    { combination: 'a bare w', modifiers: {} },
+  ])('user keeps the tab on $combination', async ({ modifiers }) => {
+    const { tabBar } = await openSessionView();
+
+    const wasLeftToTheApp = fireEvent.keyDown(document, { key: 'w', code: 'KeyW', ...modifiers });
+
+    expect(tabBar().getByRole('button', { name: 'Gimli' })).toBeInTheDocument();
+    expect(wasLeftToTheApp).toBe(true);
+  });
+
+  it('user holding ⌘W closes one tab only, and the repeat stays in the app', async () => {
+    const { show, tabBar } = await openSessionView();
+    await show('s2');
+    await show('s1');
+
+    const wasRepeatLeftToTheApp = fireEvent.keyDown(document, { key: 'w', metaKey: true, repeat: true });
+
+    expect(tabBar().getByRole('button', { name: 'Gimli' })).toBeInTheDocument();
+    expect(wasRepeatLeftToTheApp).toBe(false);
+  });
+
+  it('user pressing ⌘W with no tab for the screen leaves the key to the system', async () => {
+    const { show } = await openSessionView();
+    await show('unknown');
+
+    const wasLeftToTheApp = fireEvent.keyDown(document, { key: 'w', metaKey: true });
+
+    expect(wasLeftToTheApp).toBe(true);
+  });
+
+  it('user reads the shortcuts on the tab buttons', async () => {
+    const { tabBar } = await openSessionView();
+
+    expect(tabBar().getByRole('button', { name: 'Close tab Gimli' })).toHaveAttribute('title', 'Close tab (⌘W)');
+    expect(tabBar().getByRole('button', { name: 'New session' })).toHaveAttribute('title', 'New session (⌘T)');
   });
 
   it('user opens a new session with + and toggles the sidebar with ◧', async () => {

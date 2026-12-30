@@ -4,6 +4,7 @@ import { SidebarState } from '../core/sidebar-state';
 import { Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { MANAGER_ROLE } from '@openfleet/shared';
 import { environment } from '../../environments/environment';
+import { isCommandShortcut } from '../core/command-shortcut';
 import { detailsTextOf } from '../core/copy-details';
 import { versionMismatchNoticeOf } from '../core/version-mismatch-notice';
 import { copyOfDaemonIssue } from '../core/error-copy';
@@ -211,6 +212,11 @@ export class AppShellComponent {
     if (isCommandB && !event.repeat) {
       event.preventDefault();
       this.toggleSidebar();
+      return;
+    }
+    if (isCommandShortcut(event, 't')) {
+      event.preventDefault();
+      void this.router.navigate(['/new']);
       return;
     }
     const hasCommandModifier = event.metaKey || event.ctrlKey;
