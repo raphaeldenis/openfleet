@@ -334,8 +334,10 @@ export class FleetApiService {
   restorePlaybookVersion({ playbookId, rev, expectedRev }: { playbookId: string; rev: number; expectedRev: number }) {
     return this.post<PlaybookView>(`${playbookPath(playbookId)}/versions/${rev}/restore`, { expectedRev });
   }
-  /** Starts a run with no inputs; the daemon refuses an unapproved playbook and answers 202 while the run goes on. */
-  runPlaybook(playbookId: string) { return this.post<PlaybookRunView>(`${playbookPath(playbookId)}/run`, {}); }
+  /** Starts a run with the inputs given; the daemon refuses an unapproved playbook and answers 202 while the run goes on. */
+  runPlaybook(playbookId: string, inputs?: Record<string, unknown>) {
+    return this.post<PlaybookRunView>(`${playbookPath(playbookId)}/run`, inputs === undefined ? {} : { inputs });
+  }
   /** The runs of a playbook, oldest first. */
   listPlaybookRuns(playbookId: string) { return this.call<PlaybookRunView[]>(`/api/playbook-runs${queryString({ playbookId })}`); }
   getPlaybookRun(runId: string) { return this.call<PlaybookRunView>(`/api/playbook-runs/${encodeURIComponent(runId)}`); }

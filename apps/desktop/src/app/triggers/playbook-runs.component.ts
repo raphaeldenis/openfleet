@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, Injector, afterNextRender, computed, effect, inject, input, signal, untracked, viewChild } from '@angular/core';
 import { copyFor } from '../core/error-copy';
 import { FleetApiService } from '../core/fleet-api.service';
 import type { PlaybookRunView, PlaybookView } from '../core/playbook-trigger-views';
@@ -6,18 +6,22 @@ import { BannerComponent } from '../design/banner.component';
 import { ErrorLineComponent } from '../design/error-line.component';
 import { LOADING, failedLoadOf, loadedValueOf, type Load } from './load-state';
 import { cellResultsOf } from './playbook-run-cells';
+import { PlaybookRunInputsComponent } from './playbook-run-inputs.component';
 
 /** The runs of one playbook: start one, read the history newest first, and the result of each cell of the chosen run. */
 @Component({
   selector: 'of-playbook-runs',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [BannerComponent, ErrorLineComponent],
+  imports: [BannerComponent, ErrorLineComponent, PlaybookRunInputsComponent],
   template: `
     <h3>Runs</h3>
     <div class="actions">
-      <button type="button" class="of-btn of-btn--compact" [disabled]="isStarting()" (click)="start()">Run</button>
+      <button #runButton type="button" class="of-btn of-btn--compact" [disabled]="isStarting()" (click)="run()">Run</button>
       <button type="button" class="of-btn of-btn--compact" (click)="refresh()">Refresh</button>
     </div>
+    @if (isAskingInputs()) {
+      <of-playbook-run-inputs [inputs]="playbook().inputs" [isStarting]="isStarting()" (submitted)="start($event)" (cancelled)="closeInputs()" />
+    }
     @if (refusal(); as message) { <p class="error" role="alert" data-testid="run-refused"><of-error-line>{{ message }}</of-error-line></p> }
 
     @switch (history().status) {
@@ -82,6 +86,9 @@ export class PlaybookRunsComponent {
   readonly playbook = input.required<PlaybookView>();
 
   private readonly api = inject(FleetApiService);
+  private readonly injector = inject(Injector);
+  private readonly runButton = viewChild<ElementRef<HTMLElement>>('runButton');
+  protected readonly isAskingInputs = signal(false);
   private readonly playbookId = computed(() => this.playbook().id);
   protected readonly history = signal<Load<PlaybookRunView[]>>(LOADING);
   protected readonly opened = signal<Load<PlaybookRunView> | undefined>(undefined);
@@ -109,21 +116,34 @@ export class PlaybookRunsComponent {
         this.openedId.set(undefined);
         this.opened.set(undefined);
         this.refusal.set(undefined);
+        this.isAskingInputs.set(false);
         this.history.set(LOADING);
         void this.loadHistory();
       });
     });
   }
 
-  protected async start(): Promise<void> {
+  /** A playbook that declares inputs asks for them first. */
+  protected run(): void {
+    if (this.playbook().inputs.length === 0) void this.start();
+    else this.isAskingInputs.set(true);
+  }
+
+  protected closeInputs(): void {
+    this.isAskingInputs.set(false);
+    afterNextRender(() => this.runButton()?.nativeElement.focus(), { injector: this.injector });
+  }
+
+  protected async start(inputs?: Record<string, unknown>): Promise<void> {
     if (this.isStarting()) return;
     const playbookId = this.playbookId();
     this.isStarting.set(true);
     this.refusal.set(undefined);
     const openRequestAtStart = this.latestOpenRequest;
     try {
-      const run = await this.api.runPlaybook(playbookId);
+      const run = await (inputs === undefined ? this.api.runPlaybook(playbookId) : this.api.runPlaybook(playbookId, inputs));
       if (playbookId !== this.playbookId()) return;
+      if (this.isAskingInputs()) this.closeInputs();
       const isNoRunOpenedSince = openRequestAtStart === this.latestOpenRequest;
       if (isNoRunOpenedSince) {
         this.latestOpenRequest += 1;
