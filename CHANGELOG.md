@@ -160,7 +160,7 @@ Migrations: `054_project_shared_repo`: `projects.shared_repo`. `058_session_atte
 
 ### Fixed
 
-- SESSION-RESTORE-MODEL02, STATE-01j-FOLLOWUP03 (core only; no tool, route, input schema, migration, error code or `contract_version` change; behaviour change, output): a session that launches again (daemon restart, reopen, permission-mode relaunch) shows no resolved model until the new launch records one, and so does a closed session once its model changes. The drift comparison still uses the earlier id, unless the daemon restarts or the session closes before the new launch records. The automatic relaunch of a launch that showed no output keeps the session's config dir.
+- SESSION-RESTORE-MODEL02, STATE-01j-FOLLOWUP03 (core only; no tool, route, input schema, migration, error code or `contract_version` change; behaviour change, output): a session that launches again (daemon restart, reopen, permission-mode relaunch) shows no resolved model and no drift until the new launch records one, and a closed session shows none while its model differs from the one that id was resolved for. The stored id is kept, so the drift comparison still uses it. Limit: a session launched again that closes before it answers shows the earlier id again after a daemon restart. The automatic relaunch of a launch that showed no output keeps the session's config dir.
 
 ## 15 — 2026-10-30
 

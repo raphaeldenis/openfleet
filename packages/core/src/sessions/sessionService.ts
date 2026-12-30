@@ -519,9 +519,9 @@ export class SessionService {
   // Sessions whose model was switched and whose relaunch has not happened yet: the resolved model the old
   // launch recorded stays visible until the relaunch really replaces the process.
   private readonly modelSwitchesAwaitingRelaunch = new Set<string>();
-  // A resume and a model-switch relaunch wipe resolved_model even under an unchanged alias; this keeps that launch's id
-  // for the drift comparison of the next recording. Absent when the requested model changes.
-  // ponytail: lost when the daemon restarts or the session closes before the next recording; persist the last resolved id (a column) only if that gap matters.
+  // The relaunch clear wipes resolved_model even when the same alias is re-applied; this keeps that launch's id
+  // for the drift comparison of the next recording. Absent when the switch changes the requested model.
+  // ponytail: lost on a daemon restart between the relaunch and the recording; persist the last resolved id (a column) only if that gap matters.
   private readonly resolvedModelBeforeSameAliasRelaunch = new Map<string, { requestedModel: string | null; resolvedModel: string }>();
   // Set once closeAll() starts; refuses any new launch (create, reopen, resumeOne, a relaunch) so it can
   // never spawn a process outside closeAll's own snapshot and survive daemon shutdown.
@@ -951,8 +951,9 @@ export class SessionService {
     }
     this.repo.setModel(sessionId, model);
     this.deps.bus.emit({ type: 'session.model_changed', sessionId, model });
-    const isResolvedUnderThePreviousModel = model !== session.model && session.resolvedModel !== undefined;
-    if (isResolvedUnderThePreviousModel) this.clearResolvedModelAndAnnounce(sessionId);
+    const updated = this.repo.get(sessionId)!;
+    const isShownResolvedModelChanged = updated.resolvedModel !== session.resolvedModel;
+    if (isShownResolvedModelChanged) this.deps.bus.emit({ type: 'session.updated', session: updated });
   }
 
   // Same relaunch machinery as updateModel: the mode is only picked up on the next --resume launch
@@ -1118,7 +1119,8 @@ export class SessionService {
       }
       if (this.modelSwitchesAwaitingRelaunch.delete(sessionId)) {
         this.rememberResolvedModelOfSameAlias(session);
-        this.clearResolvedModelAndAnnounce(sessionId);
+        this.repo.clearResolvedModel(sessionId);
+        this.deps.bus.emit({ type: 'session.updated', session: this.repo.get(sessionId)! });
       }
       const outcome = this.resumeOne(this.repo.get(sessionId)!);
       // A failed launch already marked the session closed (and stopped its delivery) inside resumeOne:
@@ -1360,21 +1362,14 @@ export class SessionService {
     this.pendingRecordings.delete(sessionId);
   }
 
-  // A new launch has resolved nothing yet: the row stops showing the previous launch's model until the new one records.
-  private forgetResolvedModelOfPreviousLaunch(sessionId: string): void {
-    const session = this.repo.get(sessionId)!;
-    this.rememberResolvedModelOfSameAlias(session);
-    if (session.resolvedModel === undefined) return;
-    this.clearResolvedModelAndAnnounce(sessionId);
+  private hideResolvedModelUntilThisLaunchAnswers(sessionId: string): void {
+    const isResolvedModelShown = this.repo.get(sessionId)!.resolvedModel !== undefined;
+    this.repo.markLaunchedWithoutAnswer(sessionId);
+    if (isResolvedModelShown) this.deps.bus.emit({ type: 'session.updated', session: this.repo.get(sessionId)! });
   }
 
-  private clearResolvedModelAndAnnounce(sessionId: string): void {
-    this.repo.clearResolvedModel(sessionId);
-    this.deps.bus.emit({ type: 'session.updated', session: this.repo.get(sessionId)! });
-  }
-
-  // Clearing wipes the row even when the alias is unchanged: the id resolved under that same alias is kept
-  // for the drift comparison of the next recording. An id resolved under another alias is not.
+  // The clear that follows a model switch wipes the row even when the alias is unchanged: the id resolved under that
+  // same alias is kept for the drift comparison of the next recording. An id resolved under another alias is not.
   private rememberResolvedModelOfSameAlias(session: Session): void {
     const requestedModel = session.model ?? null;
     if (this.resolvedModelBeforeSameAliasRelaunch.get(session.id)?.requestedModel !== requestedModel) this.resolvedModelBeforeSameAliasRelaunch.delete(session.id);
@@ -2497,7 +2492,7 @@ export class SessionService {
     const startingSince = new Date().toISOString();
     this.repo.setState(session.id, 'starting', startingSince);
     this.deps.bus.emit({ type: 'session.state', sessionId: session.id, state: 'starting', stateSince: startingSince });
-    this.forgetResolvedModelOfPreviousLaunch(session.id);
+    this.hideResolvedModelUntilThisLaunchAnswers(session.id);
     return { launched: true };
   }
 

@@ -815,6 +815,89 @@ describe('the resolved model shown right after a session launches again', () => 
     expect(await listed(id)).toMatchObject({ resolvedModel: 'claude-opus-5-6', modelDriftedFrom: 'claude-opus-5-5' });
   });
 
+  const resolveNewSession = async (requestedModel: string, resolvedModel: string) => {
+    const id = await createSession(requestedModel);
+    writeFileSync(transcriptPath, assistantLine({ model: resolvedModel }));
+    await sendHook(id, preToolUse);
+    return id;
+  };
+
+  it('shows the drift of a new session against one that a daemon restart resumed and that has not answered since', async () => {
+    await sessionWithRecordedOpus({ requestedModel: 'opus', stopped: true });
+    await restartDaemon();
+
+    const newSession = await resolveNewSession('opus', 'claude-opus-5-6');
+
+    expect(await listed(newSession)).toMatchObject({ modelDriftedFrom: 'claude-opus-5-5' });
+  });
+
+  it('shows the drift from the id the session resolved before two daemon restarts', async () => {
+    const id = await sessionWithRecordedOpus({ requestedModel: 'opus', stopped: true });
+    await restartDaemon();
+    await restartDaemon();
+
+    appendFileSync(transcriptPath, assistantLine({ model: 'claude-opus-5-6', at: inOneSecond() }));
+    await sendHook(id, preToolUse);
+
+    expect(await listed(id)).toMatchObject({ resolvedModel: 'claude-opus-5-6', modelDriftedFrom: 'claude-opus-5-5' });
+  });
+
+  it('keeps the drift baseline of a session when a permission-mode relaunch follows a deferred model switch abandoned by close and reopen', async () => {
+    const id = await sessionWithRecordedOpus({ requestedModel: 'opus', stopped: false });
+    await postJson(`/api/sessions/${id}/model`, { model: 'sonnet' });
+    await reopen(id);
+    await sendHook(id, { hook_event_name: 'SessionStart' });
+    const modeReply = (await (await postJson(`/api/sessions/${id}/permission-mode`, { mode: 'plan' })).json()) as { status: string };
+    if (modeReply.status === 'deferred') await sendHook(id, stop);
+    await expect.poll(() => harness.launches.length).toBe(3);
+
+    const newSession = await resolveNewSession('opus', 'claude-opus-5-6');
+
+    expect(await listed(newSession)).toMatchObject({ modelDriftedFrom: 'claude-opus-5-5' });
+  });
+
+  it('shows none on a session closed while its model switch waits for the turn to end', async () => {
+    const id = await sessionWithRecordedOpus({ requestedModel: 'opus', stopped: false });
+    await postJson(`/api/sessions/${id}/model`, { model: 'sonnet' });
+
+    await closeSession(id);
+
+    expect(await listed(id)).toMatchObject({ model: 'sonnet', state: 'closed' });
+    expect(await listed(id)).not.toHaveProperty('resolvedModel');
+  });
+
+  it('keeps the drift baseline of a closed session whose model changes and changes back', async () => {
+    const id = await sessionWithRecordedOpus({ requestedModel: 'opus', stopped: true });
+    const alias = (await listed(id)).model!;
+    await closeSession(id);
+    daemonSessions.changeModel(id, 'sonnet');
+    daemonSessions.changeModel(id, alias);
+    await postJson(`/api/sessions/${id}/reopen`);
+
+    appendFileSync(transcriptPath, assistantLine({ model: 'claude-opus-5-6', at: inOneSecond() }));
+    await sendHook(id, preToolUse);
+
+    expect(await listed(id)).toMatchObject({ resolvedModel: 'claude-opus-5-6', modelDriftedFrom: 'claude-opus-5-5' });
+  });
+
+  it('streams a session.updated without the resolved model when the model of a closed session changes', async () => {
+    const id = await sessionWithRecordedOpus({ requestedModel: 'opus', stopped: true });
+    await closeSession(id);
+    const { ticket } = (await (await postJson('/api/ws-ticket')).json()) as { ticket: string };
+    const ws = new WebSocket(`${server.url.replace('http', 'ws')}/ws?ticket=${ticket}`);
+    const received: { type: string; session?: ListedSession }[] = [];
+    ws.addEventListener('message', (message) => received.push(JSON.parse(String(message.data))));
+    await new Promise((resolve) => ws.addEventListener('open', resolve, { once: true }));
+
+    daemonSessions.changeModel(id, 'sonnet');
+    await pause(50);
+    ws.close();
+
+    const updates = received.filter((event) => event.type === 'session.updated' && event.session?.id === id);
+    expect(updates).toHaveLength(1);
+    expect(updates[0]!.session).not.toHaveProperty('resolvedModel');
+  });
+
   it('streams a session.updated without the old resolved model to a connected client on reopen', async () => {
     const id = await sessionWithRecordedOpus({ requestedModel: 'opus', stopped: true });
     await closeSession(id);
