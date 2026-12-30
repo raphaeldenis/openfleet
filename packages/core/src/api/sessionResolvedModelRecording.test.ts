@@ -324,16 +324,7 @@ describe('resolved model recording from a session\'s transcript', () => {
     expect(await listed(id)).not.toHaveProperty('resolvedModel');
   });
 
-  it('keeps the resolved model of a session relaunched for a permission-mode change', async () => {
-    const id = await sessionWithRecordedOpus({ requestedModel: 'claude-opus-5-5', stopped: true });
-
-    await postJson(`/api/sessions/${id}/permission-mode`, { mode: 'plan' });
-    await expect.poll(() => harness.launches.length).toBe(2);
-
-    expect(await listed(id)).toMatchObject({ resolvedModel: 'claude-opus-5-5', cliVersion: CLI_VERSION });
-  });
-
-  it('keeps the resolved model through a permission-mode relaunch that follows a deferred model switch abandoned by close and reopen', async () => {
+  it('shows no resolved model after a permission-mode relaunch that follows a deferred model switch abandoned by close and reopen', async () => {
     const id = await sessionWithRecordedOpus({ requestedModel: 'claude-opus-5-5', stopped: false });
     const switchReply = await postJson(`/api/sessions/${id}/model`, { model: 'claude-sonnet-5-5' });
     await postJson(`/api/sessions/${id}/close`);
@@ -347,8 +338,9 @@ describe('resolved model recording from a session\'s transcript', () => {
     const afterModeRelaunch = await listed(id);
 
     expect(await switchReply.json()).toEqual({ status: 'deferred' });
-    expect(afterReopen).toMatchObject({ model: 'claude-sonnet-5-5', resolvedModel: 'claude-opus-5-5' });
-    expect(afterModeRelaunch).toMatchObject({ model: 'claude-sonnet-5-5', resolvedModel: 'claude-opus-5-5' });
+    expect(afterReopen).toMatchObject({ model: 'claude-sonnet-5-5' });
+    expect(afterReopen).not.toHaveProperty('resolvedModel');
+    expect(afterModeRelaunch).not.toHaveProperty('resolvedModel');
   });
 
   it.skipIf(isRunningAsRoot)('answers hooks and records nothing when the transcript path is a directory, then an unreadable file', async () => {
@@ -477,7 +469,6 @@ describe('resolved model recording from a session\'s transcript', () => {
 
     await postJson(`/api/sessions/${id}/reopen`);
 
-    expect(await listed(id)).toMatchObject({ resolvedModel: 'claude-opus-5-9' });
     expect(harness.launches).toHaveLength(2);
     expect(harness.launches[1]!.model).toBe(requestedModel);
     expect(harness.launches[1]!.model).not.toBe('claude-opus-5-9');
@@ -781,6 +772,94 @@ describe('resolved model recording from a session\'s transcript', () => {
       expect(updates[0]!.session).toMatchObject({ resolvedModel: 'claude-opus-5-5' });
       expect(updates[1]!.session).not.toHaveProperty('resolvedModel');
     });
+  });
+});
+
+describe('the resolved model shown right after a session launches again', () => {
+  const restartDaemon = async () => {
+    await server.close();
+    await bootDaemon();
+    await daemonSessions.resumeAll();
+  };
+  const closeSession = (id: string) => postJson(`/api/sessions/${id}/close`);
+  const reopen = async (id: string) => {
+    await closeSession(id);
+    await postJson(`/api/sessions/${id}/reopen`);
+  };
+  const changePermissionMode = async (id: string) => {
+    await postJson(`/api/sessions/${id}/permission-mode`, { mode: 'plan' });
+    await expect.poll(() => harness.launches.length).toBe(2);
+  };
+  const relaunches = [
+    { after: 'a daemon restart', relaunch: restartDaemon },
+    { after: 'a reopen', relaunch: reopen },
+    { after: 'a permission-mode change', relaunch: changePermissionMode },
+  ];
+
+  it.each(relaunches)('shows none after $after, until the new launch answers', async ({ relaunch }) => {
+    const id = await sessionWithRecordedOpus({ requestedModel: 'opus', stopped: true });
+
+    await relaunch(id);
+
+    expect(harness.launches).toHaveLength(2);
+    expect(await listed(id)).not.toHaveProperty('resolvedModel');
+  });
+
+  it.each(relaunches)('shows the drift from the id the session resolved before $after', async ({ relaunch }) => {
+    const id = await sessionWithRecordedOpus({ requestedModel: 'opus', stopped: true });
+    await relaunch(id);
+
+    appendFileSync(transcriptPath, assistantLine({ model: 'claude-opus-5-6', at: inOneSecond() }));
+    await sendHook(id, preToolUse);
+
+    expect(await listed(id)).toMatchObject({ resolvedModel: 'claude-opus-5-6', modelDriftedFrom: 'claude-opus-5-5' });
+  });
+
+  it('streams a session.updated without the old resolved model to a connected client on reopen', async () => {
+    const id = await sessionWithRecordedOpus({ requestedModel: 'opus', stopped: true });
+    await closeSession(id);
+    const { ticket } = (await (await postJson('/api/ws-ticket')).json()) as { ticket: string };
+    const ws = new WebSocket(`${server.url.replace('http', 'ws')}/ws?ticket=${ticket}`);
+    const received: { type: string; session?: ListedSession }[] = [];
+    ws.addEventListener('message', (message) => received.push(JSON.parse(String(message.data))));
+    await new Promise((resolve) => ws.addEventListener('open', resolve, { once: true }));
+
+    await postJson(`/api/sessions/${id}/reopen`);
+    await pause(50);
+    ws.close();
+
+    const updates = received.filter((event) => event.type === 'session.updated' && event.session?.id === id);
+    expect(updates).toHaveLength(1);
+    expect(updates[0]!.session).not.toHaveProperty('resolvedModel');
+  });
+
+  it('keeps the resolved model of a closed session whose reopen fails to launch', async () => {
+    const id = await sessionWithRecordedOpus({ requestedModel: 'opus', stopped: true });
+    await closeSession(id);
+    vi.spyOn(harness, 'start').mockImplementationOnce(() => { throw new Error('no CLI'); });
+
+    await postJson(`/api/sessions/${id}/reopen`);
+
+    expect(await listed(id)).toMatchObject({ state: 'closed', resolvedModel: 'claude-opus-5-5' });
+  });
+
+  it('shows none on a closed session once its model changes', async () => {
+    const id = await sessionWithRecordedOpus({ requestedModel: 'opus', stopped: true });
+    await closeSession(id);
+
+    daemonSessions.changeModel(id, 'sonnet');
+
+    expect(await listed(id)).toMatchObject({ model: 'sonnet', state: 'closed' });
+    expect(await listed(id)).not.toHaveProperty('resolvedModel');
+  });
+
+  it('keeps the resolved model of a closed session whose model is set to the one it already has', async () => {
+    const id = await sessionWithRecordedOpus({ requestedModel: 'opus', stopped: true });
+    await closeSession(id);
+
+    daemonSessions.changeModel(id, (await listed(id)).model!);
+
+    expect(await listed(id)).toMatchObject({ resolvedModel: 'claude-opus-5-5' });
   });
 });
 

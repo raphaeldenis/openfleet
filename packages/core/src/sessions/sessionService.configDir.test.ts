@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { openDatabase } from '../db/database.js';
 import { EventBus } from '../events/eventBus.js';
 import { FakeHarness } from '../harness/fakeHarness.js';
@@ -33,6 +33,23 @@ describe('SessionService with a config dir', () => {
     expect(restartHarness.launches[0]!.resuming).toBe(true);
     expect(restartHarness.launches[0]!.configDir).toBe(syntheticProfile);
     expect(restarted.get(session.id)!.configProfile).toBe('.claude-work');
+  });
+
+  it('relaunches a launch that showed no output with the same config dir', async () => {
+    vi.useFakeTimers();
+    try {
+      const harness = new FakeHarness();
+      const launchOutputTimeoutMs = 30_000;
+      const sessions = new SessionService({ db: openDatabase(':memory:'), bus: new EventBus(), harnesses: [harness], ...serviceOptions, launchOutputTimeoutMs, firstStartTimeoutMs: launchOutputTimeoutMs * 10 });
+      await sessions.create({ directory: '/tmp', name: 'Gimli', harness: 'fake', emoji: '⚔️', configDir: syntheticProfile });
+
+      await vi.advanceTimersByTimeAsync(launchOutputTimeoutMs);
+
+      expect(harness.launches).toHaveLength(2);
+      expect(harness.launches[1]!.configDir).toBe(syntheticProfile);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('launches a session without a config dir exactly as before', async () => {
