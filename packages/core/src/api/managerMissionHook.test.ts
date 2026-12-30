@@ -64,8 +64,11 @@ const aManagerWithMission = async (mission: string) => {
   db.prepare('UPDATE managers SET mission_text = ? WHERE session_id = ?').run(mission, id);
   return id;
 };
-const spawnChildWithLongDirectory = (parentId: string, index: number) =>
-  sessions.create({ directory: `/tmp/${'d'.repeat(180)}`, name: `Child-${String(index).padStart(2, '0')}`, harness: 'fake', emoji: '🧒', parentId });
+// The parent is linked after the creation: these tests need more live children than the global cap lets `create` spawn, a fleet that reopens can still reach.
+const spawnChildWithLongDirectory = async (parentId: string, index: number) => {
+  const child = await sessions.create({ directory: `/tmp/${'d'.repeat(180)}`, name: `Child-${String(index).padStart(2, '0')}`, harness: 'fake', emoji: '🧒' });
+  db.prepare('UPDATE sessions SET parent_id = ? WHERE id = ?').run(parentId, child.id);
+};
 
 beforeEach(async () => {
   scratchRoot = mkdtempSync(join(tmpdir(), 'of-mission-hook-'));

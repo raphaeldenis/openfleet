@@ -74,6 +74,11 @@ const writeStateWrittenMinutesAgo = (minutesAgo: number, sections: WorkingStateS
 };
 const spawnChild = (name: string, extra: { parentId?: string; directory?: string; model?: string } = {}) =>
   sessions.create({ directory: extra.directory ?? '/tmp', name, harness: 'fake', emoji: '🧒', parentId: extra.parentId ?? managerId, ...(extra.model ? { model: extra.model } : {}) });
+// Linked after the creation: more live children than the global cap lets `create` spawn, a fleet that reopens can still reach.
+const spawnChildPastTheCap = async (name: string, extra: { directory?: string } = {}) => {
+  const child = await sessions.create({ directory: extra.directory ?? '/tmp', name, harness: 'fake', emoji: '🧒' });
+  db.prepare('UPDATE sessions SET parent_id = ? WHERE id = ?').run(managerId, child.id);
+};
 const transcriptPathNamed = (fileName: string) => {
   const projectDirectory = join(claudeConfigDir, 'projects', '-tmp-manager');
   mkdirSync(projectDirectory, { recursive: true });
@@ -214,7 +219,7 @@ describe('user can rely on the live children being named after a reset', () => {
 
   it('lists 40 live children and ends with "and 5 more" for 45', async () => {
     writeStateWrittenMinutesAgo(0);
-    for (let index = 1; index <= 45; index += 1) await spawnChild(`Child-${String(index).padStart(2, '0')}`);
+    for (let index = 1; index <= 45; index += 1) await spawnChildPastTheCap(`Child-${String(index).padStart(2, '0')}`);
 
     const context = contextOf(await sessionStarted('clear'));
 
@@ -225,7 +230,7 @@ describe('user can rely on the live children being named after a reset', () => {
 
   it('lists exactly 40 children with no "more" line', async () => {
     writeStateWrittenMinutesAgo(0);
-    for (let index = 1; index <= 40; index += 1) await spawnChild(`Child-${String(index).padStart(2, '0')}`);
+    for (let index = 1; index <= 40; index += 1) await spawnChildPastTheCap(`Child-${String(index).padStart(2, '0')}`);
 
     const context = contextOf(await sessionStarted('clear'));
 
@@ -245,7 +250,7 @@ describe('user can rely on the injection staying within the size budget', () => 
     const state = fullSizeState();
     writeStateWrittenMinutesAgo(0, state);
     const directory = `/tmp/${'d'.repeat(180)}`;
-    for (let index = 1; index <= 40; index += 1) await spawnChild(`Child-${String(index).padStart(2, '0')}`, { directory });
+    for (let index = 1; index <= 40; index += 1) await spawnChildPastTheCap(`Child-${String(index).padStart(2, '0')}`, { directory });
 
     const context = contextOf(await sessionStarted('clear'));
 
@@ -258,7 +263,7 @@ describe('user can rely on the injection staying within the size budget', () => 
   it('keeps the whole content within the budget on a resume too', async () => {
     writeStateWrittenMinutesAgo(0, fullSizeState());
     const directory = `/tmp/${'d'.repeat(180)}`;
-    for (let index = 1; index <= 40; index += 1) await spawnChild(`Child-${String(index).padStart(2, '0')}`, { directory });
+    for (let index = 1; index <= 40; index += 1) await spawnChildPastTheCap(`Child-${String(index).padStart(2, '0')}`, { directory });
 
     const context = contextOf(await sessionStarted('resume'));
 
@@ -268,7 +273,7 @@ describe('user can rely on the injection staying within the size budget', () => 
 
   it('lists every child when the whole content fits', async () => {
     writeStateWrittenMinutesAgo(0);
-    for (let index = 1; index <= 40; index += 1) await spawnChild(`Child-${String(index).padStart(2, '0')}`);
+    for (let index = 1; index <= 40; index += 1) await spawnChildPastTheCap(`Child-${String(index).padStart(2, '0')}`);
 
     const context = contextOf(await sessionStarted('clear'));
 

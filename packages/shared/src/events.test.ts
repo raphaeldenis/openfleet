@@ -83,6 +83,16 @@ describe('ServerEvent', () => {
     expect([notice, quoting]).toHaveLength(2);
   });
 
+  it('announces worktree growth by two counts and the repository name, with no field for a path or a branch', () => {
+    const growth: ServerEvent = { type: 'notification.trigger', category: 'worktreeGrowth', removableCount: 5, limit: 5, repo: 'openfleet' };
+    // @ts-expect-error a growth warning names the repository, never its path
+    const leakingPath: ServerEvent = { type: 'notification.trigger', category: 'worktreeGrowth', removableCount: 5, limit: 5, repo: 'openfleet', repoPath: '/srv/openfleet' };
+    // @ts-expect-error a growth warning counts worktrees, never names a branch
+    const leakingBranch: ServerEvent = { type: 'notification.trigger', category: 'worktreeGrowth', removableCount: 5, limit: 5, repo: 'openfleet', branch: 'feat/one' };
+
+    expect([growth, leakingPath, leakingBranch]).toHaveLength(3);
+  });
+
   it('has no field to carry tool input or transcript text', () => {
     // @ts-expect-error a trigger names the tool, never its input
     const leaking: ServerEvent = { type: 'notification.trigger', category: 'needsInput', sessionId: 's1', kind: 'permission', promptKey: 'k', toolInput: { command: 'rm' } };

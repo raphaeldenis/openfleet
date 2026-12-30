@@ -42,7 +42,7 @@ async function connect(sessionId: string): Promise<Client> {
 async function spawn(parent: Client, extra: Json = {}): Promise<{ id: string; client: Client }> {
   const directory = join(worktreesRoot, `child-${randomUUID()}`);
   mkdirSync(directory);
-  const created = parsed(await parent.callTool({ name: 'create_session', arguments: { directory, name: 'Spawned', allow_duplicate: true, ...extra } }));
+  const created = parsed(await parent.callTool({ name: 'create_session', arguments: { directory, name: `Spawned ${crypto.randomUUID()}`, allow_duplicate: true, ...extra } }));
   return { id: created.id as string, client: await connect(created.id) };
 }
 
@@ -53,7 +53,7 @@ async function aNote(title: string): Promise<{ id: string }> {
 }
 
 async function bootManager() {
-  const root = await adminApi('/api/sessions', { method: 'POST', body: JSON.stringify({ directory: worktreesRoot, name: 'Root', harness: 'fake', emoji: '🤖', projectId: PROJECT_ID }) });
+  const root = await adminApi('/api/sessions', { method: 'POST', body: JSON.stringify({ directory: worktreesRoot, name: `Root ${crypto.randomUUID()}`, harness: 'fake', emoji: '🤖', projectId: PROJECT_ID }) });
   const rootClient = await connect(((await root.json()) as { id: string }).id);
   const manager = await spawn(rootClient, { manager: { children_cap: 3, mission: 'Ship', pulse_seconds: 3600 } });
   await manager.client.callTool({ name: 'get_manager_base', arguments: {} });

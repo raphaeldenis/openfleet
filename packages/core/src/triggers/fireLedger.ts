@@ -40,7 +40,10 @@ const FORGOTTEN_EVENT_JSON = '{}';
 const STATES_THAT_CAN_BE_FORGOTTEN: readonly TriggerLedgerState[] = ['completed', 'cancelled'];
 const FORGETTABLE_STATES_SQL_LIST = sqlListOf(STATES_THAT_CAN_BE_FORGOTTEN);
 
-export type AcceptResult = { wasAccepted: true; fire: TriggerFire } | { wasAccepted: false; fire: TriggerFire };
+/** When a cause counts: the fire is dated since a moment, or its message was queued between two. */
+export type CauseWindow = { firedSinceIso: string } | { messagedSinceIso: string; messagedUntilIso: string };
+
+export type AcceptResult ={ wasAccepted: true; fire: TriggerFire } | { wasAccepted: false; fire: TriggerFire };
 
 /** The fire as the API shows it. */
 export const fireViewOf = (fire: TriggerFire): TriggerFireView => ({
@@ -171,14 +174,20 @@ export class FireLedger {
     return rows;
   }
 
-  /** The deepest chain among the fires whose message went to one of the sessions since `sinceIso`; 0 when none did. The message of a fire carries the id of the fire. */
-  deepestChainMessagedSince(input: { sessionIds: readonly string[]; sinceIso: string }): number {
-    if (input.sessionIds.length === 0) return 0;
-    const placeholders = input.sessionIds.map(() => '?').join(', ');
+  /**
+   * The deepest chain among the fires that caused what a session does, in the window; 0 when none did. A fire is such a cause when its message reached
+   * the session, or reached its manager and the fire was about the session: a prompt about a sibling causes nothing. The message of a fire carries the id of the fire.
+   */
+  deepestChainCausing(input: { sessionId: string; managerId: string | undefined; window: CauseWindow }): number {
+    const { sessionId, managerId, window } = input;
+    const isDatedByTheFire = 'firedSinceIso' in window;
+    const windowSql = isDatedByTheFire ? 'f.fired_at >= ?' : 'm.created_at >= ? AND m.created_at <= ?';
+    const windowBounds = isDatedByTheFire ? [window.firedSinceIso] : [window.messagedSinceIso, window.messagedUntilIso];
     const row = this.db.prepare(
       `SELECT MAX(f.chain_depth) AS depth FROM trigger_fires f JOIN message_queue m ON m.id = f.id
-       WHERE m.session_id IN (${placeholders}) AND f.fired_at >= ? AND f.ledger_state IN (${STATES_SQL_LIST})`,
-    ).get(...input.sessionIds, input.sinceIso) as { depth: number | null };
+       WHERE (m.session_id = ? OR (m.session_id = ? AND json_extract(f.event_json, '$.session.id') = ?))
+       AND ${windowSql} AND f.ledger_state IN (${STATES_SQL_LIST})`,
+    ).get(sessionId, managerId ?? null, sessionId, ...windowBounds) as { depth: number | null };
     return row.depth ?? 0;
   }
 }

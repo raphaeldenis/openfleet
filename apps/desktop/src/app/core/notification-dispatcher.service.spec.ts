@@ -326,6 +326,36 @@ describe('NotificationDispatcher', () => {
     });
   });
 
+  describe('a worktree growth warning', () => {
+    const growthOf = (repo = 'openfleet'): NotificationTrigger => ({ category: 'worktreeGrowth', removableCount: 5, limit: 5, repo });
+
+    it('shows one fixed banner carrying the repository name and the two counts, and opens the Inbox', async () => {
+      const { shown, raise } = startDispatcher({});
+
+      await raise(growthOf());
+
+      expect(shown).toEqual([{ title: 'Worktrees to remove', body: 'openfleet: 5 to remove (limit: 5).', route: '/inbox' }]);
+    });
+
+    it.each([{ enabled: false }, { muted: true }])('stays silent with preferences %j', async (prefs) => {
+      const { shown, raise } = startDispatcher({ prefs });
+
+      await raise(growthOf());
+
+      expect(shown).toEqual([]);
+    });
+
+    it('strips the control and format characters of the repository name and cuts it at 80 characters', async () => {
+      const escape = String.fromCharCode(27);
+      const rightToLeftOverride = String.fromCharCode(0x202e);
+      const { shown, raise } = startDispatcher({});
+
+      await raise(growthOf(`${escape}open${rightToLeftOverride}\nfleet${'y'.repeat(200)}`));
+
+      expect(shown[0]!.body).toBe(`open fleet${'y'.repeat(70)}…: 5 to remove (limit: 5).`);
+    });
+  });
+
   describe('a trigger notice', () => {
     const noticeOf = (fireId = 'f1', triggerId = 't1'): NotificationTrigger => ({ category: 'triggerNotice', triggerId, fireId });
 

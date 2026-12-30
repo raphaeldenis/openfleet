@@ -23,6 +23,7 @@ function aRunner({ batchesWithOpenQuestions = [BATCH_ID] }: { batchesWithOpenQue
     createRejects: false,
     createAttempts: 0,
     refusal: undefined as OpenFleetError | undefined,
+    isDiskLow: false,
     /** Makes create() wait until the returned function is called: every call, or only the given attempt (1-based). */
     holdCreate: ({ onlyAttempt }: { onlyAttempt?: number } = {}) => {
       const held = new Promise<void>((resolve) => { releaseCreate = resolve; });
@@ -46,6 +47,9 @@ function aRunner({ batchesWithOpenQuestions = [BATCH_ID] }: { batchesWithOpenQue
       assertHarnessAccepts: (request: { harness: string; directory: string }) => {
         acceptanceRequests.push(request);
         if (state.refusal) throw state.refusal;
+      },
+      assertEnoughDiskSpace: () => {
+        if (state.isDiskLow) throw new OpenFleetError('disk_space_low', 'the disk is almost full.');
       },
       create: async (spec: Record<string, unknown>) => {
         state.createAttempts += 1;
@@ -409,5 +413,130 @@ describe('ArbiterRunner — no arbiter session stays live without a run', () => 
 
     expect(created).toHaveLength(4);
     expect(escalateBatchToHuman).not.toHaveBeenCalled();
+  });
+});
+
+describe('ArbiterRunner — the disk is under the free-space threshold', () => {
+  const pendingTimersOf = (scheduled: Scheduled[]) => scheduled.filter(({ cancelled }) => !cancelled);
+
+  function aRunnerOnAFullDisk() {
+    const harness = aRunner();
+    harness.state.isDiskLow = true;
+    const addArbiterRun = vi.spyOn(harness.repository, 'addArbiterRun');
+    return { ...harness, addArbiterRun };
+  }
+
+  it('spends nothing on a refused launch and schedules one retry', async () => {
+    const { runner, addArbiterRun, workspaces, createSpecs, escalateBatchToHuman, scheduled } = aRunnerOnAFullDisk();
+
+    const outcome = await runner.launch(BATCH_ID);
+
+    expect(outcome.status).not.toBe('escalated');
+    expect(addArbiterRun).not.toHaveBeenCalled();
+    expect(workspaces.created).toEqual([]);
+    expect(createSpecs).toEqual([]);
+    expect(escalateBatchToHuman).not.toHaveBeenCalled();
+    expect(pendingTimersOf(scheduled)).toHaveLength(1);
+  });
+
+  it('starts exactly one arbiter and debits one run when the retry fires on a freed disk', async () => {
+    const { runner, state, addArbiterRun, created, scheduled } = aRunnerOnAFullDisk();
+    await runner.launch(BATCH_ID);
+
+    state.isDiskLow = false;
+    pendingTimersOf(scheduled)[0]!.run();
+    await settle();
+
+    expect(created).toHaveLength(1);
+    expect(addArbiterRun).toHaveBeenCalledTimes(1);
+  });
+
+  it('never escalates on repeated refusals and keeps one pending retry per batch', async () => {
+    const { runner, addArbiterRun, escalateBatchToHuman, scheduled } = aRunnerOnAFullDisk();
+
+    await runner.launch(BATCH_ID);
+    await runner.launch(BATCH_ID);
+    pendingTimersOf(scheduled).at(-1)!.run();
+    await settle();
+
+    expect(pendingTimersOf(scheduled)).toHaveLength(1);
+    expect(addArbiterRun).not.toHaveBeenCalled();
+    expect(escalateBatchToHuman).not.toHaveBeenCalled();
+  });
+
+  it('starts no second arbiter when a launch succeeds before the pending retry fires', async () => {
+    const { runner, state, created, scheduled } = aRunnerOnAFullDisk();
+    await runner.launch(BATCH_ID);
+    state.isDiskLow = false;
+
+    await runner.launch(BATCH_ID);
+    scheduled[0]!.run();
+    await settle();
+
+    expect(created).toHaveLength(1);
+  });
+
+  it('cancels the pending retry when the runner is stopped', async () => {
+    const { runner, state, createSpecs, scheduled } = aRunnerOnAFullDisk();
+    await runner.launch(BATCH_ID);
+
+    runner.stop();
+    state.isDiskLow = false;
+    scheduled.forEach(({ run }) => run());
+    await settle();
+
+    expect(pendingTimersOf(scheduled)).toEqual([]);
+    expect(createSpecs).toEqual([]);
+  });
+
+  it('escalates nothing when the daemon recovers at boot on a full disk', async () => {
+    const { runner, addArbiterRun, escalateBatchToHuman, scheduled } = aRunnerOnAFullDisk();
+
+    runner.recover();
+    await settle();
+
+    expect(escalateBatchToHuman).not.toHaveBeenCalled();
+    expect(addArbiterRun).not.toHaveBeenCalled();
+    expect(pendingTimersOf(scheduled)).toHaveLength(1);
+  });
+
+  it('keeps one pending retry when the retry fails before the run is debited, and starts the arbiter on the next one', async () => {
+    const { runner, state, addArbiterRun, created, escalateBatchToHuman, scheduled } = aRunnerOnAFullDisk();
+    await runner.launch(BATCH_ID);
+    state.isDiskLow = false;
+    addArbiterRun.mockImplementationOnce(() => { throw new Error('database is locked'); });
+
+    pendingTimersOf(scheduled).at(-1)!.run();
+    await settle();
+
+    expect(created).toEqual([]);
+    expect(escalateBatchToHuman).not.toHaveBeenCalled();
+    pendingTimersOf(scheduled).at(-1)!.run();
+    await settle();
+    expect(created).toHaveLength(1);
+  });
+
+  it('keeps the retry when a later launch of a deferred batch fails before the run is debited', async () => {
+    const { runner, state, addArbiterRun, created, scheduled } = aRunnerOnAFullDisk();
+    await runner.launch(BATCH_ID);
+    state.isDiskLow = false;
+    addArbiterRun.mockImplementationOnce(() => { throw new Error('database is locked'); });
+
+    await expect(runner.launch(BATCH_ID)).rejects.toThrow('database is locked');
+    pendingTimersOf(scheduled).at(-1)!.run();
+    await settle();
+
+    expect(created).toHaveLength(1);
+  });
+
+  it('still hands a used-up quota to the human as arbiter_quota', async () => {
+    const { runner, repository, escalateBatchToHuman, scheduled } = aRunnerOnAFullDisk();
+    repository.arbiterRunsOfTicket = () => 1_000;
+
+    const outcome = await runner.launch(BATCH_ID);
+
+    expect(outcome).toEqual({ status: 'escalated', reason: 'arbiter_quota' });
+    expect(escalateBatchToHuman).toHaveBeenCalledOnce();
+    expect(scheduled).toEqual([]);
   });
 });

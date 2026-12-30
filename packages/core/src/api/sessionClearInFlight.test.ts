@@ -61,7 +61,9 @@ const sendHook = async (id: string, event: Record<string, unknown>, cliSessionId
 };
 
 const runningSession = async () => {
-  const id = ((await (await postJson('/api/sessions', { directory: '/tmp', name: 'G', harness: 'fake', model: 'opus' })).json()) as { id: string }).id;
+  const creation = await postJson('/api/sessions', { directory: '/tmp', name: `G ${randomUUID()}`, harness: 'fake', model: 'opus' });
+  if (!creation.ok) throw new Error(`the session is not created: ${creation.status} ${await creation.text()}`);
+  const { id } = (await creation.json()) as { id: string };
   await sendHook(id, { hook_event_name: 'SessionStart' });
   return id;
 };

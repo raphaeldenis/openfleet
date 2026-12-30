@@ -253,6 +253,45 @@ describe('the list follows the hooks, with no transcript line written yet', () =
   });
 });
 
+describe('the todo calls of a subagent are not the list of the session', () => {
+  const fromSubagent = (body: Record<string, unknown>) => ({ ...body, agent_id: 'agent-1', agent_type: 'general-purpose' });
+
+  it('leaves the list unchanged on a subagent TaskList, TaskUpdate and TaskCreate, and still applies the next main call', async () => {
+    const id = await createSession();
+    await postTodoHook(id, createHook('toolu_main', '1', 'Main task'));
+
+    await postTodoHook(id, fromSubagent(listHook('toolu_sub_list', [{ id: '7', subject: 'Subagent task', status: 'pending' }])));
+    await postTodoHook(id, fromSubagent(updateHook('toolu_sub_update', '1', 'completed')));
+    await postTodoHook(id, fromSubagent(createHook('toolu_sub_create', '8', 'Another subagent task')));
+    const afterTheSubagent = rowsOf(await getTodos(id));
+    await postTodoHook(id, updateHook('toolu_main_update', '1', 'in_progress'));
+
+    expect(afterTheSubagent).toEqual(['1:pending:Main task']);
+    expect(rowsOf(await getTodos(id))).toEqual(['1:in_progress:Main task']);
+  });
+
+  it('applies a call of a session that runs as an agent: agent_type alone is not a subagent', async () => {
+    const id = await createSession();
+
+    await postTodoHook(id, { ...createHook('toolu_main', '1', 'Main task'), agent_type: 'general-purpose' });
+
+    expect(rowsOf(await getTodos(id))).toEqual(['1:pending:Main task']);
+  });
+
+  it('looks for nothing in the transcript after a subagent hook without a usable payload', async () => {
+    const emitWindow = await restartWithManualEmitWindow();
+    const id = await createSession();
+
+    await rawHook(hookTokenOf(id), fromSubagent({ hook_event_name: 'PostToolUse', session_id: id, tool_name: 'TaskCreate', tool_use_id: 'toolu_sub' }));
+    for (let fallbackRead = 0; fallbackRead < 6; fallbackRead += 1) {
+      await getTodos(id);
+      emitWindow.closeTheWindow();
+    }
+
+    expect((await getTodos(id)).stale).toBeUndefined();
+  });
+});
+
 describe('the transcript catches up what the hooks missed, and never folds a call twice', () => {
   it('shows each call once when its transcript line lands after its hook (real hook and transcript samples)', async () => {
     const emitWindow = await restartWithManualEmitWindow();

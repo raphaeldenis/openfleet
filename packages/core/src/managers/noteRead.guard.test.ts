@@ -95,7 +95,10 @@ async function startRig(options: DaemonOptions): Promise<Rig> {
       await readBase(client);
       const directory = join(config.worktreesRoot, name);
       mkdirSync(directory, { recursive: true });
-      const result = await callTool(client, 'create_session', { directory, name });
+      // One daemon serves a whole describe: earlier children are closed so that each spawn starts under the global cap.
+      const sessions = (await (await api('/api/sessions')).json()) as { id: string; parentId?: string; state: string }[];
+      for (const earlier of sessions.filter((s) => s.parentId !== undefined && s.state !== 'closed')) await api(`/api/sessions/${earlier.id}/close`, { method: 'POST' });
+      const result = await callTool(client, 'create_session', { directory, name: `${name} ${randomUUID()}` });
       const text = textOf(result);
       return { isError: result.isError as boolean | undefined, text, answer: result.isError ? { id: '' } : (JSON.parse(text) as SpawnAnswer) };
     },

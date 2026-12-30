@@ -123,10 +123,12 @@ const clearUnverified = (fold: TodoFold, id: string | undefined): void => {
   if (row) delete row.unverified;
 };
 
-/** A live hook names a call the history already folded: the rows the call concerns are confirmed without replaying its mutation. */
-export function confirmSeenCall(fold: TodoFold, call: TodoHookCall): void {
-  if (call.response?.success === false) return;
-  CONCERNED_IDS_OF_TOOL[call.name](fold, call).forEach((id) => clearUnverified(fold, id));
+/** Confirms the rows a live call concerns, without replaying its mutation. Returns their ids, none for a call the CLI rejected. */
+export function confirmRowsOfLiveCall(fold: TodoFold, call: TodoHookCall): string[] {
+  if (call.response?.success === false) return [];
+  const ids = CONCERNED_IDS_OF_TOOL[call.name](fold, call).filter((id): id is string => id !== undefined);
+  ids.forEach((id) => clearUnverified(fold, id));
+  return ids;
 }
 
 const listedIdsOf = (call: TodoHookCall): (string | undefined)[] => {
@@ -357,6 +359,29 @@ export function foldTranscriptText(fold: TodoFold, text: string): void {
   } catch {
     // The line parsers are total; this net keeps a fault in one chunk from reaching the caller, whose next catch-up read repairs the list.
   }
+}
+
+/** A live call and the moment the daemon received it. */
+export type LiveCall = TodoHookCall & { at: string };
+
+const copyOfFold = (fold: TodoFold): TodoFold => ({
+  ...fold,
+  tasks: new Map([...fold.tasks].map(([id, row]) => [id, { ...row }])),
+  untrackedTaskIds: new Set(fold.untrackedTaskIds),
+  seenCalls: new Set(fold.seenCalls),
+  pendingCalls: new Map(),
+});
+
+/**
+ * The list to show: the rows of the history, unverified unless a live call confirmed their id, then the live calls the history does not hold,
+ * replayed in arrival order. Leaves the history untouched.
+ */
+export function foldShownList({ history, confirmedIds, liveCalls }: { history: TodoFold; confirmedIds: ReadonlySet<string>; liveCalls: readonly LiveCall[] }): TodoFold {
+  const shown = copyOfFold(history);
+  markRowsUnverified(shown);
+  confirmedIds.forEach((id) => clearUnverified(shown, id));
+  liveCalls.forEach((call) => applyCompletedCall(shown, call));
+  return shown;
 }
 
 const toItem = (row: TaskRow): TodoItem => ({ ...row });

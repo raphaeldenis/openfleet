@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { E2E_FLAG_ENV, E2E_FLAG_ON, type ManagerView } from '@openfleet/shared';
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { loadConfig, type Config } from '../config.js';
 import { startDaemon, type Daemon } from '../daemon.js';
 import { FakeHarness, type FakeHandle } from '../harness/fakeHarness.js';
@@ -37,7 +37,7 @@ const startsTurn = (sessionId: string) => postHook(sessionId, { hook_event_name:
 const endsTurn = (sessionId: string) => postHook(sessionId, { hook_event_name: 'Stop', stop_hook_active: true });
 
 const aManager = async ({ childAutoRestart = false }: { childAutoRestart?: boolean } = {}) => {
-  const created = await api('/api/sessions', { method: 'POST', body: JSON.stringify({ directory: '/tmp', harness: 'fake', emoji: '🧭', name: 'Lead', manager: { pulseSeconds: 3600, childrenCap: 3, mission: 'Ship the fleet' } }) });
+  const created = await api('/api/sessions', { method: 'POST', body: JSON.stringify({ directory: '/tmp', harness: 'fake', emoji: '🧭', name: `Lead ${crypto.randomUUID()}`, manager: { pulseSeconds: 3600, childrenCap: 3, mission: 'Ship the fleet' } }) });
   const { id } = (await created.json()) as { id: string };
   await startsUp(id);
   if (childAutoRestart) await patchManager(id, { childAutoRestart });
@@ -100,6 +100,12 @@ beforeAll(async () => {
 });
 beforeEach(() => {
   scheduledRestarts.length = 0;
+});
+// One daemon serves every test: its children are closed so that each test starts under the global cap.
+afterEach(async () => {
+  const sessions = (await (await api('/api/sessions')).json()) as { id: string; parentId?: string; state: string; restartPending?: boolean }[];
+  const countedChildren = sessions.filter((s) => s.parentId !== undefined && (s.state !== 'closed' || s.restartPending));
+  for (const child of countedChildren) await api(`/api/sessions/${child.id}/close`, { method: 'POST' });
 });
 afterAll(async () => {
   await Promise.all(openClients.map((client) => client.close()));

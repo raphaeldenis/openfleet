@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { readE2eAdminToken } from '../../../scripts/e2e/e2eHome';
 
-import { api } from './support/daemon';
+import { api, uniqueName } from './support/daemon';
 const token = readE2eAdminToken();
 const headers = { 'content-type': 'application/json', authorization: `Bearer ${token}` };
 
@@ -19,7 +19,7 @@ test('a manager card shows its children headroom, and pulsing a manager that has
 
   const created = await request.post(`${api}/api/sessions`, {
     headers,
-    data: { directory: '/tmp', name: 'Lead', emoji: '🧭', harness: 'fake', manager: { pulseSeconds: 3600, childrenCap: 2, mission: 'Ship phase 2' } },
+    data: { directory: '/tmp', name: uniqueName('Lead'), emoji: '🧭', harness: 'fake', manager: { pulseSeconds: 3600, childrenCap: 2, mission: 'Ship phase 2' } },
   });
   const manager = await created.json();
   createdManagerId = manager.id;

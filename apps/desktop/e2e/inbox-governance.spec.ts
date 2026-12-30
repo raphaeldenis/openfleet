@@ -1,8 +1,9 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
-import { api, adminHeaders, signInAsAdmin, useFakeSessions } from './support/daemon';
+import { api, adminHeaders, signInAsAdmin, uniqueName, useFakeSessions } from './support/daemon';
 
 const fakeSessions = useFakeSessions();
 const ANY_PULSE_SECONDS = 3600;
+const GOVERNOR = uniqueName('Governor');
 
 test.beforeEach(async ({ page }) => {
   await signInAsAdmin(page);
@@ -17,7 +18,7 @@ async function proposeLaw(request: APIRequestContext, managerId: string, text: s
 }
 
 test('a pending proposal shows in the Inbox, counts, and leaves with the count when approved', async ({ page, request }) => {
-  const manager = await createManager(request, 'Governor');
+  const manager = await createManager(request, GOVERNOR);
   await page.goto('/inbox');
   await expect(page.getByTestId('inbox-count')).toHaveCount(0);
 
@@ -28,7 +29,7 @@ test('a pending proposal shows in the Inbox, counts, and leaves with the count w
   await expect(card).toContainText('Incident for Never deploy on Friday');
   await expect(page.getByTestId('inbox-count')).toHaveText('1');
 
-  await card.getByRole('button', { name: 'Approve law proposal from Governor: Never deploy on Friday' }).click();
+  await card.getByRole('button', { name: `Approve law proposal from ${GOVERNOR}: Never deploy on Friday` }).click();
 
   await expect(card).toHaveCount(0);
   await expect(page.getByTestId('inbox-count')).toHaveCount(0);
@@ -38,7 +39,7 @@ test('a pending proposal shows in the Inbox, counts, and leaves with the count w
 
 test('surplus proposals wait, show on the Inbox chip and the manager page, and are released in order as places free up', async ({ page, request }) => {
   const PENDING_PLACES = 10;
-  const manager = await createManager(request, 'Governor');
+  const manager = await createManager(request, GOVERNOR);
   try {
     await expectSurplusToWaitThenBeReleased({ page, request, managerId: manager.id, pendingPlaces: PENDING_PLACES });
   } finally {
@@ -68,20 +69,20 @@ async function expectSurplusToWaitThenBeReleased({ page, request, managerId, pen
   await expect(waiting.getByRole('button')).toHaveCount(0);
 
   await page.goto('/inbox');
-  await page.getByRole('button', { name: 'Approve law proposal from Governor: Law number 1', exact: true }).click();
+  await page.getByRole('button', { name: `Approve law proposal from ${GOVERNOR}: Law number 1`, exact: true }).click();
 
   await expect(page.getByTestId('governance-card').filter({ hasText: 'Law number 11' })).toBeVisible();
   await expect(governanceChip).toHaveText('Governance 10 · 1 waiting');
 }
 
 test('a denial needs a reason: the button stays inactive until one is typed, then the card goes', async ({ page, request }) => {
-  const manager = await createManager(request, 'Governor');
+  const manager = await createManager(request, GOVERNOR);
   await page.goto('/inbox');
   await proposeLaw(request, manager.id, 'Deploy any time');
   const card = page.getByTestId('governance-card').filter({ hasText: 'Deploy any time' });
   await expect(card).toBeVisible();
 
-  await card.getByRole('button', { name: 'Deny law proposal from Governor: Deploy any time' }).click();
+  await card.getByRole('button', { name: `Deny law proposal from ${GOVERNOR}: Deploy any time` }).click();
 
   const confirm = card.getByRole('button', { name: 'Confirm denial' });
   await expect(confirm).toBeDisabled();

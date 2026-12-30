@@ -27,7 +27,7 @@ const putPolicy = (document: unknown, token: string = adminToken) => call('/api/
 const getPolicy = async () => (await (await call('/api/command-policy')).json()) as CommandPolicyView;
 const createSession = async (extra: Record<string, unknown> = {}) =>
   (await (await call('/api/sessions', { method: 'POST', body: JSON.stringify({ directory: '/tmp', name: 'Boss', harness: 'fake', emoji: '🤖', ...extra }) })).json()) as { id: string };
-const createChildOf = (parentId: string) => createSession({ name: 'Worker', parentId, role: 'DEV' });
+const createChildOf = (parentId: string, name = 'Worker') => createSession({ name, parentId, role: 'DEV' });
 const hookTokenOf = (sessionId: string) => (daemon!.db.prepare('SELECT hook_token FROM sessions WHERE id = ?').get(sessionId) as { hook_token: string }).hook_token;
 const mcpTokenOf = (sessionId: string) => (daemon!.db.prepare('SELECT mcp_token FROM sessions WHERE id = ?').get(sessionId) as { mcp_token: string }).mcp_token;
 
@@ -379,7 +379,7 @@ describe('the list of refusals', () => {
     await bootDaemon();
     const { parent } = await refuseNTimes(2);
     const otherParent = await createSession({ name: 'Other' });
-    const otherChild = await createChildOf(otherParent.id);
+    const otherChild = await createChildOf(otherParent.id, 'Other worker');
     await preToolUse(otherChild.id, 'rm -rf elsewhere');
     await vi.waitFor(() => expect(journalRows()).toHaveLength(3));
 

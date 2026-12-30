@@ -3,9 +3,10 @@ import type { EventBus } from '../events/eventBus.js';
 import { log } from '../logger.js';
 import type { ManagerRepository } from '../managers/managerRepository.js';
 import type { SessionService } from '../sessions/sessionService.js';
+import type { FireLedger } from './fireLedger.js';
 import { isChildInScopeOfTrigger } from './sessionTriggerScope.js';
 import type { TriggerCursors } from './triggerCursors.js';
-import type { TriggerEngine } from './triggerEngine.js';
+import { CHAIN_CAUSE_WINDOW_MINUTES, type TriggerEngine } from './triggerEngine.js';
 import type { TriggerRecord, TriggerRepository } from './triggerRepository.js';
 
 const MINUTE_MS = 60_000;
@@ -19,8 +20,9 @@ const isSessionStateTrigger = (trigger: TriggerRecord): trigger is SessionStateT
 type WaitableState = 'idle' | 'waiting_permission';
 const isWaitableState = (state: string): state is WaitableState => state === 'idle' || state === 'waiting_permission';
 
-/** One stay of a session in a state a trigger waits on, identified by the moment the session entered the state. */
-interface Episode { sessionId: string; state: WaitableState; stateSince: string }
+/** One stay of a session in a state a trigger waits on, identified by the moment the session entered the state. `causedByChainDepth` is the depth of the fire that set the session going. */
+interface Episode { sessionId: string; state: WaitableState; stateSince: string; causedByChainDepth?: number }
+const isChainDepth = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) > 0;
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/;
 const isIsoDate = (value: unknown): value is string => typeof value === 'string' && ISO_DATE.test(value) && Number.isFinite(Date.parse(value));
 const isEpisode = (value: unknown): value is Episode => {
@@ -33,7 +35,7 @@ const episodeKeyOf = (episode: Episode) => `${episode.state}:${episode.sessionId
 interface RememberedEpisode { episode: Episode; triggerId?: string }
 
 interface PendingWait { triggerId: string; episode: Episode; cancel: () => void }
-interface LateOffer { dedupKey: string; event: Record<string, unknown>; dueAtMs: number }
+interface LateOffer { dedupKey: string; event: Record<string, unknown>; dueAtMs: number; causedByChainDepth?: number }
 
 export interface SessionStateSourceDeps {
   bus: Pick<EventBus, 'subscribe'>;
@@ -42,6 +44,7 @@ export interface SessionStateSourceDeps {
   triggers: Pick<TriggerRepository, 'listArmed'>;
   cursors: Pick<TriggerCursors, 'save' | 'takeAll'>;
   engine: Pick<TriggerEngine, 'submit' | 'submitBacklog'>;
+  ledger: Pick<FireLedger, 'deepestChainCausing'>;
   clock: () => number;
   schedule: (callback: () => void, delayMs: number) => () => void;
 }
@@ -54,6 +57,8 @@ export interface SessionStateSourceDeps {
  */
 export class SessionStateSource {
   private readonly pendingWaits = new Map<string, PendingWait>();
+  /** The chain depth of the latest episode of each session, read when it begins: the ledger forgets the event of a fire while a long wait runs. 0 when no fire set it going. */
+  private readonly chainCauses = new Map<string, { stateSince: string; depth: number }>();
   private unsubscribe: (() => void) | undefined;
 
   constructor(private readonly deps: SessionStateSourceDeps) {}
@@ -98,6 +103,7 @@ export class SessionStateSource {
 
   private onClosed(sessionId: string, reason: SessionCloseReason | undefined): void {
     this.forgetWaitsOf(sessionId);
+    this.chainCauses.delete(sessionId);
     const session = this.deps.sessions.get(sessionId);
     const hasFailed = reason !== undefined && ERROR_CLOSE_REASONS.includes(reason);
     if (session === undefined || !hasFailed) return;
@@ -110,6 +116,7 @@ export class SessionStateSource {
   private watch(session: Session): void {
     this.forgetWaitsOf(session.id);
     if (!isWaitableState(session.state)) return;
+    this.chainDepthCausing(session, session.stateSince);
     for (const trigger of this.triggersWatching(session, session.state)) this.waitFor(trigger, session, session.state);
   }
 
@@ -120,7 +127,8 @@ export class SessionStateSource {
     const isDue = delayMs <= 0;
     if (isDue) return this.offerEpisode(trigger, session);
     const cancel = this.deps.schedule(() => this.guarded(() => this.offerEpisodeIfUnchanged(trigger, session)), delayMs);
-    this.pendingWaits.set(`${trigger.id}|${session.id}`, { triggerId: trigger.id, episode: { sessionId: session.id, state, stateSince: session.stateSince }, cancel });
+    const episode = { sessionId: session.id, state, stateSince: session.stateSince, causedByChainDepth: this.chainDepthCausing(session, session.stateSince) };
+    this.pendingWaits.set(`${trigger.id}|${session.id}`, { triggerId: trigger.id, episode, cancel });
   }
 
   private offerEpisodeIfUnchanged(trigger: SessionStateTrigger, waiting: Session): void {
@@ -131,7 +139,22 @@ export class SessionStateSource {
   }
 
   private offerEpisode(trigger: SessionStateTrigger, session: Session): void {
-    this.offer(trigger, session, { dedupKey: `${session.state}:${session.id}:${session.stateSince}`, state: session.state, minutes: trigger.when.minutes });
+    this.offer(trigger, session, { dedupKey: `${session.state}:${session.id}:${session.stateSince}`, state: session.state, minutes: trigger.when.minutes, ...this.chainCauseOf(session, session.stateSince) });
+  }
+
+  private chainCauseOf(session: Session, stateSince: string): { causedByChainDepth?: number } {
+    const depth = this.chainDepthCausing(session, stateSince);
+    return isChainDepth(depth) ? { causedByChainDepth: depth } : {};
+  }
+
+  /** The depth of the deepest fire that, in the hour before the episode began, sent a message to the child, or to its manager about this child. */
+  private chainDepthCausing(session: Session, stateSince: string): number {
+    const known = this.chainCauses.get(session.id);
+    if (known?.stateSince === stateSince) return known.depth;
+    const messagedSinceIso = new Date(Date.parse(stateSince) - CHAIN_CAUSE_WINDOW_MINUTES * MINUTE_MS).toISOString();
+    const depth = this.deps.ledger.deepestChainCausing({ sessionId: session.id, managerId: session.parentId, window: { messagedSinceIso, messagedUntilIso: stateSince } });
+    this.chainCauses.set(session.id, { stateSince, depth });
+    return depth;
   }
 
   private forgetWaitsOf(sessionId: string): void {
@@ -142,8 +165,9 @@ export class SessionStateSource {
     }
   }
 
-  private offer(trigger: SessionStateTrigger, session: Session, input: { dedupKey: string; state: string; minutes?: number }): void {
-    this.deps.engine.submit({ triggerId: trigger.id, dedupKey: input.dedupKey, event: this.eventOf(session, input) });
+  private offer(trigger: SessionStateTrigger, session: Session, input: { dedupKey: string; state: string; minutes?: number; causedByChainDepth?: number }): void {
+    const { dedupKey, causedByChainDepth } = input;
+    this.deps.engine.submit({ triggerId: trigger.id, dedupKey, event: this.eventOf(session, input), ...(causedByChainDepth !== undefined && { causedByChainDepth }) });
   }
 
   private eventOf(session: Session, input: { state: string; minutes?: number }): Record<string, unknown> {
@@ -170,7 +194,13 @@ export class SessionStateSource {
     };
     const now = this.deps.clock();
 
-    for (const { episode, triggerId } of this.episodesOfTheLastRun(sessionsBeforeResume)) {
+    const episodesOfTheLastRun = this.episodesOfTheLastRun(sessionsBeforeResume);
+    for (const { episode } of episodesOfTheLastRun) {
+      const { sessionId, stateSince, causedByChainDepth } = episode;
+      if (isChainDepth(causedByChainDepth)) this.chainCauses.set(sessionId, { stateSince, depth: causedByChainDepth });
+    }
+
+    for (const { episode, triggerId } of episodesOfTheLastRun) {
       const session = this.deps.sessions.get(episode.sessionId);
       if (session === undefined) continue;
       for (const trigger of this.triggersWatching(session, episode.state)) {
@@ -179,7 +209,7 @@ export class SessionStateSource {
         const minutes = trigger.when.minutes ?? 0;
         const dueAtMs = Date.parse(episode.stateSince) + minutes * MINUTE_MS;
         const hasCameDue = dueAtMs <= now;
-        if (hasCameDue) addOffer(trigger, { dedupKey: episodeKeyOf(episode), event: this.eventOf(session, { state: episode.state, minutes: trigger.when.minutes }), dueAtMs });
+        if (hasCameDue) addOffer(trigger, { dedupKey: episodeKeyOf(episode), event: this.eventOf(session, { state: episode.state, minutes: trigger.when.minutes }), dueAtMs, ...this.chainCauseOf(session, episode.stateSince) });
       }
     }
 

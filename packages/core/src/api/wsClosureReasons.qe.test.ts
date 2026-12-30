@@ -82,7 +82,7 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 150));
 const isType = (type: string) => (frame: Frame) => frame.type === type;
 const isError = isType('error');
 const isClosed = isType('session.closed');
-const spec = { name: 'a', emoji: '🤖', directory: '/tmp', harness: 'fake' } as const;
+const spec = { get name() { return `a ${crypto.randomUUID()}`; }, emoji: '🤖', directory: '/tmp', harness: 'fake' as const };
 
 describe('a client that connects after a session closed', () => {
   it('receives the close reason in its snapshot, the same one the live clients were told', async () => {

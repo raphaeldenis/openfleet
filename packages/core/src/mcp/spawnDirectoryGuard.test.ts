@@ -451,7 +451,17 @@ describe('duplicate spawn guard', () => {
     expect(errorText(result)).toContain(child!.id);
   });
 
-  it('user can spawn a second child with the same name or the same directory when allow_duplicate is set', async () => {
+  it('user can read in the duplicate refusal that a second session also needs a different name', async () => {
+    const manager = await connect(managerToken);
+    const sharedDirectory = newWorktree('shared');
+    await spawnChild(manager, { directory: sharedDirectory, name: 'Builder' });
+
+    const { result } = await spawnChild(manager, { directory: newWorktree('other'), name: 'Builder' });
+
+    expect(errorText(result)).toContain('pass allow_duplicate: true with a different name if two are intended.');
+  });
+
+  it('user can spawn a second child in the same directory when allow_duplicate is set, and needs a different name for it', async () => {
     const manager = await connect(managerToken);
     const sharedDirectory = newWorktree('shared');
     await spawnChild(manager, { directory: sharedDirectory, name: 'Builder' });
@@ -459,9 +469,9 @@ describe('duplicate spawn guard', () => {
     const sameName = await spawnChild(manager, { directory: newWorktree('other'), name: 'Builder', allow_duplicate: true });
     const sameDirectory = await spawnChild(manager, { directory: sharedDirectory, name: 'Reviewer', allow_duplicate: true });
 
-    expect(sameName.result.isError).toBeFalsy();
+    expect(errorText(sameName.result)).toContain('session_name_taken');
     expect(sameDirectory.result.isError).toBeFalsy();
-    expect(harness.launches).toHaveLength(4);
+    expect(harness.launches).toHaveLength(3);
   });
 
   it('user can spawn again once the live child with that name and directory is closed', async () => {
@@ -475,16 +485,16 @@ describe('duplicate spawn guard', () => {
     expect(result.isError).toBeFalsy();
   });
 
-  it('user can spawn a child whose name differs only by letter case from a live child', async () => {
+  it('user is refused a child whose name differs only by letter case from a live child, as a taken name and not as a duplicate', async () => {
     const manager = await connect(managerToken);
     await spawnChild(manager, { directory: newWorktree('first'), name: 'Builder' });
 
     const { result } = await spawnChild(manager, { directory: newWorktree('second'), name: 'builder' });
 
-    expect(result.isError).toBeFalsy();
+    expect(errorText(result)).toContain('session_name_taken');
   });
 
-  it('user can spawn a child with the name of a live child that belongs to another manager', async () => {
+  it('user is refused the name of a live child that belongs to another manager when neither has a project, as a taken name and not as a duplicate', async () => {
     const otherRoot = await sessions.create({ directory: newWorktree('other-root'), name: 'OtherLead', harness: 'fake', emoji: '🧭' });
     const manager = await connect(managerToken);
     const otherClient = await connect(harness.launches[1]!.mcpToken);
@@ -494,12 +504,12 @@ describe('duplicate spawn guard', () => {
     const { result } = await spawnChild(manager, { directory: sharedDirectory, name: 'Builder' });
 
     const liveBuilders = sessions.list().filter((s) => s.name === 'Builder' && s.state !== 'closed');
-    expect(liveBuilders).toHaveLength(2);
+    expect(liveBuilders).toHaveLength(1);
     expect(liveBuilders.some((s) => s.parentId === otherRoot.id)).toBe(true);
-    expect(result.isError).toBeFalsy();
+    expect(errorText(result)).toContain('session_name_taken');
   });
 
-  it('user can spawn a child with the name of a live grandchild', async () => {
+  it('user is refused the name of a live grandchild, as a taken name and not as a duplicate', async () => {
     const manager = await connect(managerToken);
     await spawnChild(manager, { directory: newWorktree('child'), name: 'Middle' });
     const middle = await connect(harness.launches[1]!.mcpToken);
@@ -507,8 +517,8 @@ describe('duplicate spawn guard', () => {
 
     const { result } = await spawnChild(manager, { directory: newWorktree('builder'), name: 'Builder' });
 
-    expect(sessions.list().filter((s) => s.name === 'Builder' && s.state !== 'closed')).toHaveLength(2);
-    expect(result.isError).toBeFalsy();
+    expect(sessions.list().filter((s) => s.name === 'Builder' && s.state !== 'closed')).toHaveLength(1);
+    expect(errorText(result)).toContain('session_name_taken');
   });
 
   it('user can read the directory refusal rather than the duplicate one when the requested directory is the manager directory and the name is a live child name', async () => {

@@ -50,11 +50,11 @@ const commitIn = (directory: string) => git(directory, 'commit', '--allow-empty'
 async function bootLead() {
   // The project root works in the worktrees root, so every child directory made below it belongs to the project.
   mkdirSync(config.worktreesRoot, { recursive: true });
-  const created = (await (await adminApi('/api/sessions', { method: 'POST', body: JSON.stringify({ directory: config.worktreesRoot, name: 'Root', harness: 'fake', emoji: '🧭' }) })).json()) as { id: string };
+  const created = (await (await adminApi('/api/sessions', { method: 'POST', body: JSON.stringify({ directory: config.worktreesRoot, name: `Root ${crypto.randomUUID()}`, harness: 'fake', emoji: '🧭' }) })).json()) as { id: string };
   new ProjectRepository(daemon.db).insert({ id: 'p1', name: 'One', docsFolderPath: null, createdAt: 't0' });
   daemon.db.prepare('UPDATE sessions SET project_id = ? WHERE id = ?').run('p1', created.id);
   const root = await connectAs(created.id);
-  const lead = parsed(await root.callTool({ name: 'create_session', arguments: { directory: emptyDirectory('lead'), name: 'Lead', manager: { pulse_seconds: 3600, children_cap: 8, mission: 'm' } } }));
+  const lead = parsed(await root.callTool({ name: 'create_session', arguments: { directory: emptyDirectory('lead'), name: `Lead ${crypto.randomUUID()}`, manager: { pulse_seconds: 3600, children_cap: 8, mission: 'm' } } }));
   const leadClient = await connectAs(lead.id);
   await leadClient.callTool({ name: 'get_manager_base', arguments: {} });
   return { lead, leadClient };
@@ -65,7 +65,7 @@ async function bootTeam(branch = 'CCM-123-steps') {
   const { lead, leadClient } = await bootLead();
   const devDirectory = worktreeOnBranch(branch);
   const spawn = async (role: string) => {
-    const child = parsed(await leadClient.callTool({ name: 'create_session', arguments: { directory: devDirectory, name: role, role, allow_duplicate: true } }));
+    const child = parsed(await leadClient.callTool({ name: 'create_session', arguments: { directory: devDirectory, name: `${role} ${crypto.randomUUID()}`, role, allow_duplicate: true } }));
     return { id: child.id as string, client: await connectAs(child.id) };
   };
   const runner = await spawn('dev');
