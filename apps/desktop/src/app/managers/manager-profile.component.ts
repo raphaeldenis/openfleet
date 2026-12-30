@@ -137,7 +137,7 @@ export class ManagerProfileComponent {
   private readonly sessionId = computed(() => this.session().id);
   private readonly events = inject(FleetEventsService);
   protected readonly liveChildrenCount = computed(() => liveChildrenCountOf(this.events.sessions(), this.sessionId()));
-  protected readonly openEscalationCount =computed(() => this.events.escalations().filter((escalation) => escalation.managerId === this.sessionId()).length);
+  protected readonly openEscalationCount = computed(() => this.events.escalations().filter((escalation) => escalation.managerId === this.sessionId()).length);
   private readonly announcedManager = computed(() => this.events.managers().find((manager) => manager.sessionId === this.sessionId()));
 
   constructor() {

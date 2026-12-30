@@ -241,7 +241,7 @@ describe('ManagerCardComponent pause control', () => {
 });
 
 describe('ManagerCardComponent', () => {
-  it('shows the live children count over cap, a child closed since the last announcement left out', async () => {
+  it('shows the live children count out of the cap, a child closed since the last announcement left out', async () => {
     const sessions = signal([session({ id: 'c1', parentId: 'm1', role: undefined }), session({ id: 'c2', parentId: 'm1', role: undefined, state: 'closed' })]);
     await render(ManagerCardComponent, {
       bindings: [inputBinding('manager', () => manager({ childrenCount: 2, childrenCap: 2 }))],

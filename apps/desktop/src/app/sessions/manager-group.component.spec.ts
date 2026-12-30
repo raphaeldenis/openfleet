@@ -43,6 +43,14 @@ describe('ManagerGroupComponent', () => {
     expect(within(screen.getByTestId('manager-row-m2')).getByTestId('manager-row-m2-children')).toHaveTextContent('1/4');
   });
 
+  it('user still counts a crashed child while its restart is pending', async () => {
+    const crashedChild = { ...child, state: 'closed', restartPending: true };
+
+    await renderGroup([forge, crashedChild], [managerView('m2', { childrenCount: 0 })]);
+
+    expect(screen.getByTestId('manager-row-m2-children')).toHaveTextContent('1/4');
+  });
+
   it('user sees the next pulse countdown of an open manager and a dash for a closed one', async () => {
     await renderGroup([capitaine, forge], [managerView('m1'), managerView('m2')]);
 

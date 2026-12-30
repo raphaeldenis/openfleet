@@ -212,6 +212,27 @@ describe('a child that crashes on its own', () => {
     expect(afterRestart).toEqual({ manager: false, api: false });
   });
 
+  it('tells its clients that a restart is pending, then that it is not', async () => {
+    const { client } = await aManager();
+    const { childId } = await spawnChild(client);
+    const { ticket } = (await (await api('/api/ws-ticket', { method: 'POST' })).json()) as { ticket: string };
+    const socket = new WebSocket(`${daemon.server.url.replace('http', 'ws')}/ws?ticket=${ticket}`);
+    const frames: { type: string; session?: { id: string; restartPending?: boolean } }[] = [];
+    socket.addEventListener('message', (event) => frames.push(JSON.parse(String(event.data))));
+    const toldPending = () => frames.filter((frame) => frame.type === 'session.updated' && frame.session?.id === childId).map((frame) => frame.session?.restartPending === true);
+    try {
+      await vi.waitFor(() => expect(frames.some((frame) => frame.type === 'snapshot')).toBe(true));
+
+      crashAfterOutput(childId);
+      await vi.waitFor(() => expect(toldPending().at(-1)).toBe(true));
+      runNextScheduledRestart();
+
+      await vi.waitFor(() => expect(toldPending().at(-1)).toBe(false));
+    } finally {
+      socket.close();
+    }
+  });
+
   it('is restarted with growing delays up to the cap, then stays closed and the manager is told it is exhausted', async () => {
     const { id: managerId, client } = await aManager();
     const { childId } = await spawnChild(client);

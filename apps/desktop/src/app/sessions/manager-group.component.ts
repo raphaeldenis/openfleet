@@ -7,7 +7,7 @@ import { FleetEventsService } from '../core/fleet-events.service';
 import { WatchedSession } from '../core/watched-session';
 import { StateChipComponent } from '../design/state-chip.component';
 import { liveChildrenCountOf } from '../managers/live-children-count';
-import { countdownLabel,countdownSecondsUntil } from '../managers/manager-countdown';
+import { countdownLabel, countdownSecondsUntil } from '../managers/manager-countdown';
 import { PAUSED_COUNTDOWN_PLACEHOLDER, PULSES_PAUSED_HEADER } from '../managers/pulse-pause';
 
 interface ManagerRow {
