@@ -53,7 +53,7 @@ const childrenInStates = (...states: string[]) => states.map((state, index) => (
 
 async function openProfile({ api = fakeApi(), session = sessionOf(), children = [] as unknown[], escalations = signal<EscalationView[]>([]) } = {}) {
   const events = {
-    sessions: signal([session, ...children]), approvals: signal([]), proposals: signal([]), escalations, queuedCountOf: () => 0, reconnectCount: signal(0), lawChanges: EMPTY, managers: signal([managerViewOf()]), snapshotReceived: signal(true),
+    sessions: signal([session, ...children]), approvals: signal([]), proposals: signal([]), escalations, queuedCountOf: () => 0, reconnectCount: signal(0), lawChanges: EMPTY, managers: signal([managerViewOf()]), snapshotReceived: signal(true), deliveredMessageIds: signal(new Set<string>()), knownEscalationIds: signal(new Set<string>()),
     workingStates: signal(new Map()), workingStatesReported: signal(false), workingStateMaxAgeMinutes: signal<number | undefined>(30), workingStateMaxBytes: signal<number | undefined>(6144),
   };
   await render(ManagerDashboardComponent, {

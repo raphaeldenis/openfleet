@@ -18,10 +18,21 @@ const CHILD_DEADLINE_MS = 60_000;
 const SPEC_DEADLINE_MS = 120_000;
 // Left to the spec after its last child, so a hung child fails by name before the spec times out.
 const NAMED_FAILURE_MARGIN_MS = 5_000;
+// The import gives each git call 5 s and refuses the repository past it: a loaded machine exceeds that, and no case here is about it.
+const LIFT_GIT_DEADLINE_PRELOAD = `import childProcess from 'node:child_process';
+import { syncBuiltinESMExports } from 'node:module';
+import { promisify } from 'node:util';
+const { execFile, execFileSync } = childProcess;
+const withoutGitDeadline = (file, options) => (file === 'git' ? { ...options, timeout: 0 } : options);
+childProcess.execFile = (...args) => execFile(...args);
+childProcess.execFile[promisify.custom] = (file, args, options) => execFile[promisify.custom](file, args, withoutGitDeadline(file, options));
+childProcess.execFileSync = (file, args, options) => execFileSync(file, args, withoutGitDeadline(file, options));
+syncBuiltinESMExports();`;
 
 describe('packaged knowledge import', { timeout: SPEC_DEADLINE_MS }, () => {
   const directories = createTempDirTracker();
   let bundlePath: string;
+  let gitDeadlinePreloadPath: string;
   let workDir: string;
   let home: string;
   let file: string;
@@ -33,6 +44,8 @@ describe('packaged knowledge import', { timeout: SPEC_DEADLINE_MS }, () => {
   beforeAll(async () => {
     const bundleDir = directories.make('knowledge-bundle-');
     bundlePath = join(bundleDir, 'daemon.mjs');
+    gitDeadlinePreloadPath = join(bundleDir, 'lift-git-deadline.mjs');
+    writeFileSync(gitDeadlinePreloadPath, LIFT_GIT_DEADLINE_PRELOAD);
     symlinkSync(fileURLToPath(new URL('../../../node_modules', import.meta.url)), join(bundleDir, 'node_modules'), 'dir');
     cpSync(fileURLToPath(new URL('../../db/migrations', import.meta.url)), join(bundleDir, 'migrations'), { recursive: true });
     await build({ entryPoints: [fileURLToPath(new URL('../../main.ts', import.meta.url))], outfile: bundlePath, bundle: true, platform: 'node', format: 'esm', external: ['node-pty'], banner: { js: "import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);" } });
@@ -65,11 +78,13 @@ describe('packaged knowledge import', { timeout: SPEC_DEADLINE_MS }, () => {
     writeFileSync(file, JSON.stringify({ version: 1, source: 'scape_team.memory.knowledge', exported_at: timestamp, ...manifest, repos: [{ repo: 'source', count: rows.length, active_count: rows.length - retired, retired_count: retired }], rows }), { mode: 0o600 });
     writeFileSync(mappingFile, JSON.stringify(mapping), { mode: 0o600 });
   };
-  const run = (flags: string[] = [], input: { preloadPath?: string } = {}) => {
-    const preloadArgs = input.preloadPath === undefined ? [] : ['--import', input.preloadPath];
+  const run = (flags: string[] = [], input: { preloadPath?: string; searchPath?: string; keepGitDeadline?: boolean } = {}) => {
+    const liftPaths = input.keepGitDeadline ? [] : [gitDeadlinePreloadPath];
+    const preloadPaths = [...liftPaths, ...(input.preloadPath === undefined ? [] : [input.preloadPath])];
+    const preloadArgs = preloadPaths.flatMap((path) => ['--import', path]);
     // spawnSync reads a timeout of 0 as none, hence the floor of 1 ms.
     const deadlineMs = Math.max(1, Math.min(CHILD_DEADLINE_MS, specEndsAt - Date.now() - NAMED_FAILURE_MARGIN_MS));
-    const result = spawnSync(process.execPath, [...preloadArgs, bundlePath, 'import', 'knowledge', '--file', file, '--mapping', mappingFile, '--home', home, ...flags], { encoding: 'utf8', timeout: deadlineMs, killSignal: 'SIGKILL', env: { ...process.env, OPENFLEET_HOME: join(workDir, 'unexpected'), OPENFLEET_PORT: 'invalid' } });
+    const result = spawnSync(process.execPath, [...preloadArgs, bundlePath, 'import', 'knowledge', '--file', file, '--mapping', mappingFile, '--home', home, ...flags], { encoding: 'utf8', timeout: deadlineMs, killSignal: 'SIGKILL', env: { ...process.env, OPENFLEET_HOME: join(workDir, 'unexpected'), OPENFLEET_PORT: 'invalid', PATH: input.searchPath ?? process.env.PATH } });
     if (result.error) throw new Error(`import knowledge ${flags.join(' ')} gave no exit status (deadline ${deadlineMs} ms): ${result.error.message}`);
     return { ...result, report: () => JSON.parse(result.stdout) as Record<string, unknown> };
   };
@@ -124,9 +139,8 @@ syncBuiltinESMExports();`);
 
     const result = run(['--report-file', reportPath], { preloadPath });
 
-    expect(result.report().committed).toBe(true);
+    expect(result.report()).toMatchObject({ committed: true, reason: 'REPORT_WRITE_FAILED' });
     expect(readFileSync(protectedPath)).toEqual(protectedBytes);
-    expect(result.report().reason).toBe('REPORT_WRITE_FAILED');
   });
 
   it('publishes reports through a new inode without changing existing hardlinks', () => {
@@ -181,6 +195,44 @@ syncBuiltinESMExports();`);
     expect(result.report()).toMatchObject({ committed: false, schema_upgraded: true, reason: 'IMPORT_WRITE_FAILED' });
     expect(domainState()).toEqual(before);
     expect(readdirSync(join(home, 'backups')).some((name) => name.endsWith('.db'))).toBe(true);
+  });
+
+  const searchPathWithGitHangingAt = (hangingCall: number) => {
+    const binDir = join(workDir, 'bin');
+    const callLog = join(workDir, 'git-calls');
+    mkdirSync(binDir);
+    const script = [
+      '#!/bin/sh',
+      `echo call >> '${callLog}'`,
+      `[ "$(grep -c . '${callLog}')" -eq ${hangingCall} ] && exec sleep 30`,
+      `PATH='${process.env.PATH}' exec git "$@"`,
+    ].join('\n');
+    writeFileSync(join(binDir, 'git'), `${script}\n`, { mode: 0o700 });
+    return `${binDir}:${process.env.PATH}`;
+  };
+
+  it.each([
+    { call: 'first repository lookup', hangingCall: 1 },
+    { call: 'second repository lookup', hangingCall: 2 },
+    { call: 'check inside the write transaction', hangingCall: 3 },
+  ])('says git did not answer on stderr when the $call passes its deadline', ({ hangingCall }) => {
+    writeInputs();
+
+    const result = run([], { searchPath: searchPathWithGitHangingAt(hangingCall), keepGitDeadline: true });
+
+    expect(result.stderr).toContain('git did not answer in 5 seconds; importing again may work.\n');
+    expect(result.report()).toMatchObject({ reason: 'REPOSITORY_UNAVAILABLE', committed: false });
+    expect(result.status).toBe(1);
+  });
+
+  it('keeps stderr free of the timeout line when git answers that the folder is no repository', () => {
+    mapping.repos[0]!.canonical_root = home;
+    writeInputs();
+
+    const result = run();
+
+    expect(result.report()).toMatchObject({ reason: 'REPOSITORY_UNAVAILABLE' });
+    expect(result.stderr).not.toContain('git did not answer');
   });
 
   it('prints knowledge help before opening databases, listening or writing logs', () => {

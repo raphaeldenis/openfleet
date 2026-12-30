@@ -17,6 +17,8 @@ import { HandoffPreviewHostComponent } from '../sessions/handoff/handoff-preview
 import { OverdueChipComponent } from '../working-state/overdue-chip.component';
 import { modelHintOf, observedModelLabelOf } from '../sessions/session-model-label';
 import { closedSessionPresentationFor } from '../sessions/closed-session-presentation';
+import { AnsweredRepliesStore } from '../working-state/answered-replies.store';
+import { NOTHING_AWAITED, childWaitsBySessionId, fullLineOf, type ChildWaits } from './child-waits';
 import { liveChildrenCountOf } from './live-children-count';
 import { countdownLabel, countdownSecondsUntil, pulseIntervalLabel } from './manager-countdown';
 import { ManagerGovernanceComponent } from './manager-governance.component';
@@ -202,6 +204,8 @@ const STATES_NEEDING_ATTENTION: readonly Session['state'][] = ['waiting_permissi
                     <div class="row head">
                       <span class="col-name">Name</span>
                       <span class="col-state">State</span>
+                      <span class="col-turn">Last turn</span>
+                      <span class="col-question">Pending question</span>
                       <span class="col-cost">Cost</span>
                     </div>
                     @for (child of children(); track child.id) {
@@ -216,6 +220,26 @@ const STATES_NEEDING_ATTENTION: readonly Session['state'][] = ['waiting_permissi
                           <of-state-chip [state]="child.state" />
                           @if (timeInStateOf(child); as timeInState) {
                             <span class="time-in-state">{{ timeInState }}</span>
+                          }
+                        </span>
+                        @let waits = waitsOf(child);
+                        <span class="col-turn" data-testid="child-last-turn">
+                          @if (waits.blockers.length > 0) {
+                            <span class="blocked-chip mono" [title]="waits.blockers.join('\\n')"><span class="blocked-dot" aria-hidden="true"></span>blocked</span>
+                          } @else {
+                            —
+                          }
+                        </span>
+                        <span class="col-question" data-testid="child-pending-question">
+                          @for (line of waits.pendingLines; track $index) {
+                            <span class="pending-line" [title]="fullLineOf(line)">
+                              <span class="pending-text">{{ line.text }}</span>
+                              @if (line.marker) {
+                                <span>{{ line.marker }}</span>
+                              }
+                            </span>
+                          } @empty {
+                            —
                           }
                         </span>
                         <span class="col-cost mono" title="Cost tracking is not implemented yet">—</span>
@@ -292,14 +316,20 @@ const STATES_NEEDING_ATTENTION: readonly Session['state'][] = ['waiting_permissi
     .section-head { display: flex; align-items: center; padding: .625rem .875rem; border-bottom: 1px solid var(--line) }
     .title { margin: 0; font-size: .8125rem; font-weight: 600; flex: 1 }
     .attention-note { font-size: .75rem; color: var(--mut) }
-    .table { display: flex; flex-direction: column }
-    .row { display: flex; align-items: center; gap: .5rem; padding: .5rem .875rem; border-bottom: 1px solid var(--line); font-size: .75rem }
+    .table { display: flex; flex-direction: column; overflow-x: auto }
+    .row { display: flex; align-items: center; gap: .5rem; min-width: 42.25rem; box-sizing: border-box; padding: .5rem .875rem; border-bottom: 1px solid var(--line); font-size: .75rem }
     .row.head { color: var(--mut); font-size: .6875rem }
-    .col-name { flex: 1.5; display: flex; align-items: center; gap: .375rem; font-weight: 500 }
-    .col-state { flex: 1; display: flex; flex-direction: column; align-items: flex-start }
+    .col-name { flex: 0 0 9rem; min-width: 0; display: flex; align-items: center; gap: .375rem; font-weight: 500; overflow-wrap: anywhere }
+    .col-state { flex: 0 0 9.5rem; display: flex; flex-direction: column; align-items: flex-start; --chip-height: 1rem; --chip-font-size: .625rem }
+    .col-turn { flex: 0 0 5rem; color: var(--mut) }
+    .blocked-chip { display: inline-flex; align-items: center; gap: .25rem; height: 1rem; padding: 0 .375rem; border: 1px solid color-mix(in oklch, var(--state-waiting-permission) 45%, transparent); border-radius: .25rem; background: color-mix(in oklch, var(--state-waiting-permission) 14%, transparent); color: var(--fg); font-size: .625rem }
+    .blocked-dot { width: .375rem; height: .375rem; border-radius: 50%; background: var(--state-waiting-permission) }
+    .col-question { flex: 1 1 11rem; min-width: 11rem; display: flex; flex-direction: column; gap: .25rem }
+    .pending-line { display: flex; flex-direction: column }
+    .pending-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere }
     .time-in-state { font-size: .6875rem; color: var(--mut) }
     .attention-dot { color: var(--state-waiting-permission) }
-    .col-cost { width: 4rem; text-align: right }
+    .col-cost { flex: 0 0 4rem; text-align: right }
     .empty { display: flex; flex-direction: column; align-items: center; gap: .5rem; padding: 2rem; text-align: center; color: var(--mut) }
     .empty-headline { color: var(--fg); font-weight: 500 }
     .skeleton { display: flex; flex-direction: column; gap: 1.25rem }
@@ -317,6 +347,7 @@ export class ManagerDashboardComponent {
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly events = inject(FleetEventsService);
+  private readonly answeredReplies = inject(AnsweredRepliesStore);
   private readonly api = inject(FleetApiService);
   protected readonly pulse = new PulseNowAction(this.api);
   protected readonly pauseAction = new PulsePauseAction(this.api);
@@ -378,6 +409,23 @@ export class ManagerDashboardComponent {
   protected readonly children = computed<Session[]>(() =>
     this.events.sessions().filter((s) => s.parentId === this.managerId()),
   );
+
+  private readonly childWaits = computed(() =>
+    childWaitsBySessionId({
+      children: this.children(),
+      states: this.events.workingStates(),
+      answeredReplies: this.answeredReplies.answeredReplyBySessionId(),
+      approvals: this.events.approvals(),
+      openEscalationIds: new Set(this.events.escalations().map(({ id }) => id)),
+      knownEscalationIds: this.events.knownEscalationIds(),
+    }),
+  );
+
+  protected readonly fullLineOf = fullLineOf;
+
+  protected waitsOf({ id }: Session): ChildWaits {
+    return this.childWaits().get(id) ?? NOTHING_AWAITED;
+  }
 
   protected readonly cappedChildrenCount = computed(() => liveChildrenCountOf(this.events.sessions(), this.managerId()));
 

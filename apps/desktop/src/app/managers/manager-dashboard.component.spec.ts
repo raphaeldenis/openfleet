@@ -28,6 +28,7 @@ function fakeEvents(overrides: { sessions?: unknown[]; managers?: unknown[]; sna
     lawChanges: EMPTY,
     managers: signal(overrides.managers ?? []),
     snapshotReceived: signal(overrides.snapshotReceived ?? true),
+    deliveredMessageIds: signal(new Set<string>()),
     workingStates: signal(new Map()),
     workingStatesReported: signal(overrides.workingStatesReported ?? false),
     workingStateMaxAgeMinutes: signal<number | undefined>(30),
@@ -405,6 +406,7 @@ describe('ManagerDashboardComponent', () => {
       { situation: 'at work', child: {} },
       { situation: 'closed cleanly', child: { state: 'closed', exitCode: 0 } },
       { situation: 'closed by a daemon shutdown', child: { state: 'closed', exitCode: 1, closeReason: 'daemon_shutdown' } },
+      { situation: 'the user closed and whose process had to be killed', child: { state: 'closed', exitCode: 137, closeReason: 'closed_by_user' } },
     ])('user sees no "needs attention" mark on a child $situation', async ({ child }) => {
       await renderChildren({ ...CHILD_SESSION, ...child });
 

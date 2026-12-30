@@ -4,6 +4,7 @@ import { Script } from 'node:vm';
 import { z } from 'zod';
 import { readableConfigReason } from '../configReason.js';
 import { log } from '../logger.js';
+import { DEFAULT_HEARTBEAT_SECONDS } from '../managers/pulseTiming.js';
 import { KNOWN_MODELS } from '../models.js';
 import type { FindingsGateEnforcement } from '../review/findingsGate.js';
 import { DEFAULT_FIRE_RETENTION_DAYS } from '../triggers/fireRetention.js';
@@ -32,7 +33,6 @@ const SELF_TEST_BUDGET_MS = 50;
 const SELF_TEST_ADVERSARIAL_TEXTS = [`${'a'.repeat(SELF_TEST_TEXT_LENGTH)}b`, 'ab'.repeat(SELF_TEST_TEXT_LENGTH / 2), 'a'.repeat(SELF_TEST_TEXT_LENGTH), 'x'.repeat(SELF_TEST_TEXT_LENGTH)];
 const HANDOVER_PATTERN_FLAGS = 'gu';
 
-export const DEFAULT_HEARTBEAT_SECONDS = 1800;
 const MIN_HEARTBEAT_SECONDS = 1;
 const MAX_HEARTBEAT_SECONDS = 86_400;
 

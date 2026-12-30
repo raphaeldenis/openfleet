@@ -14,7 +14,7 @@ import { syntheticToken } from '../syntheticTokens.js';
 import { ARBITER_TOOL_NAMES } from './arbiterTools.js';
 
 type Client = Awaited<ReturnType<GovernanceFixture['connect']>>;
-interface ProviderBehaviour { status: number; body: string; location?: string; delayMs: number }
+interface ProviderBehaviour { status: number; body: string; location?: string; delayMs: number; answersHeldUntil?: Promise<void> }
 interface SeenRequest { path: string; authorization: string | undefined }
 
 const INTEGRATION_TOOLS = ['get_integration_health', 'list_integrations', 'refresh_integration'];
@@ -34,10 +34,11 @@ const startFakeProvider = async () => {
   const seen: SeenRequest[] = [];
   const server: Server = createServer((req: IncomingMessage, res: ServerResponse) => {
     seen.push({ path: req.url ?? '', authorization: req.headers.authorization });
-    setTimeout(() => {
+    const answer = () => {
       res.writeHead(behaviour.status, behaviour.location === undefined ? {} : { location: behaviour.location });
       res.end(behaviour.body);
-    }, behaviour.delayMs);
+    };
+    void Promise.resolve(behaviour.answersHeldUntil).then(() => setTimeout(answer, behaviour.delayMs));
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const port = (server.address() as AddressInfo).port;
@@ -527,9 +528,14 @@ describe('refresh_integration', () => {
 
   it('bounds the refreshes in flight at once across connections, and frees the places when they end', async () => {
     const connected = await Promise.all(Array.from({ length: MAX_CONCURRENT_REFRESHES + 1 }, (_, index) => connectedIntegration(makeCanary(), { connectionName: `Connection ${index}`, integrationName: `Backlog ${index}` })));
-    provider.behaviour.delayMs = 150;
+    let releaseTheAnswers!: () => void;
+    provider.behaviour.answersHeldUntil = new Promise((resolve) => { releaseTheAnswers = resolve; });
 
-    const answers = await Promise.all(connected.map(({ integration }) => tool(lead, 'refresh_integration', { integration: integration.id })));
+    const calls = connected.map(({ integration }) => tool(lead, 'refresh_integration', { integration: integration.id }));
+    // The provider holds its answers, so only the refused call can settle first: the others are all in flight when it does.
+    await Promise.race(calls);
+    releaseTheAnswers();
+    const answers = await Promise.all(calls);
     const refused = answers.filter((answer) => answer.isError);
     const refusedIntegration = connected[answers.findIndex((answer) => answer.isError)]!.integration;
     const afterTheBurst = await tool(lead, 'refresh_integration', { integration: refusedIntegration.id });

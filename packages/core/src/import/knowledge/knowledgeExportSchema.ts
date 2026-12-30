@@ -12,7 +12,11 @@ export const MAX_ID_BYTES = 512;
 export type KnowledgeRejectionReason = 'INVALID_ARGUMENTS' | 'INPUT_UNREADABLE' | 'SYMLINK_REFUSED' | 'INPUT_TOO_LARGE' | 'INVALID_EXPORT' | 'INVALID_MAPPING' | 'UNKNOWN_PROJECT' | 'REPOSITORY_UNAVAILABLE' | 'TARGET_UNAVAILABLE' | 'DAEMON_RUNNING' | 'CONFLICT' | 'FINAL_GATE_REQUIRED' | 'SEALED_SNAPSHOT_MISMATCH' | 'IMPORT_WRITE_FAILED' | 'REPORT_WRITE_FAILED';
 
 export class KnowledgeImportError extends Error {
-  constructor(readonly reason: KnowledgeRejectionReason) { super(reason); }
+  readonly gitDeadlinePassed: boolean;
+  constructor(readonly reason: KnowledgeRejectionReason, detail: { gitDeadlinePassed?: boolean } = {}) {
+    super(reason);
+    this.gitDeadlinePassed = detail.gitDeadlinePassed ?? false;
+  }
 }
 
 export function assertNoSymlink(path: string): void {

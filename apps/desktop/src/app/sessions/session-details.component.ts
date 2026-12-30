@@ -53,7 +53,7 @@ const SUPERVISED_TEXT = 'No - supervised: its questions go through the escalatio
           <of-error-line role="alert" data-testid="session-rename-error">{{ error }}</of-error-line>
         }
         <div class="chips-row">
-          <of-state-chip [state]="session().state" [since]="runningSince()" [detail]="exitDetail()" [isFailure]="isFailedExit()" />
+          <of-state-chip [state]="session().state" [since]="runningSince()" [detail]="exitDetail()" [isFailure]="isClosedOnError()" />
           @if (closedMeta(); as meta) {
             <span class="closed-meta" data-testid="session-exit-code">{{ meta }}</span>
           }
@@ -179,7 +179,10 @@ export class SessionDetailsComponent {
     const hasExitCode = status !== undefined && status.kind !== 'unknown';
     return hasExitCode ? `exit ${status.exitCode}` : undefined;
   });
-  protected readonly isFailedExit = computed(() => this.closeStatus()?.kind === 'failed');
+  protected readonly isClosedOnError = computed(() => {
+    const { state, exitCode, closeReason } = this.session();
+    return state === 'closed' && closedSessionPresentationFor({ exitCode, reason: closeReason }).cardTone === 'error';
+  });
   protected readonly closedMeta = computed(() => {
     const exitDetail = this.exitDetail();
     if (!exitDetail) return undefined;
