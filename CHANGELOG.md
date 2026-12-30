@@ -22,7 +22,7 @@ The MCP tool contract of the OpenFleet server. One section per `contract_version
 
 - CORE-WORKTREE-MISSING-HINT-PRUNE01 (core and desktop; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: for a worktree whose folder is gone, or is there without its `.git` file, the advice is to delete the folder if it is still there, then run `git worktree remove <path>`, which drops that registration only, instead of pruning every missing worktree.
 
-- CORE-WORKTREE-REMOVE-PARTIAL-FAILURE01 (core and desktop; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: when git drops a worktree from its list but cannot delete all of its files, the refusal says not to commit what is left, that files remain, and how to finish. Other removal refusals no longer say the worktree changed while it was being removed.
+- CORE-WORKTREE-REMOVE-PARTIAL-FAILURE01 (core and desktop; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: when git drops a worktree from its list but cannot delete all of its files, the answer of the removal (REST, `remove_worktree`, desktop app) says not to commit what is left, that files remain, and how to finish; the stale cleanup and the automatic removal do not say it. Other removal refusals no longer say the worktree changed while it was being removed.
 
 - UI-MANAGER-PROFILE-LATE-SHIFT01 (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: on the manager screen, when the profile arrives late or changes, a focused element that is on screen at that moment stays on screen; the page scrolls just enough to show it.
 

@@ -82,7 +82,7 @@ The MCP tool `list_worktrees` lists the worktrees of the caller's own repository
 
 Removal never forces, so git re-checks the working tree at the last moment, and it never deletes the branch: the commits stay on it, and `create_worktree` on the same branch name brings it back.
 
-It refuses, and leaves everything in place, when the worktree:
+It refuses when the worktree is in one of these states. Every refusal leaves everything in place, except a removal git starts and does not complete (`removal_refused`, see below), which may leave the worktree partly deleted:
 
 | Reason | Meaning | Error |
 | --- | --- | --- |
@@ -102,6 +102,8 @@ It refuses, and leaves everything in place, when the worktree:
 **A stopped removal may leave part of the worktree.** Git has 10 minutes to delete the worktree. A git stopped before it ends, by that bound or by a signal, can leave the worktree half deleted: the answer carries `removal_refused` with a message that says not to commit what is left, and how to finish. Save the files to keep first: run `git status` in the worktree, and if it fails (its `.git` file may already be gone), look through the directory. Then delete the directory and run `git worktree remove <path>` in the repository: it drops that registration only, where `git worktree prune` would also drop the registration of every other worktree whose directory is missing. The branch is kept.
 
 **A removal git cannot finish leaves files behind.** When git fails to delete a file (a read-only folder, for instance), it still drops the worktree from its list: the answer carries `removal_refused` with a message that says not to commit what is left, and that files remain. Save the files to keep, run `chmod -R u+w` on the directory and delete it. The branch is kept.
+
+These messages about a partly deleted worktree are the answer of a single removal (REST, `remove_worktree`, the desktop app). The stale cleanup reports only the reason `removal_refused`, and the automatic removal records `to_triage` with that reason until its next pass forgets the unlisted worktree: neither says that files remain.
 
 **Ignored files are not protected.** Files git ignores (`node_modules`, `.env`, build output) do not make a worktree dirty and are deleted with it. `ignoredFileCount` in the result says how many went.
 
