@@ -12,7 +12,7 @@ function bootDaemon(db: Db) {
   const events: Array<{ type: string; sessionId?: string; reason?: string }> = [];
   bus.subscribe((event) => events.push(event as never));
   const service = new SessionService({ db, bus, harnesses: [harness], baseUrl: 'http://127.0.0.1:7331', worktreesRoot: '/tmp/of-wt', resumeTimeoutMs: 100_000 });
-  return { harness, service, events };
+  return { harness, service, events, bus };
 }
 
 const newSession = (service: SessionService) => service.create({ directory: '/tmp', name: 'Worker', harness: 'fake', emoji: '🤖' });
@@ -82,6 +82,51 @@ describe('resume on boot, review follow-ups', () => {
 
     expect(daemon.harness.handles[1]!.killed).toBe(true);
     expect(daemon.service.hasLiveLaunch(session.id)).toBe(false);
+  });
+
+  type ClosedSessionCase = [string, (daemon: ReturnType<typeof bootDaemon>, db: Db) => Promise<{ daemon: ReturnType<typeof bootDaemon>; sessionId: string }>];
+  const closedByItsProcess: ClosedSessionCase[1] = async (daemon) => {
+    const session = await newSession(daemon.service);
+    daemon.harness.handles[0]!.emitExit(0);
+    return { daemon, sessionId: session.id };
+  };
+  const closedByTheShutdown: ClosedSessionCase[1] = async (daemon, db) => {
+    const session = await newSession(daemon.service);
+    await daemon.service.closeAll();
+    return { daemon: bootDaemon(db), sessionId: session.id };
+  };
+  const failTheStateAnnouncement = (daemon: ReturnType<typeof bootDaemon>) =>
+    daemon.bus.subscribe((event) => { if (event.type === 'session.state') throw new Error('injected failure'); });
+  const failTheSecondStartingWrite = (_daemon: ReturnType<typeof bootDaemon>, db: Db) =>
+    db.exec("CREATE TRIGGER fail_second_start BEFORE UPDATE OF state ON sessions WHEN OLD.state = 'starting' AND NEW.state = 'starting' BEGIN SELECT RAISE(ABORT, 'injected failure'); END");
+
+  it.each([
+    ['an ordinary closed session whose starting state cannot be announced', closedByItsProcess, failTheStateAnnouncement],
+    ['a shutdown-closed session whose starting state cannot be announced', closedByTheShutdown, failTheStateAnnouncement],
+    ['a shutdown-closed session whose final state write fails', closedByTheShutdown, failTheSecondStartingWrite],
+  ])('leaves no process, no reopened record and a closed row when the reopen of %s throws', async (_label, closeASession, injectFailure) => {
+    const db = openDatabase(':memory:');
+    const { daemon, sessionId } = await closeASession(bootDaemon(db), db);
+    injectFailure(daemon, db);
+
+    expect(() => daemon.service.reopen(sessionId)).toThrow('injected failure');
+
+    expect(daemon.harness.handles.at(-1)!.killed).toBe(true);
+    expect(daemon.service.hasLiveLaunch(sessionId)).toBe(false);
+    expect(reopenRecordsOf(db, sessionId)).toBe(0);
+    expect(daemon.service.get(sessionId)!.state).toBe('closed');
+  });
+
+  it('keeps the running process and its reopened record when a second reopen of the session is refused', async () => {
+    const db = openDatabase(':memory:');
+    const { daemon, sessionId } = await closedByItsProcess(bootDaemon(db), db);
+    daemon.service.reopen(sessionId);
+
+    expect(() => daemon.service.reopen(sessionId)).toThrow('is not closed');
+
+    expect(daemon.harness.handles.at(-1)!.killed).toBe(false);
+    expect(daemon.service.hasLiveLaunch(sessionId)).toBe(true);
+    expect(reopenRecordsOf(db, sessionId)).toBe(1);
   });
 
   it('leaves no reopened record when the reopen of a shutdown-closed session fails to launch', async () => {
