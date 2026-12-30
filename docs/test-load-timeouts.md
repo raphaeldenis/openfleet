@@ -35,6 +35,7 @@ Sweep of `packages/core/src`, `packages/shared/src`, `apps/desktop/src` and `scr
 | `bootFailure.test.ts` (boots a real daemon under tsx) | spawn `30 s`, spec 20 s | a refused boot exits non-zero with one line, and a boot that never exits is cut | named ceilings 120 s (spawn) and 150 s (spec); no assertion changes |
 | `mcp/findingItems.qe.test.ts` (daemon + git worktrees per spec) | 20 s config default, 8.4 s measured under load | the reports create the expected rows | named 120 s ceiling for a spec that never ends |
 | `triggers/silentRunSource.daemon.test.ts` (30 s poll steps on the injected clock) | 20 s config default, measured 8.6 s | fires once after the silent minutes, not before | the clock is already injected; a named 120 s ceiling for a spec that never ends |
+| `api/sessionClearFollowup02.qe.test.ts` "a second /close of the closed session" | wall `< 150 ms` | a closed session answers at once, without waiting on the flush grace | `setTimeout` faked after the first close and never advanced: a `/close` that waits on the grace never answers; no duration assertion |
 | `api/sessionMissingConversation.test.ts` "flush ... before a daemon shutdown" | 300 ms real grace holding four requests and a 100 ms sleep | the shutdown keeps the process until the flush grace ends | fake `setTimeout`: alive at 299 ms, killed after 300 ms |
 | `apps/desktop/src/test-setup.ts`, covering `settings.command-policy.spec.ts` and `escalation-cards.component.spec.ts` (focus) | Testing Library `asyncUtilTimeout` 1 000 ms, Vitest 5 000 ms | the awaited state appears | `waitFor` and `findBy*` ceiling 15 s, spec ceiling 30 s: both return as soon as the condition holds, they only bound one that never holds |
 
@@ -44,7 +45,6 @@ Wall-clock upper bounds that still stand (replace by CPU time, a counter, an eve
 
 | Where | Threshold | Guarantee | Proposed fix |
 | --- | --- | --- | --- |
-| `api/sessionClearFollowup02.qe.test.ts:341` | second `/close` wall `< 150 ms` | a closed session answers at once, without waiting on the flush grace | boot on the fake clock and assert the answer arrives with no timer advance (bounded by a named ceiling) |
 | `escalation/floorClasses.test.ts:137` | wall `< 500 ms` | classification does not blow up | `expectBestCpuUnder` |
 | `import/lexicalToMarkdown.test.ts:489` | wall `< 500 ms` | linear conversion | `expectLinearGrowth` |
 | `policy/commandAnalyzer.robustness.test.ts:86` | wall `< 2000 ms` | hostile commands cost bounded work | `expectBestCpuUnder` |
