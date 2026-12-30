@@ -121,6 +121,7 @@ fn spawn_failure_copy(failure: &SpawnFailure) -> String {
     SpawnFailure::BundleNotFound(_) => "daemon bundle not found (run: pnpm --filter @openfleet/core bundle)".to_string(),
     SpawnFailure::Io(io_failure) => format!("could not start the daemon: {io_failure}"),
     SpawnFailure::Unclassified(opaque) => format!("could not start the daemon: {opaque}"),
+    SpawnFailure::PortStillTaken => "the daemon was not started: port 7331 is still in use (an existing daemon still shutting down, or another program): quit OpenFleet, wait or stop that process, then open it again".to_string(),
   }
 }
 
