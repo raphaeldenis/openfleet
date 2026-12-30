@@ -1,4 +1,4 @@
-import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 import { adminHeaders, api, interceptDaemonGet, proxyDaemonSocket,signInAsAdmin, uniqueName, useFakeSessions, waitForManagerProfile } from './support/daemon';
 import { tabTo } from './support/keyboard';
 
@@ -32,6 +32,13 @@ async function openWithLateProfile(page: Page, request: APIRequestContext) {
   return { managerId: manager.id, questionLine, answerProfile };
 }
 
+/** Focuses the line in a window tall enough that nothing scrolls, and returns where the line sits. */
+async function focusLineInATallWindow(page: Page, line: Locator) {
+  await page.setViewportSize({ width: 1200, height: 2400 });
+  await tabTo(page, line);
+  return (await line.boundingBox())!;
+}
+
 test('a child line focused by keyboard stays in view when the profile answers late', async ({ page, request }) => {
   const { questionLine, answerProfile } = await openWithLateProfile(page, request);
   await tabTo(page, questionLine);
@@ -63,9 +70,7 @@ test('a focused child line stays in view when the manager rewrites its own profi
   const { managerId, questionLine, answerProfile } = await openWithLateProfile(page, request);
   answerProfile();
   await waitForManagerProfile(page);
-  await page.setViewportSize({ width: 1200, height: 2400 });
-  await tabTo(page, questionLine);
-  const lineBox = (await questionLine.boundingBox())!;
+  const lineBox = await focusLineInATallWindow(page, questionLine);
   await page.setViewportSize({ width: 1200, height: Math.ceil(lineBox.y + lineBox.height) + 20 });
   await expect(questionLine).toBeInViewport({ ratio: 1 });
 
@@ -75,4 +80,19 @@ test('a focused child line stays in view when the manager rewrites its own profi
 
   await expect(questionLine).toBeFocused();
   await expect(questionLine).toBeInViewport({ ratio: 1 });
+});
+
+test('a profile update that moves nothing leaves a half-hidden focused line where it is', async ({ page, request }) => {
+  const { managerId, questionLine, answerProfile } = await openWithLateProfile(page, request);
+  answerProfile();
+  await waitForManagerProfile(page);
+  const lineBox = await focusLineInATallWindow(page, questionLine);
+  await page.setViewportSize({ width: 1200, height: Math.round(lineBox.y + lineBox.height / 2) });
+  const outlet = page.getByTestId('app-outlet');
+  const scrollBefore = await outlet.evaluate((element) => element.scrollTop);
+
+  await request.patch(`${api}/api/managers/${managerId}`, { headers: adminHeaders, data: { expertise: 'Quenthira releases' } });
+  await expect(page.getByRole('textbox', { name: 'Expertise' })).toHaveValue('Quenthira releases');
+
+  expect(await outlet.evaluate((element) => element.scrollTop)).toBe(scrollBefore);
 });

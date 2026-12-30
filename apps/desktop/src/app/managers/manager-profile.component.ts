@@ -202,7 +202,13 @@ export class ManagerProfileComponent {
     const scrollerBox = scroller.getBoundingClientRect();
     const isSeenByReader = focusedBox.bottom > scrollerBox.top && focusedBox.top < scrollerBox.bottom;
     if (!isSeenByReader) return;
-    afterNextRender(() => focused.scrollIntoView({ block: 'nearest', inline: 'nearest' }), { injector: this.injector });
+    afterNextRender(
+      () => {
+        const isMovedByThisAnswer = focused.getBoundingClientRect().top !== focusedBox.top;
+        if (isMovedByThisAnswer) focused.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      },
+      { injector: this.injector },
+    );
   }
 
   protected async applySaved(saved: ManagerView): Promise<void> {
