@@ -88,7 +88,7 @@ describe('parseMarkdownBlocks', () => {
     { name: 'a power operator spaced on both sides stays literal', markdown: '2 ** 3 ** 4', expected: [{ type: 'paragraph', segments: [text('2 ** 3 ** 4')] }] },
     { name: 'a marker followed by a space cannot open bold', markdown: 'a ** b** c', expected: [{ type: 'paragraph', segments: [text('a ** b** c')] }] },
     { name: 'a marker after a space cannot close bold and opens it instead', markdown: '**a **b**', expected: [{ type: 'paragraph', segments: [text('**a '), bold('b')] }] },
-    { name: 'bold wrapped in parentheses',markdown: '(**b**)', expected: [{ type: 'paragraph', segments: [text('('), bold('b'), text(')')] }] },
+    { name: 'bold wrapped in parentheses', markdown: '(**b**)', expected: [{ type: 'paragraph', segments: [text('('), bold('b'), text(')')] }] },
     { name: 'a numbered list starting at 9 keeps 9', markdown: '9. a\n10. b', expected: [{ type: 'ordered-list', start: 9, items: [[text('a')], [text('b')]] }] },
     { name: 'a numbered list starting at 10 keeps 10', markdown: '10. x', expected: [{ type: 'ordered-list', start: 10, items: [[text('x')]] }] },
     { name: 'a quote marker strips a single space after a nested marker', markdown: '> >  x', expected: [
@@ -280,6 +280,21 @@ describe('takeWithinRenderBudget', () => {
 
       expect(takeWithinRenderBudget(blocks, 3)).toMatchObject([{ type: 'quote', blocks: [expect.anything(), expect.anything()] }]);
       expect(takeWithinRenderBudget(blocks, 1)).toEqual([]);
+    });
+
+    it.each([
+      { name: 'table', markdown: '| n |\n|---|\n| 1 |\n| 2 |\n| 3 |\n\nafter', budget: 8, cut: { type: 'table', rows: [expect.anything(), expect.anything()] } },
+      { name: 'list', markdown: '- a\n- **b**\n\nafter', budget: 3, cut: { type: 'list', items: [[text('a')]] } },
+      {
+        name: 'quote holding a table',
+        markdown: '> | n |\n> |---|\n> | 1 |\n> | 2 |\n\nafter',
+        budget: 7,
+        cut: { type: 'quote', blocks: [{ type: 'table', rows: [expect.anything()] }] },
+      },
+    ])('shows nothing after a cut $name, even a block that would fit', ({ markdown, budget, cut }) => {
+      const kept = takeWithinRenderBudget(parseMarkdownBlocks(markdown), budget);
+
+      expect(kept).toMatchObject([cut]);
     });
   });
 
