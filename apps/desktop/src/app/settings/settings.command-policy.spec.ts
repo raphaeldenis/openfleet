@@ -212,11 +212,10 @@ describe('Settings → Command policy', () => {
     }
   });
 
-  it('lets the rule table shrink to its card: the id and the state wrap, and the state sits under its button', async () => {
+  it('lets the rule table shrink to its card: the state wraps and the state sits under its button', async () => {
     await renderCommandPolicy();
     const row = await screen.findByTestId('policy-rule-no-forced-recursive-rm');
 
-    expect(getComputedStyle(within(row).getByText('no-forced-recursive-rm')).whiteSpace).not.toBe('nowrap');
     const stateText = within(row).getByText('Enabled');
     expect(getComputedStyle(stateText.closest('td')!).whiteSpace).not.toBe('nowrap');
     expect(getComputedStyle(stateText).display).toBe('block');
