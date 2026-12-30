@@ -114,9 +114,7 @@ const STATES_NEEDING_ATTENTION: readonly Session['state'][] = ['waiting_permissi
         </div>
         @if (!isSessionClosed()) {
           <div class="live-controls" data-testid="manager-dashboard-live">
-            <span class="emoji" aria-hidden="true">{{ session.emoji }}</span>
             <span class="role-badge">manager</span>
-            <of-state-chip [state]="session.state" />
             <span class="spacer"></span>
             @if (manager(); as manager) {
               <div class="cap" title="Children cap headroom">

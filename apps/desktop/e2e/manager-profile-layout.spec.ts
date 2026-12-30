@@ -23,6 +23,16 @@ for (const theme of ['light', 'dark'] as const) {
       );
       expect(new Set(tops).size).toBe(1);
 
+      const liveControls = page.getByTestId('manager-dashboard-live');
+      const middles = await Promise.all(
+        ['manager-dashboard-cap', 'manager-dashboard-countdown', 'manager-dashboard-pause', 'manager-dashboard-pulse', 'manager-dashboard-terminal', 'manager-dashboard-write-handoff'].map(async (testId) => {
+          const box = (await liveControls.getByTestId(testId).boundingBox())!;
+          return box.y + box.height / 2;
+        }),
+      );
+      const rowSpread = Math.max(...middles) - Math.min(...middles);
+      expect(rowSpread, 'the live controls stay on one row').toBeLessThan(24);
+
       const pulseNow = await page.getByTestId('manager-dashboard-pulse').boundingBox();
       expect(pulseNow!.y + pulseNow!.height).toBeLessThanOrEqual(VIEWPORT.height);
       const childrenCard = await page.getByRole('heading', { name: 'Children' }).or(page.getByText('Children', { exact: true }).first()).first().boundingBox();

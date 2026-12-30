@@ -351,6 +351,18 @@ describe('ManagerDashboardComponent', () => {
       expect(isBefore(liveControls, profile)).toBe(true);
     });
 
+    it('user reads the emoji and state of a live manager once, in its header', async () => {
+      const { fixture } = await renderManager(MANAGER_SESSION);
+      await fixture.whenStable();
+
+      const header = screen.getByTestId('manager-dashboard');
+      const liveControls = screen.getByTestId('manager-dashboard-live');
+      expect(within(header).getByTestId('state-chip')).toBeTruthy();
+      expect(within(liveControls).queryByTestId('state-chip')).toBeNull();
+      expect(header).toHaveTextContent(MANAGER_SESSION.emoji);
+      expect(liveControls).not.toHaveTextContent(MANAGER_SESSION.emoji);
+    });
+
     it('user reads the children of a live manager below its profile', async () => {
       const { fixture } = await renderManager(MANAGER_SESSION);
       await fixture.whenStable();

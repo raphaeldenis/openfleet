@@ -4,6 +4,7 @@ The MCP tool contract of the OpenFleet server. One section per `contract_version
 
 ## Unreleased — no contract_version change
 
+- E2E-MANAGER-PROFILE-FOLD01 strip (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): the live controls strip no longer repeats the header's emoji and state chip, and its controls hold on one row at 1200 px.
 - SESSION-RESTORE-MODEL03 editor (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): for a manager with no requested model, the editor's "Requested model" field shows "default" instead of "haiku", so haiku can be chosen; saving other fields writes no model, as before.
 - E2E-MANAGER-PROFILE-FOLD01 (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): a live manager's controls (children cap, pulse countdown, Pause, Pulse now, Terminal, handoff and its preview) sit under its header, above the profile, instead of below the edit form and out of a 900 px window; the children table and journal stay below the profile.
 - SESSION-RESTORE-MODEL03 (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): the session list, the manager header and profile and the project home show the model the current launch is observed to run (`resolvedModel`), or "model unknown · requested <model>" until a launch answers; the tooltip names the requested model, and the manager editor field reads "Requested model".
