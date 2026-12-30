@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { runImportCli } from '../importCli.js';
+import { renderImportReport } from './importReport.js';
 import { importScape } from './importScape.js';
 import { anApprovedPermission, anArgus, CAPTAIN_ARGUS_ID, LEAD_ARGUS_ID, writeArguses } from './scapeArguses.testkit.js';
 import { buildScapeFixture, editScapeNotes, LEXICAL_NOTE_ID, MARKDOWN_NOTE_ID, OPENFLEET_NOTE_ID, PLAN_NOTE_ID, REPORT_NOTE_ID, type ScapeFixture } from './scapeFixture.testkit.js';
@@ -77,6 +78,19 @@ describe('import scape --dry-run: the report of the manager missions', () => {
 
   it('lists the lines that make the QA the job of the human', () => {
     expect(lineOf(QA_ID).humanQaPhrases).toEqual(["QA is the human's job.", "Le travail de l'humain reste la QA."]);
+  });
+
+  it('masks a credential in a quoted mission line and keeps the rest of the line readable, in the JSON and the Markdown report', () => {
+    setNoteContent(PLAN_NOTE_ID, 'Spawn up to 8 children, then call https://tracker.example.test/hook?token=syntheticValue123 once.');
+    setNoteContent(OPENFLEET_NOTE_ID, "QA is the human's job, sign in with Bearer syntheticBearer456 first.");
+
+    const report = dryRun();
+    const everythingWritten = JSON.stringify(report) + renderImportReport(report);
+
+    expect(report.managerMissions.flatMap((line) => line.numberedChildrenCaps)).toEqual(['Spawn up to 8 children, then call *** once.']);
+    expect(report.managerMissions.flatMap((line) => line.humanQaPhrases)).toEqual(["QA is the human's job, sign in with Bearer *** first."]);
+    expect(everythingWritten).not.toContain('syntheticValue123');
+    expect(everythingWritten).not.toContain('syntheticBearer456');
   });
 
   it('lists the headings that repeat a section of the base, by section id, and keeps the project headings out', () => {
