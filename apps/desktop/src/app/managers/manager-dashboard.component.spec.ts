@@ -632,6 +632,20 @@ describe('ManagerDashboardComponent', () => {
     expect(strip).toHaveTextContent('· every 10 min');
   });
 
+  it.each([
+    { pulseSeconds: 7200, interval: 'every 2 h' },
+    { pulseSeconds: 5400, interval: 'every 90 min' },
+    { pulseSeconds: 90, interval: 'every 1.5 min' },
+    { pulseSeconds: 30, interval: 'every 30 s' },
+  ])('says "$interval" for a pulse of $pulseSeconds seconds', async ({ pulseSeconds, interval }) => {
+    const fake = fakeEvents({ sessions: [MANAGER_SESSION], managers: [{ ...MANAGER_VIEW, pulseSeconds }] });
+    await render(ManagerDashboardComponent, {
+      providers: [provideRouter([]), { provide: ActivatedRoute, useValue: activatedRouteFor('m1') }, { provide: FleetEventsService, useValue: fake }, { provide: FleetApiService, useValue: governanceApi }],
+    });
+
+    expect(screen.getByTestId('manager-dashboard-live')).toHaveTextContent(`· ${interval}`);
+  });
+
   it('shows the children cap as a mini capacity meter next to the N/cap count', async () => {
     const fake = fakeEvents({ sessions: [MANAGER_SESSION, CHILD_SESSION], managers: [MANAGER_VIEW] });
     await render(ManagerDashboardComponent, {

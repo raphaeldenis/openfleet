@@ -31,6 +31,13 @@ const REOPEN_EXPLANATION =
 const HANDOFF_TARGET_AVAILABLE_HINT = 'Saved handoffs appear in Notes › handoffs and in the New-session picker.';
 const STATES_NEEDING_ATTENTION: readonly Session['state'][] = ['waiting_permission', 'waiting_input'];
 
+/** An interval is never rounded down: whole hours read in hours, any other in minutes, and under a minute in seconds. */
+function pulseIntervalLabel(seconds: number): string {
+  if (seconds < 60) return `${seconds} s`;
+  if (seconds % 3600 === 0) return `${seconds / 3600} h`;
+  return `${Number((seconds / 60).toFixed(1))} min`;
+}
+
 @Component({
   selector: 'of-manager-dashboard',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -395,7 +402,7 @@ export class ManagerDashboardComponent {
   /** Null while the pulses are paused, and for a manager with no interval. */
   protected readonly pulseIntervalText = computed(() => {
     const pulseSeconds = this.manager()?.pulseSeconds ?? 0;
-    return this.isPaused() || pulseSeconds <= 0 ? null : compactElapsedLabel(pulseSeconds);
+    return this.isPaused() || pulseSeconds <= 0 ? null : pulseIntervalLabel(pulseSeconds);
   });
 
   private readonly projects = signal<readonly Project[]>([]);
