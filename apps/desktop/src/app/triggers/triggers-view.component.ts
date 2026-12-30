@@ -10,8 +10,8 @@ import { TriggersPanelComponent } from './triggers-panel.component';
 type TriggersTab = 'playbooks' | 'triggers';
 
 const TRIGGERS_TABS: ReadonlyArray<{ key: TriggersTab; label: string }> = [
-  { key: 'playbooks', label: 'Playbooks' },
   { key: 'triggers', label: 'Triggers' },
+  { key: 'playbooks', label: 'Playbooks' },
 ];
 
 /** Triggers & Playbooks: what a project automates and what fired. Approval of a playbook has no place here yet. */
@@ -83,7 +83,7 @@ export class TriggersViewComponent {
   private readonly api = inject(FleetApiService);
   protected readonly tabs = TRIGGERS_TABS;
   protected readonly tabPanelId = 'triggers-tabpanel';
-  protected readonly activeTab = signal<TriggersTab>('playbooks');
+  protected readonly activeTab = signal<TriggersTab>('triggers');
   protected readonly projectsLoad = signal<Load<Project[]>>(LOADING);
   private readonly chosenProjectId = signal<string | undefined>(undefined);
 

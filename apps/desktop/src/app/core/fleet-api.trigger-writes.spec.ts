@@ -42,6 +42,21 @@ describe('FleetApiService: trigger writes', () => {
     expect(body).toEqual({ projectId: 'p1', ownerManagerId: null, title: 'Nightly' });
   });
 
+  it('runs a playbook with the inputs given', async () => {
+    await TestBed.inject(FleetApiService).runPlaybook('pb1', { branch: 'main' });
+
+    const { url, init, body } = lastRequest();
+    expect(url).toMatch(/\/api\/playbooks\/pb1\/run$/);
+    expect(init.method).toBe('POST');
+    expect(body).toEqual({ inputs: { branch: 'main' } });
+  });
+
+  it('runs a playbook with an empty body when no input is given', async () => {
+    await TestBed.inject(FleetApiService).runPlaybook('pb1');
+
+    expect(lastRequest().body).toEqual({});
+  });
+
   it('creates a playbook with a POST', async () => {
     await TestBed.inject(FleetApiService).createPlaybook({ projectId: 'p1' });
 

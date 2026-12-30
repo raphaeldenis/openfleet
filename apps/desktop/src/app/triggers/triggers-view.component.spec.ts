@@ -54,6 +54,12 @@ async function letPendingAnswersLand(fixture: ComponentFixture<unknown>): Promis
 }
 
 async function renderScreen(overrides: FakeApi = {}) {
+  const rendered = await renderDefaultScreen(overrides);
+  await userEvent.click(screen.getByRole('tab', { name: 'Playbooks' }));
+  return rendered;
+}
+
+async function renderDefaultScreen(overrides: FakeApi = {}) {
   const api = {
     listProjects: vi.fn(() => Promise.resolve({ items: [PROJECT], total: 1, limit: 200, offset: 0 })),
     listPlaybooks: vi.fn(() => Promise.resolve([playbook()])),
@@ -537,6 +543,14 @@ describe('TriggersViewComponent: triggers', () => {
 });
 
 describe('TriggersViewComponent: screen', () => {
+  it('lists Triggers first and opens on it', async () => {
+    await renderDefaultScreen();
+
+    expect(screen.getAllByRole('tab').map((tab) => tab.textContent?.trim())).toEqual(['Triggers', 'Playbooks']);
+    expect(screen.getByRole('tab', { name: 'Triggers' })).toHaveAttribute('aria-selected', 'true');
+    expect(await screen.findByRole('button', { name: /Réveiller Capitaine/ })).toBeInTheDocument();
+  });
+
   it('says there is no project when the daemon lists none', async () => {
     await renderScreen({ listProjects: vi.fn(() => Promise.resolve({ items: [], total: 0, limit: 200, offset: 0 })) });
 
