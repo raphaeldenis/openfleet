@@ -1331,7 +1331,11 @@ describe('the desktop component sources', () => {
   });
 
   it('lists the style constant files it scans', () => {
-    expect(styleConstants.map(({ path }) => path).sort()).toEqual(['app/onboarding/step-panel.styles.ts', 'app/settings/settings-value-styles.ts']);
+    expect(styleConstants.map(({ path }) => path).sort()).toEqual([
+      'app/onboarding/step-panel.styles.ts',
+      'app/settings/settings-value-styles.ts',
+      'app/triggers/field-styles.ts',
+    ]);
   });
 
   it.each(['daemon-step', 'project-step', 'first-session-step'])('reads the inline css of the %s onboarding component', (name) => {
