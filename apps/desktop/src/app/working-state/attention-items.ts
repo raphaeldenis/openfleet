@@ -30,14 +30,17 @@ const MAX_SHOWN_COUNT = 99;
 
 const ESCALATION_LINE_PREFIX = /^\[esc:([^\]]+)\]/;
 
-const isLineOfAKnownEscalation = (line: string, knownEscalationIds: ReadonlySet<string>): boolean => {
-  const escalationId = ESCALATION_LINE_PREFIX.exec(line.trim())?.[1];
-  return escalationId !== undefined && knownEscalationIds.has(escalationId);
-};
+/** The question of a `[esc:<id>]` line without its prefix, or undefined when the line carries none of these escalations. */
+export function questionOfEscalationLine(line: string, escalationIds: ReadonlySet<string>): string | undefined {
+  const trimmedLine = line.trim();
+  const [prefix, escalationId] = ESCALATION_LINE_PREFIX.exec(trimmedLine) ?? [];
+  const isOfTheseEscalations = escalationId !== undefined && escalationIds.has(escalationId);
+  return isOfTheseEscalations ? trimmedLine.slice(prefix!.length).trim() : undefined;
+}
 
 /** The state without the `[esc:<id>]` questions of known escalations: an open one is asked by its card, a settled one is answered. */
 export function withoutKnownEscalationLines(state: WorkingState, knownEscalationIds: ReadonlySet<string>): WorkingState {
-  const questionsForHuman = state.questionsForHuman.filter((line) => !isLineOfAKnownEscalation(line, knownEscalationIds));
+  const questionsForHuman = state.questionsForHuman.filter((line) => questionOfEscalationLine(line, knownEscalationIds) === undefined);
   return questionsForHuman.length === state.questionsForHuman.length ? state : { ...state, questionsForHuman };
 }
 

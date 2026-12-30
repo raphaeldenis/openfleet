@@ -14,15 +14,17 @@ const CHILD_SESSION = { id: 'c1', name: 'Worker', emoji: '🔧', parentId: 'm1',
 
 const gatedPush: Approval = { id: 'a1', sessionId: 'c1', toolName: 'Bash', toolInput: { command: 'git push' }, status: 'pending', createdAt: new Date().toISOString() };
 
-interface Fleet { states?: WorkingState[]; approvals?: Approval[]; knownEscalationIds?: string[] }
+const BLOCKED_ON_PERMISSION = { ...CHILD_SESSION, state: 'waiting_permission' };
 
-async function renderChildRow({ states = [], approvals = [], knownEscalationIds = [] }: Fleet = {}) {
+interface Fleet { child?: typeof CHILD_SESSION; states?: WorkingState[]; approvals?: Approval[]; openEscalationIds?: string[]; settledEscalationIds?: string[] }
+
+async function renderChildRow({ child = CHILD_SESSION, states = [], approvals = [], openEscalationIds = [], settledEscalationIds = [] }: Fleet = {}) {
   const events = {
-    sessions: signal([MANAGER_SESSION, CHILD_SESSION]),
+    sessions: signal([MANAGER_SESSION, child]),
     approvals: signal(approvals),
     proposals: signal([]),
-    escalations: signal([]),
-    knownEscalationIds: signal<ReadonlySet<string>>(new Set(knownEscalationIds)),
+    escalations: signal(openEscalationIds.map((id) => ({ id }))),
+    knownEscalationIds: signal<ReadonlySet<string>>(new Set([...openEscalationIds, ...settledEscalationIds])),
     queuedCountOf: () => 0,
     reconnectCount: signal(0),
     lawChanges: EMPTY,
@@ -60,9 +62,33 @@ describe('ManagerDashboardComponent children table, what each child waits on', (
   });
 
   it('user reads the gated call a child waits on', async () => {
-    const row = await renderChildRow({ approvals: [gatedPush] });
+    const row = await renderChildRow({ child: BLOCKED_ON_PERMISSION, approvals: [gatedPush] });
 
     expect(row.getByText('Bash: git push (gated)')).toBeTruthy();
+  });
+
+  it('user reads no gated call once the child no longer waits for a permission', async () => {
+    const row = await renderChildRow({ approvals: [gatedPush] });
+
+    expect(row.queryByText(/gated/)).toBeNull();
+  });
+
+  it('user reads no gated call for an approval that is already decided', async () => {
+    const row = await renderChildRow({ child: BLOCKED_ON_PERMISSION, approvals: [{ ...gatedPush, status: 'allowed' }] });
+
+    expect(row.queryByText(/gated/)).toBeNull();
+  });
+
+  it('user never reads "undefined" for a gated call that carries no input', async () => {
+    const row = await renderChildRow({ child: BLOCKED_ON_PERMISSION, approvals: [{ ...gatedPush, toolInput: undefined }] });
+
+    expect(row.getByText('Bash: (gated)')).toBeTruthy();
+  });
+
+  it('user reads the question of an open escalation and that it is in the Inbox', async () => {
+    const row = await renderChildRow({ states: [childState({ questionsForHuman: ['[esc:e1] Ship today?'] })], openEscalationIds: ['e1'] });
+
+    expect(row.getByText('Ship today? (in the Inbox)')).toBeTruthy();
   });
 
   it('user reads a dash when a child waits on nothing', async () => {
@@ -79,7 +105,7 @@ describe('ManagerDashboardComponent children table, what each child waits on', (
   });
 
   it('user does not see the line of a settled escalation as a pending question', async () => {
-    const row = await renderChildRow({ states: [childState({ questionsForHuman: ['[esc:e1] Ship today?'] })], knownEscalationIds: ['e1'] });
+    const row = await renderChildRow({ states: [childState({ questionsForHuman: ['[esc:e1] Ship today?'] })], settledEscalationIds: ['e1'] });
 
     expect(row.queryByText(/Ship today/)).toBeNull();
   });

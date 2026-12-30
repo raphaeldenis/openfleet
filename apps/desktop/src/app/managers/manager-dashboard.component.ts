@@ -18,7 +18,6 @@ import { OverdueChipComponent } from '../working-state/overdue-chip.component';
 import { modelHintOf, observedModelLabelOf } from '../sessions/session-model-label';
 import { closedSessionPresentationFor } from '../sessions/closed-session-presentation';
 import { AnsweredRepliesStore } from '../working-state/answered-replies.store';
-import { statesWithoutKnownEscalationLines } from '../working-state/attention-items';
 import { NOTHING_AWAITED, childWaitsBySessionId, type ChildWaits } from './child-waits';
 import { liveChildrenCountOf } from './live-children-count';
 import { countdownLabel, countdownSecondsUntil, pulseIntervalLabel } from './manager-countdown';
@@ -408,9 +407,11 @@ export class ManagerDashboardComponent {
   private readonly childWaits = computed(() =>
     childWaitsBySessionId({
       children: this.children(),
-      states: statesWithoutKnownEscalationLines(this.events.workingStates(), this.events.knownEscalationIds()),
+      states: this.events.workingStates(),
       answeredReplies: this.answeredReplies.answeredReplyBySessionId(),
       approvals: this.events.approvals(),
+      openEscalationIds: new Set(this.events.escalations().map(({ id }) => id)),
+      knownEscalationIds: this.events.knownEscalationIds(),
     }),
   );
 
