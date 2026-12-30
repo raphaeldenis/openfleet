@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, type ElementRef, afterRenderEffect,
 import { Router } from '@angular/router';
 import { MANAGER_ROLE, type Session } from '@openfleet/shared';
 import { showInvisibleControlsAsEscapes } from '../core/bidi-escapes';
-import { isCommandShortcut } from '../core/command-shortcut';
+import { isCommandShortcut, isShortcutHeldBack } from '../core/command-shortcut';
 import { FleetEventsService } from '../core/fleet-events.service';
 import { SidebarState } from '../core/sidebar-state';
 import { OpenTabs } from './open-tabs';
@@ -91,7 +91,8 @@ export class SessionTabBarComponent {
     const shownTab = this.tabs().find((tab) => tab.id === this.shownSessionId());
     if (!shownTab) return;
     event.preventDefault();
-    if (!event.repeat) this.close(shownTab);
+    const isIgnored = event.repeat || isShortcutHeldBack(event);
+    if (!isIgnored) this.close(shownTab);
   }
 
   protected show(session: Session): void {

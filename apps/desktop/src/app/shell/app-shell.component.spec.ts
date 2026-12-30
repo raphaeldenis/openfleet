@@ -674,6 +674,26 @@ describe('AppShellComponent', () => {
     expect(keydown.defaultPrevented).toBe(false);
   });
 
+  it.each([
+    { where: 'a text field has the focus', markup: '<input data-focused />' },
+    { where: 'a dialog is open', markup: '<div role="dialog"><button data-focused></button></div>' },
+  ])('stays where it is on ⌘T while $where', async ({ markup }) => {
+    const { harness } = await setUp();
+    const host = document.createElement('div');
+    host.innerHTML = markup;
+    document.body.append(host);
+    const focused = host.querySelector<HTMLElement>('[data-focused]')!;
+    focused.focus();
+    const commandT = new KeyboardEvent('keydown', { key: 't', metaKey: true, bubbles: true, cancelable: true });
+
+    focused.dispatchEvent(commandT);
+    await harness.fixture.whenStable();
+    host.remove();
+
+    expect(TestBed.inject(Router).url).toBe('/');
+    expect(commandT.defaultPrevented).toBe(true);
+  });
+
   it('opens Settings on ⌘,', async () => {
     const { harness } = await setUp();
 

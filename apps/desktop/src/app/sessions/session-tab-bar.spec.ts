@@ -168,6 +168,40 @@ describe('Open session tab bar', () => {
     expect(wasLeftToTheApp).toBe(true);
   });
 
+  const addToPage = (markup: string) => {
+    const host = document.createElement('div');
+    host.innerHTML = markup;
+    document.body.append(host);
+    onTestFinished(() => host.remove());
+    return host.querySelector<HTMLElement>('[data-focused]')!;
+  };
+
+  it.each([
+    { where: 'typing in a text field', markup: '<input data-focused />' },
+    { where: 'typing in a text area', markup: '<textarea data-focused></textarea>' },
+    { where: 'a dialog open', markup: '<div role="dialog"><button data-focused></button></div>' },
+    { where: 'an alert dialog open', markup: '<div role="alertdialog"><button data-focused></button></div>' },
+  ])('user keeps the tab on ⌘W with $where', async ({ markup }) => {
+    const { navigate } = await openSessionView();
+    const focused = addToPage(markup);
+    focused.focus();
+
+    const wasLeftToTheApp = fireEvent.keyDown(focused, { key: 'w', metaKey: true });
+
+    expect(navigate).not.toHaveBeenCalled();
+    expect(wasLeftToTheApp).toBe(false);
+  });
+
+  it('user typing in the terminal closes the tab with ⌘W', async () => {
+    const { navigate } = await openSessionView();
+    const terminalInput = addToPage('<div class="xterm"><textarea data-focused></textarea></div>');
+    terminalInput.focus();
+
+    fireEvent.keyDown(terminalInput, { key: 'w', metaKey: true });
+
+    expect(navigate).toHaveBeenLastCalledWith(['/']);
+  });
+
   it('user reads the shortcuts on the tab buttons', async () => {
     const { tabBar } = await openSessionView();
 
