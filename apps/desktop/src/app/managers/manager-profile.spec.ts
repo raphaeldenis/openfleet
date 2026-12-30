@@ -331,11 +331,13 @@ describe('the manager profile', () => {
     });
 
     it('user finds the edit form already open, with Save off until something changes', async () => {
-      await openEditor();
+      const api = await openEditor();
 
       expect(screen.getByRole('spinbutton', { name: 'Children cap' })).toHaveValue(4);
       expect(screen.getByRole('textbox', { name: 'Mission' })).toHaveValue(MISSION);
-      expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Save' })).toHaveAttribute('aria-disabled', 'true');
+      await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+      expect(api.updateManager).not.toHaveBeenCalled();
       expect(screen.getByTestId('manager-changes-count')).toHaveTextContent('No changes');
     });
 

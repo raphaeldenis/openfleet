@@ -56,7 +56,7 @@ const isStaleRevision = (error: unknown): boolean => error instanceof ApiError &
         <of-error-line role="alert">{{ error }}</of-error-line>
       }
       <div class="actions">
-        <button type="submit" class="of-btn of-btn--primary" [disabled]="isSaving() || changedFieldCount() === 0">Save</button>
+        <button type="submit" class="of-btn of-btn--primary" [attr.aria-disabled]="canSave() ? null : 'true'">Save</button>
         <span class="changes" role="status" data-testid="manager-changes-count">{{ changesLabel() }}</span>
       </div>
     </form>
@@ -136,7 +136,7 @@ export class ManagerProfileEditorComponent {
   }
 
   protected async save(): Promise<void> {
-    if (this.isSaving()) return;
+    if (!this.canSave()) return;
     const isValid = this.fields()?.validate() ?? false;
     const arePulseProfileFieldsValid = this.pulseProfileFields()?.validate() ?? false;
     if (!isValid || !arePulseProfileFieldsValid) {
@@ -144,13 +144,10 @@ export class ManagerProfileEditorComponent {
       else this.pulseProfileFields()?.focusFirstInvalidField();
       return;
     }
-    const changes = this.changes();
-    const hasNoChange = this.changedFieldCount() === 0;
-    if (hasNoChange) return;
     this.isSaving.set(true);
     this.saveError.set(null);
     try {
-      const savedManager = await this.api.updateManager(this.sessionId(), this.requestOf(changes));
+      const savedManager = await this.api.updateManager(this.sessionId(), this.requestOf(this.changes()));
       this.revisionEditedFrom.set(undefined);
       this.isStaleReportedByDaemon.set(false);
       this.saved.emit(savedManager);
@@ -188,4 +185,5 @@ export class ManagerProfileEditorComponent {
 
   protected readonly changedFieldCount = computed(() => Object.keys(this.changes()).length);
   protected readonly changesLabel = computed(() => (this.changedFieldCount() === 0 ? 'No changes' : `${this.changedFieldCount()} changed`));
+  protected readonly canSave = computed(() => !this.isSaving() && this.changedFieldCount() > 0);
 }
