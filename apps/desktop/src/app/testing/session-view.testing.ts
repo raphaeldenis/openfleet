@@ -16,6 +16,7 @@ interface Rendered {
 @Component({ selector: 'of-terminal', template: '<div data-testid="terminal"></div>' })
 class TerminalStubComponent {
   readonly sessionId = input.required<string>();
+  readonly isReadOnly = input(false);
 }
 
 /** `render` option that swaps the xterm terminal for an empty stub: mounting a real one costs about 2 s per render. */

@@ -30,6 +30,8 @@ import { terminalThemeFromTokens } from './terminal-theme';
 })
 export class TerminalComponent implements OnDestroy {
   readonly sessionId = input.required<string>();
+  /** A read-only terminal leaves Tab to the browser, so keyboard focus moves past it. */
+  readonly isReadOnly = input(false);
   private readonly host = viewChild.required<ElementRef<HTMLDivElement>>('host');
   private readonly events = inject(FleetEventsService);
   private readonly theme = inject(ThemeService);
@@ -82,6 +84,11 @@ export class TerminalComponent implements OnDestroy {
     const terminal = new Terminal({ cursorBlink: true, fontFamily: 'Menlo, monospace', fontSize: 13, scrollback: 5000, disableStdin: !isConnected, theme: terminalThemeFromTokens() });
     terminal.loadAddon(this.fit);
     terminal.open(this.host().nativeElement);
+    // Returning false makes xterm ignore the key, leaving the browser's default action.
+    terminal.attachCustomKeyEventHandler((event) => {
+      const isLeavingReadOnlyTerminal = event.key === 'Tab' && this.isReadOnly();
+      return !isLeavingReadOnlyTerminal;
+    });
     terminal.onData((data) => this.events.sendInput(sessionId, data));
     this.terminal = terminal;
     this.resizeObserver.observe(this.host().nativeElement);
