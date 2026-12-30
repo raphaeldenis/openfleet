@@ -42,14 +42,14 @@ async function connect(sessionId: string): Promise<Client> {
 async function aRootSession(): Promise<string> {
   // The project root works in the worktrees root, so every child directory made below it belongs to the project.
   const directory = worktreesRoot;
-  const response = await adminApi('/api/sessions', { method: 'POST', body: JSON.stringify({ directory, name: 'Root', harness: 'fake', emoji: '🤖', projectId: PROJECT_ID }) });
+  const response = await adminApi('/api/sessions', { method: 'POST', body: JSON.stringify({ directory, name: `Root ${randomUUID()}`, harness: 'fake', emoji: '🤖', projectId: PROJECT_ID }) });
   return ((await response.json()) as { id: string }).id;
 }
 
 async function spawn(parent: Client, extra: Json = {}): Promise<string> {
   const directory = join(worktreesRoot, `child-${randomUUID()}`);
   mkdirSync(directory);
-  const result = await parent.callTool({ name: 'create_session', arguments: { directory, name: 'Spawned', ...extra } });
+  const result = await parent.callTool({ name: 'create_session', arguments: { directory, name: `Spawned ${randomUUID()}`, ...extra } });
   return (JSON.parse(textOf(result)) as { id: string }).id;
 }
 

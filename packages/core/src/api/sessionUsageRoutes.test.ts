@@ -19,7 +19,7 @@ const post = async <T>(path: string, body: unknown) => (await (await fetch(`${da
 const get = (path: string, headers: Record<string, string> = authorized()) => fetch(`${daemon.server.url}${path}`, { headers });
 
 const createSession = async (fields: Record<string, unknown> = {}) =>
-  (await post<{ id: string }>('/api/sessions', { directory: '/tmp', name: 'Gimli', harness: 'fake', model: 'opus', ...fields })).id;
+  (await post<{ id: string }>('/api/sessions', { directory: '/tmp', name: `Gimli ${crypto.randomUUID()}`, harness: 'fake', model: 'opus', ...fields })).id;
 
 const recordUsage = (sessionId: string, messageId: string, timestamp: string, tokens: TokenCounts) => {
   const line = JSON.stringify({ type: 'assistant', timestamp, message: { id: messageId, model: 'model-a', usage: { input_tokens: tokens.inputTokens, output_tokens: tokens.outputTokens } } });

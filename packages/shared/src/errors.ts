@@ -134,6 +134,8 @@ export const ERROR_CODES = {
   message_id_reused: { kind: 'conflict', retry: 'never' },
   too_many_pending: { kind: 'conflict', retry: 'later' },
   children_cap: { kind: 'conflict', retry: 'later' },
+  // Another open session of the same project has the name (case and outer spaces ignored): only another name passes.
+  session_name_taken: { kind: 'conflict', retry: 'never' },
   // A human answering, or the manager withdrawing a proposal of its own, frees a place: the same call then succeeds.
   governance_queue_full: { kind: 'conflict', retry: 'later' },
   // The law moved since the human opened it: reloading it shows the current text and revision.

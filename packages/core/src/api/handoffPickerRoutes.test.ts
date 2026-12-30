@@ -39,7 +39,7 @@ function addHandoff({ file = 'gimli.md', text = 'Next: ship the picker', project
 }
 
 const get = (query = '', headers: Record<string, string> = ADMIN) => fetch(`${server.url}/api/projects/${PROJECT}/handoffs${query}`, { headers });
-const create = (fields: Record<string, unknown> = {}) => fetch(`${server.url}/api/sessions`, { method: 'POST', headers: { ...ADMIN, 'content-type': 'application/json' }, body: JSON.stringify({ directory: root, name: 'New', harness: 'fake', projectId: PROJECT, ...fields }) });
+const create = (fields: Record<string, unknown> = {}) => fetch(`${server.url}/api/sessions`, { method: 'POST', headers: { ...ADMIN, 'content-type': 'application/json' }, body: JSON.stringify({ directory: root, name: `New ${crypto.randomUUID()}`, harness: 'fake', projectId: PROJECT, ...fields }) });
 const sessionCount = () => (db.prepare('SELECT COUNT(*) AS n FROM sessions').get() as { n: number }).n;
 
 beforeEach(async () => {

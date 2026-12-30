@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { E2E_FLAG_ENV, E2E_FLAG_ON } from '@openfleet/shared';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { loadConfig, type Config } from '../config.js';
 import { startDaemon, type Daemon } from '../daemon.js';
 import { createTempDirTracker } from '../tempDirTracker.js';
@@ -23,7 +23,7 @@ const api = (path: string, init: RequestInit = {}) =>
   fetch(`${daemon.server.url}${path}`, { ...init, headers: { 'content-type': 'application/json', authorization: `Bearer ${config.adminToken}`, ...(init.headers ?? {}) } });
 
 const createManagerWithCap = (childrenCap: number) =>
-  api('/api/sessions', { method: 'POST', body: JSON.stringify({ directory: '/tmp', harness: 'fake', emoji: '🧭', name: `Cap ${childrenCap}`, manager: { pulseSeconds: 3600, childrenCap, mission: 'Ship the fleet' } }) });
+  api('/api/sessions', { method: 'POST', body: JSON.stringify({ directory: '/tmp', harness: 'fake', emoji: '🧭', name: `Cap ${childrenCap} ${crypto.randomUUID()}`, manager: { pulseSeconds: 3600, childrenCap, mission: 'Ship the fleet' } }) });
 
 const aManagerWithCap = async (childrenCap: number) => {
   const created = await createManagerWithCap(childrenCap);
@@ -54,6 +54,12 @@ const liveChildrenCountOf = (managerId: string) => (daemon.db.prepare("SELECT CO
 beforeAll(async () => {
   config = loadConfig({ OPENFLEET_HOME: tempDirs.make('of-children-cap-'), OPENFLEET_PORT: '0', [E2E_FLAG_ENV]: E2E_FLAG_ON });
   daemon = await startDaemon(config, {});
+});
+// One daemon serves every test: its children are closed so that each test starts under the global cap.
+afterEach(async () => {
+  const sessions = (await (await api('/api/sessions')).json()) as { id: string; parentId?: string; state: string; restartPending?: boolean }[];
+  const countedChildren = sessions.filter((s) => s.parentId !== undefined && (s.state !== 'closed' || s.restartPending));
+  for (const child of countedChildren) await api(`/api/sessions/${child.id}/close`, { method: 'POST' });
 });
 afterAll(async () => {
   await Promise.all(openClients.map((client) => client.close()));
@@ -121,16 +127,16 @@ describe('spawning children against the cap', () => {
     expect(refusedChild.text).toContain('children cap reached (1/1)');
   });
 
-  it('accepts as many children as a cap of 64 allows, up to the 64th included', async () => {
+  it('holds a manager with a cap of 64 to the global cap, up to the 12th child included', async () => {
     const { id, client } = await aManagerWithCap(64);
-    for (let index = 0; index < 63; index += 1) await spawnChild(client);
+    for (let index = 0; index < 11; index += 1) await spawnChild(client);
 
     const lastAllowedChild = await spawnChild(client);
     const firstRefusedChild = await spawnChild(client);
 
     expect(lastAllowedChild.isError).toBe(false);
-    expect(firstRefusedChild.text).toContain('children cap reached (64/64)');
-    expect(liveChildrenCountOf(id)).toBe(64);
+    expect(firstRefusedChild.text).toContain('global children cap reached (12/12)');
+    expect(liveChildrenCountOf(id)).toBe(12);
   }, 60_000);
 });
 

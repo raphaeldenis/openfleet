@@ -60,7 +60,7 @@ describe('the wire contract of the registry', () => {
     path_escapes_docs_folder: 'conflict/never', duplicate_name: 'conflict/never', worktree_exists: 'conflict/never',
     not_closed: 'conflict/never', directory_missing: 'conflict/never', directory_changed: 'conflict/never',
     directory_unreadable: 'conflict/never', already_resolved: 'conflict/never', config_unreadable: 'conflict/never',
-    config_read_only: 'conflict/never', message_id_reused: 'conflict/never', too_many_pending: 'conflict/later', children_cap: 'conflict/later',
+    config_read_only: 'conflict/never', message_id_reused: 'conflict/never', too_many_pending: 'conflict/later', children_cap: 'conflict/later', session_name_taken: 'conflict/never',
     outside_lineage: 'conflict/never', not_a_manager: 'conflict/never', manager_paused: 'conflict/never', mission_missing: 'conflict/never', mission_too_large: 'conflict/never', directory_in_use: 'conflict/never',
     duplicate_child: 'conflict/never', no_parent: 'conflict/never', spawn_raced: 'conflict/later',
     store_has_rows: 'conflict/never', duplicate_id: 'conflict/never', no_docs_folder: 'conflict/never', not_file_backed: 'conflict/never',

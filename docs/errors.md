@@ -25,7 +25,7 @@ Retry rules: `never` means fix the input; `after_refresh` means reload what move
 | `invalid_request` | 400 | 34 |
 | `unauthorized` | 401 | 3 |
 | `not_found` | 404 | 26 |
-| `conflict` | 409 | 59 |
+| `conflict` | 409 | 60 |
 | `too_large` | 413 | 4 |
 | `unavailable` | 503 | 16 |
 | `internal` | 500 | 4 |
@@ -146,6 +146,7 @@ Retry rules: `never` means fix the input; `after_refresh` means reload what move
 | `message_id_reused` | 409 | `never` |
 | `too_many_pending` | 409 | `later` |
 | `children_cap` | 409 | `later` |
+| `session_name_taken` | 409 | `never` |
 | `governance_queue_full` | 409 | `later` |
 | `law_revision_conflict` | 409 | `after_refresh` |
 | `law_withdrawn` | 409 | `never` |

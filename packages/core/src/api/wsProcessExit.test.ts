@@ -69,7 +69,7 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, SESSION_END_GR
 const isType = (type: string) => (frame: Frame) => frame.type === type;
 const isError = isType('error');
 const isClosed = isType('session.closed');
-const spec = { name: 'a', emoji: '🤖', directory: '/tmp', harness: 'fake' } as const;
+const spec = { get name() { return `a ${crypto.randomUUID()}`; }, emoji: '🤖', directory: '/tmp', harness: 'fake' as const };
 const errorOf = (frame: Frame) => frame.error as { error: string; kind: string; retry: string; message: string; hint?: string; id?: string };
 
 const endSession = (sessions: SessionService, sessionId: string, extra: object = {}) =>
