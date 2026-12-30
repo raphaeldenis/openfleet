@@ -1,6 +1,6 @@
-import { expect, test, type Page, type WebSocketRoute } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import type { EscalationView } from '../../../packages/shared/src/escalation';
-import { fulfillWithJson, interceptDaemonPost, signInAsAdmin } from './support/daemon';
+import { fulfillWithJson, interceptDaemonPost, proxyDaemonSocket, signInAsAdmin } from './support/daemon';
 
 /**
  * Where the focus goes when an escalation card leaves the Inbox, played in a real Chromium (jsdom does not
@@ -36,31 +36,6 @@ const answeredCopyOf = (escalation: EscalationView): EscalationView => ({ ...esc
 const OLDEST = escalationOf('esc-a', '2026-01-01T10:00:00.000Z');
 const NEWEST = escalationOf('esc-b', '2026-01-01T11:00:00.000Z');
 const FOUR_CARDS = ['esc-a', 'esc-b', 'esc-c', 'esc-d'].map((id, index) => escalationOf(id, `2026-01-01T1${index}:00:00.000Z`));
-
-/** Lets the real daemon serve the socket and gives the spec a way to push frames into the page once the daemon's snapshot has been delivered. */
-async function proxyDaemonSocket(page: Page): Promise<{ pushToPage: (frame: Record<string, unknown>) => Promise<void> }> {
-  let currentSocket: { route: WebSocketRoute; snapshotDelivered: Promise<void> } | undefined;
-  await page.routeWebSocket(/\/ws\?ticket=/, (route) => {
-    const daemonSocket = route.connectToServer();
-    const snapshotDelivered = new Promise<void>((resolve, reject) => {
-      route.onClose(() => reject(new Error('the page socket closed before the daemon snapshot was delivered')));
-      daemonSocket.onMessage((message) => {
-        route.send(message);
-        const isSnapshot = typeof message === 'string' && (JSON.parse(message) as { type?: string }).type === 'snapshot';
-        if (isSnapshot) resolve();
-      });
-    });
-    snapshotDelivered.catch(() => {});
-    currentSocket = { route, snapshotDelivered };
-  });
-  return {
-    async pushToPage(frame) {
-      await expect.poll(() => currentSocket, { message: 'the page opened its socket' }).toBeDefined();
-      await currentSocket!.snapshotDelivered;
-      currentSocket!.route.send(JSON.stringify(frame));
-    },
-  };
-}
 
 const cardOf = (page: Page, escalation: EscalationView) => page.locator(`[data-escalation-id="${escalation.id}"]`);
 const answerFieldOf = (page: Page, escalation: EscalationView) => cardOf(page, escalation).getByRole('textbox');

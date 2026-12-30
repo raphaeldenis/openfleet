@@ -61,10 +61,12 @@ describe('ManagerDashboardComponent children table, what each child waits on', (
     expect(row.getByText('Which cap?')).toBeTruthy();
   });
 
-  it('user reads the gated call a child waits on', async () => {
+  it('user reads the gated call a child waits on, marked apart from its text, with the full line on hover', async () => {
     const row = await renderChildRow({ child: BLOCKED_ON_PERMISSION, approvals: [gatedPush] });
 
-    expect(row.getByText('Bash: git push (gated)')).toBeTruthy();
+    const line = within(row.getByTitle('Bash: git push (gated)'));
+    expect(line.getByText('Bash: git push')).toBeTruthy();
+    expect(line.getByText('(gated)')).toBeTruthy();
   });
 
   it('user reads no gated call once the child no longer waits for a permission', async () => {
@@ -82,13 +84,15 @@ describe('ManagerDashboardComponent children table, what each child waits on', (
   it('user never reads "undefined" for a gated call that carries no input', async () => {
     const row = await renderChildRow({ child: BLOCKED_ON_PERMISSION, approvals: [{ ...gatedPush, toolInput: undefined }] });
 
-    expect(row.getByText('Bash: (gated)')).toBeTruthy();
+    expect(row.getByTitle('Bash: (gated)').textContent).not.toContain('undefined');
   });
 
   it('user reads the question of an open escalation and that it is in the Inbox', async () => {
     const row = await renderChildRow({ states: [childState({ questionsForHuman: ['[esc:e1] Ship today?'] })], openEscalationIds: ['e1'] });
 
-    expect(row.getByText('Ship today? (in the Inbox)')).toBeTruthy();
+    const line = within(row.getByTitle('Ship today? (in the Inbox)'));
+    expect(line.getByText('Ship today?')).toBeTruthy();
+    expect(line.getByText('(in the Inbox)')).toBeTruthy();
   });
 
   it('user reads a dash when a child waits on nothing', async () => {

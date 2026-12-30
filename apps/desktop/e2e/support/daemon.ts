@@ -1,4 +1,4 @@
-import { test, type APIRequestContext, type Page, type Route, type TestInfo } from '@playwright/test';
+import { expect, test, type APIRequestContext, type Page, type Route, type TestInfo, type WebSocketRoute } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { DIAGNOSTICS_PATH } from '../../../../packages/shared/src/diagnostics';
 import { describeDaemonIssues, describeUnreadableDaemonIssues } from '../../../../scripts/e2e/daemonIssuesReport';
@@ -69,7 +69,7 @@ export function useFakeSessions() {
 
   return {
     async create(request: APIRequestContext, { name, emoji = '🧪', directory = '/tmp', model, permissionMode, projectId, manager, parentId }: FakeSessionSpec): Promise<FakeSession> {
-      const created = await request.post(`${api}/api/sessions`, { headers: adminHeaders, data: { directory, name, emoji, harness: 'fake', ...(parentId ? { parentId, role: 'DEV' } : {}),...(model ? { model } : {}), ...(permissionMode ? { permissionMode } : {}), ...(projectId ? { projectId } : {}), ...(manager ? { manager } : {}) } });
+      const created = await request.post(`${api}/api/sessions`, { headers: adminHeaders, data: { directory, name, emoji, harness: 'fake', ...(parentId ? { parentId, role: 'DEV' } : {}), ...(model ? { model } : {}), ...(permissionMode ? { permissionMode } : {}), ...(projectId ? { projectId } : {}), ...(manager ? { manager } : {}) } });
       const { id } = await created.json();
       createdIds.push(id);
       const { hookToken } = await (await request.get(`${api}/api/sessions/${id}/tokens`, { headers: adminHeaders })).json();
@@ -115,6 +115,31 @@ export async function interceptDaemonPost(page: Page, pathname: string, respond:
 
 export const fulfillWithJson = (route: Route, status: number, body: unknown) =>
   route.fulfill({ status, headers: CORS_HEADERS, contentType: 'application/json', body: JSON.stringify(body) });
+
+/** Lets the real daemon serve the socket and gives the spec a way to push frames into the page once the daemon's snapshot has been delivered. */
+export async function proxyDaemonSocket(page: Page): Promise<{ pushToPage: (frame: Record<string, unknown>) => Promise<void> }> {
+  let currentSocket: { route: WebSocketRoute; snapshotDelivered: Promise<void> } | undefined;
+  await page.routeWebSocket(/\/ws\?ticket=/, (route) => {
+    const daemonSocket = route.connectToServer();
+    const snapshotDelivered = new Promise<void>((resolve, reject) => {
+      route.onClose(() => reject(new Error('the page socket closed before the daemon snapshot was delivered')));
+      daemonSocket.onMessage((message) => {
+        route.send(message);
+        const isSnapshot = typeof message === 'string' && (JSON.parse(message) as { type?: string }).type === 'snapshot';
+        if (isSnapshot) resolve();
+      });
+    });
+    snapshotDelivered.catch(() => {});
+    currentSocket = { route, snapshotDelivered };
+  });
+  return {
+    async pushToPage(frame) {
+      await expect.poll(() => currentSocket, { message: 'the page opened its socket' }).toBeDefined();
+      await currentSocket!.snapshotDelivered;
+      currentSocket!.route.send(JSON.stringify(frame));
+    },
+  };
+}
 
 /** The state label of the open session in the right panel's Session tab; the sidebar lists one chip per session, so the page-wide test id is ambiguous. */
 export const sessionStateLabel = (page: Page) => page.getByTestId('session-details').getByTestId('state-chip-label');

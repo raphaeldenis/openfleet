@@ -11,9 +11,11 @@ import { createTempDirTracker } from '../tempDirTracker.js';
 
 const tempDirs = createTempDirTracker();
 const openClients: Client[] = [];
+const daemonClosers: (() => Promise<void>)[] = [];
 
 afterEach(async () => {
   await Promise.all(openClients.splice(0).map((client) => client.close()));
+  await Promise.all(daemonClosers.splice(0).map((closeDaemon) => closeDaemon()));
   tempDirs.removeAll();
 });
 
@@ -25,6 +27,10 @@ const aDaemonWithAPendingRestart = async () => {
     diskGuardProbe: () => Number.MAX_SAFE_INTEGER,
     childRestart: { schedule: (callback) => { scheduledRestarts.push(callback); return () => {}; } },
   });
+  // A daemon closes once only: the tests and the cleanup share this one close.
+  let closing: Promise<void> | undefined;
+  const closeDaemon = () => (closing ??= daemon.close());
+  daemonClosers.push(closeDaemon);
   const fakeHarness = daemon.harnesses.find((harness) => harness instanceof FakeHarness) as FakeHarness;
   const api = (path: string, method: string, body: unknown) =>
     fetch(`${daemon.server.url}${path}`, { method, body: JSON.stringify(body), headers: { 'content-type': 'application/json', authorization: `Bearer ${config.adminToken}` } });
@@ -47,7 +53,7 @@ const aDaemonWithAPendingRestart = async () => {
   childHandle.emitExit(137);
 
   return {
-    daemon,
+    closeDaemon,
     fireRestartTimer: scheduledRestarts[0]!,
     childLaunchCount: () => fakeHarness.launches.filter((launch) => launch.sessionId === childId).length,
     restartNotices: () => (daemon.db.prepare("SELECT body FROM message_queue WHERE session_id = ? AND body LIKE '[child_restart%'").all(managerId) as { body: string }[]).map((row) => row.body),
@@ -56,9 +62,9 @@ const aDaemonWithAPendingRestart = async () => {
 
 describe('a child restart timer that fires while the daemon shuts down', () => {
   it('neither relaunches the child nor tells its manager it was restarted', async () => {
-    const { daemon, fireRestartTimer, childLaunchCount, restartNotices } = await aDaemonWithAPendingRestart();
+    const { closeDaemon, fireRestartTimer, childLaunchCount, restartNotices } = await aDaemonWithAPendingRestart();
 
-    const shutdown = daemon.close();
+    const shutdown = closeDaemon();
     fireRestartTimer();
     await shutdown;
 
@@ -66,10 +72,10 @@ describe('a child restart timer that fires while the daemon shuts down', () => {
   });
 
   it('calls off the reopen of a timer that fired just before the shutdown', async () => {
-    const { daemon, fireRestartTimer, childLaunchCount, restartNotices } = await aDaemonWithAPendingRestart();
+    const { closeDaemon, fireRestartTimer, childLaunchCount, restartNotices } = await aDaemonWithAPendingRestart();
 
     fireRestartTimer();
-    await daemon.close();
+    await closeDaemon();
 
     expect({ launches: childLaunchCount(), notices: restartNotices() }).toEqual({ launches: 1, notices: [] });
   });
