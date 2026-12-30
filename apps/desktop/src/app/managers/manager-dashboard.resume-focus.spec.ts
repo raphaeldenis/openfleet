@@ -11,7 +11,7 @@ import { ApiError, FleetApiService } from '../core/fleet-api.service';
 import { FleetEventsService } from '../core/fleet-events.service';
 import { SessionTabComponent } from '../sessions/session-tab.component';
 import { fakeFleetEvents } from '../testing/fleet-events.testing';
-import { deferred, settleRequests } from '../testing/session-view.testing';
+import { deferred, dropFocusAsABrowserDoes, settleRequests } from '../testing/session-view.testing';
 
 /** The manager screen as the shell lays it out: the dashboard, and the right panel's Session tab for the same manager. */
 @Component({
@@ -58,13 +58,6 @@ const CONTROLS = {
 };
 const managerIdentity = (name: string) => screen.getByRole('group', { name: `Manager ${name}` });
 const elsewhere = () => screen.getByRole('button', { name: 'Elsewhere' });
-
-/** A browser drops the focus of a control that gets disabled; jsdom keeps it there, so the test drops it. */
-function dropFocusAsABrowserDoes(): void {
-  const passing = document.body.appendChild(document.createElement('button'));
-  passing.focus();
-  passing.remove();
-}
 
 async function pressByKeyboard(button: HTMLElement) {
   button.focus();

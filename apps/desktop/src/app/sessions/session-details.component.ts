@@ -217,15 +217,13 @@ export class SessionDetailsComponent {
     });
   }
 
-  protected async resume(press: MouseEvent): Promise<void> {
+  protected async resume(clickEvent: MouseEvent): Promise<void> {
     const sessionId = this.sessionId();
-    this.keyboardResume.press({ sessionId, press });
+    this.keyboardResume.recordResumeClick({ sessionId, clickEvent });
     const resumeErrorFor = (error: unknown) => copyFor(error, { action: 'resume' }).text;
     await this.requests.run({ sessionId, kind: 'resume', message: resumeErrorFor, action: () => this.api.reopenSession(sessionId) });
     const isRefusedOnScreen = sessionId === this.sessionId() && this.requests.errorOf(sessionId, 'resume') !== null;
-    if (!isRefusedOnScreen) return;
-    this.keyboardResume.forget();
-    restoreFocusWhenFree({ target: () => this.resumeButton()?.nativeElement, injector: this.injector });
+    if (isRefusedOnScreen) this.keyboardResume.restoreFocusIfAwaited({ sessionId, target: () => this.resumeButton()?.nativeElement, injector: this.injector });
   }
 
   protected toggleHandoff(): void {

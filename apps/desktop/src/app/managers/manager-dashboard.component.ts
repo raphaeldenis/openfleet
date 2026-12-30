@@ -39,7 +39,6 @@ const STATES_NEEDING_ATTENTION: readonly Session['state'][] = ['waiting_permissi
 @Component({
   selector: 'of-manager-dashboard',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  host: { '(document:pointerdown)': 'keyboardResume.forget()', '(document:wheel)': 'keyboardResume.forget()' },
   imports: [NgTemplateOutlet, ManagerJournalComponent, ManagerMissionNoteComponent, StateChipComponent,PulseRingComponent, OverdueChipComponent, HandoffPreviewHostComponent, ErrorLineComponent, ManagerGovernanceComponent, ManagerLinksComponent, ManagerProfileComponent],
   template: `
     @if (!hasSnapshot()) {
@@ -374,7 +373,7 @@ export class ManagerDashboardComponent {
   protected readonly pulse = new PulseNowAction(this.api);
   protected readonly pauseAction = new PulsePauseAction(this.api);
   protected readonly reopening = new ManagerReopenAction(this.api);
-  protected readonly keyboardResume = inject(KeyboardResume);
+  private readonly keyboardResume = inject(KeyboardResume);
   private readonly managerId = toSignal(this.route.paramMap.pipe(map((params) => params.get('id') ?? '')), { initialValue: '' });
   private readonly now = tickingNow();
 
@@ -416,7 +415,7 @@ export class ManagerDashboardComponent {
   private readonly injector = inject(Injector);
   private readonly identity = viewChild<ElementRef<HTMLElement>>('identity');
   private readonly sessionState = computed(() => this.session()?.state);
-  private closedManagerId: string | undefined;
+  private lastSeenClosedManagerId: string | undefined;
 
   protected toggleHandoff(): void {
     if (this.isHandoffOpen()) return this.closeHandoff();
@@ -561,26 +560,20 @@ export class ManagerDashboardComponent {
 
   protected readonly isReopenUnavailable = computed(() => this.reopening.pending() || !this.isSessionClosed());
 
-  protected async reopen(mode: ReopenMode, press: MouseEvent): Promise<void> {
+  protected async reopen(mode: ReopenMode, clickEvent: MouseEvent): Promise<void> {
     const sessionId = this.managerId();
-    const pressedButton = press.currentTarget as HTMLButtonElement;
-    this.keyboardResume.press({ sessionId, press });
+    const pressedButton = clickEvent.currentTarget as HTMLButtonElement;
+    this.keyboardResume.recordResumeClick({ sessionId, clickEvent });
     await this.reopening.run({ sessionId, mode });
     const isRefusedOnScreen = sessionId === this.managerId() && this.reopening.errorText() !== null;
-    const isRefusedToKeyboardUser = isRefusedOnScreen && this.keyboardResume.isAwaitedBy(sessionId);
-    if (!isRefusedToKeyboardUser) return;
-    this.keyboardResume.forget();
-    restoreFocusWhenFree({ target: () => pressedButton, injector: this.injector });
+    if (isRefusedOnScreen) this.keyboardResume.restoreFocusIfAwaited({ sessionId, target: () => pressedButton, injector: this.injector });
   }
 
   /** The resume controls are disabled or gone once a manager reopens, so a keyboard user's focus moves to the manager's identity. */
   private keepFocusOnScreenWhenReopened({ managerId, state }: { managerId: string; state: Session['state'] | undefined }): void {
-    const hasReopened = this.closedManagerId === managerId && state !== undefined && state !== 'closed';
-    this.closedManagerId = state === 'closed' ? managerId : undefined;
-    const isAwaited = hasReopened && this.keyboardResume.isAwaitedBy(managerId);
-    if (!isAwaited) return;
-    this.keyboardResume.forget();
-    restoreFocusWhenFree({ target: () => this.identity()?.nativeElement, injector: this.injector });
+    const hasReopened = this.lastSeenClosedManagerId === managerId && state !== undefined && state !== 'closed';
+    this.lastSeenClosedManagerId = state === 'closed' ? managerId : undefined;
+    if (hasReopened) this.keyboardResume.restoreFocusIfAwaited({ sessionId: managerId, target: () => this.identity()?.nativeElement, injector: this.injector });
   }
 
   pulseNow(): void {

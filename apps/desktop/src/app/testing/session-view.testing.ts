@@ -59,6 +59,13 @@ export function deferred<T>() {
   return { promise, resolve, reject };
 }
 
+/** A browser drops the focus of a control that gets disabled; jsdom keeps it there and ignores its `blur()`, so another element takes the focus and leaves. */
+export function dropFocusAsABrowserDoes(): void {
+  const passing = document.body.appendChild(document.createElement('button'));
+  passing.focus();
+  passing.remove();
+}
+
 /** Lets what a settled request chains onto it run, then renders. */
 export async function settleRequests(fixture: Pick<Rendered, 'whenStable'>) {
   await new Promise((resolve) => setTimeout(resolve));

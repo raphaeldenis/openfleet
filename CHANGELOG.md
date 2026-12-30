@@ -10,7 +10,7 @@ The MCP tool contract of the OpenFleet server. One section per `contract_version
 
 - PERF-SLEEPGUARD-LIST-COPY01 (core only; no tool, route, input schema, migration, error code or `contract_version` change): the sleep guard asks whether a live launch is generating without building every session on each event.
 
-- UI-MANAGER-RESUME-FOCUS01 (desktop only; no tool, route, input schema, migration or setting change): on the manager screen, resuming or reopening a manager from the keyboard (dashboard Resume or Reopen, or Resume in the right panel) moves focus to the manager's identity block, now a named group "Manager <name>". A refused dashboard Resume or Reopen gives focus back to the pressed button. A mouse user, a user who moved elsewhere and a user who selected another manager are left where they are.
+- UI-MANAGER-RESUME-FOCUS01 (desktop only; no tool, route, input schema, migration or setting change): on the manager screen, resuming or reopening a manager from the keyboard (dashboard Resume or Reopen, or Resume in the right panel) moves focus to the manager's identity block, now a named group "Manager <name>". A refused resume gives focus back to the pressed button, from the dashboard, the right panel or the session screen's closed card, for a keyboard user only. A mouse user, a user who clicked or scrolled elsewhere and a user who selected another session are left where they are.
 
 - TEST-E2E-SHARED-COMMAND-POLICY-RACE01 (e2e tests only; no tool, route, input schema, migration, error code or `contract_version` change): Fixed: the two Playwright specs that write the daemon's command policy share a `command-policy` lock, so they no longer overwrite each other's setting when run in parallel.
 
