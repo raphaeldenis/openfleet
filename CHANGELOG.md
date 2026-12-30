@@ -172,6 +172,8 @@ Migrations: `054_project_shared_repo`: `projects.shared_repo`. `058_session_atte
 
 ### Fixed
 
+- REL-07-FOLLOWUP03 (core only; no tool, route, input schema, migration, error code or `contract_version` change; behaviour change, output): the diagnostics document lists applied migrations by their version number, as they apply, so `1000_` follows `999_`.
+
 - UI-NOTES-CODE-BLOCK-SQUASH01 (desktop only; no tool, route, input schema, migration, error code or `contract_version` change): in a note that scrolls, code blocks, tables and the "Show the rest" button keep their full height instead of being squashed.
 
 - UI-DIAGNOSTICS-CHECK-COLOUR (desktop only; no tool, route, input schema, migration, error code or `contract_version` change): in Settings → Diagnostics, the check mark of a saved export is painted in the idle state colour.

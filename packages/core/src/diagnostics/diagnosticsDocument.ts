@@ -1,5 +1,6 @@
 import { closeReasonOfExitCode, type DiagnosticsDocument, type DiagnosticsMigration, type DiagnosticsSession, type Session } from '@openfleet/shared';
 import type { DatabaseSync } from 'node:sqlite';
+import { byVersionNumber } from '../db/versionOrder.js';
 import { recentLogLines, redactedText } from '../logger.js';
 import type { DegradedRegistry } from '../process/degradedRegistry.js';
 import { isSecretEntry, MASK } from '../redact.js';
@@ -59,8 +60,8 @@ function databaseSizeBytes(db: DatabaseSync): number {
 }
 
 function appliedMigrations(db: DatabaseSync): DiagnosticsMigration[] {
-  const rows = db.prepare('SELECT version, applied_at FROM schema_migrations ORDER BY version').all() as { version: string; applied_at: string }[];
-  return rows.map(({ version, applied_at: appliedAt }) => ({ id: version, appliedAt }));
+  const rows = db.prepare('SELECT version, applied_at FROM schema_migrations').all() as { version: string; applied_at: string }[];
+  return rows.sort((left, right) => byVersionNumber(left.version, right.version)).map(({ version, applied_at: appliedAt }) => ({ id: version, appliedAt }));
 }
 
 function describedSession(session: Session): DiagnosticsSession {
