@@ -11,10 +11,14 @@ const runExecFile = promisify(execFile);
 // host-identity markers (SCAPE_EDIT_CAP, session ids, …) on the next worktree operation.
 export interface GitRunOptions { cwd: string; env?: NodeJS.ProcessEnv; timeoutMs?: number; maxBufferBytes?: number }
 
+const GIT_LOOKUP_TIMEOUT_MS = 30_000;
+
+/** Every call is bounded: one that names no `timeoutMs` gets the lookup bound. */
 export async function run(args: string[], options: GitRunOptions): Promise<{ stdout: string; stderr: string }> {
+  const { timeoutMs = GIT_LOOKUP_TIMEOUT_MS } = options;
   try {
     return await runExecFile('git', args, {
-      cwd: options.cwd, env: childEnvironmentForGit(options.env ?? process.env), timeout: options.timeoutMs, maxBuffer: options.maxBufferBytes, killSignal: 'SIGKILL',
+      cwd: options.cwd, env: childEnvironmentForGit(options.env ?? process.env), timeout: timeoutMs, maxBuffer: options.maxBufferBytes, killSignal: 'SIGKILL',
     });
   } catch (error) {
     // The caller checked the cwd exists, so a spawn ENOENT means the git binary itself is not on the PATH.
@@ -46,15 +50,17 @@ export function isValidBranchName(branchName: string): boolean {
 
 export interface GitTimeouts { lookupMs: number; worktreeAddMs: number }
 
-const GIT_LOOKUP_TIMEOUT_MS = 30_000;
 // A legitimate post-checkout hook may install dependencies, so `worktree add` gets minutes.
 const GIT_WORKTREE_ADD_TIMEOUT_MS = 10 * 60_000;
-const DEFAULT_GIT_TIMEOUTS: GitTimeouts = { lookupMs: GIT_LOOKUP_TIMEOUT_MS, worktreeAddMs: GIT_WORKTREE_ADD_TIMEOUT_MS };
 
-// execFile marks the error of a child it kills itself; an output overflow kills it too and carries its own code.
+/**
+ * True when the timeout stopped git itself. execFile also sets `killed` when git had already exited and a hook's process still held its
+ * pipes, with no signal then; an output overflow kills git too and carries its own code.
+ */
 const isTimedOut = (error: unknown): boolean => {
-  const { killed, code } = error as { killed?: boolean; code?: unknown };
-  return killed === true && code !== 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER';
+  const { killed, signal, code } = error as { killed?: boolean; signal?: string | null; code?: unknown };
+  const isStoppedByExecFile = killed === true && signal === 'SIGKILL';
+  return isStoppedByExecFile && code !== 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER';
 };
 
 const unfinishedWorktreeAdd = (worktreePath: string, branchName: string) => new WorktreeError(
@@ -75,24 +81,25 @@ const isPlainRefSpelling = (baseRef: string): boolean => {
 };
 
 /** Returns the commit sha the ref names; refuses a ref that is malformed or does not resolve to a commit of the repository. */
-async function resolveBaseRefCommit(input: { repoPath: string; baseRef: string; env?: NodeJS.ProcessEnv; timeoutMs: number }): Promise<string> {
+async function resolveBaseRefCommit(input: { repoPath: string; baseRef: string; env?: NodeJS.ProcessEnv; timeoutMs?: number }): Promise<string> {
   if (!isPlainRefSpelling(input.baseRef)) return refuseBaseRef();
   const commit = await findRevision({ repoPath: input.repoPath, revision: `${input.baseRef}^{commit}`, env: input.env, timeoutMs: input.timeoutMs });
   return commit ?? refuseBaseRef();
 }
 
 export async function createWorktree(input: { repoPath: string; branchName: string; worktreesRoot: string; baseRef?: string; env?: NodeJS.ProcessEnv; timeouts?: Partial<GitTimeouts> }): Promise<{ path: string; branch: string }> {
-  const timeouts = { ...DEFAULT_GIT_TIMEOUTS, ...input.timeouts };
+  const lookupTimeoutMs = input.timeouts?.lookupMs;
+  const worktreeAddTimeoutMs = input.timeouts?.worktreeAddMs ?? GIT_WORKTREE_ADD_TIMEOUT_MS;
   if (!isValidBranchName(input.branchName)) throw new WorktreeError('invalid_branch', `invalid branch name: ${input.branchName}`);
   if (!isDirectory(input.repoPath)) throw new WorktreeError('directory_missing', 'the repository directory does not exist.');
 
   const worktreePath = join(input.worktreesRoot, input.branchName.replaceAll('/', '-'));
   if (existsSync(worktreePath)) throw new WorktreeError('exists', `worktree already exists: ${worktreePath}`);
 
-  const branchExists = (await findRevision({ repoPath: input.repoPath, revision: `refs/heads/${input.branchName}`, env: input.env, timeoutMs: timeouts.lookupMs })) !== undefined;
+  const branchExists = (await findRevision({ repoPath: input.repoPath, revision: `refs/heads/${input.branchName}`, env: input.env, timeoutMs: lookupTimeoutMs })) !== undefined;
   const hasBaseRef = input.baseRef !== undefined;
   if (hasBaseRef && branchExists) throw new WorktreeError('invalid_base_ref', 'base_ref only applies to a new branch: this branch already exists.');
-  const baseCommit = hasBaseRef ? await resolveBaseRefCommit({ repoPath: input.repoPath, baseRef: input.baseRef!, env: input.env, timeoutMs: timeouts.lookupMs }) : undefined;
+  const baseCommit = hasBaseRef ? await resolveBaseRefCommit({ repoPath: input.repoPath, baseRef: input.baseRef!, env: input.env, timeoutMs: lookupTimeoutMs }) : undefined;
   const newBranchArgs = baseCommit === undefined
     ? ['worktree', 'add', '-b', input.branchName, '--', worktreePath]
     : ['worktree', 'add', '-b', input.branchName, '--', worktreePath, baseCommit];
@@ -100,7 +107,7 @@ export async function createWorktree(input: { repoPath: string; branchName: stri
     ? ['worktree', 'add', '--', worktreePath, input.branchName]
     : newBranchArgs;
   try {
-    await run(args, { cwd: input.repoPath, env: input.env, timeoutMs: timeouts.worktreeAddMs });
+    await run(args, { cwd: input.repoPath, env: input.env, timeoutMs: worktreeAddTimeoutMs });
   } catch (error) {
     if (error instanceof WorktreeError) throw error;
     if (isTimedOut(error)) throw unfinishedWorktreeAdd(worktreePath, input.branchName);
@@ -117,7 +124,7 @@ const gitReadFailure = () => new WorktreeError('git_unavailable', 'git failed wh
 const isOutsideAnyRepository = (error: unknown): boolean => NOT_A_REPOSITORY.test((error as { stderr?: string }).stderr ?? '');
 
 /** Returns the sha the revision names, or undefined when it names nothing; throws `git_unavailable` when git fails to answer. */
-async function findRevision(input: { repoPath: string; revision: string; env?: NodeJS.ProcessEnv; timeoutMs: number }): Promise<string | undefined> {
+async function findRevision(input: { repoPath: string; revision: string; env?: NodeJS.ProcessEnv; timeoutMs?: number }): Promise<string | undefined> {
   try {
     // LC_ALL=C keeps git's "not a git repository" untranslated.
     const { stdout } = await run(['rev-parse', '--verify', '--quiet', '--end-of-options', input.revision], { cwd: input.repoPath, env: { ...(input.env ?? process.env), LC_ALL: 'C' }, timeoutMs: input.timeoutMs });
@@ -130,15 +137,16 @@ async function findRevision(input: { repoPath: string; revision: string; env?: N
   }
 }
 
-export async function sameGitRepository(knownPath: string, candidatePath: string, timeouts: Pick<GitTimeouts, 'lookupMs'> = DEFAULT_GIT_TIMEOUTS): Promise<boolean> {
+export async function sameGitRepository(knownPath: string, candidatePath: string, options: { timeouts?: Partial<Pick<GitTimeouts, 'lookupMs'>> } = {}): Promise<boolean> {
+  const lookupTimeoutMs = options.timeouts?.lookupMs;
   // The candidate is read first: outside any repository it matches nothing, even when git fails on the known path.
-  const candidateCommonDir = await gitCommonDir(candidatePath, timeouts.lookupMs);
+  const candidateCommonDir = await gitCommonDir(candidatePath, lookupTimeoutMs);
   if (candidateCommonDir === undefined) return false;
-  return candidateCommonDir === (await gitCommonDir(knownPath, timeouts.lookupMs));
+  return candidateCommonDir === (await gitCommonDir(knownPath, lookupTimeoutMs));
 }
 
 /** Returns undefined for a path that is no git repository; throws `git_unavailable` when git is not found or fails for another reason. */
-async function gitCommonDir(cwd: string, timeoutMs: number): Promise<string | undefined> {
+async function gitCommonDir(cwd: string, timeoutMs: number | undefined): Promise<string | undefined> {
   // A missing cwd fails the spawn with the same ENOENT as a missing git binary.
   if (!isDirectory(cwd)) return undefined;
   try {

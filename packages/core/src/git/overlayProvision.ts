@@ -29,8 +29,8 @@ function pointsToOverlay(link: string, overlayDirectory: string): boolean {
   }
 }
 
-async function commonExcludeFileOf(worktreePath: string, env?: NodeJS.ProcessEnv): Promise<string> {
-  const { stdout } = await run(['rev-parse', '--path-format=absolute', '--git-path', 'info/exclude'], { cwd: worktreePath, env });
+async function commonExcludeFileOf({ worktreePath, env, timeoutMs }: { worktreePath: string; env?: NodeJS.ProcessEnv; timeoutMs?: number }): Promise<string> {
+  const { stdout } = await run(['rev-parse', '--path-format=absolute', '--git-path', 'info/exclude'], { cwd: worktreePath, env, timeoutMs });
   return stdout.trim();
 }
 
@@ -48,11 +48,11 @@ function addExcludeBlock(excludeFile: string): void {
  * own tooling never shows up in `git status` and is never committed. The exclude file is the one of the common git directory, shared by every worktree
  * of the repository. Answers the warning to report when the overlay could not be provided, including when `.openfleet-overlay` already exists and does not point to the overlay; the directory is created (owner only) before anything else is written.
  */
-export async function provideOverlay(input: { overlayDirectory: string; worktreePath: string; env?: NodeJS.ProcessEnv }): Promise<OverlayUnavailableWarning | undefined> {
+export async function provideOverlay(input: { overlayDirectory: string; worktreePath: string; env?: NodeJS.ProcessEnv; timeoutMs?: number }): Promise<OverlayUnavailableWarning | undefined> {
   try {
     mkdirSync(input.overlayDirectory, { recursive: true, mode: OVERLAY_DIRECTORY_MODE });
     chmodSync(input.overlayDirectory, OVERLAY_DIRECTORY_MODE);
-    addExcludeBlock(await commonExcludeFileOf(input.worktreePath, input.env));
+    addExcludeBlock(await commonExcludeFileOf(input));
     const link = join(input.worktreePath, OVERLAY_LINK_NAME);
     if (!isPresent(link)) symlinkSync(input.overlayDirectory, link, 'dir');
     return pointsToOverlay(link, input.overlayDirectory) ? undefined : { type: 'overlay_unavailable' };
