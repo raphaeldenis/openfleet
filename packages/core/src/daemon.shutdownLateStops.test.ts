@@ -12,8 +12,15 @@ import { openDatabase } from './db/database.js';
 import { FakeHarness } from './harness/fakeHarness.js';
 import { CHILD_IDLE_SWEEP_INTERVAL_MS, CHILD_IDLE_WAKE_AFTER_MS } from './managers/idleChildWatcher.js';
 import { ProjectRepository } from './projects/projectRepository.js';
-import { SessionService } from './sessions/sessionService.js';
 import { createTempDirTracker } from './tempDirTracker.js';
+
+// The shutdown never abandons a held stop, however slow the machine: this is the longest delay a timer takes.
+const UNREACHED_CEILING_MS = 2 ** 31 - 1;
+vi.mock('./process/boundedStops.js', async (importOriginal) => {
+  const boundedStops = await importOriginal<typeof import('./process/boundedStops.js')>();
+  const stopsWithin: typeof boundedStops.stopsWithin = (stops) => boundedStops.stopsWithin({ ...stops, ceilingMs: UNREACHED_CEILING_MS });
+  return { ...boundedStops, stopsWithin };
+});
 
 const MINUTE_MS = 60_000;
 const TIME_TO_ACT_MS = 300;
@@ -30,7 +37,6 @@ afterEach(async () => {
     daemon.db.close();
   }
   vi.useRealTimers();
-  vi.restoreAllMocks();
   tempDirs.removeAll();
 });
 
@@ -99,25 +105,17 @@ const aDaemonWithAManagerAndItsChild = async () => {
   };
 };
 
-/** Starts the shutdown and holds it where it closes the sessions, a step it never abandons, while `act` runs. */
+/** Starts the shutdown and holds it in its bounded stops while `act` runs, as a slow poll of an integration does. */
 const actWhileTheDaemonShutsDown = async (daemon: Daemon, act: () => unknown) => {
-  const closeSessions = SessionService.prototype.closeAll;
-  let releaseSessions = () => {};
-  const sessionsReleased = new Promise<void>((resolve) => { releaseSessions = resolve; });
-  let reportSessionsReached = () => {};
-  const sessionsReached = new Promise<void>((resolve) => { reportSessionsReached = resolve; });
-  vi.spyOn(SessionService.prototype, 'closeAll').mockImplementation(async function (this: SessionService) {
-    reportSessionsReached();
-    await sessionsReleased;
-    await closeSessions.call(this);
-  });
+  let finishSlowStop = () => {};
+  const slowStop = new Promise<void>((resolve) => { finishSlowStop = resolve; });
+  vi.spyOn(daemon.integrationPoller, 'stop').mockReturnValue(slowStop);
   const shutdown = daemon.close();
   openDaemons.splice(openDaemons.indexOf(daemon), 1);
   try {
-    await sessionsReached;
     await act();
   } finally {
-    releaseSessions();
+    finishSlowStop();
     await shutdown;
     daemon.db.close();
   }
@@ -142,7 +140,7 @@ const createPlanNote = async (fleet: Awaited<ReturnType<typeof aDaemonWithAManag
   return created.id ?? created.data!.id;
 };
 
-describe('what may still act while the daemon is shutting down', () => {
+describe('what may still act while the daemon waits for its bounded stops', () => {
   it('does not wake a manager about a silent child', async () => {
     const { daemon, manager, childId, callTool, silenceTimers, advanceSilenceClock, linesToManager } = await aDaemonWithAManagerAndItsChild();
     await callTool(manager, 'send_session_message', { target_uuid: childId, body: 'status?' });

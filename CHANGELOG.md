@@ -4,7 +4,7 @@ The MCP tool contract of the OpenFleet server. One section per `contract_version
 
 ## Unreleased — no contract_version change
 
-- TEST-SHUTDOWN-LATE-STOPS-HOLD-FLAKE01 (tests only; no tool, route, input schema, migration, error code or `contract_version` change): Fixed: `daemon.shutdownLateStops.test.ts` holds the shutdown where it closes the sessions, a step it never abandons. It held it in the integration poller's stop, which the shutdown abandons after 2200 ms, so a slow machine lost the hold.
+- TEST-SHUTDOWN-LATE-STOPS-HOLD-FLAKE01 (tests only; no tool, route, input schema, migration, error code or `contract_version` change): Fixed: `daemon.shutdownLateStops.test.ts` gives the shutdown's bounded stops a ceiling no test reaches, and still holds the shutdown in the integration poller's stop. The 2200 ms ceiling abandoned that stop, so a slow machine lost the hold.
 
 - TEST-E2E-SHARED-COMMAND-POLICY-RACE01 (e2e tests only; no tool, route, input schema, migration, error code or `contract_version` change): Fixed: the two Playwright specs that write the daemon's command policy share a `command-policy` lock, so they no longer overwrite each other's setting when run in parallel.
 
