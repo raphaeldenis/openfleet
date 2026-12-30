@@ -20,8 +20,9 @@ const isSessionStateTrigger = (trigger: TriggerRecord): trigger is SessionStateT
 type WaitableState = 'idle' | 'waiting_permission';
 const isWaitableState = (state: string): state is WaitableState => state === 'idle' || state === 'waiting_permission';
 
-/** One stay of a session in a state a trigger waits on, identified by the moment the session entered the state. */
-interface Episode { sessionId: string; state: WaitableState; stateSince: string }
+/** One stay of a session in a state a trigger waits on, identified by the moment the session entered the state. `causedByChainDepth` is the depth of the fire that set the session going. */
+interface Episode { sessionId: string; state: WaitableState; stateSince: string; causedByChainDepth?: number }
+const isChainDepth = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) > 0;
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/;
 const isIsoDate = (value: unknown): value is string => typeof value === 'string' && ISO_DATE.test(value) && Number.isFinite(Date.parse(value));
 const isEpisode = (value: unknown): value is Episode => {
@@ -56,6 +57,8 @@ export interface SessionStateSourceDeps {
  */
 export class SessionStateSource {
   private readonly pendingWaits = new Map<string, PendingWait>();
+  /** The chain depth of the latest episode of each session, read when it begins: the ledger forgets the event of a fire while a long wait runs. 0 when no fire set it going. */
+  private readonly chainCauses = new Map<string, { stateSince: string; depth: number }>();
   private unsubscribe: (() => void) | undefined;
 
   constructor(private readonly deps: SessionStateSourceDeps) {}
@@ -112,6 +115,7 @@ export class SessionStateSource {
   private watch(session: Session): void {
     this.forgetWaitsOf(session.id);
     if (!isWaitableState(session.state)) return;
+    this.chainDepthCausing(session, session.stateSince);
     for (const trigger of this.triggersWatching(session, session.state)) this.waitFor(trigger, session, session.state);
   }
 
@@ -122,7 +126,8 @@ export class SessionStateSource {
     const isDue = delayMs <= 0;
     if (isDue) return this.offerEpisode(trigger, session);
     const cancel = this.deps.schedule(() => this.guarded(() => this.offerEpisodeIfUnchanged(trigger, session)), delayMs);
-    this.pendingWaits.set(`${trigger.id}|${session.id}`, { triggerId: trigger.id, episode: { sessionId: session.id, state, stateSince: session.stateSince }, cancel });
+    const episode = { sessionId: session.id, state, stateSince: session.stateSince, causedByChainDepth: this.chainDepthCausing(session, session.stateSince) };
+    this.pendingWaits.set(`${trigger.id}|${session.id}`, { triggerId: trigger.id, episode, cancel });
   }
 
   private offerEpisodeIfUnchanged(trigger: SessionStateTrigger, waiting: Session): void {
@@ -136,8 +141,15 @@ export class SessionStateSource {
     this.offer(trigger, session, { dedupKey: `${session.state}:${session.id}:${session.stateSince}`, state: session.state, minutes: trigger.when.minutes, ...this.chainCauseOf(session, session.stateSince) });
   }
 
-  /** The depth of the deepest fire that, in the hour before the episode began, sent a message to the child, or to its manager about this child. */
   private chainCauseOf(session: Session, stateSince: string): { causedByChainDepth?: number } {
+    const depth = this.chainDepthCausing(session, stateSince);
+    return isChainDepth(depth) ? { causedByChainDepth: depth } : {};
+  }
+
+  /** The depth of the deepest fire that, in the hour before the episode began, sent a message to the child, or to its manager about this child. */
+  private chainDepthCausing(session: Session, stateSince: string): number {
+    const known = this.chainCauses.get(session.id);
+    if (known?.stateSince === stateSince) return known.depth;
     const causes = this.deps.ledger.causesOf({
       sessionIds: [session.id, session.parentId].filter((id) => id !== undefined),
       sinceIso: new Date(Date.parse(stateSince) - CHAIN_CAUSE_WINDOW_MINUTES * MINUTE_MS).toISOString(),
@@ -148,8 +160,9 @@ export class SessionStateSource {
       const isAboutTheChild = cause.eventSessionId === session.id;
       return hasReachedTheChild || isAboutTheChild;
     });
-    const causedByChainDepth = Math.max(0, ...causesOfThisChild.map((cause) => cause.chainDepth));
-    return causedByChainDepth > 0 ? { causedByChainDepth } : {};
+    const depth = Math.max(0, ...causesOfThisChild.map((cause) => cause.chainDepth));
+    this.chainCauses.set(session.id, { stateSince, depth });
+    return depth;
   }
 
   private forgetWaitsOf(sessionId: string): void {
@@ -189,7 +202,13 @@ export class SessionStateSource {
     };
     const now = this.deps.clock();
 
-    for (const { episode, triggerId } of this.episodesOfTheLastRun(sessionsBeforeResume)) {
+    const episodesOfTheLastRun = this.episodesOfTheLastRun(sessionsBeforeResume);
+    for (const { episode } of episodesOfTheLastRun) {
+      const { sessionId, stateSince, causedByChainDepth } = episode;
+      if (isChainDepth(causedByChainDepth)) this.chainCauses.set(sessionId, { stateSince, depth: causedByChainDepth });
+    }
+
+    for (const { episode, triggerId } of episodesOfTheLastRun) {
       const session = this.deps.sessions.get(episode.sessionId);
       if (session === undefined) continue;
       for (const trigger of this.triggersWatching(session, episode.state)) {
