@@ -24,6 +24,7 @@ function aRunner({ batchesWithOpenQuestions = [BATCH_ID] }: { batchesWithOpenQue
     createAttempts: 0,
     refusal: undefined as OpenFleetError | undefined,
     isDiskLow: false,
+    diskCheckFailure: undefined as Error | undefined,
     /**
      * Makes create() wait until the returned function is called: every call, or only the given attempt (1-based).
      * It waits before the session is inserted, or once it is when `isInserted` is set.
@@ -54,13 +55,14 @@ function aRunner({ batchesWithOpenQuestions = [BATCH_ID] }: { batchesWithOpenQue
         if (state.refusal) throw state.refusal;
       },
       assertEnoughDiskSpace: () => {
+        if (state.diskCheckFailure) throw state.diskCheckFailure;
         if (state.isDiskLow) throw new OpenFleetError('disk_space_low', 'the disk is almost full.');
       },
       create: async (spec: Record<string, unknown>, options?: { assertCanInsert?: () => unknown }) => {
         state.createAttempts += 1;
         const isGated = gatedAttempt === undefined || gatedAttempt === state.createAttempts;
         if (isGated && !isGateAfterInsert) await createGate;
-        options?.assertCanInsert?.();
+        if (options?.assertCanInsert?.() !== undefined) throw new Error('insert refused');
         if (isGated && isGateAfterInsert) await createGate;
         if (state.createRejects) throw new Error('create failed');
         const session: FakeSession = { id: `arbiter-${created.length + 1}`, name: spec.name as string, role: spec.role as string, parentId: spec.parentId as string, state: 'running', directory: spec.directory as string, harness: 'fake' };
@@ -390,6 +392,19 @@ describe('ArbiterRunner — no arbiter session stays live without a run', () => 
     expect(state.createAttempts).toBe(2);
     expect(escalateBatchToHuman).not.toHaveBeenCalled();
     expect(scheduled).toEqual([]);
+  });
+
+  it('arms no retry when the disk check of a deferred launch fails after stop()', async () => {
+    const { runner, state, scheduled } = aRunner();
+    state.isDiskLow = true;
+    await runner.launch(BATCH_ID);
+    state.diskCheckFailure = new Error('the disk cannot be read');
+
+    const outcome = runner.launch(BATCH_ID);
+    runner.stop();
+
+    await expect(outcome).rejects.toThrow('the disk cannot be read');
+    expect(scheduled).toHaveLength(1);
   });
 
   it('launches nothing once stopped', async () => {

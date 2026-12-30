@@ -121,6 +121,7 @@ export class ArbiterRunner {
       await this.spawnFor({ batchId, model: debit.model });
       return { status: 'running' };
     } catch (error) {
+      if (this.isStopped) return { status: 'idle' };
       log('warn', `arbiter: the arbiter of batch ${batchId} could not start`, error);
       return this.onArbiterLost(batchId);
     }
@@ -187,6 +188,7 @@ export class ArbiterRunner {
 
   /** Tries the launch again later: a launch refused for lack of disk space costs the batch nothing. */
   private deferLaunch(batchId: string): LaunchOutcome {
+    if (this.isStopped) return { status: 'idle' };
     this.cancelLaunchRetry(batchId); // two launches of one batch can both find the disk low: one retry timer stays
     const cancelRetry = this.deps.schedule(() => {
       void this.launch(batchId).catch((error) => log('error', `arbiter: the deferred launch of batch ${batchId} failed`, error));
@@ -212,14 +214,15 @@ export class ArbiterRunner {
     sessions.assertHarnessAccepts({ harness: managerSession.harness, directory: directoryToRead });
     const workspace = this.deps.workspaces.create();
     let arbiter: Awaited<ReturnType<typeof sessions.create>>;
+    // create() awaits before it starts the process, and asks for this verdict once those awaits are over.
+    const refusalOnceStopped = () => (this.isStopped ? 'the arbiter runner is stopped' : undefined);
     try {
       arbiter = await sessions.create({
         directory: workspace, readDirectories: [directoryToRead],
         name: `Arbiter ${batch.ticket} ${batchTagOf(batchId)}`, emoji: ARBITER_EMOJI, model, role: ARBITER_ROLE, parentId: batch.managerId,
         harness: managerSession.harness, permissionMode: 'plan', ...(managerSession.projectId && { projectId: managerSession.projectId }),
         seededPrompt: arbiterPromptOf({ batch, questions: waitingQuestions, earlierDecisions: this.earlierDecisionsOf({ batchId, questions: waitingQuestions }) }),
-      // create() awaits before it starts the process; it asks this once those awaits are over.
-      }, { assertCanInsert: () => this.assertNotStopped() });
+      }, { assertCanInsert: refusalOnceStopped });
     } catch (error) {
       this.deps.workspaces.remove(workspace);
       throw error;
@@ -232,10 +235,6 @@ export class ArbiterRunner {
       throw new Error(`arbiter ${arbiter.id} closed while it was starting`);
     }
     this.track({ arbiterSessionId: arbiter.id, batchId, manager });
-  }
-
-  private assertNotStopped(): void {
-    if (this.isStopped) throw new Error('the arbiter runner is stopped');
   }
 
   /** The latest arbiter decision on each question that the given reopening questions contest, keyed by the id of the reopening question. */
