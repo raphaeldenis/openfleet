@@ -3206,7 +3206,7 @@ describe('SessionService.reopen', () => {
     harness.handles[0]!.emitExit(0);
     expect(service.get(session.id)!.state).toBe('closed');
 
-    const reopened = service.reopen(session.id);
+    const reopened = await service.reopen(session.id);
 
     expect(reopened.state).toBe('starting');
     expect(harness.launches[1]!.resuming).toBe(true);
@@ -3222,7 +3222,7 @@ describe('SessionService.reopen', () => {
     const originalTokens = service.tokens(session.id)!;
     harness.handles[0]!.emitExit(0);
 
-    service.reopen(session.id);
+    await service.reopen(session.id);
 
     const rotated = service.tokens(session.id)!;
     expect(service.byHookToken(rotated.hookToken)?.id).toBe(session.id);
@@ -3235,7 +3235,7 @@ describe('SessionService.reopen', () => {
     const { service } = setup();
     const session = await service.create({ directory: '/tmp', name: 'G', harness: 'fake', emoji: '🤖' });
 
-    expect(() => service.reopen(session.id)).toThrow(SessionReopenError);
+    await expect(service.reopen(session.id)).rejects.toThrow(SessionReopenError);
   });
 
   it('rejects reopening a closed session whose directory no longer exists, leaving it closed', async () => {
@@ -3244,7 +3244,7 @@ describe('SessionService.reopen', () => {
     const session = await service.create({ directory: missingDir, name: 'G', harness: 'fake', emoji: '🤖' });
     harness.handles[0]!.emitExit(0);
 
-    expect(() => service.reopen(session.id)).toThrow(SessionReopenError);
+    await expect(service.reopen(session.id)).rejects.toThrow(SessionReopenError);
     expect(service.get(session.id)!.state).toBe('closed');
   });
 
@@ -3260,7 +3260,7 @@ describe('SessionService.reopen', () => {
 
     let caught: unknown;
     try {
-      service.reopen(session.id);
+      await service.reopen(session.id);
     } catch (error) {
       caught = error;
     }
@@ -3278,7 +3278,7 @@ describe('SessionService.reopen', () => {
 
     let caught: unknown;
     try {
-      service.reopen(session.id);
+      await service.reopen(session.id);
     } catch (error) {
       caught = error;
     }
@@ -3299,7 +3299,7 @@ describe('SessionService.reopen', () => {
     try {
       let caught: unknown;
       try {
-        service.reopen(session.id);
+        await service.reopen(session.id);
       } catch (error) {
         caught = error;
       }
@@ -3321,7 +3321,7 @@ describe('SessionService.reopen', () => {
     try {
       let caught: unknown;
       try {
-        service.reopen(session.id);
+        await service.reopen(session.id);
       } catch (error) {
         caught = error;
       }
@@ -3345,7 +3345,7 @@ describe('SessionService.reopen', () => {
     try {
       let caught: unknown;
       try {
-        service.reopen(session.id);
+        await service.reopen(session.id);
       } catch (error) {
         caught = error;
       }
@@ -3369,7 +3369,7 @@ describe('SessionService.reopen', () => {
     try {
       let caught: unknown;
       try {
-        service.reopen(session.id);
+        await service.reopen(session.id);
       } catch (error) {
         caught = error;
       }
@@ -3404,7 +3404,7 @@ describe('SessionService.reopen', () => {
 
     let caught: unknown;
     try {
-      service.reopen(session.id);
+      await service.reopen(session.id);
     } catch (error) {
       caught = error;
     }
@@ -3428,7 +3428,7 @@ describe('SessionService closure stamps of a reopened session', () => {
     const context = setup();
     const session = await context.service.create({ directory: '/tmp', name: 'G', harness: 'fake', emoji: '🤖' });
     context.harness.handles[0]!.emitExit(exitCode);
-    context.service.reopen(session.id);
+    await context.service.reopen(session.id);
     return { ...context, id: session.id };
   }
 
@@ -3535,7 +3535,7 @@ describe('SessionService closure stamps across the reopen lifecycle', () => {
     context.harness.handles[0]!.emitExit(FIRST_CLOSE_EXIT_CODE);
     const firstClosedAt = snapshotOf(context.service, session.id).closedAt!;
     await vi.advanceTimersByTimeAsync(ONE_HOUR_MS);
-    context.service.reopen(session.id);
+    await context.service.reopen(session.id);
     return { ...context, id: session.id, firstClosedAt };
   }
 
@@ -3589,7 +3589,7 @@ describe('SessionService closure stamps across the reopen lifecycle', () => {
     });
 
     harness.handles[0]!.emitExit(LEGACY_LAUNCH_FAILED_EXIT_CODE);
-    service.reopen(id);
+    await service.reopen(id);
     service.applyInput(id, hook(id, { hook_event_name: 'SessionStart' }));
     service.updateModel(id, 'claude-opus-5-5');
     await vi.advanceTimersByTimeAsync(0);
@@ -3616,7 +3616,7 @@ describe('SessionService closure stamps across the reopen lifecycle', () => {
     const service = new SessionService({ db, bus, harnesses: [refusingHarness], baseUrl: 'http://127.0.0.1:7331', worktreesRoot: '/tmp/of-wt' });
     await vi.advanceTimersByTimeAsync(ONE_HOUR_MS);
 
-    expect(() => service.reopen(session.id)).toThrow(SessionReopenError);
+    await expect(service.reopen(session.id)).rejects.toThrow(SessionReopenError);
 
     expect(snapshotOf(service, session.id).state).toBe('closed');
     expect(snapshotOf(service, session.id).exitCode).toBeUndefined();
@@ -3639,7 +3639,7 @@ describe('SessionService shutdown', () => {
     harness.handles[0]!.emitExit(0);
 
     const closing = service.closeAll();
-    expect(() => service.reopen(session.id)).toThrow(DaemonShuttingDownError);
+    await expect(service.reopen(session.id)).rejects.toThrow(DaemonShuttingDownError);
     expect(harness.launches).toHaveLength(1);
     await closing;
   });

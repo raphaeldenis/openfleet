@@ -144,7 +144,7 @@ describe('scheduling a manager event', () => {
     fleet.letTimePass(5 * MINUTE_MS);
     expect(fleet.eventLinesWritten()).toEqual([]);
     expect(fleet.events.pendingOf(fleet.managerId)).toHaveLength(1);
-    fleet.sessions.reopen(fleet.managerId);
+    await fleet.sessions.reopen(fleet.managerId);
     fleet.sessions.applyInput(fleet.managerId, { kind: 'hook', event: { session_id: fleet.managerId, hook_event_name: 'SessionStart' } as never });
     vi.advanceTimersByTime(SUBMIT_KEYSTROKE_DELAY_MS);
 

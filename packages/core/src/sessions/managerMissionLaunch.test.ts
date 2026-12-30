@@ -64,44 +64,44 @@ afterEach(() => {
 });
 
 describe('an imported manager receives its whole mission when it starts a fresh conversation', () => {
-  it('launches a reopened, never started manager with the full 38 KB mission as its first prompt', () => {
+  it('launches a reopened, never started manager with the full 38 KB mission as its first prompt', async () => {
     const mission = aMissionOfSize(REAL_SIZED_MISSION_BYTES);
     insertImportedManager({ id: 'imported-manager', mission });
     harness.missingConversations.add('imported-manager');
 
-    sessions.reopen('imported-manager');
+    await sessions.reopen('imported-manager');
 
     expect(lastLaunch().resuming).toBe(false);
     const isFullMissionTheFirstPrompt = lastLaunch().seededPrompt === mission;
     expect(isFullMissionTheFirstPrompt).toBe(true);
   });
 
-  it('recognizes the mission as the daemon-seeded prompt, so the handover recorder skips it', () => {
+  it('recognizes the mission as the daemon-seeded prompt, so the handover recorder skips it', async () => {
     const mission = aMissionOfSize(2_000);
     insertImportedManager({ id: 'imported-manager', mission });
     harness.missingConversations.add('imported-manager');
 
-    sessions.reopen('imported-manager');
+    await sessions.reopen('imported-manager');
 
     expect(sessions.isSeededPrompt('imported-manager', mission)).toBe(true);
   });
 
-  it('does not replay the mission into a conversation that is really resumed, which already holds it', () => {
+  it('does not replay the mission into a conversation that is really resumed, which already holds it', async () => {
     insertImportedManager({ id: 'imported-manager', mission: aMissionOfSize(2_000) });
 
-    sessions.reopen('imported-manager');
+    await sessions.reopen('imported-manager');
 
     expect(lastLaunch().resuming).toBe(true);
     expect(lastLaunch().seededPrompt).toBeUndefined();
   });
 
-  it('recalls the expertise and the pulse actions of the manager before its mission', () => {
+  it('recalls the expertise and the pulse actions of the manager before its mission', async () => {
     const mission = aMissionOfSize(2_000);
     insertImportedManager({ id: 'imported-manager', mission });
     managerRepository.update('imported-manager', { expertise: 'Release trains', pulseActions: ['Check CI'] });
     harness.missingConversations.add('imported-manager');
 
-    sessions.reopen('imported-manager');
+    await sessions.reopen('imported-manager');
 
     const firstPrompt = lastLaunch().seededPrompt!;
     expect(firstPrompt.endsWith(mission)).toBe(true);
@@ -110,20 +110,20 @@ describe('an imported manager receives its whole mission when it starts a fresh 
     expect(sessions.isSeededPrompt('imported-manager', firstPrompt)).toBe(true);
   });
 
-  it('gives a session that is no manager no prompt', () => {
+  it('gives a session that is no manager no prompt', async () => {
     insertPlainClosedSession('plain-session');
     harness.missingConversations.add('plain-session');
 
-    sessions.reopen('plain-session');
+    await sessions.reopen('plain-session');
 
     expect(lastLaunch().seededPrompt).toBeUndefined();
   });
 
-  it('refuses to put a mission above the maximum on the command line, and starts the manager without a prompt', () => {
+  it('refuses to put a mission above the maximum on the command line, and starts the manager without a prompt', async () => {
     insertImportedManager({ id: 'imported-manager', mission: aMissionOfSize(MAX_MISSION_BYTES + 1) });
     harness.missingConversations.add('imported-manager');
 
-    sessions.reopen('imported-manager');
+    await sessions.reopen('imported-manager');
 
     expect(lastLaunch().seededPrompt).toBeUndefined();
   });

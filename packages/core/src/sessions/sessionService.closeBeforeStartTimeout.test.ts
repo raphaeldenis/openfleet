@@ -35,7 +35,7 @@ async function startingSessionOn(route: StartRoute, overrides: Partial<SessionSe
   if (route === 'create') return { db, daemon: first, sessionId: session.id, handle: first.harness.handles[0]! };
   if (route === 'reopen') {
     await first.service.close(session.id);
-    first.service.reopen(session.id);
+    await first.service.reopen(session.id);
     return { db, daemon: first, sessionId: session.id, handle: first.harness.handles[1]! };
   }
   const second = bootDaemon(db);

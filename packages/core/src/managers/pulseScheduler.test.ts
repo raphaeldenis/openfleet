@@ -364,7 +364,7 @@ describe('PulseScheduler — hostile cases', () => {
     vi.advanceTimersByTime(1000); // the armed tick fires, finds it dead, and clears itself
     expect(vi.getTimerCount()).toBe(0);
 
-    sessions.reopen(manager.id); // the REST /reopen route's underlying call: state goes back to 'starting'
+    await sessions.reopen(manager.id); // the REST /reopen route's underlying call: state goes back to 'starting'
     expect(sessions.get(manager.id)!.state).not.toBe('closed');
     sessions.applyInput(manager.id, hook(manager.id, { hook_event_name: 'SessionStart' }));
 

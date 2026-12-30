@@ -109,7 +109,7 @@ export interface ServerDeps {
   // Without it the snapshot reports no silent blocks.
   silentBlocks?: SilentBlockDetector;
   // Without it a client that connects hears nothing of a disk alert raised before.
-  activeDiskAlert?: () => RaisedDiskAlert | undefined;
+  activeDiskAlert?: () => Promise<RaisedDiskAlert | undefined>;
   // Without it the read-only handoff preview and target routes do not exist.
   handoff?: HandoffRouteDeps;
   // Without it every Stop is answered {}, as before the working state existed.

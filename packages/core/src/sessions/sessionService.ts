@@ -44,7 +44,9 @@ export interface CreateSessionOptions {
 
 // Injected, not imported: describeError imports this module's error classes, so importing it here would make a cycle.
 // Absent, the service still closes sessions with their reason but broadcasts no error events.
-export type DescribeError = (error: unknown, scope: { sessionId?: string; where?: string }) => ErrorEnvelope;
+interface ReopenOptions { mode?: ReopenMode; assertStillWanted?: () => void }
+
+export type DescribeError =(error: unknown, scope: { sessionId?: string; where?: string }) => ErrorEnvelope;
 
 export interface SessionServiceDeps { db: DatabaseSync; bus: EventBus; harnesses: Harness[]; baseUrl: string; worktreesRoot: string; resumeTimeoutMs?: number; firstStartTimeoutMs?: number; forceKillGraceMs?: number; submitKeystrokeDelayMs?: number; turnStartTimeoutMs?: number;
   /** Probes `<bin> --version` before each spawn; defaults to a real check with a 60 s cache. */
@@ -530,6 +532,7 @@ export class SessionService {
   private readonly shutdownBeginListeners = new Set<() => void>();
   private readonly idsClosingForDaemonShutdown = new Set<string>();
   private readonly idsClosingOnRequest = new Set<string>(); // a user or a parent called close()
+  private readonly closesDeferredByReopen = new Map<string, Array<() => void>>(); // one entry per session with a reopen measuring the disk
   // The one place a close records why it is not a plain user close; markClosed forgets it. The reason is read from here when the exit is known.
   private readonly closeCauses = new Map<string, CloseCause>();
   // Cancels the wait a SessionEnd close gives the CLI to exit on its own (shutdown, a user close, the exit itself).
@@ -565,13 +568,13 @@ export class SessionService {
   }
 
   /** Throws `disk_space_low` while the disk is under the free-space threshold; removing a worktree never asks. */
-  assertEnoughDiskSpace(context?: RefusalContext): void {
-    this.deps.diskGuard?.assertEnoughDiskSpace(context);
+  async assertEnoughDiskSpace(context?: RefusalContext): Promise<void> {
+    await this.deps.diskGuard?.assertEnoughDiskSpace(context);
   }
 
   async create(spec: SessionSpec, options?: CreateSessionOptions): Promise<Session> {
     this.assertNotShuttingDown();
-    this.assertEnoughDiskSpace();
+    await this.assertEnoughDiskSpace();
     this.deps.ptyUsageWarning?.checkBeforeSpawn();
     const harness = this.harnessFor(spec.harness);
     const startDirectory = this.realDirectoryOf(spec.directory);
@@ -579,7 +582,8 @@ export class SessionService {
     this.throwIfRefused({ harness, directory: judgedDirectory });
     const binaryProbe = this.preflightBinary(harness);
     if (binaryProbe) await binaryProbe;
-    // Synchronous from here to harness.start: the harness refusal, the caller's assertCanInsert and the insert all judge the same state.
+    // Synchronous from here to harness.start: the shutdown, the harness refusal, the caller's assertCanInsert and the insert all judge the same state.
+    this.assertNotShuttingDown();
     this.throwIfRefused({ harness, directory: judgedDirectory });
     this.assertProjectExists(spec.projectId);
     this.assertBriefFitsFirstPrompt(spec.seededPrompt);
@@ -641,7 +645,7 @@ export class SessionService {
 
   /** The session carries `warnings` (never stored) when the project's post-create hook failed: the worktree and the session exist regardless. */
   async createInWorktree(spec: SessionSpec & { repoPath: string; branchName: string }): Promise<Session & { warnings?: WorktreeWarning[]; growthWarning?: WorktreeGrowthWarning }> {
-    this.assertEnoughDiskSpace();
+    await this.assertEnoughDiskSpace();
     const repoPath = this.realDirectoryOf(spec.repoPath);
     this.assertHarnessAccepts({ harness: spec.harness, directory: repoPath });
     this.assertProjectExists(spec.projectId);
@@ -651,6 +655,7 @@ export class SessionService {
     const hook = postCreateHookOf(project);
     const overlay = overlayOf(project, this.deps.worktreesRoot);
     // Asked before the worktree exists, and again at the insert: creating the worktree awaits.
+    this.assertNotShuttingDown();
     this.assertWithinGlobalChildrenCap(spec);
     this.assertNameFree(spec);
     const worktree = await createWorktreeWithHook({ repoPath, branchName: spec.branchName, worktreesRoot: this.deps.worktreesRoot, env: this.deps.env, hook, overlay });
@@ -1009,9 +1014,28 @@ export class SessionService {
   // to launch — the last leaves the session closed rather than reporting a fake success.
   // `fresh` starts a new conversation instead of resuming the stored one: seeded with the whole mission for a manager, with the
   // brief the session was created with for any other, and with no prompt when none is stored. Its stale pulse lines are dropped.
-  reopen(sessionId: string, { mode = 'resume' }: { mode?: ReopenMode } = {}): Session {
+  // `assertStillWanted` runs once the disk is measured, in the same synchronous block as the launch: it throws to call the reopen off.
+  async reopen(sessionId: string, { mode = 'resume', assertStillWanted }: ReopenOptions = {}): Promise<Session> {
     this.assertNotShuttingDown();
-    this.assertEnoughDiskSpace();
+    if (!this.closesDeferredByReopen.has(sessionId)) this.closesDeferredByReopen.set(sessionId, []);
+    try {
+      await this.assertEnoughDiskSpace();
+      this.assertNotShuttingDown();
+      assertStillWanted?.();
+      return this.launchReopen({ sessionId, mode });
+    } finally {
+      this.runDeferredCloses(sessionId);
+    }
+  }
+
+  // A close asked while a reopen measures the disk runs in the same synchronous block as the launch, before the launched process is heard from.
+  private runDeferredCloses(sessionId: string): void {
+    const deferred = this.closesDeferredByReopen.get(sessionId) ?? [];
+    this.closesDeferredByReopen.delete(sessionId);
+    deferred.forEach((close) => close());
+  }
+
+  private launchReopen({ sessionId, mode }: { sessionId: string; mode: ReopenMode }): Session {
     const session = this.require(sessionId);
     if (session.state !== 'closed') throw new SessionReopenError('not_closed', `session ${sessionId} is not closed`);
     const isFresh = mode === 'fresh';
@@ -1637,6 +1661,9 @@ export class SessionService {
     const isSessionEndOfACloseAlreadyRequested = options?.cause === 'session_end' && this.isCloseRequested(sessionId);
     if (isSessionEndOfACloseAlreadyRequested) return;
     this.closeRequestListeners.forEach((listener) => listener(sessionId));
+    // A reopen still measuring the disk was asked first: the close applies to what it launches.
+    const deferredCloses = this.closesDeferredByReopen.get(sessionId);
+    if (deferredCloses) return new Promise<void>((resolve, reject) => deferredCloses.push(() => void this.close(sessionId, options).then(resolve, reject)));
     if (options?.closedByParent) this.idsClosingByParent.add(sessionId);
     const isExplicitClose = options?.cause === undefined;
     if (isExplicitClose) {
@@ -1829,15 +1856,17 @@ export class SessionService {
   // session closed before the shutdown stays closed.
   async resumeAll({ onResumed }: { onResumed?: (session: Session) => void } = {}): Promise<void> {
     // Measured once at the start, so a boot under the threshold alerts even when no row is eligible, then again before each eligible row.
-    if (this.isDiskUnderThreshold({ whatStays: 'resume: no session is relaunched, every row stays as it is' })) return;
+    if (await this.isDiskUnderThreshold({ whatStays: 'resume: no session is relaunched, every row stays as it is' })) return;
     for (const { id } of this.repo.list()) {
-      const session = this.repo.get(id); // read again: a close that landed while an earlier row was resuming wins
-      if (!session) continue;
-      const wasInterruptedByShutdown = session.state === 'closed' && this.repo.wasClosedByDaemonShutdown(session.id);
-      if (session.state === 'closed' && !wasInterruptedByShutdown) continue;
-      if (this.handles.has(session.id)) continue; // already resumed by an earlier resumeAll() on this instance
+      if (this.shuttingDown) return;
+      if (!this.sessionToResume(id)) continue;
       // Asked for every eligible row, before its row changes and outside the launch-failure handler: a row and the rows after it stay as they are for the next boot with enough space.
-      if (this.isDiskUnderThreshold({ whatStays: 'resume: no further session is relaunched, every remaining row stays as it is' })) return;
+      if (await this.isDiskUnderThreshold({ whatStays: 'resume: no further session is relaunched, every remaining row stays as it is' })) return;
+      if (this.shuttingDown) return;
+      // Read again after the measurement: a close or a reopen that lands meanwhile wins.
+      const eligible = this.sessionToResume(id);
+      if (!eligible) continue;
+      const { session, wasInterruptedByShutdown } = eligible;
       // Back to 'starting' before the launch: a failed resume then closes the row afresh (new closed_at, exit code),
       // which is what stops the next boot from retrying it.
       try {
@@ -1854,10 +1883,19 @@ export class SessionService {
     }
   }
 
+  private sessionToResume(id: string): { session: Session; wasInterruptedByShutdown: boolean } | undefined {
+    const session = this.repo.get(id);
+    if (!session) return undefined;
+    const wasInterruptedByShutdown = session.state === 'closed' && this.repo.wasClosedByDaemonShutdown(session.id);
+    const isClosedForGood = session.state === 'closed' && !wasInterruptedByShutdown;
+    const isAlreadyLaunched = this.handles.has(session.id);
+    return isClosedForGood || isAlreadyLaunched ? undefined : { session, wasInterruptedByShutdown };
+  }
+
   /** True, with one warning that says what stays as it is, while the disk is under the threshold. */
-  private isDiskUnderThreshold({ whatStays }: { whatStays: string }): boolean {
+  private async isDiskUnderThreshold({ whatStays }: { whatStays: string }): Promise<boolean> {
     try {
-      this.assertEnoughDiskSpace({ isLoggedByCaller: true });
+      await this.assertEnoughDiskSpace({ isLoggedByCaller: true });
       return false;
     } catch (error) {
       if (!(error instanceof OpenFleetError) || error.code !== 'disk_space_low') throw error;

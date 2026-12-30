@@ -36,9 +36,9 @@ function insertClosedSession({ id, role, mission }: { id: string; role: string |
 }
 
 const lastLaunch = () => harness.launches.at(-1)!;
-const refusalCodeOf = (attempt: () => unknown): string | undefined => {
+const refusalCodeOf = async (attempt: () => Promise<unknown>): Promise<string | undefined> => {
   try {
-    attempt();
+    await attempt();
   } catch (error) {
     return error instanceof SessionReopenError ? error.code : undefined;
   }
@@ -62,28 +62,28 @@ afterEach(() => {
 });
 
 describe('reopening a closed manager fresh', () => {
-  it('starts a new conversation seeded with the whole mission, although the previous conversation still exists', () => {
+  it('starts a new conversation seeded with the whole mission, although the previous conversation still exists', async () => {
     insertClosedSession({ id: MANAGER_ID, role: MANAGER_ROLE, mission: MISSION });
 
-    sessions.reopen(MANAGER_ID, { mode: 'fresh' });
+    await sessions.reopen(MANAGER_ID, { mode: 'fresh' });
 
     expect(lastLaunch().resuming).toBe(false);
     expect(lastLaunch().seededPrompt).toBe(MISSION);
     expect(lastLaunch().cliSessionId).not.toBe(PREVIOUS_CONVERSATION_ID);
   });
 
-  it('keeps the new conversation for the next relaunch', () => {
+  it('keeps the new conversation for the next relaunch', async () => {
     insertClosedSession({ id: MANAGER_ID, role: MANAGER_ROLE, mission: MISSION });
 
-    sessions.reopen(MANAGER_ID, { mode: 'fresh' });
+    await sessions.reopen(MANAGER_ID, { mode: 'fresh' });
 
     expect(sessionRepository.cliSessionId(MANAGER_ID)).toBe(lastLaunch().cliSessionId);
   });
 
-  it('refuses a manager whose mission is empty, and leaves it closed on its previous conversation', () => {
+  it('refuses a manager whose mission is empty, and leaves it closed on its previous conversation', async () => {
     insertClosedSession({ id: MANAGER_ID, role: MANAGER_ROLE, mission: '   ' });
 
-    const refusalCode = refusalCodeOf(() => sessions.reopen(MANAGER_ID, { mode: 'fresh' }));
+    const refusalCode = await refusalCodeOf(() => sessions.reopen(MANAGER_ID, { mode: 'fresh' }));
 
     expect(refusalCode).toBe('mission_missing');
     expect(harness.launches).toHaveLength(0);
@@ -91,17 +91,17 @@ describe('reopening a closed manager fresh', () => {
     expect(sessionRepository.cliSessionId(MANAGER_ID)).toBe(PREVIOUS_CONVERSATION_ID);
   });
 
-  it('refuses a mission above the maximum instead of starting the manager without it', () => {
+  it('refuses a mission above the maximum instead of starting the manager without it', async () => {
     insertClosedSession({ id: MANAGER_ID, role: MANAGER_ROLE, mission: 'm'.repeat(MAX_MISSION_BYTES + 1) });
 
-    expect(refusalCodeOf(() => sessions.reopen(MANAGER_ID, { mode: 'fresh' }))).toBe('mission_too_large');
+    expect(await refusalCodeOf(() => sessions.reopen(MANAGER_ID, { mode: 'fresh' }))).toBe('mission_too_large');
     expect(harness.launches).toHaveLength(0);
   });
 
-  it('starts a session that is no manager on a new conversation instead of refusing it', () => {
+  it('starts a session that is no manager on a new conversation instead of refusing it', async () => {
     insertClosedSession({ id: 'plain-session', role: null });
 
-    sessions.reopen('plain-session', { mode: 'fresh' });
+    await sessions.reopen('plain-session', { mode: 'fresh' });
 
     expect(lastLaunch().resuming).toBe(false);
     expect(lastLaunch().cliSessionId).not.toBe(PREVIOUS_CONVERSATION_ID);
@@ -109,20 +109,20 @@ describe('reopening a closed manager fresh', () => {
 });
 
 describe('resuming a closed manager', () => {
-  it('goes back into the previous conversation without replaying the mission', () => {
+  it('goes back into the previous conversation without replaying the mission', async () => {
     insertClosedSession({ id: MANAGER_ID, role: MANAGER_ROLE, mission: MISSION });
 
-    sessions.reopen(MANAGER_ID, { mode: 'resume' });
+    await sessions.reopen(MANAGER_ID, { mode: 'resume' });
 
     expect(lastLaunch().resuming).toBe(true);
     expect(lastLaunch().cliSessionId).toBe(PREVIOUS_CONVERSATION_ID);
     expect(lastLaunch().seededPrompt).toBeUndefined();
   });
 
-  it('is what reopening does when no mode is given', () => {
+  it('is what reopening does when no mode is given', async () => {
     insertClosedSession({ id: MANAGER_ID, role: MANAGER_ROLE, mission: MISSION });
 
-    sessions.reopen(MANAGER_ID);
+    await sessions.reopen(MANAGER_ID);
 
     expect(lastLaunch().resuming).toBe(true);
   });

@@ -20,9 +20,9 @@ function guardWithFreeGiB({ initialFreeGiB, watchedPaths = ['/home', '/worktrees
   return { guard, state, alerts };
 }
 
-function refusalOf(action: () => void): OpenFleetError {
+async function refusalOf(action: () => Promise<void>): Promise<OpenFleetError> {
   try {
-    action();
+    await action();
   } catch (error) {
     return error as OpenFleetError;
   }
@@ -30,43 +30,43 @@ function refusalOf(action: () => void): OpenFleetError {
 }
 
 describe('DiskGuard', () => {
-  it('refuses with disk_space_low when the free space is under the threshold', () => {
+  it('refuses with disk_space_low when the free space is under the threshold', async () => {
     const { guard } = guardWithFreeGiB({ initialFreeGiB: 19.9 });
 
-    const refusal = refusalOf(() => guard.assertEnoughDiskSpace());
+    const refusal = await refusalOf(() => guard.assertEnoughDiskSpace());
 
     expect(refusal).toBeInstanceOf(OpenFleetError);
     expect(refusal.code).toBe('disk_space_low');
     expect(refusal.options.detail).toEqual({ freeGiB: 19.9, minGiB: 20 });
   });
 
-  it('allows exactly the threshold and anything above', () => {
+  it('allows exactly the threshold and anything above', async () => {
     const { guard } = guardWithFreeGiB({ initialFreeGiB: 20 });
 
-    expect(() => guard.assertEnoughDiskSpace()).not.toThrow();
+    await expect(guard.assertEnoughDiskSpace()).resolves.toBeUndefined();
   });
 
-  it('judges the fullest of the watched filesystems', () => {
+  it('judges the fullest of the watched filesystems', async () => {
     const probedFreeGiB = new Map([['/home', 500], ['/worktrees', 12]]);
     const guard = new DiskGuard({ probe: (path) => probedFreeGiB.get(path)! * GIB, thresholds: THRESHOLDS, watchedPaths: ['/home', '/worktrees'], onLow: () => {} });
 
-    expect(refusalOf(() => guard.assertEnoughDiskSpace()).options.detail).toEqual({ freeGiB: 12, minGiB: 20 });
+    expect((await refusalOf(() => guard.assertEnoughDiskSpace())).options.detail).toEqual({ freeGiB: 12, minGiB: 20 });
   });
 
-  it('allows and logs a warning when the probe throws', () => {
+  it('allows and logs a warning when the probe throws', async () => {
     const guard = new DiskGuard({ probe: () => { throw new Error('statfs exploded'); }, thresholds: THRESHOLDS, watchedPaths: ['/home'], onLow: () => {} });
     const logLinesBefore = recentLogLines().length;
 
-    expect(() => guard.assertEnoughDiskSpace()).not.toThrow();
+    await expect(guard.assertEnoughDiskSpace()).resolves.toBeUndefined();
 
     expect(recentLogLines().slice(logLinesBefore).join('\n')).toContain('disk guard: the free space could not be measured, the call is allowed');
   });
 
-  it('never puts the text of the probe failure or a path in its warning', () => {
+  it('never puts the text of the probe failure or a path in its warning', async () => {
     const guard = new DiskGuard({ probe: () => { throw new Error('statfs failed on /Users/someone/secret-project'); }, thresholds: THRESHOLDS, watchedPaths: ['/home'], onLow: () => {} });
     const logLinesBefore = recentLogLines().length;
 
-    guard.assertEnoughDiskSpace();
+    await guard.assertEnoughDiskSpace();
 
     const warning = recentLogLines().slice(logLinesBefore).join('\n');
     expect(warning).toContain('probe_threw');
@@ -74,56 +74,56 @@ describe('DiskGuard', () => {
     expect(warning).not.toContain('/Users');
   });
 
-  it.each([['NaN', Number.NaN], ['a negative number', -5 * GIB], ['Infinity', Number.POSITIVE_INFINITY], ['a bigint', 5n], ['a numeric string', '5000000000']])('allows and warns with a safe code when the probe answers %s', (_label, value) => {
+  it.each([['NaN', Number.NaN], ['a negative number', -5 * GIB], ['Infinity', Number.POSITIVE_INFINITY], ['a bigint', 5n], ['a numeric string', '5000000000']])('allows and warns with a safe code when the probe answers %s', async (_label, value) => {
     const alerts: DiskLowAlert[] = [];
     const guard = new DiskGuard({ probe: () => value as never, thresholds: THRESHOLDS, watchedPaths: ['/home'], onLow: (alert) => alerts.push(alert) });
     const logLinesBefore = recentLogLines().length;
 
-    expect(() => guard.assertEnoughDiskSpace()).not.toThrow();
+    await expect(guard.assertEnoughDiskSpace()).resolves.toBeUndefined();
 
     expect(recentLogLines().slice(logLinesBefore).join('\n')).toContain('probe_returned_invalid_value');
     expect(alerts).toEqual([]);
   });
 
-  it('treats one invalid volume as a failed measurement even when another volume is low', () => {
+  it('treats one invalid volume as a failed measurement even when another volume is low', async () => {
     const answers = new Map<string, unknown>([['/home', Number.NaN], ['/worktrees', 3 * GIB]]);
     const guard = new DiskGuard({ probe: (path) => answers.get(path) as number, thresholds: THRESHOLDS, watchedPaths: ['/home', '/worktrees'], onLow: () => {} });
 
-    expect(() => guard.assertEnoughDiskSpace()).not.toThrow();
+    await expect(guard.assertEnoughDiskSpace()).resolves.toBeUndefined();
   });
 
-  it('alerts once for ten refusals in a row', () => {
+  it('alerts once for ten refusals in a row', async () => {
     const { guard, alerts } = guardWithFreeGiB({ initialFreeGiB: 19 });
 
-    for (let call = 0; call < 10; call++) refusalOf(() => guard.assertEnoughDiskSpace());
+    for (let call = 0; call < 10; call++) await refusalOf(() => guard.assertEnoughDiskSpace());
 
     expect(alerts).toEqual([{ freeGiB: 19, minGiB: 20 }]);
   });
 
-  it('stays disarmed at 22 GiB, rearms at 25 GiB, then alerts again on the next refusal', () => {
+  it('stays disarmed at 22 GiB, rearms at 25 GiB, then alerts again on the next refusal', async () => {
     const { guard, state, alerts } = guardWithFreeGiB({ initialFreeGiB: 19 });
-    refusalOf(() => guard.assertEnoughDiskSpace());
+    await refusalOf(() => guard.assertEnoughDiskSpace());
 
     state.freeGiB = 22;
-    guard.assertEnoughDiskSpace();
+    await guard.assertEnoughDiskSpace();
     state.freeGiB = 19;
-    refusalOf(() => guard.assertEnoughDiskSpace());
+    await refusalOf(() => guard.assertEnoughDiskSpace());
     expect(alerts).toHaveLength(1);
 
     state.freeGiB = 26;
-    guard.assertEnoughDiskSpace();
+    await guard.assertEnoughDiskSpace();
     state.freeGiB = 18.5;
-    refusalOf(() => guard.assertEnoughDiskSpace());
+    await refusalOf(() => guard.assertEnoughDiskSpace());
 
     expect(alerts).toEqual([{ freeGiB: 19, minGiB: 20 }, { freeGiB: 18.5, minGiB: 20 }]);
   });
 
-  it('allows a call between the threshold and the rearm level', () => {
+  it('allows a call between the threshold and the rearm level', async () => {
     const { guard, state } = guardWithFreeGiB({ initialFreeGiB: 19 });
-    refusalOf(() => guard.assertEnoughDiskSpace());
+    await refusalOf(() => guard.assertEnoughDiskSpace());
 
     state.freeGiB = 22;
 
-    expect(() => guard.assertEnoughDiskSpace()).not.toThrow();
+    await expect(guard.assertEnoughDiskSpace()).resolves.toBeUndefined();
   });
 });

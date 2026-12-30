@@ -62,7 +62,7 @@ export interface WorktreeGcDeps {
   /** Records the daily line once a UTC day, whether or not anything changed; answers false when it could not be stored, which leaves the day open. */
   announceDaily?: (line: string) => boolean;
   /** The free bytes of the fullest watched volume, from the disk guard's probe; may throw or answer an invalid value, which leaves `free` out of the daily line. */
-  freeBytes?: () => number | undefined;
+  freeBytes?: () => number | undefined | Promise<number | undefined>;
   /** Told at the end of every pass of a repository how many removable worktrees remain there. */
   onRepositoryCounted?: (counted: { repoPath: string; removableCount: number }) => void;
   /** Told once per pass that changed a count or removed a worktree. */
@@ -154,22 +154,23 @@ export class WorktreeGcService {
       }
     }
     this.forgetGhFailuresOfRepositoriesOutside(sweptRepositories);
-    if (this.isSweepComplete) this.announceDailyLineIfDue([...sweptRepositories]);
+    if (this.isSweepComplete) await this.announceDailyLineIfDue([...sweptRepositories]);
   }
 
   /**
    * The first complete sweep of a UTC day later than the last line's writes the line, which is also the catch-up of a daemon started on a later day.
    * The activity row and the day marker commit together; the log line follows the commit.
    */
-  private announceDailyLineIfDue(sweptRepositories: string[]): void {
+  private async announceDailyLineIfDue(sweptRepositories: string[]): Promise<void> {
     try {
       const today = dayOf(this.deps.clock());
       const lastDay = this.deps.daily.lastReportedDay();
       const isDue = lastDay === undefined || today > lastDay;
       if (!isDue) return;
+      const freeGiB = await this.freeGiBOrNone();
       const { removable, kept, to_triage: toTriage } = this.deps.state.countDecisions(sweptRepositories);
       const removed = this.removedOnDay?.day === today ? this.removedOnDay.count : 0;
-      const line = worktreeGcDailyLineOf({ seen: removable + kept + toTriage, removable, toTriage, kept, removed, freeGiB: this.freeGiBOrNone() });
+      const line = worktreeGcDailyLineOf({ seen: removable + kept + toTriage, removable, toTriage, kept, removed, freeGiB });
       const wasRecorded = this.deps.daily.recordDay(today, () => this.deps.announceDaily?.(line) ?? true);
       if (wasRecorded) log('info', line);
     } catch (error) {
@@ -177,9 +178,9 @@ export class WorktreeGcService {
     }
   }
 
-  private freeGiBOrNone(): number | undefined {
+  private async freeGiBOrNone(): Promise<number | undefined> {
     try {
-      const freeBytes = this.deps.freeBytes?.();
+      const freeBytes = await this.deps.freeBytes?.();
       if (typeof freeBytes !== 'number') return undefined;
       const freeGiB = Math.floor(freeBytes / BYTES_PER_GIB);
       const isPlainDecimalInteger = Number.isSafeInteger(freeGiB) && freeGiB >= 0;

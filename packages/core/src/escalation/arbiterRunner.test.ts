@@ -323,6 +323,7 @@ describe('ArbiterRunner — no arbiter session stays live without a run', () => 
     const releaseCreate = state.holdCreate();
 
     const outcome = runner.launch(BATCH_ID);
+    await settle();
     runner.stop();
     releaseCreate();
     await outcome;
@@ -339,6 +340,7 @@ describe('ArbiterRunner — no arbiter session stays live without a run', () => 
     const releaseCreate = state.holdCreate();
 
     const outcome = runner.launch(BATCH_ID);
+    await settle();
     runner.stop();
     state.createRejects = true;
     releaseCreate();

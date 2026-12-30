@@ -53,11 +53,11 @@ async function framesOnConnect(): Promise<{ type: string }[]> {
   return frames;
 }
 
-const refuseOnce = () => expect(() => diskGuard.assertEnoughDiskSpace()).toThrow();
+const refuseOnce = () => expect(diskGuard.assertEnoughDiskSpace()).rejects.toThrow();
 
 describe('the disk alert for a client that connects after it was raised', () => {
   it('follows the snapshot, with the free space of now and the same id for every connection', async () => {
-    refuseOnce();
+    await refuseOnce();
     disk.freeGiB = 11.96;
 
     const [snapshot, alert] = await framesOnConnect();
@@ -69,9 +69,9 @@ describe('the disk alert for a client that connects after it was raised', () => 
   });
 
   it('carries the last free space the guard measured when the disk cannot be measured on connect', async () => {
-    refuseOnce();
+    await refuseOnce();
     disk.freeGiB = 7;
-    diskGuard.fullestFreeBytes();
+    await diskGuard.fullestFreeBytes();
     disk.isUnmeasurable = true;
 
     const [, alert] = await framesOnConnect();
@@ -80,7 +80,7 @@ describe('the disk alert for a client that connects after it was raised', () => 
   });
 
   it('carries the free space of the raise when nothing is measured after it', async () => {
-    refuseOnce();
+    await refuseOnce();
     disk.isUnmeasurable = true;
 
     const [, alert] = await framesOnConnect();
@@ -89,7 +89,7 @@ describe('the disk alert for a client that connects after it was raised', () => 
   });
 
   it('measures the disk once for a connection', async () => {
-    refuseOnce();
+    await refuseOnce();
     disk.probeCalls = 0;
 
     await framesOnConnect();
@@ -102,19 +102,19 @@ describe('the disk alert for a client that connects after it was raised', () => 
   });
 
   it('is not sent once the free space is back over the threshold', async () => {
-    refuseOnce();
+    await refuseOnce();
     disk.freeGiB = 20;
 
     expect((await framesOnConnect()).map(({ type }) => type)).toEqual(['snapshot']);
   });
 
   it('leaves the rearm level as it is: no second alert between the threshold and the rearm level', async () => {
-    refuseOnce();
+    await refuseOnce();
     const [, first] = await framesOnConnect();
     disk.freeGiB = 22;
     await framesOnConnect();
     disk.freeGiB = 12;
-    refuseOnce();
+    await refuseOnce();
 
     const [, second] = await framesOnConnect();
 

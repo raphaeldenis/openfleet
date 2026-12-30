@@ -87,9 +87,9 @@ describe('the disk guard on resuming sessions', () => {
     const session = await closedSessionOf({ db });
     const { service, harness } = bootDaemon({ db, disk: { freeGiB: 3 } });
 
-    const reopening = (): unknown => service.reopen(session.id);
+    const reopening = (): Promise<unknown> => service.reopen(session.id);
 
-    expect(reopening).toThrowError(expect.objectContaining({ code: 'disk_space_low' }));
+    await expect(reopening()).rejects.toThrowError(expect.objectContaining({ code: 'disk_space_low' }));
     expect(harness.launches).toEqual([]);
     expect(service.get(session.id)!.state).toBe('closed');
   });

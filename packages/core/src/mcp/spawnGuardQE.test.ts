@@ -130,7 +130,7 @@ describe('duplicate spawn guard, hostile probes (QE STATE-01k1)', () => {
     const manager = await connect(managerToken);
     const first = JSON.parse(text(await create(manager, { directory: makeTrackedDirectory('a'), name: 'Builder' }))) as { id: string };
     await manager.callTool({ name: 'close_session', arguments: { session_id: first.id } });
-    sessions.reopen(first.id);
+    await sessions.reopen(first.id);
 
     const result = await create(manager, { directory: makeTrackedDirectory('b'), name: 'Builder' });
 

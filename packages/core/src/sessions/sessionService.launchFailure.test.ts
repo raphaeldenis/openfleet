@@ -81,7 +81,7 @@ describe.each([
     vi.spyOn(console, 'error').mockImplementation(() => {});
     await new Promise((resolve) => setTimeout(resolve, 5));
 
-    expect(() => service.reopen(sessionId)).toThrow(thrown);
+    await expect(service.reopen(sessionId)).rejects.toThrow(thrown);
 
     expect(closuresOf(events)).toEqual([{ type: 'session.closed', sessionId, reason: 'launch_failed' }]);
     expect(errorsOf(events)).toMatchObject([{ sessionId, error: { error: errorCode } }]);
@@ -96,7 +96,7 @@ describe.each([
     failLaunchWith(harness, failure());
     vi.spyOn(console, 'error').mockImplementation(() => {});
 
-    expect(() => service.reopen(sessionId)).toThrow(thrown);
+    await expect(service.reopen(sessionId)).rejects.toThrow(thrown);
 
     expect(service.get(sessionId)!.exitCode).toBeUndefined();
   });
@@ -111,7 +111,7 @@ describe.each([
     failLaunchWith(secondBoot.harness, failure());
     vi.spyOn(console, 'error').mockImplementation(() => {});
 
-    expect(() => secondBoot.service.reopen(session.id)).toThrow(thrown);
+    await expect(secondBoot.service.reopen(session.id)).rejects.toThrow(thrown);
 
     expect(shutdownMarkersOfRow()).toBe(0);
     const nextBoot = bootDaemon(first.db);
@@ -127,7 +127,7 @@ describe('reopening an ordinary closed row whose harness is missing', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     await new Promise((resolve) => setTimeout(resolve, 5));
 
-    expect(() => service.reopen(sessionId)).toThrow(SessionReopenError);
+    await expect(service.reopen(sessionId)).rejects.toThrow(SessionReopenError);
 
     expect(closuresOf(events)).toEqual([{ type: 'session.closed', sessionId, reason: 'launch_failed' }]);
     expect(errorsOf(events)).toMatchObject([{ sessionId, error: { error: 'launch_failed' } }]);
