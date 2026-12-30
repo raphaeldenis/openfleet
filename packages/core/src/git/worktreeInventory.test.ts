@@ -336,17 +336,24 @@ describe('removeWorktree', () => {
     });
   });
 
-  it('advises for a missing worktree the command that drops its registration and no other', async () => {
+  it.each([
+    ['its folder is gone', (worktree: string) => rmSync(worktree, { recursive: true })],
+    ['its folder is there without its .git file', (worktree: string) => rmSync(join(worktree, '.git'))],
+  ])('advises for a missing worktree steps that work when %s, and drop no other registration', async (_state, breakIt) => {
     const fixture = aFixture();
-    const vanished = await aWorktree(fixture, 'task/vanished');
+    const broken = await aWorktree(fixture, 'task/broken');
     const unmounted = await aWorktree(fixture, 'task/unmounted');
-    rmSync(vanished, { recursive: true });
+    breakIt(broken);
     rmSync(unmounted, { recursive: true });
 
-    const refusal = await removeWorktree({ ...fixture, worktreePath: vanished }).then(() => undefined, (error: unknown) => error);
+    const refusal = await removeWorktree({ ...fixture, worktreePath: broken }).then(() => undefined, (error: unknown) => error);
 
-    expect(describeError(refusal).hint).toBe('Run git worktree remove <path> in its repository: it drops that registration only.');
-    git(fixture.repoPath, 'worktree', 'remove', vanished);
+    expect(describeError(refusal)).toMatchObject({
+      message: 'git finds no worktree in this directory, there is nothing to remove.',
+      hint: 'Save any files left in it, delete the directory if it is still there, then run git worktree remove <path> in its repository: it drops that registration only.',
+    });
+    rmSync(broken, { recursive: true, force: true });
+    git(fixture.repoPath, 'worktree', 'remove', broken);
     expect(worktreePathsOf(fixture.repoPath)).toEqual([fixture.repoPath, unmounted]);
   });
 

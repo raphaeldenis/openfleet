@@ -89,7 +89,7 @@ It refuses, and leaves everything in place, when the worktree:
 | `in_use` | a session that is not closed works in it or in a subdirectory | `directory_in_use` (409) |
 | `main` | it is the main worktree of the repository | `constraint_violation` (400) |
 | `outside_root` | it is not under the daemon's worktrees root | `constraint_violation` |
-| `missing` | its directory is gone (`git worktree remove <path>` in its repository drops that registration only) | `constraint_violation` |
+| `missing` | git finds no worktree there: the directory is gone, or it lost its `.git` file (save any files left, delete the directory, then `git worktree remove <path>` in the repository drops that registration only) | `constraint_violation` |
 | `locked` | `git worktree lock` is set | `constraint_violation` |
 | `detached` | HEAD is detached: its commits would be lost | `constraint_violation` |
 | `dirty` | uncommitted, staged or untracked files | `constraint_violation` |

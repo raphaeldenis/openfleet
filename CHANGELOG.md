@@ -18,7 +18,7 @@ The MCP tool contract of the OpenFleet server. One section per `contract_version
 
 - CORE-GC-UNREADABLE-RECORDS-MISSING01 (core only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: when a repository cannot be read at the moment the worktree garbage collection removes, each worktree keeps its decision instead of being recorded as `missing` or `removal_refused`.
 
-- CORE-WORKTREE-MISSING-HINT-PRUNE01 (core and desktop; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: for a worktree whose folder is gone, the advice is to run `git worktree remove <path>`, which drops that registration only, instead of pruning every missing worktree.
+- CORE-WORKTREE-MISSING-HINT-PRUNE01 (core and desktop; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: for a worktree whose folder is gone, or is there without its `.git` file, the advice is to delete the folder if it is still there, then run `git worktree remove <path>`, which drops that registration only, instead of pruning every missing worktree.
 
 - CORE-WORKTREE-REMOVE-PARTIAL-FAILURE01 (core and desktop; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: when git drops a worktree from its list but cannot delete all of its files, the refusal says not to commit what is left, that files remain, and how to finish. Other removal refusals no longer say the worktree changed while it was being removed.
 
