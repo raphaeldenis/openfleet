@@ -35,8 +35,12 @@ const COPY_FAILURE_TEXT = {
   template: `
     <section class="panel" data-testid="settings-diagnostics">
       <h1>Diagnostics</h1>
+      <p class="hint" role="status" aria-live="polite" data-testid="diagnostics-copy-status">{{ copyStatus() }}</p>
       @if (savedState(); as saved) {
         <p class="line" role="status" data-testid="diagnostics-saved"><span class="ok">✓</span> Saved {{ saved.fileName }} · {{ saved.sizeLabel }} to the folder you picked.</p>
+      }
+      @if (failedText(); as failure) {
+        <p class="line" role="alert" data-testid="diagnostics-failed"><of-error-line>{{ failure }}</of-error-line></p>
       }
       <div class="rows">
         <div class="row">
@@ -63,13 +67,9 @@ const COPY_FAILURE_TEXT = {
         </div>
         <of-settings-row name="Last crash" detail="Path and time of the last daemon crash log" [unavailable]="lastCrash" />
       </div>
-      @if (failedText(); as failure) {
-        <p class="line" role="alert" data-testid="diagnostics-failed"><of-error-line>{{ failure }}</of-error-line></p>
-      }
       @if (revealError()) {
         <p class="line" role="alert" data-testid="diagnostics-reveal-error"><of-error-line>Couldn’t show the bundle in Finder.</of-error-line></p>
       }
-      <p class="hint" role="status" aria-live="polite" data-testid="diagnostics-copy-status">{{ copyStatus() }}</p>
       @if (copyFailure(); as failure) {
         <p class="line" role="alert" data-testid="diagnostics-copy-failed"><of-error-line>{{ failure }}</of-error-line></p>
       }
