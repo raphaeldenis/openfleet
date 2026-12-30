@@ -22,9 +22,9 @@ const mainWorktree = () => worktree({ path: '/src/fleet', branch: 'main', isMain
 const refused = (reason: WorktreeRefusalReason, overrides: Partial<WorktreeEntry> = {}) => worktree({ removable: false, notRemovableReason: reason, ...overrides });
 const listOf = (items: WorktreeEntry[]) => ({ items, total: items.length });
 
-function refusalError(code: 'constraint_violation' | 'directory_in_use', reason: string): ApiError {
+function refusalError(code: 'constraint_violation' | 'directory_in_use', reason: string, words: { message: string; hint?: string } = { message: 'raw daemon words' }): ApiError {
   const kind = ERROR_CODES[code].kind;
-  const envelope = { error: code as ErrorCode, kind, retry: 'never' as const, message: 'raw daemon words', detail: { reason } };
+  const envelope = { error: code as ErrorCode, kind, retry: 'never' as const, ...words, detail: { reason } };
   return new ApiError(HTTP_STATUS_BY_KIND[kind], 'DELETE /x', code, envelope);
 }
 
@@ -324,6 +324,33 @@ describe('the worktrees of a project', () => {
       expect(alert).toHaveTextContent('It has uncommitted, staged or untracked files — commit or discard them first.');
       expect(alert).not.toHaveTextContent(/constraint_violation|raw daemon words|400|409/);
       expect(screen.getByText('t1/api')).toBeInTheDocument();
+    });
+
+    const userRemovesAndTheDaemonRefuses = async (words: { message: string; hint: string }) => {
+      const api = fakeApi();
+      api.removeWorktree.mockRejectedValue(refusalError('constraint_violation', 'removal_refused', words));
+      await renderWorktrees({ api });
+      await userEvent.click(await screen.findByRole('button', { name: 'Remove worktree t1/api' }));
+      await userEvent.click(confirmButton());
+      return screen.findByRole('alert');
+    };
+
+    it('tells the user not to commit what a stopped removal left, and how to finish it', async () => {
+      const alert = await userRemovesAndTheDaemonRefuses({
+        message: 'do not commit what is left: git was stopped while removing the worktree.',
+        hint: 'Delete the directory, then run git worktree remove <path> in the repository.',
+      });
+
+      expect(alert).toHaveTextContent('Do not commit what is left: git was stopped while removing the worktree. Delete the directory, then run git worktree remove <path> in the repository.');
+    });
+
+    it('gives the words of the daemon when git refuses to remove the worktree', async () => {
+      const alert = await userRemovesAndTheDaemonRefuses({
+        message: 'git refused to remove the worktree.',
+        hint: 'It changed while it was being removed; check it with git status.',
+      });
+
+      expect(alert).toHaveTextContent('Git refused to remove the worktree. It changed while it was being removed; check it with git status.');
     });
 
     it('returns the focus to the Remove button of the same row after a refusal', async () => {

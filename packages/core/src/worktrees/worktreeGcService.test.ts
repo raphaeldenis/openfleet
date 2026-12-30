@@ -6,6 +6,7 @@ import { recentLogLines } from '../logger.js';
 import { openDatabase } from '../db/database.js';
 import { createFakeGh, listedPullRequest, type FakeGh } from '../github/fakeGh.testkit.js';
 import { createGhRepositoryPullRequestsPort } from '../github/ghPullRequestPort.js';
+import { pathWithFailingListing } from '../git/failingListingGit.testkit.js';
 import { makeRepo } from '../git/testRepo.js';
 import { createWorktree } from '../git/worktrees.js';
 import { childEnvironmentForGit } from '../process/childEnvironment.js';
@@ -688,6 +689,52 @@ describe('the sweep of every project', () => {
     await service.runAllProjects();
 
     expect(state.get(path)).toMatchObject({ decision: 'removable' });
+  });
+
+  it('skips a repository git cannot read and still writes the daily line for the others', async () => {
+    const broken = anotherRepository();
+    sessionList.push({ id: 'broken-main', projectId: PROJECT_ID, directory: broken, state: 'closed' });
+    writeFileSync(join(broken, '.git', 'config'), '[core\n');
+    const worktree = await aWorktree('feat-a');
+    ghListsPullRequests(mergedFor(worktree));
+
+    await service.runAllProjects();
+
+    expect(state.get(worktree.path)).toMatchObject({ decision: 'removable' });
+    expect(dailyLines).toHaveLength(1);
+  });
+
+  it('keeps the recorded decisions of a repository that stops being readable during the sweep, and still writes the daily line', async () => {
+    const second = anotherRepository();
+    sessionList.push({ id: 'second-main', projectId: PROJECT_ID, directory: second, state: 'closed' });
+    const path = realpathSync((await createWorktree({ repoPath: second, branchName: 'feat-b', worktreesRoot })).path);
+    await service.passOfRepository({ projectId: PROJECT_ID, repoPath: second });
+    const recordedBefore = state.get(path);
+    githubRepositoryOf = async (repository) => {
+      if (repository === repoPath) writeFileSync(join(second, '.git', 'config'), '[core\n');
+      return GITHUB_REPOSITORY;
+    };
+
+    await service.runAllProjects();
+
+    expect(recordedBefore).toBeDefined();
+    expect(state.get(path)).toEqual(recordedBefore);
+    expect(dailyLines).toHaveLength(1);
+  });
+
+  it('records a worktree as not removed when its repository fails to list during the removals, and goes on with the next', async () => {
+    const first = await aWorktree('feat-a');
+    const second = await aWorktree('feat-b');
+    ghListsPullRequests(mergedFor(first, 7), mergedFor(second, 8));
+    turnAutoRemovalOn();
+    // Listings in order: the lookup, the candidates, then the first worktree judged again; every later one fails.
+    gitEnv.PATH = pathWithFailingListing({ binDirectory: tempDirs.make('of-gc-failing-listing-'), repoPath, answeredListings: 3, inheritedPath: gitEnv.PATH });
+
+    await service.runAllProjects();
+
+    expect(state.get(first.path)).toMatchObject({ decision: 'to_triage', reason: 'removal_refused' });
+    expect(state.get(second.path)).toMatchObject({ decision: 'kept', reason: 'missing' });
+    expect(dailyLines).toHaveLength(1);
   });
 
   it('survives a failure to list the projects', async () => {

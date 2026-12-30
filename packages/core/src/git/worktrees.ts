@@ -120,9 +120,14 @@ export async function createWorktree(input: { repoPath: string; branchName: stri
 const NOT_A_REPOSITORY = /not a git repository/;
 // `rev-parse --verify --quiet` exits with this status when the revision names nothing.
 const NO_SUCH_REVISION_STATUS = 1;
-const gitReadFailure = () => new WorktreeError('git_unavailable', 'git failed while reading the repository.');
+/** git runs but cannot read this repository; other repositories may still answer. */
+export class GitReadFailure extends WorktreeError {
+  constructor() {
+    super('git_unavailable', 'git failed while reading the repository.');
+  }
+}
 
-const isOutsideAnyRepository = (error: unknown): boolean => NOT_A_REPOSITORY.test((error as { stderr?: string }).stderr ?? '');
+export const isOutsideAnyRepository = (error: unknown): boolean => NOT_A_REPOSITORY.test((error as { stderr?: string }).stderr ?? '');
 
 /** Returns the sha the revision names, or undefined when it names nothing; throws `git_unavailable` when git fails to answer. */
 async function findRevision(input: { repoPath: string; revision: string; env?: NodeJS.ProcessEnv; timeoutMs?: number }): Promise<string | undefined> {
@@ -134,7 +139,7 @@ async function findRevision(input: { repoPath: string; revision: string; env?: N
     if (error instanceof WorktreeError) throw error;
     const isMissingRevision = (error as { code?: unknown }).code === NO_SUCH_REVISION_STATUS;
     if (isMissingRevision || isOutsideAnyRepository(error)) return undefined;
-    throw gitReadFailure();
+    throw new GitReadFailure();
   }
 }
 
@@ -160,7 +165,7 @@ async function gitCommonDir(cwd: string, timeoutMs: number | undefined): Promise
   } catch (error) {
     if (error instanceof WorktreeError) throw error;
     if (isOutsideAnyRepository(error)) return undefined;
-    throw gitReadFailure();
+    throw new GitReadFailure();
   }
 }
 

@@ -7,6 +7,7 @@ import { openDatabase } from '../db/database.js';
 import { EventBus } from '../events/eventBus.js';
 import { ApprovalService } from '../governance/approvalService.js';
 import { createWorktree } from '../git/worktrees.js';
+import { pathWithFailingListing } from '../git/failingListingGit.testkit.js';
 import { makeRepo } from '../git/testRepo.js';
 import { FakeHarness } from '../harness/fakeHarness.js';
 import { newId } from '../ids.js';
@@ -35,6 +36,7 @@ let server: Awaited<ReturnType<typeof startServer>>;
 let sessions: SessionService;
 let worktreesRoot: string;
 let gitCallLog: string;
+let gitEnv: NodeJS.ProcessEnv;
 
 const git = (cwd: string, ...args: string[]): string =>
   execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', ...args], { cwd, env: childEnvironmentForGit(process.env), encoding: 'utf8' });
@@ -88,7 +90,8 @@ beforeEach(async () => {
   const notes = new NoteService({ repo: noteRepo, db, expandMentions, clock: () => CLOCK, newId });
   const docs = new DocsFolderService({ notes, noteRepo, projects, fs: nodeDocsFolderFs, clock: () => CLOCK });
   const projectService = new ProjectService({ projects, docs, noteRepo, clock: () => CLOCK, newId });
-  const worktrees = new WorktreeService({ projects, sessions, worktreesRoot, env: installRecordingGit() });
+  gitEnv = installRecordingGit();
+  const worktrees = new WorktreeService({ projects, sessions, worktreesRoot, env: gitEnv });
   server = await startServer({
     host: '127.0.0.1', port: 0, adminToken: ADMIN_TOKEN, sessions, approvals: new ApprovalService({ db, bus }), managers, pulseScheduler, bus,
     modelTable: { ...DEFAULT_MODEL_TABLE }, modelConfigPath: '/tmp/of-unused/config.json', notes, noteRepo, docs, projects, projectService, worktrees,
@@ -251,5 +254,36 @@ describe('POST /api/projects/:id/worktrees/stale-cleanup', () => {
 
     expect(res.status).toBe(401);
     expect(existsSync(pushed)).toBe(true);
+  });
+
+  const failListingsOf = (repoPath: string, { after }: { after: number }) => {
+    gitEnv.PATH = pathWithFailingListing({ binDirectory: tempDirs.make('of-failing-listing-'), repoPath, answeredListings: after, inheritedPath: gitEnv.PATH });
+  };
+
+  it('answers what it removed when a later repository fails to list its worktrees', async () => {
+    const pushed = await aPushedWorktree('task/pushed');
+    const flakyRepo = realpathSync(makeRepo());
+    await sessions.create({ directory: flakyRepo, name: 'Second session', harness: 'fake', emoji: '🤖', projectId: project.projectId });
+    failListingsOf(flakyRepo, { after: 1 });
+
+    const result = await cleanup(project.projectId, '?apply=true');
+
+    expect(result.removed).toMatchObject([{ removed: pushed }]);
+  });
+
+  it.each([
+    ['judging it again', 4],
+    ['removing it', 5],
+  ])('keeps a worktree whose repository fails to list while %s, and answers what was already removed', async (_moment, answeredListings) => {
+    const first = await aPushedWorktree('task/first');
+    const second = await aPushedWorktree('task/second');
+    // Listings in order: the lookup, the inventory, then two for each removal.
+    failListingsOf(project.repoPath, { after: answeredListings });
+
+    const result = await cleanup(project.projectId, '?apply=true');
+
+    expect(result.removed).toMatchObject([{ removed: first }]);
+    expect(itemOf(result, second)).toMatchObject({ reason: 'status_failed', eligible: false, outcome: 'kept' });
+    expect(existsSync(second)).toBe(true);
   });
 });

@@ -1,10 +1,12 @@
 import { existsSync, realpathSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { OpenFleetError, type RemovedWorktree, type WorktreeRefusalReason } from '@openfleet/shared';
-import { isMissingPathWithin, isPathWithin, run } from './worktrees.js';
+import { GitReadFailure, isMissingPathWithin, isOutsideAnyRepository, isPathWithin, run, WorktreeError } from './worktrees.js';
 
 const STATUS_TIMEOUT_MS = 30_000;
 const LISTING_TIMEOUT_MS = 15_000;
+/** Far longer than a read: a removal that is stopped leaves the worktree half deleted. */
+const REMOVAL_TIMEOUT_MS = 10 * 60_000;
 const MAX_LISTING_BYTES = 64 * 1024 * 1024;
 const SHORT_HEAD_CHARS = 12;
 const NO_FSMONITOR = ['-c', 'core.fsmonitor=false'];
@@ -79,29 +81,29 @@ async function hasInitializedSubmodules(worktreePath: string, env: NodeJS.Proces
   }
 }
 
+/** What git lists for the repository holding `directory`, nothing outside any repository; throws `git_unavailable` when git fails to answer. */
+async function listedWorktreesOf(directory: string, env: NodeJS.ProcessEnv | undefined): Promise<ListedWorktree[]> {
+  // A missing cwd fails the spawn with the same ENOENT as a missing git binary.
+  if (!isDirectory(directory)) return [];
+  try {
+    // LC_ALL=C keeps git's "not a git repository" untranslated.
+    const { stdout } = await run(['worktree', 'list', '--porcelain', '-z'], { cwd: directory, env: { ...gitEnvironment(env), LC_ALL: 'C' }, timeoutMs: LISTING_TIMEOUT_MS });
+    return parsedListing(stdout);
+  } catch (error) {
+    if (error instanceof WorktreeError) throw error;
+    if (isOutsideAnyRepository(error)) return [];
+    throw new GitReadFailure();
+  }
+}
+
 /** The main worktree of the repository the directory belongs to; undefined when it is no git repository. */
 export async function mainWorktreeOf(directory: string, env?: NodeJS.ProcessEnv): Promise<string | undefined> {
-  if (!isDirectory(directory)) return undefined;
-  try {
-    const { stdout } = await run(['worktree', 'list', '--porcelain', '-z'], { cwd: directory, env: gitEnvironment(env), timeoutMs: LISTING_TIMEOUT_MS });
-    return parsedListing(stdout)[0]?.path;
-  } catch (error) {
-    if ((error as { code?: unknown }).code === 'git_unavailable') throw error;
-    return undefined;
-  }
+  return (await listedWorktreesOf(directory, env))[0]?.path;
 }
 
 /** Every worktree of the repository `repoPath` belongs to, the main one first. A directory that is not a repository has none. */
 export async function listRepoWorktrees(input: InventoryInput): Promise<RepoWorktree[]> {
-  if (!isDirectory(input.repoPath)) return [];
-  let listing: ListedWorktree[];
-  try {
-    const { stdout } = await run(['worktree', 'list', '--porcelain', '-z'], { cwd: input.repoPath, env: gitEnvironment(input.env), timeoutMs: LISTING_TIMEOUT_MS });
-    listing = parsedListing(stdout);
-  } catch (error) {
-    if ((error as { code?: unknown }).code === 'git_unavailable') throw error;
-    return [];
-  }
+  const listing = await listedWorktreesOf(input.repoPath, input.env);
   const mainPath = listing[0]?.path;
   if (mainPath === undefined) return [];
   return Promise.all(listing.map(async (listed, index): Promise<RepoWorktree> => {
@@ -205,6 +207,14 @@ function refusalFor(reason: WorktreeRefusalReason, liveSessionId: string | undef
   return new OpenFleetError('constraint_violation', message, { hint, detail: { reason } });
 }
 
+/** A half-deleted worktree lists as dirty, whose advice is to commit: this message says the opposite first. */
+function stoppedRemovalError(): OpenFleetError {
+  return new OpenFleetError('constraint_violation', 'do not commit what is left: git was stopped while removing the worktree, which may be half deleted, and the missing files would be committed as deletions.', {
+    hint: 'First save files to keep (git status there; if it fails, look through the directory). Then delete the directory and run git worktree remove <path> in the repository. The branch is kept.',
+    detail: { reason: 'removal_refused' },
+  });
+}
+
 async function countIgnoredFiles(worktreePath: string, env: NodeJS.ProcessEnv | undefined): Promise<number | undefined> {
   try {
     const { stdout } = await run(['ls-files', '--others', '--ignored', '--exclude-standard', '-z'], { cwd: worktreePath, env: gitEnvironment(env), timeoutMs: STATUS_TIMEOUT_MS, maxBufferBytes: MAX_LISTING_BYTES });
@@ -222,6 +232,8 @@ export interface RemoveWorktreeInput extends InventoryInput {
   afterChecks?: () => void;
   /** Read synchronously, after every check and the ignored files count, immediately before git is spawned; false refuses the removal. */
   isStillAllowed?: () => boolean;
+  /** How long git may take to delete the worktree before it is stopped. */
+  removalTimeoutMs?: number;
 }
 
 /**
@@ -243,10 +255,11 @@ export async function removeWorktree(input: RemoveWorktreeInput): Promise<Remove
   const isRefusedAtTheLastMoment = input.isStillAllowed?.() === false;
   if (isRefusedAtTheLastMoment) throw refusalFor('removal_refused', undefined);
   try {
-    await run(['worktree', 'remove', '--', worktree.path], { cwd: worktree.repoPath, env: gitEnvironment(input.env), timeoutMs: STATUS_TIMEOUT_MS });
+    await run(['worktree', 'remove', '--', worktree.path], { cwd: worktree.repoPath, env: gitEnvironment(input.env), timeoutMs: input.removalTimeoutMs ?? REMOVAL_TIMEOUT_MS });
   } catch (error) {
     if ((error as { code?: unknown }).code === 'git_unavailable') throw error;
-    throw refusalFor('removal_refused', undefined);
+    const wasGitStopped = Boolean((error as { signal?: unknown }).signal);
+    throw wasGitStopped ? stoppedRemovalError() : refusalFor('removal_refused', undefined);
   }
   return { removed: worktree.path, branch: worktree.branch, ...(ignoredFileCount !== undefined && { ignoredFileCount }) };
 }
