@@ -2,7 +2,7 @@ import {
   ERROR_CODES, MAX_FLOW_BYTES, MAX_PLAYBOOK_CELLS, OpenFleetError, type ErrorCode, type PlaybookCell, type PlaybookFlow, type PlaybookInputDeclaration,
 } from '@openfleet/shared';
 import { KernelError } from './kernel/kernelError.js';
-import { assertEveryOpeningIsAToken, findTemplateViolations, inputReferencesOf, type TemplateSlot, type UntrustedSources } from './kernel/tokenResolver.js';
+import { assertEveryOpeningIsAToken, findTemplateViolations, firstUndeclaredInputOf, type TemplateSlot, type UntrustedSources } from './kernel/tokenResolver.js';
 
 type PathStep = string | number;
 type Leaf = { text: string; path: readonly PathStep[]; isObjectKey: boolean };
@@ -60,13 +60,13 @@ const SUBSTITUTED_FIELDS: Readonly<Record<string, readonly string[]>> = {
 
 const isSubstituted = (kind: string, leaf: Leaf): boolean => (SUBSTITUTED_FIELDS[kind] ?? []).includes(String(leaf.path[0]));
 
-/** A substituted field holds no "{{" outside a token and reads only declared inputs. The field name comes from the schema, so the message copies nothing of the cell. */
+/** A substituted field holds no "{{" outside a token and reads only declared inputs. The message copies no text of the cell: the field name comes from the schema and an input name holds only the characters of a token path. */
 function assertSubstitutedLeafIsSound({ cellId, leaf, declaredInputs }: { cellId: string; leaf: Leaf; declaredInputs: ReadonlySet<string> }): void {
   const owner = `cell ${cellId}, field ${String(leaf.path[0])}`;
   try {
     assertEveryOpeningIsAToken(leaf.text);
-    const undeclared = inputReferencesOf(leaf.text).find(({ name }) => !declaredInputs.has(name));
-    if (undeclared !== undefined) throw new OpenFleetError('unknown_token', `${owner}, the token at ${undeclared.place} names no declared input: declare it, or write {{open}} for two literal braces.`);
+    const undeclared = firstUndeclaredInputOf(leaf.text, declaredInputs);
+    if (undeclared !== undefined) throw new OpenFleetError('unknown_token', `${owner}, the token at ${undeclared.place} reads the input "${undeclared.name}", which is not declared: declare it first, then write the cell; or write {{open}} for two literal braces.`);
   } catch (error) {
     if (error instanceof KernelError) throw new OpenFleetError(wireErrorOf(error).code, `${owner}, ${error.message}`);
     throw error;
@@ -103,11 +103,12 @@ function assertLeafIsAllowed(owner: string, leaf: Leaf, slot: TemplateSlot, untr
   }
 }
 
-function assertTemplatesAreAllowed({ inputs, flow }: SoundDocument): void {
+function assertTemplatesAreAllowed({ inputs, flow }: SoundDocument, writtenCellIds: ReadonlySet<string> | undefined): void {
   const untrustedStepIds = untrustedStepIdsOf(flow.cells);
   for (const leaf of leavesOf(inputs)) assertLeafIsAllowed(INPUTS_OWNER, leaf, 'text', undefined);
   const declaredInputs = new Set(inputs.map((input) => input.name));
-  for (const cell of flow.cells) {
+  const writtenCells = writtenCellIds === undefined ? flow.cells : flow.cells.filter((cell) => writtenCellIds.has(cell.id));
+  for (const cell of writtenCells) {
     const untrusted: UntrustedSources = { stepIds: untrustedStepIds, isItemUntrusted: iteratesUntrustedData(cell, flow.cells, untrustedStepIds) };
     for (const leaf of leavesOf(cell)) {
       if (isSubstituted(cell.kind, leaf)) assertSubstitutedLeafIsSound({ cellId: cell.id, leaf, declaredInputs });
@@ -226,11 +227,12 @@ function assertGraphIsSound(cells: readonly PlaybookCell[]): void {
 
 /**
  * Checks a playbook the way every save does: the caps, the graph, and every template in the slot it stands in.
+ * With `writtenCellIds`, only the templates of those cells are checked, so a stored cell that a write refuses does not block a write that leaves it alone; the run checks every template again.
  * Returns the names of the secrets it references. Throws OpenFleetError with the code of the first refusal.
  */
-export function assertPlaybookIsSound(document: SoundDocument): { secretNames: string[] } {
+export function assertPlaybookIsSound(document: SoundDocument, { writtenCellIds }: { writtenCellIds?: ReadonlySet<string> } = {}): { secretNames: string[] } {
   assertWithinLimits(document.flow);
   assertGraphIsSound(document.flow.cells);
-  assertTemplatesAreAllowed(document);
+  assertTemplatesAreAllowed(document, writtenCellIds);
   return { secretNames: secretNamesReferencedBy(document) };
 }

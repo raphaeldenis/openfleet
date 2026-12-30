@@ -635,6 +635,34 @@ describe('a "{{" that opens no token, at run time', () => {
     expect(existsSync(marker('started'))).toBe(false);
   });
 
+  it('still stops it once the playbook is renamed and locked', async () => {
+    const f = await boot();
+    writeScript('say.sh', `touch "${marker('started')}"`);
+    const playbook = await approvedWithStoredArgs(f, ['{{inputs.who}']);
+
+    const written = await f.api(`/api/playbooks/${playbook.id}`, { method: 'PUT', body: JSON.stringify({ expectedRev: 1, name: 'renamed', agentLocked: true }) });
+    expect((await approve(f, playbook.id)).status).toBe(200);
+    const run = await runToTheEnd(f, playbook.id, { who: 'me' });
+
+    expect(written.status).toBe(200);
+    expect(run).toMatchObject({ status: 'failed', errorCode: 'unknown_token' });
+    expect(existsSync(marker('started'))).toBe(false);
+  });
+
+  it('stops a cell that reads an input removed since', async () => {
+    const f = await boot();
+    writeScript('say.sh', `touch "${marker('started')}"`);
+    const playbook = await createPlaybook(f, [scriptCell('say', 'say.sh', { args: ['{{inputs.who}}'] })], { inputs: [{ name: 'who', type: 'string', required: false }] });
+
+    const removed = await f.api(`/api/playbooks/${playbook.id}`, { method: 'PUT', body: JSON.stringify({ expectedRev: 1, inputs: [] }) });
+    expect((await approve(f, playbook.id)).status).toBe(200);
+    const run = await runToTheEnd(f, playbook.id);
+
+    expect(removed.status).toBe(200);
+    expect(run).toMatchObject({ status: 'failed', errorCode: 'unresolved_reference' });
+    expect(existsSync(marker('started'))).toBe(false);
+  });
+
   it('passes the escaped braces to the command as they are written, and substitutes the token after them', async () => {
     const f = await boot();
     writeScript('say.sh', `printf '%s' "$1" > "${marker('argument')}"`);

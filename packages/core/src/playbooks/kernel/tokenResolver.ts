@@ -92,9 +92,18 @@ export const assertEveryOpeningIsAToken = (template: string): void => {
   }
 };
 
-/** The inputs a template reads, each by the name of its declaration (the first segment of the path) and the place of its token. */
-export const inputReferencesOf = (template: string): { name: string; place: string }[] =>
-  tokensOf(template).flatMap((token) => (token.kind === 'inputs' ? [{ name: token.path.split('.')[0]!, place: placeOf(template, token.start) }] : []));
+/**
+ * The first token reading an input outside `declaredNames`: the name of that input (the first segment of the path) and the place of the token.
+ * The place costs a scan of the template, so it is computed for that token alone.
+ */
+export const firstUndeclaredInputOf = (template: string, declaredNames: ReadonlySet<string>): { name: string; place: string } | undefined => {
+  for (const token of tokensOf(template)) {
+    if (token.kind !== 'inputs') continue;
+    const name = token.path.split('.')[0]!;
+    if (!declaredNames.has(name)) return { name, place: placeOf(template, token.start) };
+  }
+  return undefined;
+};
 
 /** The ids of the steps whose output the tokens of a text read. Throws unknown_token or invalid_secret_name for a malformed token. */
 export const stepIdsReferencedByTemplate = (template: string): string[] =>

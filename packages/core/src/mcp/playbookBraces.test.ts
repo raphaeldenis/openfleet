@@ -99,12 +99,62 @@ describe('writing a cell with a "{{" that opens no token', () => {
   });
 });
 
-describe('writing a reference to an input the playbook does not declare', () => {
-  it('is refused with the place of the token', async () => {
-    const refused = await addScript(await created(), ['x {{inputs.private_words}}']);
+describe('a saved playbook with cells the writes refuse', () => {
+  const playbookWithTwoBadCells = async () => {
+    const playbook = await created();
+    const cells = ['c1', 'c2'].map((id) => ({ id, kind: 'script', ...script([UNCLOSED]), env: {} }));
+    fixture.db.prepare('UPDATE playbooks SET flow_json = ? WHERE id = ?').run(JSON.stringify({ cells }), playbook.id);
+    return playbook;
+  };
+  const fixCell = (playbook: Playbook, { cellId, rev }: { cellId: string; rev: number }) =>
+    call('update_playbook_cell', { playbook: playbook.id, expected_rev: rev, cell_id: cellId, args: { args: ['ok'] } });
 
-    expect(refused.text).toMatch(/^error unknown_token: cell c1, field args, the token at line 1, column 3 names no declared input/);
-    expect(refused.text).not.toContain('private_words');
+  it('is fixed one cell at a time', async () => {
+    const playbook = await playbookWithTwoBadCells();
+
+    const first = await fixCell(playbook, { cellId: 'c1', rev: 1 });
+    const second = await fixCell(playbook, { cellId: 'c2', rev: 2 });
+
+    expect([first.isError, second.isError]).toEqual([false, false]);
+    expect(second.json!.cells.map((cell) => cell.args)).toEqual([['ok'], ['ok']]);
+  });
+
+  it.each([
+    ['renamed', { name: 'renamed' }],
+    ['locked', { agentLocked: true }],
+    ['unlocked', { agentLocked: false }],
+  ])('can be %s', async (_label, change) => {
+    const playbook = await playbookWithTwoBadCells();
+
+    const response = await api(`/api/playbooks/${playbook.id}`, 'PUT', { expectedRev: 1, ...change });
+
+    expect(response.status).toBe(200);
+  });
+
+  it('can have its cells reordered and one deleted', async () => {
+    const playbook = await playbookWithTwoBadCells();
+
+    const reordered = await call('reorder_playbook_cells', { playbook: playbook.id, expected_rev: 1, order: ['c2', 'c1'] });
+    const deleted = await call('delete_playbook_cell', { playbook: playbook.id, expected_rev: 2, cell_id: 'c1' });
+
+    expect([reordered.isError, deleted.isError]).toEqual([false, false]);
+  });
+});
+
+describe('writing a reference to an input the playbook does not declare', () => {
+  it('is refused with the name of the input and the order to follow', async () => {
+    const refused = await addScript(await created(), ['x {{inputs.missing.name}}']);
+
+    expect(refused.text).toMatch(/^error unknown_token: cell c1, field args, the token at line 1, column 3 reads the input "missing", which is not declared: declare it first/);
+  });
+
+  it('does not stop the removal of an input a saved cell reads', async () => {
+    const playbook = await created();
+    await addScript(playbook, ['{{inputs.branch}}']);
+
+    const removed = await call('set_playbook_inputs', { playbook: playbook.id, expected_rev: 2, inputs: [] });
+
+    expect(removed.isError).toBe(false);
   });
 
   it('accepts a path below a declared input', async () => {

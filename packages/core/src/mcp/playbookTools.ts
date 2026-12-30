@@ -34,7 +34,7 @@ const playbookSchemaView = () => ({
   tokens: {
     forms: ['{{inputs.<name>}}', '{{steps.<cellId>.<field>}}', '{{item}}', '{{index}}', '{{secret:NAME}}'],
     escape: '{{open}} is written as two literal braces; }} needs no escape',
-    substitution: 'in script args and env, http url, headers, auth and body, store fields, a manual prompt and subPlaybook inputs, every {{ opens one of the forms or is {{open}}, and inputs.<name> is a declared input; the text is substituted once and never quoted for a shell',
+    substitution: 'in script args and env, http url, headers, auth and body, store fields, a manual prompt and subPlaybook inputs, every {{ opens one of the forms or is {{open}}, and inputs.<name> is a declared input (declare the inputs with set_playbook_inputs, then write the cell); the text is substituted once and never quoted for a shell',
     secretsAllowedIn: ['script env values', 'http headers', 'http auth'],
     untrustedReferences: 'a field of any step output (and {{item}} over one) is refused in script args and env, the url authority, headers and auth; only {{inputs.x}} and literals go there',
     url: 'an http url starts with scheme://host or with a token standing for the base url',
