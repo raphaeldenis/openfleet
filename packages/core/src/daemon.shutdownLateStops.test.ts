@@ -12,6 +12,7 @@ import { openDatabase } from './db/database.js';
 import { FakeHarness } from './harness/fakeHarness.js';
 import { CHILD_IDLE_SWEEP_INTERVAL_MS, CHILD_IDLE_WAKE_AFTER_MS } from './managers/idleChildWatcher.js';
 import { ProjectRepository } from './projects/projectRepository.js';
+import { SessionService } from './sessions/sessionService.js';
 import { createTempDirTracker } from './tempDirTracker.js';
 
 const MINUTE_MS = 60_000;
@@ -29,6 +30,7 @@ afterEach(async () => {
     daemon.db.close();
   }
   vi.useRealTimers();
+  vi.restoreAllMocks();
   tempDirs.removeAll();
 });
 
@@ -97,17 +99,25 @@ const aDaemonWithAManagerAndItsChild = async () => {
   };
 };
 
-/** Starts the shutdown and holds it in its bounded stops while `act` runs, as a slow poll of an integration does. */
+/** Starts the shutdown and holds it where it closes the sessions, a step it never abandons, while `act` runs. */
 const actWhileTheDaemonShutsDown = async (daemon: Daemon, act: () => unknown) => {
-  let finishSlowStop = () => {};
-  const slowStop = new Promise<void>((resolve) => { finishSlowStop = resolve; });
-  vi.spyOn(daemon.integrationPoller, 'stop').mockReturnValue(slowStop);
+  const closeSessions = SessionService.prototype.closeAll;
+  let releaseSessions = () => {};
+  const sessionsReleased = new Promise<void>((resolve) => { releaseSessions = resolve; });
+  let reportSessionsReached = () => {};
+  const sessionsReached = new Promise<void>((resolve) => { reportSessionsReached = resolve; });
+  vi.spyOn(SessionService.prototype, 'closeAll').mockImplementation(async function (this: SessionService) {
+    reportSessionsReached();
+    await sessionsReleased;
+    await closeSessions.call(this);
+  });
   const shutdown = daemon.close();
   openDaemons.splice(openDaemons.indexOf(daemon), 1);
   try {
+    await sessionsReached;
     await act();
   } finally {
-    finishSlowStop();
+    releaseSessions();
     await shutdown;
     daemon.db.close();
   }
@@ -132,7 +142,7 @@ const createPlanNote = async (fleet: Awaited<ReturnType<typeof aDaemonWithAManag
   return created.id ?? created.data!.id;
 };
 
-describe('what may still act while the daemon waits for its bounded stops', () => {
+describe('what may still act while the daemon is shutting down', () => {
   it('does not wake a manager about a silent child', async () => {
     const { daemon, manager, childId, callTool, silenceTimers, advanceSilenceClock, linesToManager } = await aDaemonWithAManagerAndItsChild();
     await callTool(manager, 'send_session_message', { target_uuid: childId, body: 'status?' });
