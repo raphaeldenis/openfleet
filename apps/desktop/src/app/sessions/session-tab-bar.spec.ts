@@ -192,9 +192,20 @@ describe('Open session tab bar', () => {
     expect(wasLeftToTheApp).toBe(false);
   });
 
-  it('user closes the tab with ⌘W while a non-modal dialog is open', async () => {
+  it('user keeps the tab on ⌘W with the focus inside a non-modal dialog', async () => {
     const { navigate } = await openSessionView();
     const focused = addToPage('<div role="dialog" aria-modal="false"><button data-focused></button></div>');
+    focused.focus();
+
+    const wasLeftToTheApp = fireEvent.keyDown(focused, { key: 'w', metaKey: true });
+
+    expect(navigate).not.toHaveBeenCalled();
+    expect(wasLeftToTheApp).toBe(false);
+  });
+
+  it('user closes the tab with ⌘W from outside an open non-modal dialog', async () => {
+    const { navigate } = await openSessionView();
+    const focused = addToPage('<div role="dialog" aria-modal="false"></div><button data-focused></button>');
     focused.focus();
 
     fireEvent.keyDown(focused, { key: 'w', metaKey: true });

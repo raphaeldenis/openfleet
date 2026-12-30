@@ -1,16 +1,18 @@
 const TEXT_FIELD_SELECTOR =
   'textarea, [contenteditable]:not([contenteditable="false"]), input:not([type="button"], [type="submit"], [type="reset"], [type="checkbox"], [type="radio"], [type="range"])';
-const DIALOG_SELECTOR = '[role="dialog"][aria-modal="true"], [role="alertdialog"], dialog[open]';
+const ANY_DIALOG_SELECTOR = '[role="dialog"], [role="alertdialog"], dialog[open]';
+const MODAL_DIALOG_SELECTOR = '[role="dialog"][aria-modal="true"], [role="alertdialog"], dialog[open]';
 const TERMINAL_SELECTOR = '.xterm';
 
 /**
- * Whether a shortcut that leaves the screen would lose what the user is doing: a modal or alert dialog is open, or a text field has the focus.
- * The hidden textarea of the terminal is not a text field.
+ * Whether a shortcut that leaves the screen would lose what the user is doing: a modal or alert dialog is open,
+ * or the focus is in a dialog or a text field. The hidden textarea of the terminal is not a text field.
  */
 export function isShortcutHeldBack(event: KeyboardEvent): boolean {
-  if (document.querySelector(DIALOG_SELECTOR)) return true;
+  if (document.querySelector(MODAL_DIALOG_SELECTOR)) return true;
   const focused = event.target;
   if (!(focused instanceof Element)) return false;
+  if (focused.closest(ANY_DIALOG_SELECTOR)) return true;
   const isTextField = focused.matches(TEXT_FIELD_SELECTOR);
   return isTextField && !focused.closest(TERMINAL_SELECTOR);
 }
