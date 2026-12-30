@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, ElementRef, inject, signal } from '@angular/core';
-import type { PolicyMode } from '@openfleet/shared';
+import type { DeniedCommand, PolicyMode } from '@openfleet/shared';
 import { clockTimeOf } from '../core/clock-time';
 import { FleetEventsService } from '../core/fleet-events.service';
 import { ErrorLineComponent } from '../design/error-line.component';
@@ -30,6 +30,8 @@ const TRIED_PRESENCES: ReadonlyArray<{ value: TriedPresence; label: string }> = 
 
 const SHORT_SESSION_ID_LENGTH = 8;
 const DEGRADED_ISSUE_CODE = 'hook_fail_open';
+/** The daemon journal keeps no more than this many characters of a refused command. */
+const JOURNALED_EXCERPT_MAX_CHARS = 200;
 
 @Component({
   selector: 'of-command-policy-settings',
@@ -99,6 +101,8 @@ const DEGRADED_ISSUE_CODE = 'hook_fail_open';
                       <button
                         type="button" class="of-btn of-btn--compact of-btn--secondary" [attr.data-testid]="'policy-rule-toggle-' + rule.id"
                         [attr.aria-label]="(rule.enabled ? 'Disable rule ' : 'Enable rule ') + rule.id"
+                        [attr.tabindex]="rule.id === tabStopRuleId() ? 0 : -1" [attr.data-rule-toggle]="rule.id"
+                        (focus)="focusedRuleId.set(rule.id)" (keydown)="moveBetweenRuleToggles($event)"
                         (click)="state.setRuleEnabled(rule.id, !rule.enabled)"
                       >{{ rule.enabled ? 'Disable' : 'Enable' }}</button>
                       <span class="state-text">{{ rule.enabled ? 'Enabled' : 'Disabled' }}</span>
@@ -163,9 +167,9 @@ const DEGRADED_ISSUE_CODE = 'hook_fail_open';
                 <div class="denial-head">
                   <span class="of-badge outcome" [attr.data-outcome]="denial.outcome">{{ denial.outcome === 'denied' ? 'Refused' : 'Observed' }}</span>
                   <span class="mono">{{ denial.ruleId }}</span>
-                  <span class="meta">{{ clockTimeOf(denial.createdAt) }} · {{ denial.actor }} · session {{ shortIdOf(denial.sessionId) }}</span>
+                  <span class="meta">{{ clockTimeOf(denial.createdAt) }} · {{ authorOf(denial) }}</span>
                 </div>
-                <code class="excerpt">{{ denial.commandExcerpt }}</code>
+                <code class="excerpt">{{ shownExcerptOf(denial.commandExcerpt) }}</code>
                 @if (denial.alternative) {
                   <span class="detail">Alternative: {{ denial.alternative }}</span>
                 }
@@ -210,8 +214,8 @@ const DEGRADED_ISSUE_CODE = 'hook_fail_open';
     .rule-name { font-weight: 400; }
     .rule-name-lines { display: flex; flex-direction: column; gap: .125rem; }
     .rule-id { white-space: nowrap; }
-    .reason { color: var(--mut); overflow-wrap: anywhere; }
-    .alternative { color: var(--mut); overflow-wrap: anywhere; min-width: 10rem; }
+    .reason { color: var(--mut); overflow-wrap: break-word; }
+    .alternative { color: var(--mut); overflow-wrap: break-word; min-width: 10rem; }
     .decision[data-decision='deny'] { background: color-mix(in oklch, var(--state-error) 14%, transparent); color: var(--fg); }
     .decision[data-decision='ask'] { background: color-mix(in oklch, var(--state-waiting-permission) 14%, transparent); color: var(--fg); }
     .decision[data-decision='allow'] { background: color-mix(in oklch, var(--state-idle) 14%, transparent); color: var(--fg); }
@@ -257,6 +261,14 @@ export class CommandPolicySettingsComponent {
   protected readonly triedPresence = signal<TriedPresence>('unattended');
   protected readonly hasTriedCommand = computed(() => this.triedCommand().trim() !== '');
   protected readonly canTry = computed(() => this.hasTriedCommand() && !this.state.isTrying());
+  protected readonly focusedRuleId = signal<string | null>(null);
+  /** The rule buttons are one tab stop: the last one focused, or the first one. */
+  protected readonly tabStopRuleId = computed(() => {
+    const toggleableRuleIds = (this.state.view()?.rules ?? []).filter((rule) => rule.origin === 'delivered').map((rule) => rule.id);
+    const focusedRuleId = this.focusedRuleId();
+    const isFocusedRuleStillListed = focusedRuleId !== null && toggleableRuleIds.includes(focusedRuleId);
+    return isFocusedRuleStillListed ? focusedRuleId : toggleableRuleIds[0];
+  });
   protected readonly degradedCount = computed(() => this.events.daemonIssues().find((issue) => issue.code === DEGRADED_ISSUE_CODE)?.count ?? 0);
   protected readonly failedSave = computed(() => {
     const save = this.state.saveState();
@@ -294,8 +306,24 @@ export class CommandPolicySettingsComponent {
     void this.state.tryCommand({ command: this.triedCommand().trim(), role: this.triedRole(), presence: this.triedPresence() });
   }
 
-  protected shortIdOf(sessionId: string): string {
-    return sessionId.slice(0, SHORT_SESSION_ID_LENGTH);
+  protected moveBetweenRuleToggles(event: KeyboardEvent): void {
+    const toggles = [...this.host.nativeElement.querySelectorAll<HTMLButtonElement>('[data-rule-toggle]')];
+    const current = toggles.indexOf(event.currentTarget as HTMLButtonElement);
+    const targetByKey: Record<string, number> = { ArrowUp: current - 1, ArrowDown: current + 1, Home: 0, End: toggles.length - 1 };
+    const target = targetByKey[event.key];
+    if (target === undefined) return;
+    event.preventDefault();
+    toggles[target]?.focus();
+  }
+
+  protected authorOf({ actor, sessionId }: DeniedCommand): string {
+    const session = `session ${sessionId.slice(0, SHORT_SESSION_ID_LENGTH)}`;
+    return actor === 'session' ? session : `${actor} · ${session}`;
+  }
+
+  protected shownExcerptOf(excerpt: string): string {
+    const isCut = excerpt.length >= JOURNALED_EXCERPT_MAX_CHARS;
+    return isCut ? `${excerpt}…` : excerpt;
   }
 
   /** A refused save leaves the previous mode in force: the radios, and the focus a keyboard user had on one of them, go back to it. */
