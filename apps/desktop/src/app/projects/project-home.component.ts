@@ -12,6 +12,7 @@ import { ErrorLineComponent } from '../design/error-line.component';
 import { moveFocusWithinListbox } from '../design/listbox-keyboard';
 import { PopoverComponent } from '../design/popover.component';
 import { StateChipComponent } from '../design/state-chip.component';
+import { modelHintOf, observedModelLabelOf } from '../sessions/session-model-label';
 import { ProjectFormComponent } from './project-form.component';
 import { ProjectTokenUsageComponent } from './project-token-usage.component';
 
@@ -177,7 +178,7 @@ function rememberLastVisitedProjectId(projectId: string): void {
                           <span class="emoji-tile" aria-hidden="true">{{ manager.emoji }}</span>
                           <span class="name">{{ visibleNameOf(manager) }}</span>
                           <of-state-chip [state]="manager.state" />
-                          <span class="meta meta--below" data-testid="manager-row-meta">{{ managerMetaOf(manager) }}</span>
+                          <span class="meta meta--below" data-testid="manager-row-meta" [title]="modelHintOf(manager)">{{ managerMetaOf(manager) }}</span>
                         </a>
                       </li>
                     }
@@ -200,7 +201,7 @@ function rememberLastVisitedProjectId(projectId: string): void {
                           <span class="emoji-tile" aria-hidden="true">{{ session.emoji }}</span>
                           <span class="name">{{ visibleNameOf(session) }}</span>
                           <of-state-chip [state]="session.state" />
-                          <span class="meta">{{ session.model }}</span>
+                          <span class="meta" [title]="modelHintOf(session)">{{ observedModelLabelOf(session) }}</span>
                         </a>
                       </li>
                     }
@@ -279,6 +280,8 @@ export class ProjectHomeComponent {
   private readonly api = inject(FleetApiService);
   private readonly events = inject(FleetEventsService);
   private readonly router = inject(Router);
+  protected readonly observedModelLabelOf = observedModelLabelOf;
+  protected readonly modelHintOf = modelHintOf;
   private readonly injector = inject(Injector);
   private readonly changeButton = viewChild<ElementRef<HTMLButtonElement>>('changeButton');
   protected readonly requestedProjectId = toSignal(inject(ActivatedRoute).paramMap.pipe(map((params) => params.get('id'))), { initialValue: null });
@@ -343,9 +346,9 @@ export class ProjectHomeComponent {
 
   protected managerMetaOf(session: Session): string {
     const view = this.events.managers().find((candidate) => candidate.sessionId === session.id);
-    const model = session.model ?? '';
+    const model = observedModelLabelOf(session);
     if (!view) return model;
-    return [model, `pulse ${compactElapsedLabel(view.pulseSeconds)}`, `${view.childrenCount}/${view.childrenCap}`].filter(Boolean).join(' · ');
+    return [model, `pulse ${compactElapsedLabel(view.pulseSeconds)}`, `${view.childrenCount}/${view.childrenCap}`].join(' · ');
   }
 
   protected visibleNameOf(session: Session): string {

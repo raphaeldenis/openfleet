@@ -234,6 +234,20 @@ describe('SessionListComponent', () => {
     expect(cost).toHaveTextContent('—');
   });
 
+  it.each([
+    { when: 'the launch answered', session: { model: 'sonnet', resolvedModel: 'claude-sonnet-5-5' }, shown: 'claude-sonnet-5-5', hint: 'claude-sonnet-5-5 · requested sonnet' },
+    { when: 'no launch answered yet', session: { model: 'sonnet' }, shown: 'model unknown · requested sonnet', hint: 'model unknown · requested sonnet' },
+    { when: 'a switch waits for the end of the turn', session: { model: 'sonnet', resolvedModel: 'claude-opus-5-6' }, shown: 'claude-opus-5-6', hint: 'claude-opus-5-6 · requested sonnet' },
+    { when: 'no model was requested', session: {}, shown: 'model unknown', hint: 'model unknown' },
+  ])('user reads the observed model on a session row when $when', async ({ session, shown, hint }) => {
+    const fake = fakeEvents({ sessions: [{ id: 's1', name: 'Gimli', emoji: '⚔️', state: 'idle', ...session }] });
+
+    await render(SessionListComponent, { providers: [provideRouter([]), { provide: FleetEventsService, useValue: fake }] });
+
+    const model = within(screen.getByTestId('session-s1')).getByTitle(hint);
+    expect(model.textContent?.trim()).toBe(shown);
+  });
+
   it('user reads bidi and zero-width controls of a session name as escapes in the row, its title and its accessible name', async () => {
     const fake = fakeEvents({ sessions: [{ id: 's1', name: 'Gi‮mli​', emoji: '⚔️', state: 'idle' }] });
     await render(SessionListComponent, { providers: [provideRouter([]), { provide: FleetEventsService, useValue: fake }] });

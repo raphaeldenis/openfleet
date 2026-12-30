@@ -33,8 +33,11 @@ const isStaleRevision = (error: unknown): boolean => error instanceof ApiError &
     <form class="of-form" (ngSubmit)="save()" novalidate [attr.aria-busy]="isSaving() || null">
       <of-manager-fields [isCompact]="true" [isLocked]="isSaving()" [storedMission]="manager().missionText" [(pulseSeconds)]="pulseSeconds" [(childrenCap)]="childrenCap" [(mission)]="mission" [(isMissionTouched)]="isMissionTouched">
         <div rowEnd class="of-field">
-          <label class="of-label" for="manager-model">Model</label>
+          <label class="of-label" for="manager-model">Requested model</label>
           <select id="manager-model" class="of-input model" [disabled]="isSaving()" (change)="chooseModel($event)">
+            @if (currentModel() === undefined) {
+              <option value="" [selected]="model() === undefined">default</option>
+            }
             @for (rung of modelChoices(); track rung) {
               <option [value]="rung" [selected]="rung === model()">{{ rung }}</option>
             }
@@ -129,7 +132,7 @@ export class ManagerProfileEditorComponent {
   });
 
   protected chooseModel(event: Event): void {
-    this.model.set((event.target as HTMLSelectElement).value);
+    this.model.set((event.target as HTMLSelectElement).value || undefined);
   }
 
   protected async save(): Promise<void> {

@@ -15,6 +15,7 @@ import { PulseRingComponent } from '../design/pulse-ring.component';
 import { restoreFocusWhenFree } from '../sessions/handoff/handoff-focus';
 import { HandoffPreviewHostComponent } from '../sessions/handoff/handoff-preview-host.component';
 import { OverdueChipComponent } from '../working-state/overdue-chip.component';
+import { modelHintOf, observedModelLabelOf } from '../sessions/session-model-label';
 import { countdownLabel, countdownSecondsUntil } from './manager-countdown';
 import { ManagerGovernanceComponent } from './manager-governance.component';
 import { ManagerJournalComponent } from './manager-journal.component';
@@ -68,7 +69,7 @@ const STATES_NEEDING_ATTENTION: readonly Session['state'][] = ['waiting_permissi
             <div class="meta-line mono" data-testid="manager-dashboard-meta">
               <span>{{ session.harness }}</span>
               <span> · </span>
-              <span>{{ session.model || '—' }}</span>
+              <span [title]="modelHintOf(session)">{{ observedModelLabelOf(session) }}</span>
               <span> · </span>
               <span data-testid="manager-dashboard-last-activity">last activity {{ lastActivityLabel() }}</span>
             </div>
@@ -111,14 +112,9 @@ const STATES_NEEDING_ATTENTION: readonly Session['state'][] = ['waiting_permissi
             <of-error-line role="alert" data-testid="manager-dashboard-reopen-error">{{ errorText }}</of-error-line>
           }
         </div>
-        <of-manager-profile [session]="session" />
-        </div>
-
         @if (!isSessionClosed()) {
           <div class="live-controls" data-testid="manager-dashboard-live">
-            <span class="emoji" aria-hidden="true">{{ session.emoji }}</span>
             <span class="role-badge">manager</span>
-            <of-state-chip [state]="session.state" />
             <span class="spacer"></span>
             @if (manager(); as manager) {
               <div class="cap" title="Children cap headroom">
@@ -181,6 +177,8 @@ const STATES_NEEDING_ATTENTION: readonly Session['state'][] = ['waiting_permissi
             <of-handoff-preview [sessionId]="session.id" density="roomy" subject="manager" [targetAvailableHint]="handoffTargetAvailableHint" (dismissed)="closeHandoff()" />
           </div>
         }
+        <of-manager-profile [session]="session" />
+        </div>
 
         <div class="columns">
           @if (!isSessionClosed()) {
@@ -248,7 +246,7 @@ const STATES_NEEDING_ATTENTION: readonly Session['state'][] = ['waiting_permissi
     .reopen-notes { display: flex; flex-direction: column; gap: .5rem }
     .reopen-notes p { margin: 0 }
     .reopen-explanation { font-size: .75rem; color: var(--mut) }
-    .live-controls { display: flex; align-items: center; flex-wrap: wrap; gap: .625rem .75rem; padding: .875rem 1.25rem; border-block: 1px solid var(--line); background: var(--panel) }
+    .live-controls { display: flex; align-items: center; flex-wrap: wrap; gap: .625rem .75rem }
     .spacer { flex: 1 }
     .role-badge { padding: 0 .375rem; border: 1px solid var(--line); border-radius: .25rem; font-size: .6875rem; color: var(--mut) }
     .columns { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 1rem; padding: 1.25rem }
@@ -295,6 +293,8 @@ const STATES_NEEDING_ATTENTION: readonly Session['state'][] = ['waiting_permissi
 })
 export class ManagerDashboardComponent {
   protected readonly managerRole = MANAGER_ROLE;
+  protected readonly observedModelLabelOf = observedModelLabelOf;
+  protected readonly modelHintOf = modelHintOf;
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly events = inject(FleetEventsService);
