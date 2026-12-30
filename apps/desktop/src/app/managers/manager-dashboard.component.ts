@@ -225,14 +225,19 @@ const STATES_NEEDING_ATTENTION: readonly Session['state'][] = ['waiting_permissi
                         @let waits = waitsOf(child);
                         <span class="col-turn" data-testid="child-last-turn">
                           @if (waits.blockers.length > 0) {
-                            <span class="blocked-chip mono" [title]="waits.blockers.join('\\n')"><span class="blocked-dot" aria-hidden="true"></span>blocked</span>
+                            <span class="blocked" tabindex="0" role="group" [attr.aria-label]="'blocked: ' + waits.blockers.join('; ')" (focus)="revealFocused($event)">
+                              <span class="blocked-chip mono" [title]="waits.blockers.join('\\n')"><span class="blocked-dot" aria-hidden="true"></span>blocked</span>
+                              @for (blocker of waits.blockers; track $index) {
+                                <span class="blocker-text">{{ blocker }}</span>
+                              }
+                            </span>
                           } @else {
                             —
                           }
                         </span>
                         <span class="col-question" data-testid="child-pending-question">
                           @for (line of waits.pendingLines; track $index) {
-                            <span class="pending-line" [title]="fullLineOf(line)">
+                            <span class="pending-line" tabindex="0" role="group" [attr.aria-label]="fullLineOf(line)" [title]="fullLineOf(line)" (focus)="revealFocused($event)">
                               <span class="pending-text">{{ line.text }}</span>
                               @if (line.marker) {
                                 <span>{{ line.marker }}</span>
@@ -327,6 +332,11 @@ const STATES_NEEDING_ATTENTION: readonly Session['state'][] = ['waiting_permissi
     .col-question { flex: 1 1 11rem; min-width: 11rem; display: flex; flex-direction: column; gap: .25rem }
     .pending-line { display: flex; flex-direction: column }
     .pending-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere }
+    .blocked { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: .25rem }
+    .blocker-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap }
+    .blocked:focus-visible .blocker-text { position: static; width: auto; height: auto; overflow: visible; clip-path: none; white-space: normal; overflow-wrap: anywhere; color: var(--fg) }
+    .blocked:focus-visible, .pending-line:focus-visible { outline: .125rem solid var(--accent); outline-offset: .125rem; border-radius: .25rem }
+    .pending-line:focus-visible .pending-text { -webkit-line-clamp: unset }
     .time-in-state { font-size: .6875rem; color: var(--mut) }
     .attention-dot { color: var(--state-waiting-permission) }
     .col-cost { flex: 0 0 4rem; text-align: right }
@@ -422,6 +432,11 @@ export class ManagerDashboardComponent {
   );
 
   protected readonly fullLineOf = fullLineOf;
+
+  /** Brings the whole focused item into view: the browser leaves a partly visible one where it is. */
+  protected revealFocused({ target }: FocusEvent): void {
+    (target as HTMLElement).scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+  }
 
   protected waitsOf({ id }: Session): ChildWaits {
     return this.childWaits().get(id) ?? NOTHING_AWAITED;
