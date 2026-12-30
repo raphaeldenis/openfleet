@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, type ElementRef, computed, effect, inject, input, signal, untracked, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, type ElementRef, Injector, computed, effect, inject, input, signal, untracked, viewChild } from '@angular/core';
 import { MANAGER_ROLE, type Session } from '@openfleet/shared';
 import { detailsTextOf } from '../core/copy-details';
 import { EarlyEscapeHintService } from '../core/early-escape-hint.service';
@@ -11,6 +11,7 @@ import { PermissionGateCardComponent } from './permission-gate-card.component';
 import { type LifecycleStrip, closedSessionPresentationFor } from './closed-session-presentation';
 import { SessionActionsComponent } from './session-actions.component';
 import { TerminalComponent } from './terminal.component';
+import { restoreFocusWhenFree } from './handoff/handoff-focus';
 import { RightPanelSessionToggleComponent } from './right-panel-session-toggle.component';
 import { OpenTabs } from './open-tabs';
 import { SessionTabBarComponent } from './session-tab-bar.component';
@@ -58,7 +59,7 @@ type LifecycleBanner = { kind: 'resuming'; isFresh: boolean } | { kind: 'strip';
             </div>
           }
         }
-        <div #terminalArea class="terminal-area" tabindex="-1" data-testid="terminal-area">
+        <div #terminalArea class="terminal-area" tabindex="-1" role="group" aria-label="Terminal" data-testid="terminal-area">
           <div class="terminal-overlay-controls">
             <of-right-panel-session-toggle />
           </div>
@@ -75,7 +76,7 @@ type LifecycleBanner = { kind: 'resuming'; isFresh: boolean } | { kind: 'strip';
             }
             <span class="closed-actions">
               @if (closed.isResumeOffered) {
-                <button type="button" class="of-btn of-btn--primary" data-testid="resume-session" [disabled]="resuming()" (click)="resume(s.id)">
+                <button #resumeButton type="button" class="of-btn of-btn--primary" data-testid="resume-session" [disabled]="resuming()" (click)="resume(s.id)">
                   {{ resumeLabel() }}
                 </button>
               }
@@ -169,6 +170,10 @@ export class SessionViewComponent {
   // A fresh start the user asked for, until the session has come up (or the launch was refused): only that launch starts a new conversation.
   private readonly freshStart = signal<{ sessionId: string; hasBeenStarting: boolean } | undefined>(undefined);
 
+  private readonly injector = inject(Injector);
+  private closedSessionId: string | undefined;
+
+  private readonly resumeButton = viewChild<ElementRef<HTMLButtonElement>>('resumeButton');
   private readonly reopenFreshButton = viewChild<ElementRef<HTMLButtonElement>>('reopenFreshButton');
   private readonly cancelFreshButton = viewChild<ElementRef<HTMLButtonElement>>('cancelFreshButton');
   private readonly terminalArea = viewChild<ElementRef<HTMLElement>>('terminalArea');
@@ -259,6 +264,18 @@ export class SessionViewComponent {
     effect(() => this.endFreshStartOnceTheSessionIsUp(this.sessionState()));
     // Focus enters the question on its safe answer.
     effect(() => this.cancelFreshButton()?.nativeElement.focus());
+    effect(() => {
+      this.sessionOfClosedState();
+      untracked(() => this.keepFocusOnScreenWhenReopened(this.sessionState()));
+    });
+  }
+
+  /** The control that reopens a session leaves the screen with the closed card, so its focus moves to the terminal area. */
+  private keepFocusOnScreenWhenReopened(state: Session['state'] | undefined): void {
+    const sessionId = this.sessionId();
+    const hasReopened = this.closedSessionId === sessionId && state !== undefined && state !== 'closed';
+    this.closedSessionId = state === 'closed' ? sessionId : undefined;
+    if (hasReopened) restoreFocusWhenFree({ target: () => this.terminalArea()?.nativeElement, injector: this.injector });
   }
 
   private endFreshStartOnceTheSessionIsUp(state: Session['state'] | undefined): void {
@@ -275,6 +292,8 @@ export class SessionViewComponent {
     this.freshStart.set(undefined);
     const reopenErrorFor = (error: unknown) => copyFor(error, { action: 'resume' }).text;
     await this.requests.run({ sessionId, kind: 'resume', message: reopenErrorFor, action: () => this.api.reopenSession(sessionId) });
+    const isRefusedOnScreen = sessionId === this.sessionId() && this.resumeError() !== null;
+    if (isRefusedOnScreen) restoreFocusWhenFree({ target: () => this.resumeButton()?.nativeElement, injector: this.injector });
   }
 
   protected askToStartFresh(): void {

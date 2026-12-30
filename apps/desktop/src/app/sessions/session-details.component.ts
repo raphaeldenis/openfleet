@@ -109,7 +109,7 @@ const SUPERVISED_TEXT = 'No - supervised: its questions go through the escalatio
           Write handoff
         </button>
         @if (isResumeOffered()) {
-          <button type="button" class="of-btn of-btn--primary" data-testid="session-details-resume" [disabled]="isResuming()" (click)="resume()">
+          <button #resumeButton type="button" class="of-btn of-btn--primary" data-testid="session-details-resume" [disabled]="isResuming()" (click)="resume()">
             ↻ Resume
           </button>
         }
@@ -195,6 +195,7 @@ export class SessionDetailsComponent {
   protected readonly isHandoffOpen = signal(false);
   protected readonly handoffPanelId = computed(() => `session-handoff-panel-${this.sessionId()}`);
   private readonly handoffButton = viewChild<ElementRef<HTMLButtonElement>>('handoffButton');
+  private readonly resumeButton = viewChild<ElementRef<HTMLButtonElement>>('resumeButton');
   private readonly injector = inject(Injector);
 
   constructor() {
@@ -209,6 +210,8 @@ export class SessionDetailsComponent {
     const sessionId = this.sessionId();
     const resumeErrorFor = (error: unknown) => copyFor(error, { action: 'resume' }).text;
     await this.requests.run({ sessionId, kind: 'resume', message: resumeErrorFor, action: () => this.api.reopenSession(sessionId) });
+    const isRefusedOnScreen = sessionId === this.sessionId() && this.requests.errorOf(sessionId, 'resume') !== null;
+    if (isRefusedOnScreen) restoreFocusWhenFree({ target: () => this.resumeButton()?.nativeElement, injector: this.injector });
   }
 
   protected toggleHandoff(): void {
