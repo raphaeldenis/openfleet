@@ -1,5 +1,6 @@
 export * from './session.js';
 export * from './managers.js';
+export * from './childrenCap.js';
 export * from './managerBase.js';
 export * from './reproClaim.js';
 export * from './escalation.js';
