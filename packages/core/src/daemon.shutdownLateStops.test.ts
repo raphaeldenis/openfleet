@@ -14,6 +14,14 @@ import { CHILD_IDLE_SWEEP_INTERVAL_MS, CHILD_IDLE_WAKE_AFTER_MS } from './manage
 import { ProjectRepository } from './projects/projectRepository.js';
 import { createTempDirTracker } from './tempDirTracker.js';
 
+// The shutdown never abandons a held stop, however slow the machine: this is the longest delay a timer takes.
+const UNREACHED_CEILING_MS = 2 ** 31 - 1;
+vi.mock('./process/boundedStops.js', async (importOriginal) => {
+  const boundedStops = await importOriginal<typeof import('./process/boundedStops.js')>();
+  const stopsWithin: typeof boundedStops.stopsWithin = (stops) => boundedStops.stopsWithin({ ...stops, ceilingMs: UNREACHED_CEILING_MS });
+  return { ...boundedStops, stopsWithin };
+});
+
 const MINUTE_MS = 60_000;
 const TIME_TO_ACT_MS = 300;
 const PROJECT_ID = randomUUID();

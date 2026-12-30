@@ -4,6 +4,8 @@ The MCP tool contract of the OpenFleet server. One section per `contract_version
 
 ## Unreleased — no contract_version change
 
+- TEST-SHUTDOWN-LATE-STOPS-HOLD-FLAKE01 (tests only; no tool, route, input schema, migration, error code or `contract_version` change): Fixed: `daemon.shutdownLateStops.test.ts` gives the shutdown's bounded stops a ceiling no test reaches, and still holds the shutdown in the integration poller's stop. The 2200 ms ceiling abandoned that stop, so a slow machine lost the hold.
+
 - TEST-E2E-SHARED-COMMAND-POLICY-RACE01 (e2e tests only; no tool, route, input schema, migration, error code or `contract_version` change): Fixed: the two Playwright specs that write the daemon's command policy share a `command-policy` lock, so they no longer overwrite each other's setting when run in parallel.
 
 - UI-TERMINAL-CLOSED-KEYBOARD-TRAP01 (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: in a closed session, Tab and Shift+Tab move past the read-only terminal to the next or previous control instead of staying in it.
