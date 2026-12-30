@@ -35,10 +35,12 @@ describe('ManagerGroupComponent', () => {
     expect(within(screen.getByTestId('manager-row-m2')).getByTestId('state-chip')).toHaveAttribute('data-state', 'idle');
   });
 
-  it('user sees the children count out of the cap', async () => {
-    await renderGroup([forge, child], [managerView('m2', { childrenCount: 2, childrenCap: 4 })]);
+  it('user sees the live children count out of the cap, a child closed since the last announcement left out', async () => {
+    const closedChild = { ...child, id: 'c2', state: 'closed' };
 
-    expect(within(screen.getByTestId('manager-row-m2')).getByTestId('manager-row-m2-children')).toHaveTextContent('2/4');
+    await renderGroup([forge, child, closedChild], [managerView('m2', { childrenCount: 2, childrenCap: 4 })]);
+
+    expect(within(screen.getByTestId('manager-row-m2')).getByTestId('manager-row-m2-children')).toHaveTextContent('1/4');
   });
 
   it('user sees the next pulse countdown of an open manager and a dash for a closed one', async () => {

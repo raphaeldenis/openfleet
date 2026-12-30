@@ -4,7 +4,7 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import { NgTemplateOutlet } from '@angular/common';
 import { ActivatedRoute, Router } from '@angular/router';
 import { map } from 'rxjs';
-import { countsAgainstChildrenCap, MANAGER_ROLE, type ManagerView, type Project, type ReopenMode, type Session } from '@openfleet/shared';
+import { MANAGER_ROLE, type ManagerView, type Project, type ReopenMode, type Session } from '@openfleet/shared';
 import { compactElapsedLabel, elapsedSecondsSince } from '../design/elapsed-time';
 import { FleetApiService } from '../core/fleet-api.service';
 import { FleetEventsService } from '../core/fleet-events.service';
@@ -17,6 +17,7 @@ import { HandoffPreviewHostComponent } from '../sessions/handoff/handoff-preview
 import { OverdueChipComponent } from '../working-state/overdue-chip.component';
 import { modelHintOf, observedModelLabelOf } from '../sessions/session-model-label';
 import { closedSessionPresentationFor } from '../sessions/closed-session-presentation';
+import { liveChildrenCountOf } from './live-children-count';
 import { countdownLabel, countdownSecondsUntil } from './manager-countdown';
 import { ManagerGovernanceComponent } from './manager-governance.component';
 import { ManagerJournalComponent } from './manager-journal.component';
@@ -373,8 +374,7 @@ export class ManagerDashboardComponent {
     this.events.sessions().filter((s) => s.parentId === this.managerId()),
   );
 
-  /** Counts from the live sessions, as the view's childrenCount stays unchanged when a child closes. */
-  protected readonly cappedChildrenCount = computed(() => this.children().filter(countsAgainstChildrenCap).length);
+  protected readonly cappedChildrenCount = computed(() => liveChildrenCountOf(this.events.sessions(), this.managerId()));
 
   protected readonly attentionNote = computed(() => {
     const count = this.children().filter((child) => this.needsAttention(child)).length;

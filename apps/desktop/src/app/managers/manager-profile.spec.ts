@@ -49,9 +49,11 @@ function fakeApi(overrides: ApiOverrides = {}) {
   };
 }
 
-async function openProfile({ api = fakeApi(), session = sessionOf(), escalations = signal<EscalationView[]>([]) } = {}) {
+const childrenInStates = (...states: string[]) => states.map((state, index) => ({ ...sessionOf(), id: `c${index}`, role: undefined, parentId: 'm1', state }));
+
+async function openProfile({ api = fakeApi(), session = sessionOf(), children = [] as unknown[], escalations = signal<EscalationView[]>([]) } = {}) {
   const events = {
-    sessions: signal([session]), approvals: signal([]), proposals: signal([]), escalations, queuedCountOf: () => 0, reconnectCount: signal(0), lawChanges: EMPTY, managers: signal([managerViewOf()]), snapshotReceived: signal(true),
+    sessions: signal([session, ...children]), approvals: signal([]), proposals: signal([]), escalations, queuedCountOf: () => 0, reconnectCount: signal(0), lawChanges: EMPTY, managers: signal([managerViewOf()]), snapshotReceived: signal(true),
     workingStates: signal(new Map()), workingStatesReported: signal(false), workingStateMaxAgeMinutes: signal<number | undefined>(30), workingStateMaxBytes: signal<number | undefined>(6144),
   };
   await render(ManagerDashboardComponent, {
@@ -226,18 +228,19 @@ describe('the manager profile', () => {
   });
 
   describe('when more children are active than the cap allows', () => {
-    it('user reads how many are active against the cap', async () => {
-      const api = fakeApi({ getManagerProfile: vi.fn().mockResolvedValue(profileOf({ childrenCap: 2, childrenCount: 3 })) });
+    const profileWithCapOfTwo = (childrenCount: number) => fakeApi({ getManagerProfile: vi.fn().mockResolvedValue(profileOf({ childrenCap: 2, childrenCount })) });
 
-      await openProfile({ api });
+    it('user reads how many are active against the cap', async () => {
+      await openProfile({ api: profileWithCapOfTwo(0), children: childrenInStates('idle', 'idle', 'generating') });
 
       expect(await screen.findByText('3 active > cap 2')).toBeInTheDocument();
     });
 
-    it.each([{ childrenCount: 2 }, { childrenCount: 1 }])('user reads no excess note with $childrenCount active children under a cap of 2', async ({ childrenCount }) => {
-      const api = fakeApi({ getManagerProfile: vi.fn().mockResolvedValue(profileOf({ childrenCap: 2, childrenCount })) });
-
-      await openProfile({ api });
+    it.each([
+      { situation: '2 live children', states: ['idle', 'idle'] },
+      { situation: '1 live child and 2 closed since the manager view was loaded', states: ['idle', 'closed', 'closed'] },
+    ])('user reads no excess note with $situation under a cap of 2', async ({ states }) => {
+      await openProfile({ api: profileWithCapOfTwo(3), children: childrenInStates(...states) });
 
       await screen.findByRole('region', { name: 'Profile' });
       expect(screen.queryByText(/active > cap/)).not.toBeInTheDocument();

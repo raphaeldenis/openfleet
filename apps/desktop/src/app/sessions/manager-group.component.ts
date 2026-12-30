@@ -6,13 +6,15 @@ import { showInvisibleControlsAsEscapes } from '../core/bidi-escapes';
 import { FleetEventsService } from '../core/fleet-events.service';
 import { WatchedSession } from '../core/watched-session';
 import { StateChipComponent } from '../design/state-chip.component';
-import { countdownLabel, countdownSecondsUntil } from '../managers/manager-countdown';
+import { liveChildrenCountOf } from '../managers/live-children-count';
+import { countdownLabel,countdownSecondsUntil } from '../managers/manager-countdown';
 import { PAUSED_COUNTDOWN_PLACEHOLDER, PULSES_PAUSED_HEADER } from '../managers/pulse-pause';
 
 interface ManagerRow {
   readonly session: Session;
   readonly isPaused?: boolean;
   readonly view: ManagerView | undefined;
+  readonly childrenCount: number;
   readonly countdown: string;
   readonly countdownTip: string;
 }
@@ -48,7 +50,7 @@ const NO_PULSE_LABEL = '—';
                     <of-state-chip [state]="row.session.state" />
                     @if (row.view; as view) {
                       <span class="pulse-meta">
-                        <span [attr.data-testid]="'manager-row-' + row.session.id + '-children'" title="Children">{{ view.childrenCount }}/{{ view.childrenCap }}</span>
+                        <span [attr.data-testid]="'manager-row-' + row.session.id + '-children'" title="Children">{{ row.childrenCount }}/{{ view.childrenCap }}</span>
                         <span [attr.data-testid]="'manager-row-' + row.session.id + '-countdown'" [title]="row.countdownTip">◎ {{ row.countdown }}</span>
                       </span>
                     }
@@ -97,11 +99,12 @@ export class ManagerGroupComponent {
         const view = views.find((candidate) => candidate.sessionId === session.id);
         const isClosed = session.state === 'closed';
         const hasNoPulse = isClosed || !view;
-        if (hasNoPulse) return { session, view, countdown: NO_PULSE_LABEL, countdownTip: 'No pulse — manager closed' };
+        const identity = { session, view, childrenCount: liveChildrenCountOf(this.events.sessions(), session.id) };
+        if (hasNoPulse) return { ...identity, countdown: NO_PULSE_LABEL, countdownTip: 'No pulse — manager closed' };
         const isPaused = view.pulseEnabled === false;
-        if (isPaused) return { session, view, isPaused, countdown: PAUSED_COUNTDOWN_PLACEHOLDER, countdownTip: PULSES_PAUSED_HEADER };
+        if (isPaused) return { ...identity, isPaused, countdown: PAUSED_COUNTDOWN_PLACEHOLDER, countdownTip: PULSES_PAUSED_HEADER };
         const countdown = countdownLabel(countdownSecondsUntil(view.nextPulseAt, now));
-        return { session, view, countdown, countdownTip: `Next pulse in ${countdown}` };
+        return { ...identity, countdown, countdownTip: `Next pulse in ${countdown}` };
       });
   });
 
