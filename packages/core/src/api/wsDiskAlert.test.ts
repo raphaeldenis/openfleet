@@ -12,14 +12,20 @@ import { SessionService } from '../sessions/sessionService.js';
 import { startServer } from './server.js';
 
 let server: Awaited<ReturnType<typeof startServer>>;
-let disk: { freeGiB: number };
+let disk: { freeGiB: number; isUnmeasurable?: boolean; probeCalls: number };
 let diskGuard: DiskGuard;
+
+const probe = () => {
+  disk.probeCalls++;
+  if (disk.isUnmeasurable) throw new Error('probe failed');
+  return disk.freeGiB * GIB;
+};
 
 beforeEach(async () => {
   const db = openDatabase(':memory:');
   const bus = new EventBus();
-  disk = { freeGiB: 12 };
-  diskGuard = new DiskGuard({ probe: () => disk.freeGiB * GIB, thresholds: { minFreeGiB: 20, rearmFreeGiB: 25 }, watchedPaths: ['/home'], onLow: () => {} });
+  disk = { freeGiB: 12, probeCalls: 0 };
+  diskGuard = new DiskGuard({ probe,thresholds: { minFreeGiB: 20, rearmFreeGiB: 25 }, watchedPaths: ['/home'], onLow: () => {} });
   const sessions = new SessionService({ db, bus, harnesses: [new FakeHarness()], baseUrl: 'http://127.0.0.1:0', worktreesRoot: '/tmp/of-wt', diskGuard });
   const approvals = new ApprovalService({ db, bus });
   const managerRepo = new ManagerRepository(db);
@@ -50,16 +56,45 @@ async function framesOnConnect(): Promise<{ type: string }[]> {
 const refuseOnce = () => expect(() => diskGuard.assertEnoughDiskSpace()).toThrow();
 
 describe('the disk alert for a client that connects after it was raised', () => {
-  it('follows the snapshot, with the figures of the alert and the same id for every connection', async () => {
+  it('follows the snapshot, with the free space of now and the same id for every connection', async () => {
     refuseOnce();
-    disk.freeGiB = 11;
+    disk.freeGiB = 11.96;
 
     const [snapshot, alert] = await framesOnConnect();
     const [, alertAgain] = await framesOnConnect();
 
     expect(snapshot!.type).toBe('snapshot');
-    expect(alert).toEqual({ type: 'notification.trigger', category: 'diskLow', freeGiB: 12, minGiB: 20, alertId: expect.any(String) });
+    expect(alert).toEqual({ type: 'notification.trigger', category: 'diskLow', freeGiB: 11.9, minGiB: 20, alertId: expect.any(String) });
     expect(alertAgain).toEqual(alert);
+  });
+
+  it('carries the last free space the guard measured when the disk cannot be measured on connect', async () => {
+    refuseOnce();
+    disk.freeGiB = 7;
+    diskGuard.fullestFreeBytes();
+    disk.isUnmeasurable = true;
+
+    const [, alert] = await framesOnConnect();
+
+    expect(alert).toMatchObject({ freeGiB: 7 });
+  });
+
+  it('carries the free space of the raise when nothing is measured after it', async () => {
+    refuseOnce();
+    disk.isUnmeasurable = true;
+
+    const [, alert] = await framesOnConnect();
+
+    expect(alert).toMatchObject({ freeGiB: 12 });
+  });
+
+  it('measures the disk once for a connection', async () => {
+    refuseOnce();
+    disk.probeCalls = 0;
+
+    await framesOnConnect();
+
+    expect(disk.probeCalls).toBe(1);
   });
 
   it('is not sent before any refusal', async () => {
