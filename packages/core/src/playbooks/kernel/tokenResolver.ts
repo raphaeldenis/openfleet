@@ -105,7 +105,11 @@ export const firstUndeclaredInputOf = (template: string, declaredNames: Readonly
   return undefined;
 };
 
-/** The ids of the steps whose output the tokens of a text read. Throws unknown_token or invalid_secret_name for a malformed token. */
+/** The names of the inputs the tokens of a text read. A malformed token beside them hides none, and nothing is thrown. */
+export const inputNamesReadByTemplate = (template: string): string[] =>
+  Array.from(template.matchAll(TOKEN_PATTERN), (match) => INPUT_REFERENCE.exec(match[1]!.trim())?.[1]?.split('.')[0]).filter((name) => name !== undefined);
+
+/** The ids of the steps whose output the tokens of a text read.Throws unknown_token or invalid_secret_name for a malformed token. */
 export const stepIdsReferencedByTemplate = (template: string): string[] =>
   tokensOf(template).flatMap((token) => (token.kind === 'steps' ? [token.stepId] : []));
 

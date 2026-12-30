@@ -1,17 +1,17 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { MAX_OFFERS_PER_RUN, MAX_PAGES_PER_RUN } from './tableSource.js';
 import { TriggerEngine } from './triggerEngine.js';
 import { MINUTE_MS, PROJECT_ID, startTriggerWorld, type TriggerWorld } from './triggerWorld.testkit.js';
 
-// The tests of this file commit thousands of fires one by one. A flush to disk per commit costs what the other processes of the machine make it cost,
-// and no test here cuts the power: they stop and start the daemon, which reads back the same data without any flush.
+const diskFlush = vi.hoisted(() => ({ isSkipped: false }));
+
 vi.mock('../db/database.js', async (importOriginal) => {
   const original = await importOriginal<typeof import('../db/database.js')>();
   return {
     ...original,
     openDatabase: (...args: Parameters<typeof original.openDatabase>) => {
       const db = original.openDatabase(...args);
-      db.exec('PRAGMA synchronous = OFF');
+      if (diskFlush.isSkipped) db.exec('PRAGMA synchronous = OFF');
       return db;
     },
   };
@@ -347,6 +347,11 @@ describe('a backlog that crashes between the offers and the cursor', () => {
 });
 
 describe('a long history written while the daemon was stopped', () => {
+  // These cases commit thousands of fires one by one. A flush to disk per commit costs what the other processes of the machine make it cost,
+  // and no case cuts the power: a stopped and restarted daemon reads back the same data without any flush.
+  beforeAll(() => { diskFlush.isSkipped = true; });
+  afterAll(() => { diskFlush.isSkipped = false; });
+
   const writeManyWhileStopped = (storeId: string, db: import('node:sqlite').DatabaseSync, count: number, at = new Date().toISOString()) => {
     const insertRow = db.prepare("INSERT INTO ds_rows (id, store_id, data_json, created_at, updated_at) VALUES (?, ?, '{}', ?, ?)");
     const insertChange = db.prepare("INSERT INTO ds_row_history (id, store_id, row_id, actor_kind, actor_label, change_json, created_at) VALUES (?, ?, ?, 'human', 'world', '{\"kind\":\"create\"}', ?)");

@@ -462,13 +462,14 @@ describe('Settings → Command policy → recent refusals', () => {
     expect(ofSubagent).toHaveTextContent('subagent · session abcdef12');
   });
 
-  it('ends an excerpt cut at 200 characters with an ellipsis, and leaves a shorter one whole', async () => {
-    await renderCommandPolicy({ denials: [denial({ commandExcerpt: 'y'.repeat(200) }), denial({ id: 'd2', commandExcerpt: 'z'.repeat(199) })] });
+  it('shows the stored excerpt as it is, whether the daemon marked it as cut or not', async () => {
+    const cutExcerpt = `${'y'.repeat(199)}…`;
+    await renderCommandPolicy({ denials: [denial({ commandExcerpt: 'z'.repeat(200) }), denial({ id: 'd2', commandExcerpt: cutExcerpt })] });
 
-    const [cut, whole] = await screen.findAllByTestId('policy-denial');
+    const [whole, cut] = await screen.findAllByTestId('policy-denial');
 
-    expect(within(cut!).getByText(`${'y'.repeat(200)}…`)).toBeInTheDocument();
-    expect(within(whole!).getByText('z'.repeat(199))).toBeInTheDocument();
+    expect(within(whole!).getByText('z'.repeat(200))).toBeInTheDocument();
+    expect(within(cut!).getByText(cutExcerpt)).toBeInTheDocument();
   });
 
   it('loads the next page behind the button until the daemon has no cursor left', async () => {

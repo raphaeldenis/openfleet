@@ -1,4 +1,4 @@
-import { PlaybookPolicySchema } from '@openfleet/shared';
+import { PlaybookPolicySchema, type PlaybookInputDeclaration } from '@openfleet/shared';
 import type { DatabaseSync } from 'node:sqlite';
 import { SecretRefRepository } from '../../secrets/secretRefRepository.js';
 import { TriggerRepository } from '../../triggers/triggerRepository.js';
@@ -6,11 +6,20 @@ import { countOutcome, reportedName, type ImportReport, type PlaybookImportTally
 import { maskedLiteralCredentials } from './literalCredentials.js';
 import { convertPlaybook, type ImportedTables, type NativePlaybook } from './playbookConversion.js';
 import { hashOfValues, type ImportLedger } from './scapeLedger.js';
+import { ScapeImportError } from './scapeImportError.js';
 import type { ScapePlaybook, ScapeProject } from './scapeSource.js';
-import { upsertRecord, type RecordValues, type UpsertOutcome } from './scapeTarget.js';
+import { storedPlaybookInputsIn, upsertRecord,type RecordValues, type StoredPlaybookInputs, type UpsertOutcome } from './scapeTarget.js';
 import { scapeNotesDateToIso } from './scapeTime.js';
 
-export interface PlannedNativePlaybook { id: string; record: RecordValues; extra: { secretNames: string[] } }
+export interface PlannedNativePlaybook { id: string; record: RecordValues; extra: { secretNames: string[]; storedInputNames: string } }
+
+/** Comparable form of the declared input names; null when the declarations cannot be read. */
+const inputNamesOf = (declarations: PlaybookInputDeclaration[] | null): string | null =>
+  declarations === null ? null : JSON.stringify(declarations.map((declaration) => declaration.name).sort());
+
+/** A playbook not stored declares no input. */
+const storedInputsOfPlaybook = (stored: StoredPlaybookInputs, playbookId: string): PlaybookInputDeclaration[] | null =>
+  stored.has(playbookId) ? stored.get(playbookId)! : [];
 
 const oneMore = (tally: Record<string, number>, key: string): void => {
   tally[key] = (tally[key] ?? 0) + 1;
@@ -37,9 +46,9 @@ const isSubPlaybookWithoutTarget = (native: NativePlaybook, convertedIds: Readon
   native.flow.cells.some((cell) => cell.kind === 'subPlaybook' && !convertedIds.has(cell.playbookId));
 
 /** The playbooks of one project that have a native form; the tally counts their cells and names why the others have none. */
-export function planNativePlaybooks(input: { project: ScapeProject; playbooks: ScapePlaybook[]; tables: ImportedTables; tally: PlaybookImportTally }): PlannedNativePlaybook[] {
-  const { project, tables, tally } = input;
-  const conversions = input.playbooks.map((playbook) => ({ playbook, conversion: convertPlaybook(playbook, tables) }));
+export function planNativePlaybooks(input: { project: ScapeProject; playbooks: ScapePlaybook[]; tables: ImportedTables; storedInputs: StoredPlaybookInputs; tally: PlaybookImportTally }): PlannedNativePlaybook[] {
+  const { project, tables, storedInputs, tally } = input;
+  const conversions = input.playbooks.map((playbook) => ({ playbook, conversion: convertPlaybook({ playbook, tables, storedInputs: storedInputsOfPlaybook(storedInputs, playbook.id) }) }));
   for (const kind of conversions.flatMap(({ conversion }) => conversion.cellKinds)) oneMore(tally.cellKinds, kind);
   const tallyNotConverted = (playbook: ScapePlaybook, reason: string) => {
     oneMore(tally.notConvertedBecause, reason);
@@ -58,7 +67,19 @@ export function planNativePlaybooks(input: { project: ScapeProject; playbooks: S
     for (const { playbook } of droppedCallers) tallyNotConverted(playbook, 'sub-playbook not converted');
     candidates = callable;
   }
-  return candidates.map(({ playbook, native }) => ({ id: playbook.id, record: recordOf({ project, playbook, native }), extra: { secretNames: native.secretNames } }));
+  return candidates.map(({ playbook, native }) => {
+    // A candidate converted, so its stored declarations are readable.
+    const storedInputNames = inputNamesOf(storedInputsOfPlaybook(storedInputs, playbook.id))!;
+    return { id: playbook.id, record: recordOf({ project, playbook, native }), extra: { secretNames: native.secretNames, storedInputNames } };
+  });
+}
+
+/** The plan is checked against the inputs read before the write transaction: another write in between voids that check. */
+function assertStoredInputsAreThoseThePlanRead(db: DatabaseSync, playbooks: PlannedNativePlaybook[]): void {
+  const stored = storedPlaybookInputsIn(db, playbooks.map((playbook) => playbook.id));
+  const hasChanged = playbooks.some(({ id, extra }) => inputNamesOf(storedInputsOfPlaybook(stored, id)) !== extra.storedInputNames);
+  if (!hasChanged) return;
+  throw new ScapeImportError({ code: 'IMPORT_WRITE_FAILED', message: 'the playbook inputs stored in the target changed while the import ran: nothing is written, run the import again' });
 }
 
 /** An approval is of the content a human read: a content that changes in Scape loses it, and so does every trigger armed on it. */
@@ -127,6 +148,7 @@ export function writeNativePlaybooks(input: { db: DatabaseSync; ledger: ImportLe
   const { db, ledger, report } = input;
   const secretRefs = new SecretRefRepository(db);
   const counts = report.counts.nativePlaybooks;
+  assertStoredInputsAreThoseThePlanRead(db, input.playbooks);
   for (const playbook of input.playbooks) {
     const outcome = upsertRecord(db, { table: 'playbooks', kind: 'playbook', id: playbook.id, record: playbook.record, ledger });
     counts.expected++;

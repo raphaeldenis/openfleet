@@ -7,7 +7,7 @@ import { afterCommit, inTransaction } from '../db/transaction.js';
 import type { SecretRefRepository } from '../secrets/secretRefRepository.js';
 import { parsePlaybookCell } from './cellParsing.js';
 import { canonicalDigestOf } from './kernel/canonicalDigest.js';
-import { assertPlaybookIsSound, secretNamesReferencedBy } from './playbookRules.js';
+import { assertNoRemovedInputIsRead, assertPlaybookIsSound, secretNamesReferencedBy } from './playbookRules.js';
 import type { PlaybookContent, PlaybookRecord, PlaybookRepository } from './playbookRepository.js';
 import type { PlaybookVersion, PlaybookVersionRepository } from './playbookVersionRepository.js';
 
@@ -159,6 +159,7 @@ export class PlaybookService {
     const parsedInputs = inputs === undefined ? undefined : PlaybookInputsSchema.parse(inputs);
     const parsedFlow = flow === undefined ? undefined : { ...flow, cells: flow.cells.map(parsePlaybookCell) };
     const sound = { inputs: parsedInputs ?? current.inputs, flow: parsedFlow ?? current.flow };
+    if (parsedInputs !== undefined) assertNoRemovedInputIsRead(current.inputs, sound);
     const writesNoCell = parsedFlow === undefined;
     const changesWhatIsChecked = !writesNoCell || parsedInputs !== undefined;
     const secretNames = changesWhatIsChecked

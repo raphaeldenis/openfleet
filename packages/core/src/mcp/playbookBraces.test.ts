@@ -148,13 +148,13 @@ describe('writing a reference to an input the playbook does not declare', () => 
     expect(refused.text).toMatch(/^error unknown_token: cell c1, field args, the token at line 1, column 3 reads the input "missing", which is not declared: declare it first/);
   });
 
-  it('does not stop the removal of an input a saved cell reads', async () => {
+  it('stops the removal of an input a saved cell reads', async () => {
     const playbook = await created();
     await addScript(playbook, ['{{inputs.branch}}']);
 
     const removed = await call('set_playbook_inputs', { playbook: playbook.id, expected_rev: 2, inputs: [] });
 
-    expect(removed.isError).toBe(false);
+    expect(removed.text).toMatch(/^error unknown_token: .*"branch".*cell c1, field args/);
   });
 
   it('accepts a path below a declared input', async () => {
