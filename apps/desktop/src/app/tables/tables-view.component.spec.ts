@@ -653,6 +653,30 @@ describe('TablesViewComponent', () => {
 
       expect(await screen.findByTestId('tables-action-error')).toHaveTextContent('could not be saved');
     });
+
+    it('user clearing values keeps a row corrected since the table loaded and is told', async () => {
+      const loaded = [row('r1', { 'c-title': 'First', 'c-status': 'archived' }), row('r2', { 'c-title': 'Second', 'c-status': 'archived' }, 4)];
+      const corrected = [row('r1', { 'c-title': 'First', 'c-status': 'done' }, 2), loaded[1]!];
+      const api = fakeApi();
+      api.queryDataStore.mockResolvedValueOnce(page(loaded)).mockResolvedValue(page(corrected));
+      api.updateRows.mockRejectedValueOnce(new ApiError(409, 'Stale', 'stale_revision', {
+        error: 'stale_revision', kind: 'conflict', retry: 'after_refresh', message: 'raw daemon message',
+        detail: { resource: 'data_store_row', rowId: 'r1', currentRev: 2 },
+      }));
+      await renderView(api);
+
+      await userEvent.click(await screen.findByTestId('tables-clear-mismatches'));
+
+      expect(await screen.findByTestId('tables-action-error')).toHaveTextContent('A row changed since the table loaded, so it was kept. Cleared 0 of 2 values');
+      expect(api.updateRows).toHaveBeenLastCalledWith({ projectId: 'p1', storeId: 's1', updates: [
+        { rowId: 'r1', patch: { 'c-status': null }, expectedRev: 1 },
+        { rowId: 'r2', patch: { 'c-status': null }, expectedRev: 4 },
+      ] });
+
+      await userEvent.click(await screen.findByTestId('tables-clear-mismatches'));
+
+      expect(api.updateRows).toHaveBeenLastCalledWith({ projectId: 'p1', storeId: 's1', updates: [{ rowId: 'r2', patch: { 'c-status': null }, expectedRev: 4 }] });
+    });
   });
 
   describe('clearing more mismatched values than one request can carry', () => {
@@ -715,7 +739,7 @@ describe('TablesViewComponent', () => {
 
       expect(await screen.findByTestId('table-grid')).toBeTruthy();
       expect(api.updateRows).toHaveBeenCalledTimes(3);
-      expect(api.updateRows).toHaveBeenLastCalledWith({ projectId: 'p1', storeId: 's1', updates: [{ rowId: 'r500', patch: { 'c-status': null } }] });
+      expect(api.updateRows).toHaveBeenLastCalledWith({ projectId: 'p1', storeId: 's1', updates: [{ rowId: 'r500', patch: { 'c-status': null }, expectedRev: 1 }] });
       expect(screen.queryByTestId('tables-action-error')).toBeNull();
     });
 
@@ -947,7 +971,7 @@ describe('TablesViewComponent', () => {
 
       await userEvent.click(screen.getByTestId('tables-clear-mismatches'));
 
-      expect(api.updateRows).toHaveBeenCalledWith({ projectId: 'p1', storeId: 's1', updates: [{ rowId: 'r1', patch: { 'c-status': null } }] });
+      expect(api.updateRows).toHaveBeenCalledWith({ projectId: 'p1', storeId: 's1', updates: [{ rowId: 'r1', patch: { 'c-status': null }, expectedRev: 1 }] });
       expect(await screen.findByTestId('table-grid')).toBeTruthy();
     });
 
@@ -982,7 +1006,7 @@ describe('TablesViewComponent', () => {
 
       await userEvent.click(screen.getByTestId('tables-clear-mismatches'));
 
-      expect(api.updateRows).toHaveBeenCalledWith({ projectId: 'p1', storeId: 's1', updates: [{ rowId: 'r1', patch: { 'c-status': null } }] });
+      expect(api.updateRows).toHaveBeenCalledWith({ projectId: 'p1', storeId: 's1', updates: [{ rowId: 'r1', patch: { 'c-status': null }, expectedRev: 1 }] });
       await vi.waitFor(() => expect(screen.queryByTestId('tables-mismatch-banner')).toBeNull());
     });
 
