@@ -187,6 +187,21 @@ describe('probe: signal while the sessions are still resuming', () => {
     expect((await daemon.exited).code).toBe(0);
   }, 40_000);
 
+  it('a resume that ends late in the shutdown guard still leaves the close the time to finish', async () => {
+    const resumeEndingLateMs = 8_750;
+    const closeOverrunningTheGuardMs = 2_000;
+    const preload = slowSessionsPreload({ resumeMs: resumeEndingLateMs, closeMs: closeOverrunningTheGuardMs });
+    const { daemon } = await bootOnFreePort({ OPENFLEET_HOME: homeWith() }, preload);
+    await waitFor(() => daemon.stdout().includes('resumeAll started'), 'the resume to start');
+
+    const signalAt = Date.now();
+    daemon.child.kill('SIGTERM');
+    const { code } = await daemon.exited;
+
+    expect(code).toBe(0);
+    expect(Date.now() - signalAt).toBeGreaterThan(SHUTDOWN_GUARD_MS);
+  }, 40_000);
+
   it('a resume that outlasts the shutdown guard exits 3 at the guard instead of hanging', async () => {
     const { daemon } = await bootOnFreePort({ OPENFLEET_HOME: homeWith() }, slowSessionsPreload({ resumeMs: 60_000, closeMs: 0 }));
     await waitFor(() => daemon.stdout().includes('resumeAll started'), 'the resume to start');
