@@ -50,6 +50,7 @@ export const TOOL_CATALOG: Readonly<Record<string, ToolCatalogEntry>> = {
   move_note: { domain: 'notes', category: 'additive' },
   restore_note_version: { domain: 'notes', category: 'additive' },
   search_notes: { domain: 'notes', category: 'read_only' },
+  unified_search: { domain: 'projects', category: 'read_only' },
   update_note: { domain: 'notes', category: 'additive' },
   update_note_section: { domain: 'notes', category: 'additive' },
 

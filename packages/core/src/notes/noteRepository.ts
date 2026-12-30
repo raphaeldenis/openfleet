@@ -238,6 +238,17 @@ export class NoteRepository {
     ).get(escapedQuery, projectId) as { n: number };
     return n;
   }
+  /** Same match and order as `search`, in one project or in all of them; reads ids, titles and snippets, no body. */
+  searchExcerpts(escapedQuery: string, { projectId, limit }: { projectId?: string; limit: number }): { id: string; projectId: string; title: string; snippet: string }[] {
+    const isScoped = projectId !== undefined;
+    return this.db.prepare(
+      `SELECT n.id, n.project_id AS projectId, n.title, snippet(note_fts, 2, '', '', '…', 12) AS snippet
+       FROM notes n JOIN note_fts ON note_fts.note_id = n.id
+       WHERE note_fts MATCH ? ${isScoped ? 'AND n.project_id = ?' : ''}
+       ORDER BY rank, n.id
+       LIMIT ?`,
+    ).all(escapedQuery, ...(isScoped ? [projectId] : []), limit) as unknown as { id: string; projectId: string; title: string; snippet: string }[];
+  }
   /** `escapedQuery` must already be FTS5-safe (see noteTools.ts's query escaping) — this method trusts it verbatim. */
   search(escapedQuery: string, { projectId, limit }: NoteSearchOptions): NoteSearchHit[] {
     const rows = this.db.prepare(

@@ -20,10 +20,12 @@ import { showInvisibleControlsAsEscapes } from '../core/bidi-escapes';
     }
   `,
   styles: `
-    :host { display: contents }
-    .link { color: var(--accent); text-decoration: none }
+    :host { display: inline-flex; align-items: center; gap: .5rem; white-space: nowrap }
+    :host:empty { display: none }
+    .link { display: inline-flex; align-items: center; min-height: 1.5rem; color: color-mix(in oklch, var(--accent) 80%, var(--fg)); text-decoration: none }
     .link:hover, .link:focus-visible { text-decoration: underline }
-    .pinned { color: var(--mut) }
+    .link:focus-visible { outline: .125rem solid var(--accent); outline-offset: .125rem }
+    .pinned { padding: 0 .25rem; border: 1px solid var(--line-2); border-radius: .25rem; color: var(--mut) }
   `,
 })
 export class ManagerLinksComponent {

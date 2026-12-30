@@ -159,6 +159,7 @@ const hostileCallByTool = (w: World): Record<string, { client: Client; args: Rec
   move_note: { client: w.lead, args: { note: UNKNOWN, folder: null }, code: 'note_not_found' },
   list_notes: { client: w.stranger, args: {}, code: 'project_not_found' },
   search_notes: { client: w.lead, args: { query: 'x'.repeat(MAX_QUERY_CHARS + 1) }, code: 'query_too_long' },
+  unified_search: { client: w.lead, args: { query: 'x'.repeat(MAX_QUERY_CHARS + 1) }, code: 'query_too_long' },
   search_knowledge: { client: w.lead, args: { repo: 'missing', query: 'x'.repeat(MAX_QUERY_CHARS + 1) }, code: 'query_too_long' },
   append_to_note: { client: w.lead, args: { note: UNKNOWN, content: 'c' }, code: 'note_not_found' },
   update_note_section: { client: w.lead, args: { note: UNKNOWN, heading: 'h', content: 'c', expected_rev: 1 }, code: 'note_not_found' },

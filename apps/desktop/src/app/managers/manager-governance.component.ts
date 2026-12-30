@@ -122,7 +122,7 @@ const COLLAPSED_ENTRY_COUNT = 5;
     .summary { white-space: pre-wrap; overflow-wrap: anywhere; }
     .toggle { align-self: flex-start; margin-top: .25rem; padding: 0; border: 0; background: none; cursor: pointer; font: inherit; font-size: .75rem; }
     .status-row { display: flex; align-items: center; gap: .5rem; }
-    .pill { padding: 0 .5rem; border-radius: .375rem; font-family: var(--mono); font-size: .75rem; font-weight: 500; color: var(--fg); }
+    .pill { display: inline-flex; align-items: center; height: 1.5rem; padding: 0 .5rem; border-radius: .375rem; font-family: var(--mono); font-size: .75rem; font-weight: 500; color: var(--fg); }
     .pill[data-status='approved'] { background: color-mix(in oklch, var(--state-idle) 14%, transparent); }
     .pill[data-status='withdrawn'] { background: color-mix(in oklch, var(--state-closed) 14%, transparent); }
     .incident, .status { font-size: .75rem; color: var(--mut); white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -175,6 +175,8 @@ export class ManagerGovernanceComponent {
   private forgetWhatWasShown(): void {
     this.view.set(undefined);
     this.loadError.set(undefined);
+    this.isDeniedExpanded.set(false);
+    this.isHistoryExpanded.set(false);
   }
 
   private async load(managerId: string): Promise<void> {

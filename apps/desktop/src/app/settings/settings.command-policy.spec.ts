@@ -173,6 +173,55 @@ describe('Settings → Command policy', () => {
     expect(nameCell).toHaveTextContent('rm -rf asks for a confirmation nobody sees.');
   });
 
+  it('is one tab stop for all the rule buttons, then moves on to Try a command', async () => {
+    await renderCommandPolicy();
+    const first = await screen.findByRole('button', { name: 'Disable rule no-forced-recursive-rm' });
+
+    first.focus();
+    await userEvent.tab();
+
+    expect(screen.getByLabelText('Command to try')).toHaveFocus();
+  });
+
+  it('moves between the rule buttons with the arrows, Home and End, and remembers the tab stop', async () => {
+    await renderCommandPolicy({ view: policyView({ rules: [RM_RULE, { ...RM_RULE, id: 'my-rule', origin: 'custom' }, CLEAN_RULE] }) });
+    const first = await screen.findByRole('button', { name: 'Disable rule no-forced-recursive-rm' });
+    const last = screen.getByRole('button', { name: 'Disable rule no-forced-git-clean' });
+    first.focus();
+
+    await userEvent.keyboard('{ArrowDown}');
+    expect(last).toHaveFocus();
+    await userEvent.keyboard('{ArrowDown}');
+    expect(last).toHaveFocus();
+    await userEvent.keyboard('{Home}');
+    expect(first).toHaveFocus();
+    await userEvent.keyboard('{End}');
+    expect(last).toHaveFocus();
+    await waitFor(() => expect(first).toHaveAttribute('tabindex', '-1'));
+    expect(last).toHaveAttribute('tabindex', '0');
+    await userEvent.keyboard('{ArrowUp}');
+    expect(first).toHaveFocus();
+  });
+
+  it('wraps the text of the rules between words, so an identifier inside it is not cut', async () => {
+    await renderCommandPolicy();
+    const row = await screen.findByTestId('policy-rule-no-forced-recursive-rm');
+
+    for (const text of [within(row).getByText(RM_RULE.reason), within(row).getByText(RM_RULE.alternative!)]) {
+      expect(getComputedStyle(text).overflowWrap).toBe('break-word');
+    }
+  });
+
+  it('lets the rule table shrink to its card: the id and the state wrap, and the state sits under its button', async () => {
+    await renderCommandPolicy();
+    const row = await screen.findByTestId('policy-rule-no-forced-recursive-rm');
+
+    expect(getComputedStyle(within(row).getByText('no-forced-recursive-rm')).whiteSpace).not.toBe('nowrap');
+    const stateText = within(row).getByText('Enabled');
+    expect(getComputedStyle(stateText.closest('td')!).whiteSpace).not.toBe('nowrap');
+    expect(getComputedStyle(stateText).display).toBe('block');
+  });
+
   it('says where the previous hand-edited file went after a save that dropped parts of it', async () => {
     await renderCommandPolicy({ save: (override) => Promise.resolve({ ...policyView({ override: override as CommandPolicyView['override'] }), previousFileKeptAs: 'command-policy.json.bak-2026-10-14T10-00-00-000Z' }) });
 
@@ -401,6 +450,25 @@ describe('Settings → Command policy → recent refusals', () => {
     expect(rows[0]).toHaveTextContent('Alternative: Use rm -r.');
     expect(rows[0]).toHaveTextContent('session abcdef12');
     expect(within(rows[1]!).getByText('Observed')).toBeInTheDocument();
+  });
+
+  it('says session once for a refusal of the session itself, and names a subagent before it', async () => {
+    await renderCommandPolicy({ denials: [denial(), denial({ id: 'd2', actor: 'subagent' })] });
+
+    const [ofSession, ofSubagent] = await screen.findAllByTestId('policy-denial');
+
+    expect(ofSession).not.toHaveTextContent('session · session');
+    expect(ofSession).toHaveTextContent('· session abcdef12');
+    expect(ofSubagent).toHaveTextContent('subagent · session abcdef12');
+  });
+
+  it('ends an excerpt cut at 200 characters with an ellipsis, and leaves a shorter one whole', async () => {
+    await renderCommandPolicy({ denials: [denial({ commandExcerpt: 'y'.repeat(200) }), denial({ id: 'd2', commandExcerpt: 'z'.repeat(199) })] });
+
+    const [cut, whole] = await screen.findAllByTestId('policy-denial');
+
+    expect(within(cut!).getByText(`${'y'.repeat(200)}…`)).toBeInTheDocument();
+    expect(within(whole!).getByText('z'.repeat(199))).toBeInTheDocument();
   });
 
   it('loads the next page behind the button until the daemon has no cursor left', async () => {

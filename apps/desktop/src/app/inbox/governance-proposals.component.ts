@@ -46,23 +46,29 @@ function oldestFirstThenById(first: GovernanceProposalView, second: GovernancePr
       }
     </div>
     @for (card of cards(); track card.id) {
-      <article class="card" data-testid="governance-card" [attr.data-proposal-id]="card.id">
+      <article class="card" data-testid="governance-card" tabindex="-1" [attr.data-proposal-id]="card.id"[attr.aria-labelledby]="'governance-manager-' + card.id + ' governance-content-' + card.id + ' governance-incident-' + card.id">
         <span class="avatar" aria-hidden="true">{{ card.managerEmoji }}</span>
         <div class="body">
           <div class="meta">
             <of-kind-badge [kind]="card.badgeKind" />
-            <span class="manager" data-testid="governance-manager">{{ card.managerName }}</span>
+            <span class="manager" data-testid="governance-manager" [id]="'governance-manager-' + card.id">{{ card.managerName }}</span>
             <span class="age" data-testid="governance-age">{{ card.ageLabel }}</span>
           </div>
-          <dl class="details">
-            @for (detail of card.details; track detail.label) {
-              <div class="detail">
-                <dt>{{ detail.label }}</dt>
-                <dd>{{ detail.value }}</dd>
-              </div>
+          <div [id]="'governance-content-' + card.id">
+            @if (card.lawText; as lawText) {
+              <p class="law-text">{{ lawText }}</p>
+            } @else {
+              <dl class="details">
+                @for (detail of card.details; track detail.label) {
+                  <div class="detail">
+                    <dt>{{ detail.label }}</dt>
+                    <dd>{{ detail.value }}</dd>
+                  </div>
+                }
+              </dl>
             }
-          </dl>
-          <p class="incident"><span class="incident-label">Incident</span> {{ card.incident }}</p>
+          </div>
+          <p class="incident" [id]="'governance-incident-' + card.id"><span class="incident-label">Incident</span> {{ card.incident }}</p>
           @if (denyingId() === card.id) {
             <div class="deny" role="group" [attr.aria-label]="'Deny proposal from ' + card.managerName" (keydown.escape)="cancelDenial(card.id)">
               <label class="deny-label" [for]="'governance-reason-' + card.id">Reason for denying</label>
@@ -74,7 +80,7 @@ function oldestFirstThenById(first: GovernanceProposalView, second: GovernancePr
                 [attr.maxlength]="maxReasonChars"
                 [attr.aria-describedby]="'governance-reason-hint-' + card.id"
                 [value]="reason()"
-                (input)="reason.set($any($event.target).value)"
+                (input)="keepReason(card.id, $any($event.target).value)"
               ></textarea>
               <p class="hint" [id]="'governance-reason-hint-' + card.id">${REASON_REQUIRED_HINT}</p>
               <div class="actions">
@@ -82,7 +88,7 @@ function oldestFirstThenById(first: GovernanceProposalView, second: GovernancePr
                 <button type="button" class="of-btn of-btn--secondary" data-testid="governance-cancel-deny" (click)="cancelDenial(card.id)">Cancel</button>
               </div>
             </div>
-          } @else {
+          } @else if (!card.isDecidedElsewhere) {
             <div class="actions">
               <button type="button" class="of-btn of-btn--primary" data-testid="governance-approve" [attr.aria-label]="card.approveName" [disabled]="card.isPending" (click)="decide(card.id, { decision: 'approve' })">Approve</button>
               <button type="button" class="of-btn of-btn--secondary" data-testid="governance-deny" [attr.aria-label]="card.denyName" [disabled]="card.isPending" (click)="startDenial(card.id)">Deny</button>
@@ -114,11 +120,13 @@ function oldestFirstThenById(first: GovernanceProposalView, second: GovernancePr
     :host { display: contents; }
     .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
     .card { display: flex; gap: .75rem; min-width: 0; padding: .875rem 1rem; border: 1px solid var(--line); border-radius: .625rem; background: var(--panel); }
+    .card:focus-visible { outline: .125rem solid var(--accent); outline-offset: .125rem; }
     .avatar { display: flex; align-items: center; justify-content: center; flex: none; width: 2rem; height: 2rem; border-radius: .5rem; border: 1px solid var(--line); background: var(--sunk); }
     .body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: .5rem; }
     .meta { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
     .manager { font-weight: 500; overflow-wrap: anywhere; }
     .age { margin-left: auto; font-size: .6875rem; color: var(--mut); }
+    .law-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
     .details { margin: 0; display: flex; flex-direction: column; gap: .25rem; }
     .detail { display: flex; gap: .5rem; min-width: 0; }
     .detail dt { flex: none; min-width: 5.5rem; font-size: .75rem; color: var(--mut); }
@@ -148,7 +156,8 @@ export class GovernanceProposalsComponent {
   private readonly now = tickingNow();
   protected readonly maxReasonChars = MAX_DENIAL_REASON_CHARS;
   protected readonly denyingId = signal<string | undefined>(undefined);
-  protected readonly reason = signal('');
+  private readonly reasonsById = signal<Readonly<Record<string, string>>>({});
+  protected readonly reason = computed(() => this.reasonsById()[this.denyingId() ?? ''] ?? '');
   protected readonly isReasonBlank = computed(() => isBlankWithInvisibles(this.reason()));
   private readonly approvedTextsStore = inject(GovernanceApprovedTexts);
   protected readonly approvedTexts = computed(() => this.approvedTextsStore.texts().map((approved) => ({ ...approved, instruction: COPY_INSTRUCTION_BY_KIND[approved.kind] })));
@@ -156,6 +165,7 @@ export class GovernanceProposalsComponent {
   private alreadyDecidedNoticeTimer: ReturnType<typeof setTimeout> | undefined;
   private readonly pendingIds = signal<ReadonlySet<string>>(new Set());
   private readonly errorsById = signal<Readonly<Record<string, string>>>({});
+  private readonly decidedElsewhereIds = signal<ReadonlySet<string>>(new Set());
   private readonly resourceNames = inject(GovernanceResourceNames);
   private readonly reasonField = viewChild<ElementRef<HTMLTextAreaElement>>('reasonField');
   private cardIdsBeforeRender: readonly string[] = [];
@@ -214,6 +224,7 @@ export class GovernanceProposalsComponent {
         ageLabel: compactElapsedLabel(elapsedSecondsSince(proposal.createdAt, nowMs)),
         incident: showBidiControlsAsEscapes(proposal.incident),
         details,
+        lawText: proposal.kind === 'law' ? details[0]?.value : undefined,
         approveName: `Approve ${actionTarget}`,
         denyName: `Deny ${actionTarget}`,
       };
@@ -221,7 +232,12 @@ export class GovernanceProposalsComponent {
   });
 
   protected readonly cards = computed(() =>
-    this.cardContents().map((content) => ({ ...content, isPending: this.pendingIds().has(content.id), error: this.errorsById()[content.id] })),
+    this.cardContents().map((content) => ({
+      ...content,
+      isPending: this.pendingIds().has(content.id),
+      isDecidedElsewhere: this.decidedElsewhereIds().has(content.id),
+      error: this.errorsById()[content.id],
+    })),
   );
 
   private detailsOf(proposal: GovernanceProposalView): Detail[] {
@@ -236,12 +252,15 @@ export class GovernanceProposalsComponent {
 
   protected startDenial(proposalId: string): void {
     this.clearAlreadyDecidedNotice();
-    this.reason.set('');
     this.denyingId.set(proposalId);
   }
 
+  protected keepReason(proposalId: string, reason: string): void {
+    this.reasonsById.update((reasons) => ({ ...reasons, [proposalId]: reason }));
+  }
+
   protected cancelDenial(proposalId: string): void {
-    this.reason.set('');
+    this.keepReason(proposalId, '');
     this.denyingId.set(undefined);
     this.focusWhenRendered(() => this.host.nativeElement.querySelector<HTMLElement>(`[data-proposal-id="${proposalId}"] [data-testid="governance-deny"]`));
   }
@@ -289,11 +308,21 @@ export class GovernanceProposalsComponent {
       if (proposal && decision.decision === 'approve') this.rememberApprovedText(proposal);
     } catch (error) {
       const isLostRace = error instanceof ApiError && error.code === ALREADY_RESOLVED_CODE;
-      if (isLostRace) this.showAlreadyDecidedNotice(proposal);
+      if (isLostRace) this.withdrawDecisionFrom(proposalId, proposal);
       this.errorsById.update((errors) => ({ ...errors, [proposalId]: copyFor(error, { action: 'generic' }).text }));
     } finally {
       this.setPending(proposalId, false);
     }
+  }
+
+  /** A card decided elsewhere stays on screen until the daemon takes it away, with no button left to press. */
+  private withdrawDecisionFrom(proposalId: string, proposal: GovernanceProposalView | undefined): void {
+    this.showAlreadyDecidedNotice(proposal);
+    this.decidedElsewhereIds.update((ids) => new Set(ids).add(proposalId));
+    if (this.denyingId() === proposalId) this.denyingId.set(undefined);
+    const isStillShown = this.events.proposals().some((candidate) => candidate.id === proposalId);
+    const hadFocus = this.cardKeepingFocusId === proposalId;
+    if (isStillShown && hadFocus) this.focusWhenRendered(() => this.host.nativeElement.querySelector<HTMLElement>(`[data-proposal-id="${proposalId}"]`));
   }
 
   private idOfCardHoldingFocus(): string | undefined {
@@ -311,7 +340,8 @@ export class GovernanceProposalsComponent {
     const indexOfLeftCard = idsBefore.indexOf(focusedId);
     this.focusWhenRendered(() => {
       const cardElements = this.host.nativeElement.querySelectorAll<HTMLElement>('[data-proposal-id]');
-      return cardElements[indexOfLeftCard]?.querySelector<HTMLElement>('[data-testid="governance-approve"], [data-testid="governance-confirm-deny"]') ?? null;
+      const nextCard = cardElements[indexOfLeftCard];
+      return nextCard?.querySelector<HTMLElement>('[data-testid="governance-approve"], [data-testid="governance-confirm-deny"]') ?? nextCard ?? null;
     });
   }
 
