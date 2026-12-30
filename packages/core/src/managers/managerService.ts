@@ -5,9 +5,9 @@ import type { CreateSessionOptions, SessionService } from '../sessions/sessionSe
 import { StoreNotFoundError } from '../stores/dataStoreRepository.js';
 import { managerFirstPromptOf } from './managerFirstPrompt.js';
 import { isPulseEnabled, modeOf, type ManagerRecord, type ManagerRepository } from './managerRepository.js';
-import { DEFAULT_HEARTBEAT_SECONDS } from '../workingState/workingStateSettings.js';
 import { countsAgainstChildrenCap, toManagerView, type DeniedCommandCounts, type ManagerBaseIdentity } from './managerView.js';
 import { isNoteReadInFull, noteReadEventOf, progressAfterOwedMentionRead, progressAfterRead } from './noteReadGuard.js';
+import { DEFAULT_HEARTBEAT_SECONDS } from './pulseTiming.js';
 
 export interface PulseSchedulerLike {
   onManagerCreated(record: ManagerRecord): void;
