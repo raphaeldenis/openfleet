@@ -3,6 +3,7 @@ import { existsSync, realpathSync, statSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
 import { childEnvironmentForGit } from '../process/childEnvironment.js';
+import { maskedSecrets } from '../redact.js';
 
 const runExecFile = promisify(execFile);
 
@@ -71,6 +72,17 @@ const unfinishedWorktreeAdd = (worktreePath: string, branchName: string) => new 
 
 const isDirectory = (path: string): boolean => existsSync(path) && statSync(path).isDirectory();
 
+// The log keeps the start of an error, and git says why it failed at the end of its output, after anything a hook prints.
+const LOGGED_GIT_OUTPUT_CHARS = 2000;
+// Far wider than what is kept, so a credential cut by the start of this window is not part of the kept end.
+const MASKED_GIT_OUTPUT_CHARS = 16_000;
+
+const endOfGitOutput = (output: string): string => {
+  if (output.length <= LOGGED_GIT_OUTPUT_CHARS) return output;
+  const maskedEnd = maskedSecrets(output.slice(-MASKED_GIT_OUTPUT_CHARS));
+  return `…${maskedEnd.slice(-LOGGED_GIT_OUTPUT_CHARS)}`;
+};
+
 const INVALID_BASE_REF_MESSAGE = 'base_ref must be the name of a branch or tag, or a commit sha, that already exists in this repository.';
 const refuseBaseRef = (): never => { throw new WorktreeError('invalid_base_ref', INVALID_BASE_REF_MESSAGE); };
 
@@ -112,7 +124,7 @@ export async function createWorktree(input: { repoPath: string; branchName: stri
   } catch (error) {
     if (error instanceof WorktreeError) throw error;
     if (isTimedOut(error)) throw unfinishedWorktreeAdd(worktreePath, input.branchName);
-    throw new WorktreeError('git_failed', (error as Error).message);
+    throw new WorktreeError('git_failed', endOfGitOutput((error as Error).message));
   }
   return { path: worktreePath, branch: input.branchName };
 }

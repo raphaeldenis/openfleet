@@ -3,6 +3,8 @@ import { chmodSync, mkdirSync, mkdtempSync, existsSync, readFileSync, symlinkSyn
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { describeError } from '../errors/describeError.js';
+import { recentLogLines } from '../logger.js';
 import { childEnvironmentForClaudeCli, childEnvironmentForGit } from '../process/childEnvironment.js';
 import { makeRepo } from './testRepo.js';
 import { createWorktree, isPathWithin, sameGitRepository, WorktreeError } from './worktrees.js';
@@ -328,6 +330,22 @@ describe('createWorktree when git is found but fails', () => {
     const refusal = createWorktree({ repoPath, branchName: 'task/outside', worktreesRoot: mkdtempSync(join(tmpdir(), 'of-wt-')), baseRef });
 
     await expect(refusal).rejects.toMatchObject({ code });
+  });
+
+  it('logs the end of a failed git output, where git gives its own error after a noisy hook, with credentials masked', async () => {
+    const repoPath = makeRepo();
+    const hookPath = join(repoPath, '.git', 'hooks', 'reference-transaction');
+    const noise = 'i=0; while [ $i -lt 300 ]; do echo "installing dependency $i ........" >&2; i=$((i+1)); done';
+    writeFileSync(hookPath, `#!/bin/sh\n[ "$1" = prepared ] || exit 0\n${noise}\necho "Authorization: Bearer abcDEF123" >&2\nexit 1\n`);
+    chmodSync(hookPath, 0o755);
+
+    const failure = await createWorktree({ repoPath, branchName: 'task/noisy', worktreesRoot: mkdtempSync(join(tmpdir(), 'of-wt-')) }).then(() => undefined, (error: unknown) => error);
+    describeError(failure);
+
+    const logged = recentLogLines().at(-1);
+    expect(logged).toMatch(/fatal: .*reference-transaction/);
+    expect(logged).toContain('Bearer ***');
+    expect(logged).not.toContain('abcDEF123');
   });
 
   function tagOf(repoPath: string, object: string): string {
