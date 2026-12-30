@@ -57,6 +57,9 @@ const hasMovedSinceReview = ({ reviewed, current }: { reviewed: TriggerView; cur
 /** Spoken as the daemon would refuse a stale revision, so the copy and the advice to reload come from the error registry. */
 const reviewedRuleHasMoved = () => new ApiError(409, 'the reviewed rule changed before arming', 'stale_revision');
 
+/** Only the desktop shell mints the proof of a human gesture, so a proof that cannot be minted is spoken as the daemon refuses a missing one. */
+const humanProofIsUnavailable = () => new ApiError(403, 'the desktop app gave no proof of a human gesture', 'human_proof_required');
+
 /** The triggers of a project: the list, then for the chosen one its rule as stored, its arming and the history of its fires. */
 @Component({
   selector: 'of-triggers-panel',
@@ -65,7 +68,7 @@ const reviewedRuleHasMoved = () => new ApiError(409, 'the reviewed rule changed 
   template: `
     <div class="split">
       <nav class="list" aria-label="Triggers">
-        <button type="button" class="of-btn of-btn--compact create" (click)="startCreating()">New trigger</button>
+        <button #createButton type="button" class="of-btn of-btn--compact create"(click)="startCreating()">New trigger</button>
         @switch (triggers().status) {
           @case ('loading') { <div class="skeleton" data-testid="triggers-loading" role="status" aria-label="Loading triggers"></div> }
           @case ('failed') {
@@ -174,7 +177,7 @@ const reviewedRuleHasMoved = () => new ApiError(409, 'the reviewed rule changed 
               @if (trigger.armedAt !== null) {
                 <button type="button" class="of-btn of-btn--compact" [disabled]="isWriting()" (click)="disarm(trigger)">Disarm</button>
               }
-              <button type="button" class="of-btn of-btn--compact" [disabled]="isWriting()" (click)="startEditing(trigger)">Edit</button>
+              <button #editButton type="button" class="of-btn of-btn--compact" [disabled]="isWriting()" (click)="startEditing(trigger)">Edit</button>
             </div>
           }
 
@@ -271,6 +274,8 @@ export class TriggersPanelComponent {
   private readonly injector = inject(Injector);
   private readonly triggerHeading = viewChild<ElementRef<HTMLElement>>('triggerHeading');
   private readonly writeAlert = viewChild<ElementRef<HTMLElement>>('writeAlert');
+  private readonly createButton = viewChild<ElementRef<HTMLElement>>('createButton');
+  private readonly editButton = viewChild<ElementRef<HTMLElement>>('editButton');
   protected readonly triggers = signal<Load<TriggerView[]>>(LOADING);
   protected readonly selectedId = signal<string | undefined>(undefined);
   protected readonly fires = signal<Load<TriggerFireView[]>>(LOADING);
@@ -479,7 +484,7 @@ export class TriggersPanelComponent {
     return this.performWrite({ triggerId: reviewed.id, mayBeArmedAfterwards: true }, async () => {
       const current = await this.api.getTrigger(reviewed.id);
       if (hasMovedSinceReview({ reviewed, current })) throw reviewedRuleHasMoved();
-      const humanProof = await this.nonceMinter.mintTriggerArmingNonce(reviewed.id);
+      const humanProof = await this.nonceMinter.mintTriggerArmingNonce(reviewed.id).catch(() => { throw humanProofIsUnavailable(); });
       await this.api.armTrigger({ triggerId: reviewed.id, approvedRev: reviewed.contentRev, humanProof });
     });
   }
@@ -525,8 +530,9 @@ export class TriggersPanelComponent {
   }
 
   protected cancelEdit(): void {
+    const openerButton = this.isCreating() ? this.createButton : this.editButton;
     this.closeDraft();
-    this.focusAfterRender(this.triggerHeading);
+    this.focusAfterRender(openerButton);
   }
 
   protected editDraft(change: Partial<TriggerEditDraft>): void {

@@ -4,6 +4,7 @@ import {
   CONDITION_JOINS, CONDITION_LIMIT, CONDITION_OPERATORS, VALUE_KINDS, canAddCondition, effectiveNamespaceOf, namespacesOf, needsValue,
   type ConditionChange, type ConditionDraft, type EditableConditionDraft, type ValueKind,
 } from './conditions-draft';
+import { FIELD_STYLES } from './field-styles';
 
 const VALUE_KIND_LABELS: Record<ValueKind, string> = { text: 'Text', number: 'Number', boolean: 'Boolean' };
 const JOIN_LABELS: Record<(typeof CONDITION_JOINS)[number], string> = { and: 'and', or: 'or' };
@@ -66,14 +67,14 @@ const FOCUS_TARGET = '[data-focus-target]';
       @if (isFull()) { <span class="muted" data-testid="conditions-full">{{ limit }} conditions at most.</span> }
     </fieldset>
   `,
-  styles: `
+  styles: [FIELD_STYLES, `
     .conditions { display: flex; flex-direction: column; align-items: flex-start; gap: .5rem; border: 1px solid var(--line); border-radius: .5rem; padding: .5rem .75rem; margin: 0; }
     .list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: .5rem; }
     .condition { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
     .check { display: inline-flex; align-items: center; gap: .25rem; }
     .namespace { color: var(--mut); font-family: monospace; }
     .muted { color: var(--mut); font-size: .8125rem; margin: 0; }
-  `,
+  `],
 })
 export class ConditionsEditorComponent {
   readonly conditions = input.required<readonly ConditionDraft[]>();

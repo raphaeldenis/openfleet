@@ -125,13 +125,13 @@ describe('Triggers: review before arming', () => {
     expect(api.armTrigger).not.toHaveBeenCalled();
   });
 
-  it('does not arm and says so when the shell cannot give the proof of a human gesture', async () => {
+  it('does not arm and says that arming needs the desktop app when the shell cannot give the proof of a human gesture', async () => {
     const { api } = await renderTriggers({ nonce: vi.fn(() => Promise.reject(new Error('arming a trigger needs the desktop app'))) });
     await choose(FIRST);
 
     await arm(2);
 
-    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Arming a trigger needs a human confirmation in the desktop app');
     expect(api.armTrigger).not.toHaveBeenCalled();
   });
 
@@ -444,7 +444,7 @@ describe('Triggers: edit', () => {
     expect(field('Title')).toHaveValue(`${FIRST}!`);
   });
 
-  it('closes the form on Cancel without calling the daemon and puts the focus on the heading', async () => {
+  it('closes the form on Cancel without calling the daemon and puts the focus back on Edit', async () => {
     const { api, fixture } = await renderTriggers();
     await choose(FIRST);
     await openEditor();
@@ -454,7 +454,42 @@ describe('Triggers: edit', () => {
 
     expect(screen.queryByTestId('trigger-editor')).toBeNull();
     expect(api.updateTrigger).not.toHaveBeenCalled();
-    expect(document.activeElement).toBe(heading(FIRST));
+    expect(screen.getByRole('button', { name: 'Edit' })).toHaveFocus();
+  });
+
+  it('closes the form on Escape without calling the daemon and puts the focus back on Edit', async () => {
+    const { api, fixture } = await renderTriggers();
+    await choose(FIRST);
+    await openEditor();
+
+    await userEvent.keyboard('{Escape}');
+    await fixture.whenStable();
+
+    expect(screen.queryByTestId('trigger-editor')).toBeNull();
+    expect(api.updateTrigger).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Edit' })).toHaveFocus();
+  });
+
+  it('puts the focus back on New trigger when the creation form is cancelled', async () => {
+    const { fixture } = await renderTriggers();
+    await userEvent.click(await screen.findByRole('button', { name: 'New trigger' }));
+
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await fixture.whenStable();
+
+    expect(screen.getByRole('button', { name: 'New trigger' })).toHaveFocus();
+  });
+
+  it('paints the fields of the form, the conditions included, with the theme tokens', async () => {
+    await renderTriggers();
+    await choose(FIRST);
+    await openEditor();
+    await userEvent.click(screen.getByRole('button', { name: 'Add condition' }));
+
+    for (const themedField of [field('Title'), screen.getAllByRole('combobox')[0]!, field('Path of condition 1')]) {
+      const { backgroundColor, color } = getComputedStyle(themedField);
+      expect({ backgroundColor, color }).toEqual({ backgroundColor: 'var(--sunk)', color: 'var(--fg)' });
+    }
   });
 
   it('closes the form of the first trigger when the second is chosen', async () => {
