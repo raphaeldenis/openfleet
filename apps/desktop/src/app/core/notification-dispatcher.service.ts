@@ -13,25 +13,29 @@ const MAX_REMEMBERED_PROMPTS = 500;
 
 const TRIGGER_BANNER_TITLE = 'Trigger fired';
 const TRIGGER_BANNER_FALLBACK_BODY = 'A trigger fired';
-const MAX_TRIGGER_BANNER_BODY_CHARS = 80;
+const MAX_BANNER_TEXT_CHARS = 80;
 const CONTROL_OR_FORMAT_CHARACTERS = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+/gu;
 
-/** The title of a trigger as a banner body: one line, no control characters, at most 80 characters. */
-const triggerBannerBodyOf = (title: string | undefined): string => {
-  const oneLine = (title ?? '').replace(CONTROL_OR_FORMAT_CHARACTERS, ' ').trim();
-  if (oneLine === '') return TRIGGER_BANNER_FALLBACK_BODY;
+/** A text the daemon does not control, made safe for a banner: one line, no control characters, at most 80 characters. */
+const bannerTextOf = (text: string): string => {
+  const oneLine = text.replace(CONTROL_OR_FORMAT_CHARACTERS, ' ').trim();
   const characters = Array.from(oneLine);
-  return characters.length <= MAX_TRIGGER_BANNER_BODY_CHARS ? oneLine : `${characters.slice(0, MAX_TRIGGER_BANNER_BODY_CHARS).join('')}…`;
+  return characters.length <= MAX_BANNER_TEXT_CHARS ? oneLine : `${characters.slice(0, MAX_BANNER_TEXT_CHARS).join('')}…`;
 };
 
+const triggerBannerBodyOf = (title: string | undefined): string => bannerTextOf(title ?? '') || TRIGGER_BANNER_FALLBACK_BODY;
+
 /** The notifications that are about a session; a trigger notice is about a trigger and is announced on its own. */
-type SessionNotification = Exclude<NotificationTrigger, { category: 'triggerNotice' | 'diskLow' }>;
+type SessionNotification = Exclude<NotificationTrigger, { category: 'triggerNotice' | 'diskLow' | 'worktreeGrowth' }>;
 type TriggerNotice = Extract<NotificationTrigger, { category: 'triggerNotice' }>;
 type DiskLowNotice = Extract<NotificationTrigger, { category: 'diskLow' }>;
+type WorktreeGrowthNotice = Extract<NotificationTrigger, { category: 'worktreeGrowth' }>;
 
 const DISK_LOW_BANNER_TITLE = 'Disk space low';
 const diskLowBannerBodyOf = ({ freeGiB, minGiB }: DiskLowNotice): string => `${freeGiB} GiB free, the threshold is ${minGiB} GiB.`;
-const KNOWN_CATEGORIES = ['agentFinished', 'needsInput', 'toolCompletion', 'chatMessage'] as const satisfies readonly NotificationTrigger['category'][];
+const WORKTREE_GROWTH_BANNER_TITLE = 'Worktrees to remove';
+const worktreeGrowthBannerBodyOf = ({ removableCount, limit, repo }: WorktreeGrowthNotice): string => `${bannerTextOf(repo)}: ${removableCount} to remove (limit: ${limit}).`;
+const KNOWN_CATEGORIES =['agentFinished', 'needsInput', 'toolCompletion', 'chatMessage'] as const satisfies readonly NotificationTrigger['category'][];
 type TriggerCategory = SessionNotification['category'];
 
 const isKnownCategory = (category: string): category is TriggerCategory => (KNOWN_CATEGORIES as readonly string[]).includes(category);
@@ -84,6 +88,7 @@ export class NotificationDispatcher {
   private receive(trigger: NotificationTrigger): void {
     if (trigger.category === 'triggerNotice') return void this.announceTriggerNotice(trigger);
     if (trigger.category === 'diskLow') return void this.announceDiskLow(trigger);
+    if (trigger.category === 'worktreeGrowth') return void this.announceWorktreeGrowth(trigger);
     if (!isKnownCategory(trigger.category)) return;
     if (this.isSilenced(trigger)) return;
     if (this.isAlreadyAnnounced(trigger)) return;
@@ -115,6 +120,13 @@ export class NotificationDispatcher {
     if (!enabled || muted || this.announcedDiskAlertIds.has(notice.alertId)) return;
     this.announcedDiskAlertIds.add(notice.alertId);
     await this.show({ title: DISK_LOW_BANNER_TITLE, body: diskLowBannerBodyOf(notice), route: INBOX_ROUTE });
+  }
+
+  /** The daemon sends one frame per crossing and replays none. It follows the master and mute switches. */
+  private async announceWorktreeGrowth(notice: WorktreeGrowthNotice): Promise<void> {
+    const { enabled, muted } = this.prefs.prefs();
+    if (!enabled || muted) return;
+    await this.show({ title: WORKTREE_GROWTH_BANNER_TITLE, body: worktreeGrowthBannerBodyOf(notice), route: INBOX_ROUTE });
   }
 
   private hasAnnouncedFire(fireId: string): boolean {

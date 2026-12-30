@@ -159,7 +159,8 @@ import { createLsofProcessSnapshot, runSystemLsof } from './process/leftoverProc
 import { createWorktreeRootsResolver } from './process/leftoverProcesses/worktreeRootsResolver.js';
 import { realpath as realpathOfDirectory } from 'node:fs/promises';
 import { WorktreeGcService, worktreeGcLineOf } from './worktrees/worktreeGcService.js';
-import { WorktreeGrowthGuard, worktreeGrowthActivityLineOf, worktreeGrowthLogLineOf } from './worktrees/worktreeGrowthGuard.js';
+import { WorktreeGrowthGuard } from './worktrees/worktreeGrowthGuard.js';
+import { announceWorktreeGrowth } from './worktrees/worktreeGrowthAnnouncer.js';
 import { loadWorktreeGrowthLimit } from './worktrees/worktreeGrowthSettings.js';
 import { mainWorktreeOf } from './git/worktreeInventory.js';
 import { WorktreeGcDailyRepository } from './worktrees/worktreeGcDailyRepository.js';
@@ -545,7 +546,7 @@ export async function startDaemon(config: Config, options: DaemonOptions = {}): 
     state: worktreeGcState, projects, limit: loadWorktreeGrowthLimit(join(config.home, 'config.json')),
     heal: (target) => worktreeGc.passOfRepository(target), repositoryRootOf: async (directory) => (await mainWorktreeOf(directory)) ?? directory,
     listedWorktreePathsOf: async (repoPath) => (await worktrees.listWorktreesOf(repoPath)).map(({ path }) => path),
-    announce: (warning) => { log('warn', worktreeGrowthLogLineOf(warning)); systemActivity.worktreeGc(worktreeGrowthActivityLineOf(warning)); },
+    announce: (warning) => announceWorktreeGrowth({ bus, activity: systemActivity, warning }),
   });
   const scheduledEvents = new ScheduledEventService({ repository: new ScheduledEventRepository(db), sessions, managers: managerRepository, bus });
   const childSilence = new ChildSilenceWatch({
