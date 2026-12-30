@@ -128,6 +128,11 @@ Migrations: `054_project_shared_repo`: `projects.shared_repo`. `058_session_atte
 
 One page gathers the changes of contract 15, the BREAKING entries vs 14, the new variables and the migrations: [docs/contract-15.md](docs/contract-15.md). Several contract 15 entries sit in the section "Unreleased" above; the entries below and above stay the record.
 
+PARITY-SEARCH-01, one search over a project (additive; contract 15 is untagged, so the tool below joins it and the pin goes from 116 to 117 tools; `contract_version` stays 15; no migration, no new error code):
+
+- `unified_search` added (read only): `{ query }`, answers `{ results, count, truncated }`, one list of `{ type: 'project' | 'playbook' | 'table' | 'note', id, title, projectId }`; a playbook carries `agentLocked`, a note carries `excerpt` (at most 240 characters). Notes are matched by the full-text index of `search_notes` (same match, same order); projects, playbooks and tables by name (every term appears in it, whatever the case). Name matches come first, then notes; 50 results at most. It reads the project of the session only, and refuses a session with no project (`project_not_found`) and a query over 512 characters or 16 terms (`query_too_long`). An agent-locked playbook is listed, flagged, as `list_playbooks` does. Not in the reviewer and arbiter sets.
+- `GET /api/search?q=` added (admin token): the same list over every project.
+
 INT-I2b-2, the Jira view tools (contract 15 is untagged, so the six tools below join it and the pin goes from 105 to 111 tools; `contract_version` stays 15; no migration; one new error code, `integration_item_not_found`, 404, never):
 
 - `validate_integration_view_config` added: `{ jql, fields }`, answers the canonical form `{ jql, fields }` or `integration_view_jql_refused` (the rule that broke, never the text). Pure: it reads and writes nothing and calls nobody.
