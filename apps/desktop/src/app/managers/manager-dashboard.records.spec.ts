@@ -1,11 +1,12 @@
 import { render, screen, within } from '@testing-library/angular/zoneless';
 import { signal } from '@angular/core';
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
-import { BehaviorSubject, EMPTY, Subject } from 'rxjs';
+import { BehaviorSubject, Subject } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 import { ManagerDashboardComponent } from './manager-dashboard.component';
 import { FleetApiService } from '../core/fleet-api.service';
 import { FleetEventsService } from '../core/fleet-events.service';
+import { fakeFleetEvents } from '../testing/fleet-events.testing';
 
 const SESSION = { id: 'm1', name: 'Lead', emoji: '🧭', role: 'manager', state: 'idle', harness: 'claude-cli', projectId: 'p1' };
 const MANAGER = { sessionId: 'm1', pulseSeconds: 1800, pulseEnabled: true, childrenCap: 2, missionText: 'x', nextPulseAt: new Date(Date.now() + 42_000).toISOString(), childrenCount: 0 };
@@ -50,14 +51,14 @@ interface Binding { logStoreId?: string; missionNoteId?: string }
 async function renderManagerBoundTo(binding: Binding, api: object, secondBinding: Binding = {}) {
   const paramMap = new BehaviorSubject(convertToParamMap({ id: 'm1' }));
   const noteChanges = new Subject<unknown>();
-  const events = {
+  const events = fakeFleetEvents({
     sessions: signal([SESSION, { ...SESSION, id: 'm2', name: 'Second' }]),
     managers: signal([{ ...MANAGER, ...binding }, { ...MANAGER, sessionId: 'm2', ...secondBinding }]),
-    approvals: signal([]), proposals: signal([]), escalations: signal([]),
-    knownEscalationIds: signal(new Set()), queuedCountOf: () => 0, reconnectCount: signal(0), lawChanges: EMPTY, noteChanges,
-    snapshotReceived: signal(true), deliveredMessageIds: signal(new Set<string>()), workingStates: signal(new Map()), workingStatesReported: signal(false),
-    workingStateMaxAgeMinutes: signal(30), workingStateMaxBytes: signal(6144),
-  };
+    noteChanges,
+    snapshotReceived: signal(true),
+    workingStateMaxAgeMinutes: signal(30),
+    workingStateMaxBytes: signal(6144),
+  });
   const { fixture } = await render(ManagerDashboardComponent, {
     providers: [
       provideRouter([]),

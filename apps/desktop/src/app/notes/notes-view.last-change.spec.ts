@@ -1,4 +1,3 @@
-import { signal } from '@angular/core';
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
 import { render, screen } from '@testing-library/angular/zoneless';
 import userEvent from '@testing-library/user-event';
@@ -6,6 +5,7 @@ import { BehaviorSubject, Subject } from 'rxjs';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { FleetApiService } from '../core/fleet-api.service';
 import { FleetEventsService } from '../core/fleet-events.service';
+import { fakeFleetEvents } from '../testing/fleet-events.testing';
 import { DirectoryOpener } from './directory-opener';
 import { NotesViewComponent } from './notes-view.component';
 import { aNoteSummary, aNoteVersion, aNoteView } from './notes.fixtures';
@@ -32,7 +32,7 @@ async function renderView({ author = 'Nori · T7' as string | null, isOpenerAvai
     providers: [
       provideRouter([]),
       { provide: FleetApiService, useValue: api },
-      { provide: FleetEventsService, useValue: { noteChanges, reconnectCount: signal(0) } },
+      { provide: FleetEventsService, useValue: fakeFleetEvents({ noteChanges }) },
       { provide: DirectoryOpener, useValue: opener },
       { provide: ActivatedRoute, useValue: { queryParamMap: new BehaviorSubject(convertToParamMap({})) } },
     ],

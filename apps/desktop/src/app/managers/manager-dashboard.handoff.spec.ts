@@ -2,12 +2,13 @@ import { render, screen } from '@testing-library/angular/zoneless';
 import userEvent from '@testing-library/user-event';
 import { signal } from '@angular/core';
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
-import { BehaviorSubject, EMPTY, map } from 'rxjs';
+import { BehaviorSubject, map } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 import type { HandoffPreview } from '@openfleet/shared';
 import { ManagerDashboardComponent } from './manager-dashboard.component';
 import { ApiError, FleetApiService } from '../core/fleet-api.service';
 import { FleetEventsService } from '../core/fleet-events.service';
+import { fakeFleetEvents } from '../testing/fleet-events.testing';
 
 const emptyGovernance = { resourceGrants: [], pending: [], queued: [], denied: [], history: [], governanceEvictedDenials: 0 };
 const governanceApi = { getManagerGovernance: () => Promise.resolve(emptyGovernance) };
@@ -55,10 +56,13 @@ async function renderDashboard({ session = MANAGER_SESSION, getHandoffPreview = 
       },
       {
         provide: FleetEventsService,
-        useValue: {
-          sessions, approvals: signal([]), proposals: signal([]), escalations: signal([]), knownEscalationIds: signal<ReadonlySet<string>>(new Set()), queuedCountOf: () => 0, reconnectCount: signal(0), lawChanges: EMPTY, managers: signal([MANAGER_VIEW]), snapshotReceived: signal(true), deliveredMessageIds: signal(new Set<string>()), workingStates: signal(new Map()),
-          workingStatesReported: signal(false), workingStateMaxAgeMinutes: signal<number | undefined>(30), workingStateMaxBytes: signal<number | undefined>(6144),
-        },
+        useValue: fakeFleetEvents({
+          sessions,
+          managers: signal([MANAGER_VIEW]),
+          snapshotReceived: signal(true),
+          workingStateMaxAgeMinutes: signal<number | undefined>(30),
+          workingStateMaxBytes: signal<number | undefined>(6144),
+        }),
       },
     ],
   });

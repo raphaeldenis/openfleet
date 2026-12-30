@@ -3,6 +3,7 @@ import { provideRouter, Router } from '@angular/router';
 import { render, screen } from '@testing-library/angular/zoneless';
 import { describe, expect, it } from 'vitest';
 import { FleetEventsService } from '../core/fleet-events.service';
+import { fakeFleetEvents } from '../testing/fleet-events.testing';
 import { ManagerGroupComponent } from './manager-group.component';
 
 @Component({ selector: 'test-page', template: '' })
@@ -12,7 +13,7 @@ const capitaine = { id: 'm1', name: 'Capitaine', emoji: '🧭', role: 'manager',
 const forge = { id: 'm2', name: 'Forge', emoji: '🔨', role: 'manager', state: 'idle' };
 
 async function renderGroupAt(url: string) {
-  const events = { sessions: signal([capitaine, forge]), managers: signal([]) };
+  const events = fakeFleetEvents({ sessions: signal([capitaine, forge]) });
   const { fixture } = await render(ManagerGroupComponent, {
     providers: [provideRouter([{ path: 'manager/:id', component: PageComponent }, { path: 'inbox', component: PageComponent }]), { provide: FleetEventsService, useValue: events }],
   });

@@ -6,6 +6,7 @@ import type { Session } from '@openfleet/shared';
 import { SessionDetailsComponent } from './session-details.component';
 import { FleetApiService } from '../core/fleet-api.service';
 import { FleetEventsService } from '../core/fleet-events.service';
+import { fakeFleetEvents } from '../testing/fleet-events.testing';
 
 const LONG_NAME = 'Gimli · T6 · make the desktop client reconnect to the daemon with exponential backoff and jitter';
 
@@ -23,7 +24,7 @@ async function renderDetails(session: ReturnType<typeof signal<Session>>) {
     bindings: [inputBinding('session', session)],
     providers: [
       { provide: FleetApiService, useValue: api },
-      { provide: FleetEventsService, useValue: { sessions: signal([session()]), approvals: signal([]), managers: signal([]), connected: signal(true) } },
+      { provide: FleetEventsService, useValue: fakeFleetEvents({ sessions: signal([session()]), connected: signal(true) }) },
     ],
   });
   return { api };

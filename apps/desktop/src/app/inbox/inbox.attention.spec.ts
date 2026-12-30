@@ -8,13 +8,14 @@ import { TestBed } from '@angular/core/testing';
 import { FleetApiService } from '../core/fleet-api.service';
 import { ReplyDraftStore } from '../sessions/reply-draft.store';
 import { FleetEventsService } from '../core/fleet-events.service';
-import { fakeWorkingStateEvents, sessionOf, stateOf } from '../working-state/working-state-fixtures';
+import { fakeWorkingStateEvents } from '../testing/working-state-events.testing';
+import { sessionOf, stateOf } from '../working-state/working-state-fixtures';
 import { InboxComponent } from './inbox.component';
 
 const agent = (id: string, patch: Partial<Session> = {}) => sessionOf({ id, name: `Agent ${id}`, emoji: '🤖', ...patch });
 
 async function renderInbox(sessions: Session[], states: WorkingState[], approvals: unknown[] = []) {
-  const events = { ...fakeWorkingStateEvents({ sessions, states }), approvals: signal(approvals), deliveredMessageIds: signal(new Set<string>()) };
+  const events = Object.assign(fakeWorkingStateEvents({ sessions, states }), { approvals: signal(approvals) });
   const api = { decide: vi.fn(), sendMessage: vi.fn().mockResolvedValue({ status: 'delivered', messageId: 'm1' }) };
   const view = await render(InboxComponent, {
     providers: [provideRouter([]), { provide: FleetApiService, useValue: api }, { provide: FleetEventsService, useValue: events }],

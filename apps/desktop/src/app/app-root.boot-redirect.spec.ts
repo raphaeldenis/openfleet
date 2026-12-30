@@ -3,12 +3,11 @@ import { TestBed } from '@angular/core/testing';
 import { NavigationEnd, provideRouter, Router, type Routes, withComponentInputBinding } from '@angular/router';
 import { screen } from '@testing-library/angular/zoneless';
 import userEvent from '@testing-library/user-event';
-import { Subject } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppRoot } from './app-root';
 import { routes } from './app.routes';
 import { FleetEventsService } from './core/fleet-events.service';
-import { silentWorkingStateSignals } from './working-state/working-state-fixtures';
+import { fakeFleetEvents } from './testing/fleet-events.testing';
 
 // Black-box suite for the P2-U7 boot redirect: what URL the user is on and what they see, never how AppRoot decides.
 
@@ -48,7 +47,7 @@ function configureAppRoot(appRoutes: Routes = routes) {
       provideRouter(appRoutes, withComponentInputBinding()),
       {
         provide: FleetEventsService,
-        useValue: { connect: vi.fn(), sessions: signal([]), approvals: signal([]), managers: signal([]), notificationTriggers: new Subject(), connected: signal(true), snapshotReceived: signal(true), ...silentWorkingStateSignals() },
+        useValue: fakeFleetEvents({ connected: signal(true), snapshotReceived: signal(true) }),
       },
     ],
   });

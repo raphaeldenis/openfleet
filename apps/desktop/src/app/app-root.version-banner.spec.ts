@@ -2,13 +2,12 @@ import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter, Router, withComponentInputBinding } from '@angular/router';
 import { screen } from '@testing-library/angular/zoneless';
-import { Subject } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AppRoot } from './app-root';
 import { routes } from './app.routes';
 import { APP_VERSION_READER } from './core/app-version';
 import { FleetEventsService } from './core/fleet-events.service';
-import { silentWorkingStateSignals } from './working-state/working-state-fixtures';
+import { fakeFleetEvents } from './testing/fleet-events.testing';
 
 // Black-box: the daemon version the user sees comes from the one /health request made at boot.
 
@@ -29,7 +28,7 @@ async function bootAppOn({ appVersion }: { appVersion: string }) {
       { provide: APP_VERSION_READER, useValue: () => Promise.resolve(appVersion) },
       {
         provide: FleetEventsService,
-        useValue: { connect: vi.fn(), sessions: signal([]), approvals: signal([]), managers: signal([]), notificationTriggers: new Subject(), connected: signal(true), snapshotReceived: signal(true), ...silentWorkingStateSignals() },
+        useValue: fakeFleetEvents({ connected: signal(true), snapshotReceived: signal(true) }),
       },
     ],
   });

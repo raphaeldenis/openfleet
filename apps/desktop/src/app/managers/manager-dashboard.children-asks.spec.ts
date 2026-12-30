@@ -1,12 +1,13 @@
 import { render, screen, within } from '@testing-library/angular/zoneless';
 import { signal } from '@angular/core';
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
-import { EMPTY, of } from 'rxjs';
+import { of } from 'rxjs';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { Approval, WorkingState } from '@openfleet/shared';
 import { ManagerDashboardComponent } from './manager-dashboard.component';
 import { FleetApiService } from '../core/fleet-api.service';
 import { FleetEventsService } from '../core/fleet-events.service';
+import { fakeFleetEvents } from '../testing/fleet-events.testing';
 import { stateOf } from '../working-state/working-state-fixtures';
 
 const MANAGER_SESSION = { id: 'm1', name: 'Lead', emoji: '🧭', role: 'manager', state: 'idle', harness: 'claude-cli' };
@@ -19,23 +20,17 @@ const BLOCKED_ON_PERMISSION = { ...CHILD_SESSION, state: 'waiting_permission' };
 interface Fleet { child?: typeof CHILD_SESSION; states?: WorkingState[]; approvals?: Approval[]; openEscalationIds?: string[]; settledEscalationIds?: string[] }
 
 async function renderChildRow({ child = CHILD_SESSION, states = [], approvals = [], openEscalationIds = [], settledEscalationIds = [] }: Fleet = {}) {
-  const events = {
+  const events = fakeFleetEvents({
     sessions: signal([MANAGER_SESSION, child]),
     approvals: signal(approvals),
-    proposals: signal([]),
     escalations: signal(openEscalationIds.map((id) => ({ id }))),
     knownEscalationIds: signal<ReadonlySet<string>>(new Set([...openEscalationIds, ...settledEscalationIds])),
-    queuedCountOf: () => 0,
-    reconnectCount: signal(0),
-    lawChanges: EMPTY,
-    managers: signal([]),
     snapshotReceived: signal(true),
     workingStates: signal(new Map(states.map((state) => [state.sessionId, state]))),
     workingStatesReported: signal(true),
     workingStateMaxAgeMinutes: signal<number | undefined>(30),
     workingStateMaxBytes: signal<number | undefined>(6144),
-    deliveredMessageIds: signal<ReadonlySet<string>>(new Set()),
-  };
+  });
   const api = { getManagerGovernance: () => Promise.resolve({ resourceGrants: [], pending: [], queued: [], denied: [], history: [], governanceEvictedDenials: 0 }) };
   await render(ManagerDashboardComponent, {
     providers: [

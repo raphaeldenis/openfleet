@@ -3,11 +3,12 @@ import userEvent from '@testing-library/user-event';
 import { inputBinding, signal } from '@angular/core';
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
 import type { ManagerView } from '@openfleet/shared';
-import { EMPTY, of } from 'rxjs';
+import { of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 import { ApiError, FleetApiService } from '../core/fleet-api.service';
 import { FleetEventsService } from '../core/fleet-events.service';
 import { SessionListComponent } from '../sessions/session-list.component';
+import { fakeFleetEvents } from '../testing/fleet-events.testing';
 import { ManagerCardComponent } from './manager-card.component';
 import { ManagerDashboardComponent } from './manager-dashboard.component';
 import { ManagerLinksComponent } from './manager-links.component';
@@ -35,23 +36,14 @@ const failingPauseApi = () => ({
   getManagerGovernance: () =>Promise.resolve({ resourceGrants: [], pending: [], queued: [], denied: [], history: [], governanceEvictedDenials: 0 }),
 });
 
-const eventsOfOneManager = () => ({
-  sessions: signal([managerSession]),
-  approvals: signal([]),
-  proposals: signal([]),
-  escalations: signal([]),
-  knownEscalationIds: signal<ReadonlySet<string>>(new Set()),
-  queuedCountOf: () => 0,
-  reconnectCount: signal(0),
-  lawChanges: EMPTY,
-  noteChanges: EMPTY,
-  managers: signal([linkedManager]),
-  snapshotReceived: signal(true), deliveredMessageIds: signal(new Set<string>()),
-  workingStates: signal(new Map()),
-  workingStatesReported: signal(false),
-  workingStateMaxAgeMinutes: signal<number | undefined>(30),
-  workingStateMaxBytes: signal<number | undefined>(6144),
-});
+const eventsOfOneManager = () =>
+  fakeFleetEvents({
+    sessions: signal([managerSession]),
+    managers: signal([linkedManager]),
+    snapshotReceived: signal(true),
+    workingStateMaxAgeMinutes: signal<number | undefined>(30),
+    workingStateMaxBytes: signal<number | undefined>(6144),
+  });
 
 const renderSidebar = () =>
   render(SessionListComponent, {

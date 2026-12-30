@@ -5,6 +5,7 @@ import { provideRouter, Router } from '@angular/router';
 import { describe, expect, it, vi } from 'vitest';
 import { ManagerGroupComponent } from './manager-group.component';
 import { FleetEventsService } from '../core/fleet-events.service';
+import { fakeFleetEvents } from '../testing/fleet-events.testing';
 
 const capitaine = { id: 'm1', name: 'Capitaine', emoji: '🧭', role: 'manager', state: 'closed' };
 const forge = { id: 'm2', name: 'Forge', emoji: '🔨', role: 'manager', state: 'idle' };
@@ -15,7 +16,7 @@ function managerView(sessionId: string, overrides: Record<string, unknown> = {})
 }
 
 async function renderGroup(sessions: unknown[], managers: unknown[]) {
-  const events = { sessions: signal(sessions), managers: signal(managers) };
+  const events = fakeFleetEvents({ sessions: signal(sessions), managers: signal(managers) });
   const { fixture } = await render(ManagerGroupComponent, { providers: [provideRouter([]), { provide: FleetEventsService, useValue: events }] });
   return { events, router: fixture.debugElement.injector.get(Router) };
 }

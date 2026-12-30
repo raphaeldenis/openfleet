@@ -1,5 +1,4 @@
 import { signal } from '@angular/core';
-import { Subject } from 'rxjs';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter, Router, withComponentInputBinding } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
@@ -7,31 +6,12 @@ import { screen } from '@testing-library/angular/zoneless';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { routes } from '../app.routes';
 import { FleetEventsService } from '../core/fleet-events.service';
-import { silentWorkingStateSignals } from '../working-state/working-state-fixtures';
+import { fakeFleetEvents } from '../testing/fleet-events.testing';
 import { HELM_NAV_ITEMS } from '../shell/nav-items';
 
 const MODEL_TABLE = { haiku: 'claude-haiku-5-5', sonnet: 'claude-sonnet-5', opus: 'claude-opus-5-5', fable: 'claude-fable-5-1' };
 
-function stubFleetEvents() {
-  return {
-    sessions: signal([]),
-    approvals: signal([]),
-    ...silentWorkingStateSignals(),
-    managers: signal([]),
-    connect: () => {},
-    connected: signal(true),
-    snapshotReceived: signal(true),
-    reconnectCount: signal(0),
-    noteChanges: new Subject(),
-    lawChanges: new Subject(),
-    notificationTriggers: new Subject(),
-    deliveredMessageIds: signal(new Set()),
-    output: () => ({ subscribe: () => ({ unsubscribe: () => {} }) }),
-    sendInput: () => {},
-    sendResize: () => {},
-    sendAttach: () => {},
-  };
-}
+const stubFleetEvents = () => fakeFleetEvents({ connected: signal(true), snapshotReceived: signal(true) });
 
 function daemonAnswering(body: unknown) {
   return vi.fn().mockResolvedValue(new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } }));

@@ -5,7 +5,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { InboxComponent } from './inbox.component';
 import { FleetApiService } from '../core/fleet-api.service';
 import { FleetEventsService } from '../core/fleet-events.service';
-import { fakeWorkingStateEvents, sessionOf } from '../working-state/working-state-fixtures';
+import { fakeWorkingStateEvents } from '../testing/working-state-events.testing';
+import { sessionOf } from '../working-state/working-state-fixtures';
 
 const managerWithNotice = (patch: Partial<Session> = {}) => sessionOf({ role: 'manager', contextNoticeTokens: 300_000, ...patch });
 

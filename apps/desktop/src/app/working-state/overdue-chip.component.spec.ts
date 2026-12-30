@@ -4,7 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Session, WorkingState } from '@openfleet/shared';
 import { FleetEventsService } from '../core/fleet-events.service';
 import { OverdueChipComponent } from './overdue-chip.component';
-import { NOW_ISO, fakeWorkingStateEvents, minutesBeforeNow, sessionOf, stateOf } from './working-state-fixtures';
+import { fakeWorkingStateEvents } from '../testing/working-state-events.testing';
+import { NOW_ISO, minutesBeforeNow, sessionOf, stateOf } from './working-state-fixtures';
 
 const chip = () => screen.queryByTestId('overdue-chip');
 

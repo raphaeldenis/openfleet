@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { InboxComponent } from './inbox.component';
 import { FleetApiService } from '../core/fleet-api.service';
 import { FleetEventsService } from '../core/fleet-events.service';
-import { silentWorkingStateSignals } from '../working-state/working-state-fixtures';
+import { fakeFleetEvents } from '../testing/fleet-events.testing';
 
 const WAITING_SINCE = '2026-10-04T10:00:00.000Z';
 const MINUTE_MS = 60_000;
@@ -16,7 +16,7 @@ const sessionOf = (patch: Record<string, unknown> = {}) => ({ id: 's1', name: 'G
 function eventsWith({ sessions = [sessionOf()], blocks = [{ sessionId: 's1', waitingSince: WAITING_SINCE }] }: { sessions?: unknown[]; blocks?: unknown[] } = {}) {
   const silentBlocks = signal(blocks);
   const dismissSilentBlock = vi.fn();
-  const events = { ...silentWorkingStateSignals(), sessions: signal(sessions), approvals: signal([]), silentBlocks, dismissSilentBlock };
+  const events = fakeFleetEvents({ sessions: signal(sessions), approvals: signal([]), silentBlocks, dismissSilentBlock });
   return { events, silentBlocks, dismissSilentBlock };
 }
 

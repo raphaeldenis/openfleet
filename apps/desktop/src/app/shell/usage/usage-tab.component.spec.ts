@@ -8,6 +8,7 @@ import { FleetApiService } from '../../core/fleet-api.service';
 import { FleetEventsService } from '../../core/fleet-events.service';
 import type { UsageDailyRow } from '../../core/usage-daily-parser';
 import { InboxNeedingYou } from '../../inbox/inbox-needing-you';
+import { fakeFleetEvents } from '../../testing/fleet-events.testing';
 import { UsageTabComponent } from './usage-tab.component';
 
 @Component({ selector: 'test-stub', template: '' })
@@ -45,7 +46,7 @@ async function renderUsageTab({ itemsNeedingYou = 0, connected = true, snapshotR
       provideRouter([{ path: 'inbox', component: StubPageComponent }, { path: 'usage', component: StubPageComponent }]),
       { provide: FleetApiService, useValue: api },
       { provide: InboxNeedingYou, useValue: { count: signal(itemsNeedingYou) } },
-      { provide: FleetEventsService, useValue: { connected: signal(connected), snapshotReceived: signal(snapshotReceived) } },
+      { provide: FleetEventsService, useValue: fakeFleetEvents({ connected: signal(connected), snapshotReceived: signal(snapshotReceived) }) },
     ],
   });
   return api;

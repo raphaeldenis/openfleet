@@ -8,6 +8,7 @@ import type { Page, Project } from '@openfleet/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FleetApiService } from '../core/fleet-api.service';
 import { FleetEventsService } from '../core/fleet-events.service';
+import { fakeFleetEvents } from '../testing/fleet-events.testing';
 import { ProjectHomeComponent } from './project-home.component';
 
 const FLEET: Project = { id: 'p-fleet', name: 'Fleet', docsFolderPath: '/work/fleet-docs' };
@@ -53,7 +54,7 @@ async function openAt(url: string, { api = fakeApi(), sessions = [] as unknown[]
         { path: '**', component: ElsewhereStub },
       ]),
       { provide: FleetApiService, useValue: api },
-      { provide: FleetEventsService, useValue: { sessions: signal(sessions), managers: signal(managers) } },
+      { provide: FleetEventsService, useValue: fakeFleetEvents({ sessions: signal(sessions), managers: signal(managers) }) },
     ],
   });
   const harness = await RouterTestingHarness.create();

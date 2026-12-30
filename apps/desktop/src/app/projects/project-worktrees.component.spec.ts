@@ -7,6 +7,7 @@ import { ERROR_CODES, HTTP_STATUS_BY_KIND, WORKTREE_REFUSAL_REASONS, type ErrorC
 import { describe, expect, it, vi } from 'vitest';
 import { ApiError, FleetApiService } from '../core/fleet-api.service';
 import { FleetEventsService } from '../core/fleet-events.service';
+import { fakeFleetEvents } from '../testing/fleet-events.testing';
 import { refusalSentence } from '../core/worktree-refusal';
 import { ProjectWorktreesComponent } from './project-worktrees.component';
 
@@ -43,7 +44,7 @@ async function renderWorktrees({ api = fakeApi(), sessions = [] as unknown[], pr
     providers: [
       provideRouter([{ path: 'session/:sessionId', children: [] }]),
       { provide: FleetApiService, useValue: api },
-      { provide: FleetEventsService, useValue: { sessions: signal(sessions) } },
+      { provide: FleetEventsService, useValue: fakeFleetEvents({ sessions: signal(sessions) }) },
     ],
   });
   return { api, fixture, projectId };

@@ -3,10 +3,11 @@ import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/route
 import { render, screen, waitFor } from '@testing-library/angular/zoneless';
 import userEvent from '@testing-library/user-event';
 import type { ManagerProfile, ManagerView, Page, Project } from '@openfleet/shared';
-import { EMPTY, of } from 'rxjs';
+import { of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 import { ApiError, FleetApiService } from '../core/fleet-api.service';
 import { FleetEventsService } from '../core/fleet-events.service';
+import { fakeFleetEvents } from '../testing/fleet-events.testing';
 import { ManagerDashboardComponent } from './manager-dashboard.component';
 
 const FLEET: Project = { id: 'p-fleet', name: 'Fleet', docsFolderPath: null };
@@ -39,10 +40,13 @@ function fakeApi({ profile = profileOf(), updateManager = vi.fn().mockResolvedVa
 
 async function openProfile(api = fakeApi()) {
   const liveManagers = signal<ManagerView[]>([managerViewOf()]);
-  const events = {
-    sessions: signal([sessionOf()]), approvals: signal([]), proposals: signal([]), escalations: signal([]), knownEscalationIds: signal<ReadonlySet<string>>(new Set()), queuedCountOf: () => 0, reconnectCount: signal(0), lawChanges: EMPTY, managers: liveManagers, snapshotReceived: signal(true), deliveredMessageIds: signal(new Set<string>()),
-    workingStates: signal(new Map()), workingStatesReported: signal(false), workingStateMaxAgeMinutes: signal<number | undefined>(30), workingStateMaxBytes: signal<number | undefined>(6144),
-  };
+  const events = fakeFleetEvents({
+    sessions: signal([sessionOf()]),
+    managers: liveManagers,
+    snapshotReceived: signal(true),
+    workingStateMaxAgeMinutes: signal<number | undefined>(30),
+    workingStateMaxBytes: signal<number | undefined>(6144),
+  });
   await render(ManagerDashboardComponent, {
     providers: [
       provideRouter([]),

@@ -1,12 +1,11 @@
 import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
 import { signal } from '@angular/core';
-import { Subject } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppRoot } from './app-root';
 import { routes } from './app.routes';
 import { FleetEventsService } from './core/fleet-events.service';
-import { silentWorkingStateSignals } from './working-state/working-state-fixtures';
+import { fakeFleetEvents } from './testing/fleet-events.testing';
 
 function stubDaemonIsUp() {
   const daemonAnswersHealth = () => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ ok: true }) } as unknown as Response);
@@ -28,7 +27,7 @@ describe('AppRoot', () => {
         provideRouter(routes),
         {
           provide: FleetEventsService,
-          useValue: { connect, sessions: signal([]), approvals: signal([]), managers: signal([]), notificationTriggers: new Subject(), connected: signal(true), snapshotReceived: signal(true), ...silentWorkingStateSignals() },
+          useValue: fakeFleetEvents({ connect, connected: signal(true), snapshotReceived: signal(true) }),
         },
       ],
     });
@@ -52,7 +51,7 @@ describe('AppRoot', () => {
         provideRouter(routes),
         {
           provide: FleetEventsService,
-          useValue: { connect: vi.fn(), sessions: signal([]), approvals: signal([]), managers: signal([]), notificationTriggers: new Subject(), connected: signal(true), snapshotReceived: signal(true), ...silentWorkingStateSignals() },
+          useValue: fakeFleetEvents({ connected: signal(true), snapshotReceived: signal(true) }),
         },
       ],
     });

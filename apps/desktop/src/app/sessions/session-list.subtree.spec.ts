@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SessionListComponent } from './session-list.component';
 import { FleetApiService } from '../core/fleet-api.service';
 import { FleetEventsService } from '../core/fleet-events.service';
+import { fakeFleetEvents } from '../testing/fleet-events.testing';
 
 const sessions = [
   { id: 'm1', name: 'Lead', emoji: '🧭', role: 'manager', state: 'idle' },
@@ -22,15 +23,11 @@ const renderList = (listed: unknown[] | WritableSignal<unknown[]> = sessions) =>
       { provide: FleetApiService, useValue: { listProjects: vi.fn().mockResolvedValue({ items: [] }) } },
       {
         provide: FleetEventsService,
-        useValue: {
+        useValue: fakeFleetEvents({
           sessions: isSignal(listed) ? listed : signal(listed),
-          approvals: signal([]),
-          managers: signal([]),
-          workingStates: signal(new Map()),
-          workingStatesReported: signal(false),
           workingStateMaxAgeMinutes: signal(30),
           workingStateMaxBytes: signal(6144),
-        },
+        }),
       },
     ],
   });

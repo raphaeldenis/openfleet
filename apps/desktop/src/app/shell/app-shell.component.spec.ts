@@ -10,7 +10,8 @@ import { FleetEventsService } from '../core/fleet-events.service';
 import { InMemorySessionTodosSource, SESSION_TODOS_SOURCE } from './todos/session-todos-source';
 import { VersionsService } from '../core/versions.service';
 import type { DaemonIssue, WorkingState } from '@openfleet/shared';
-import { silentWorkingStateSignals, stateOf } from '../working-state/working-state-fixtures';
+import { fakeFleetEvents } from '../testing/fleet-events.testing';
+import { stateOf } from '../working-state/working-state-fixtures';
 import { InboxComponent } from '../inbox/inbox.component';
 
 @Component({
@@ -46,17 +47,15 @@ interface ShellOverrides { connected?: boolean; sessions?: unknown[]; approvals?
 
 function fakeEvents(overrides: ShellOverrides = {}) {
   const workingStates = overrides.workingStates ?? [];
-  return {
+  return fakeFleetEvents({
     sessions: signal(overrides.sessions ?? []),
     approvals: signal(overrides.approvals ?? []),
-    managers: signal([]),
     connected: signal(overrides.connected ?? true),
-    ...silentWorkingStateSignals(),
     daemonIssues: signal<DaemonIssue[]>(overrides.issues ?? []),
     backgroundFailures: signal(overrides.backgroundFailures ?? []),
     workingStates: signal<ReadonlyMap<string, WorkingState>>(new Map(workingStates.map((state) => [state.sessionId, state]))),
     workingStatesReported: signal(overrides.workingStates !== undefined),
-  };
+  });
 }
 
 async function setUp(overrides: ShellOverrides = {}, url = '') {

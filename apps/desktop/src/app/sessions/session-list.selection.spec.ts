@@ -3,6 +3,7 @@ import { provideRouter, Router } from '@angular/router';
 import { render, screen } from '@testing-library/angular/zoneless';
 import { describe, expect, it } from 'vitest';
 import { FleetEventsService } from '../core/fleet-events.service';
+import { fakeFleetEvents } from '../testing/fleet-events.testing';
 import { SessionListComponent } from './session-list.component';
 
 @Component({ selector: 'test-page', template: '' })
@@ -12,15 +13,11 @@ const gimli = { id: 'c1', name: 'Gimli', emoji: '⚔️', state: 'idle' };
 const legolas = { id: 'c2', name: 'Legolas', emoji: '🏹', state: 'generating' };
 
 async function renderListAt(url: string) {
-  const events = {
+  const events = fakeFleetEvents({
     sessions: signal([gimli, legolas]),
-    approvals: signal([]),
-    managers: signal([]),
-    workingStates: signal(new Map()),
-    workingStatesReported: signal(false),
     workingStateMaxAgeMinutes: signal<number | undefined>(30),
     workingStateMaxBytes: signal<number | undefined>(6144),
-  };
+  });
   const { fixture } = await render(SessionListComponent, {
     providers: [provideRouter([{ path: 'session/:id', component: PageComponent }, { path: 'inbox', component: PageComponent }]), { provide: FleetEventsService, useValue: events }],
   });

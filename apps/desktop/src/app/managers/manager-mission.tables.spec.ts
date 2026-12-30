@@ -6,8 +6,8 @@ import { of } from 'rxjs';
 import { describe, vi } from 'vitest';
 import { itRendersImportedMarkdownTables } from '../../testing/markdown-tables.testing';
 import { FleetApiService } from '../core/fleet-api.service';
-import { EMPTY } from 'rxjs';
 import { FleetEventsService } from '../core/fleet-events.service';
+import { fakeFleetEvents } from '../testing/fleet-events.testing';
 import { ManagerDashboardComponent } from './manager-dashboard.component';
 
 const emptyGovernance = { resourceGrants: [], pending: [], queued: [], denied: [], history: [], governanceEvictedDenials: 0 };
@@ -29,10 +29,13 @@ async function renderMissionPanelShowing(missionText: string): Promise<void> {
     listProjects: vi.fn().mockResolvedValue({ items: [{ id: 'p-fleet', name: 'Fleet', docsFolderPath: null }], total: 1, limit: 200, offset: 0 }),
     models: vi.fn().mockResolvedValue({}),
   };
-  const events = {
-    sessions: signal([MANAGER_SESSION]), approvals: signal([]), proposals: signal([]), escalations: signal([]), knownEscalationIds: signal<ReadonlySet<string>>(new Set()), queuedCountOf: () => 0, reconnectCount: signal(0), lawChanges: EMPTY, managers: signal([profileWithMission(missionText).manager]), snapshotReceived: signal(true), deliveredMessageIds: signal(new Set<string>()),
-    workingStates: signal(new Map()), workingStatesReported: signal(false), workingStateMaxAgeMinutes: signal<number | undefined>(30), workingStateMaxBytes: signal<number | undefined>(6144),
-  };
+  const events = fakeFleetEvents({
+    sessions: signal([MANAGER_SESSION]),
+    managers: signal([profileWithMission(missionText).manager]),
+    snapshotReceived: signal(true),
+    workingStateMaxAgeMinutes: signal<number | undefined>(30),
+    workingStateMaxBytes: signal<number | undefined>(6144),
+  });
   await render(ManagerDashboardComponent, {
     providers: [
       provideRouter([]),

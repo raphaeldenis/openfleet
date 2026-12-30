@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { PermissionMode, SessionState } from '@openfleet/shared';
 import { FleetApiService } from '../core/fleet-api.service';
 import { FleetEventsService } from '../core/fleet-events.service';
+import { fakeFleetEvents } from '../testing/fleet-events.testing';
 import { ModelSelectorComponent } from './model-selector.component';
 import { PermissionModePickerComponent } from './permission-mode-picker.component';
 import {
@@ -54,7 +55,7 @@ async function renderSelectors(options: { sessions?: FakeSession[]; api?: Partia
   const { fixture } = await render(SelectorsHostComponent, {
     providers: [
       { provide: FleetApiService, useValue: api },
-      { provide: FleetEventsService, useValue: { sessions, approvals: signal([]), managers: signal([]) } },
+      { provide: FleetEventsService, useValue: fakeFleetEvents({ sessions }) },
     ],
   });
   const host = fixture.componentInstance;

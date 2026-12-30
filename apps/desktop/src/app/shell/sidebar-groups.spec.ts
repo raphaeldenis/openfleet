@@ -7,7 +7,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { FleetApiService } from '../core/fleet-api.service';
 import { FleetEventsService } from '../core/fleet-events.service';
-import { silentWorkingStateSignals } from '../working-state/working-state-fixtures';
+import { fakeFleetEvents } from '../testing/fleet-events.testing';
 import { AppShellComponent } from './app-shell.component';
 import { InMemorySessionTodosSource, SESSION_TODOS_SOURCE } from './todos/session-todos-source';
 
@@ -42,17 +42,7 @@ async function openSidebar(sessions: unknown[] = [], managers: unknown[] = []) {
       provideRouter(routes),
       {
         provide: FleetEventsService,
-        useValue: {
-          sessions: signal(sessions),
-          managers: signal(managers),
-          approvals: signal([]),
-          connected: signal(true),
-          ...silentWorkingStateSignals(),
-          daemonIssues: signal([]),
-          backgroundFailures: signal([]),
-          workingStates: signal(new Map()),
-          workingStatesReported: signal(false),
-        },
+        useValue: fakeFleetEvents({ sessions: signal(sessions), managers: signal(managers), connected: signal(true) }),
       },
       { provide: FleetApiService, useValue: { listProjects: () => Promise.resolve({ items: [openFleetProject] }) } },
       { provide: SESSION_TODOS_SOURCE, useValue: new InMemorySessionTodosSource() },

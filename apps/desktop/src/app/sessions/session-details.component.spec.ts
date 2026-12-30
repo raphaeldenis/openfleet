@@ -6,6 +6,7 @@ import type { Session } from '@openfleet/shared';
 import { SessionDetailsComponent } from './session-details.component';
 import { ApiError, FleetApiService } from '../core/fleet-api.service';
 import { FleetEventsService } from '../core/fleet-events.service';
+import { fakeFleetEvents } from '../testing/fleet-events.testing';
 
 function baseSession(patch: Partial<Session> = {}): Session {
   return {
@@ -28,7 +29,7 @@ function fakeApi(overrides: Partial<Record<'updateModel' | 'closeSession' | 'sen
 function providersFor(session: Session, api: ReturnType<typeof fakeApi> = fakeApi()) {
   return [
     { provide: FleetApiService, useValue: api },
-    { provide: FleetEventsService, useValue: { sessions: signal([session]), approvals: signal([]), managers: signal([]), connected: signal(true) } },
+    { provide: FleetEventsService, useValue: fakeFleetEvents({ sessions: signal([session]), connected: signal(true) }) },
   ];
 }
 

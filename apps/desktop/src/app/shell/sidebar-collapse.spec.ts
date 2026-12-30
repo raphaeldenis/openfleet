@@ -7,7 +7,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { FleetApiService } from '../core/fleet-api.service';
 import { FleetEventsService } from '../core/fleet-events.service';
-import { silentWorkingStateSignals } from '../working-state/working-state-fixtures';
+import { fakeFleetEvents } from '../testing/fleet-events.testing';
 import { AppShellComponent } from './app-shell.component';
 import { InMemorySessionTodosSource, SESSION_TODOS_SOURCE } from './todos/session-todos-source';
 
@@ -42,17 +42,12 @@ async function openShell({ approvals = [] as unknown[], backgroundFailures = [] 
       provideRouter(routes),
       {
         provide: FleetEventsService,
-        useValue: {
+        useValue: fakeFleetEvents({
           sessions: signal(shownSessions),
-          managers: signal([]),
           approvals: pendingApprovals,
           connected: signal(true),
-          ...silentWorkingStateSignals(),
-          daemonIssues: signal([]),
           backgroundFailures: signal(backgroundFailures),
-          workingStates: signal(new Map()),
-          workingStatesReported: signal(false),
-        },
+        }),
       },
       { provide: FleetApiService, useValue: { listProjects: () => Promise.resolve({ items: [] }) } },
       { provide: SESSION_TODOS_SOURCE, useValue: new InMemorySessionTodosSource() },

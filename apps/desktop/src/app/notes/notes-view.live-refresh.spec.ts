@@ -6,6 +6,7 @@ import { BehaviorSubject, Subject } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 import { ApiError, FleetApiService } from '../core/fleet-api.service';
 import { FleetEventsService } from '../core/fleet-events.service';
+import { fakeFleetEvents } from '../testing/fleet-events.testing';
 import { DirectoryOpener } from './directory-opener';
 import { NotesViewComponent } from './notes-view.component';
 import { aNoteSummary, aNoteView } from './notes.fixtures';
@@ -56,7 +57,7 @@ async function renderView(api = fakeApi()) {
     providers: [
       provideRouter([]),
       { provide: FleetApiService, useValue: api },
-      { provide: FleetEventsService, useValue: { noteChanges, reconnectCount } },
+      { provide: FleetEventsService, useValue: fakeFleetEvents({ noteChanges, reconnectCount }) },
       { provide: DirectoryOpener, useValue: { isAvailable: false, open: vi.fn() } },
       { provide: ActivatedRoute, useValue: { queryParamMap: new BehaviorSubject(convertToParamMap({})) } },
     ],

@@ -7,21 +7,18 @@ import { SessionListComponent } from './session-list.component';
 import { SHOW_CLOSED_STORAGE_KEY } from './session-filter';
 import { FleetApiService } from '../core/fleet-api.service';
 import { FleetEventsService } from '../core/fleet-events.service';
+import { fakeFleetEvents } from '../testing/fleet-events.testing';
 
 const live = { id: 'live', name: 'Gimli', emoji: '⚔️', state: 'generating' };
 const finished = { id: 'done', name: 'Legolas', emoji: '🏹', state: 'closed' };
 const closedManager = { id: 'm1', name: 'Capitaine', emoji: '🧭', role: 'manager', state: 'closed' };
 
 async function renderList(options: { sessions: unknown[]; projects?: { id: string; name: string }[] }) {
-  const events = {
+  const events = fakeFleetEvents({
     sessions: signal(options.sessions),
-    approvals: signal([]),
-    managers: signal([]),
-    workingStates: signal(new Map()),
-    workingStatesReported: signal(false),
     workingStateMaxAgeMinutes: signal<number | undefined>(30),
     workingStateMaxBytes: signal<number | undefined>(6144),
-  };
+  });
   const api = { listProjects: vi.fn().mockResolvedValue({ items: options.projects ?? [] }), pulseNow: vi.fn() };
   await render(SessionListComponent, {
     providers: [provideRouter([]), { provide: FleetApiService, useValue: api }, { provide: FleetEventsService, useValue: events }],
