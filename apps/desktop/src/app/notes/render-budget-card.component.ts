@@ -12,7 +12,7 @@ import { ChangeDetectionStrategy, Component, input, output } from '@angular/core
     <button type="button" class="of-btn of-btn--secondary" [attr.data-testid]="buttonTestId()" (click)="showRest.emit()">Show the rest</button>
   `,
   styles: `
-    :host { display: flex; flex-direction: column; gap: .5rem; padding: .75rem; border: 1px dashed var(--line2); border-radius: .5rem; font-size: .75rem; color: var(--mut) }
+    :host { display: flex; flex-direction: column; gap: .5rem; padding: .75rem; border: 1px dashed var(--line-2); border-radius: .5rem; font-size: .75rem; color: var(--mut) }
     b { font-weight: 600; color: var(--fg) }
     button { align-self: flex-start }
   `,
