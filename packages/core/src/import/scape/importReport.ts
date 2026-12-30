@@ -1,7 +1,8 @@
+import { maskedLiteralCredentials } from './literalCredentials.js';
 import type { ManagerMissionReport } from './managerMissionReport.js';
 import { emptyLawsReport, type LawsReport } from './scapeLaws.js';
 
-export const ENTITY_NAMES = ['projects', 'notes', 'noteVersions', 'playbooks', 'dataStores', 'columns', 'views', 'rows', 'history', 'managers', 'workingStates', 'memories', 'laws'] as const;
+export const ENTITY_NAMES = ['projects', 'notes', 'noteVersions', 'playbooks', 'nativePlaybooks', 'dataStores', 'columns', 'views', 'rows', 'history', 'managers', 'workingStates', 'memories', 'laws'] as const;
 export type EntityName = (typeof ENTITY_NAMES)[number];
 
 export interface EntityCounts {
@@ -35,9 +36,26 @@ export const emptySourceLosses = (): SourceLosses => ({
   orphanDatastoreFiles: [], storesWithoutTables: [], unconvertedColumns: [], droppedColumnFormats: [], droppedViewFields: [], droppedColumnMetadata: [], droppedOptionColors: [],
 });
 
+/** What the Scape playbooks and triggers come to: counts, cell kinds and reasons only, never a document text. */
+export interface PlaybookImportTally {
+  /** Every cell of every playbook by kind, converted or not. */
+  cellKinds: Record<string, number>;
+  /** The playbooks with no native form, by the first reason met. */
+  notConvertedBecause: Record<string, number>;
+  /** Each playbook with no native form: its name, any recognised credential masked, and its reason. */
+  unconverted: { name: string; reason: string }[];
+  triggersNotImported: number;
+}
+
+export const emptyPlaybookImportTally = (): PlaybookImportTally => ({ cellKinds: {}, notConvertedBecause: {}, unconverted: [], triggersNotImported: 0 });
+
 export interface ImportReport extends SourceLosses {
   dryRun: boolean;
-  counts: Record<EntityName, EntityCounts>;
+  playbookImport: PlaybookImportTally;
+  isArchivingPlaybooks: boolean;
+  /** One line per playbook the import leaves approved or armed: changed in OpenFleet, or deleted in Scape. Led by its name. */
+  playbooksStillApprovedOrArmed: string[];
+  counts:Record<EntityName, EntityCounts>;
   projectsWithoutDocsFolder: string[];
   unconvertedNodeTypes: Record<string, number>;
   /** Each note version (the version number is its rev) holding at least one lexical node without a markdown form, with those node types. */
@@ -63,8 +81,11 @@ const MARKDOWN_SYNTAX_CHARACTER = /[\\`*_{}[\]<>#|]/g;
 /** Returns the text as one line of inert Markdown: line breaks and control characters become a space, syntax characters are escaped. */
 export const inlineMarkdownText = (text: string): string => text.replace(WHITESPACE_AND_CONTROL_RUN, ' ').trim().replace(MARKDOWN_SYNTAX_CHARACTER, '\\$&');
 
+/** A name from a source, as one line of inert Markdown with any recognised credential masked. */
+export const reportedName = (name: string): string => inlineMarkdownText(maskedLiteralCredentials(name));
+
 export function addManagerFinding(report: ImportReport, finding: { managerName: string; text: string }): void {
-  report.managerFindings.push(`${inlineMarkdownText(finding.managerName)} — ${finding.text}`);
+  report.managerFindings.push(`${reportedName(finding.managerName)} — ${finding.text}`);
 }
 
 export const emptyCounts = ():EntityCounts => ({ expected: 0, written: 0, updated: 0, alreadyPresent: 0, conflict: 0, deletedInOpenFleet: 0, removedInScape: 0, notConverted: 0 });
@@ -81,7 +102,10 @@ export function countOutcome(counts: EntityCounts, outcome: RecordOutcome, amoun
 export const emptyReport = (input: { dryRun: boolean }): ImportReport => ({
   ...emptySourceLosses(),
   dryRun: input.dryRun,
-  counts: Object.fromEntries(ENTITY_NAMES.map((name) => [name, emptyCounts()])) as Record<EntityName, EntityCounts>,
+  playbookImport: emptyPlaybookImportTally(),
+  isArchivingPlaybooks: false,
+  playbooksStillApprovedOrArmed: [],
+  counts:Object.fromEntries(ENTITY_NAMES.map((name) => [name, emptyCounts()])) as Record<EntityName, EntityCounts>,
   projectsWithoutDocsFolder: [],
   unconvertedNodeTypes: {},
   unconvertedNoteVersions: [],
@@ -127,6 +151,36 @@ function lawsSection({ laws }: ImportReport): string[] {
   ];
 }
 
+const ARCHIVE_READABILITY_WARNING = 'The archive note is readable by any session of the project and may contain a value that is not recognised as a credential.';
+const NOT_ARCHIVED_NOTICE =
+  'Not converted, not archived: they stay in Scape. This run writes no archive note and leaves one written earlier as it is. Pass `--archive-playbooks` to copy their masked text into one note per project.';
+
+function nativePlaybooksSection({ playbookImport, playbooksStillApprovedOrArmed, isArchivingPlaybooks }: ImportReport): string[] {
+  const unconvertedLines = playbookImport.unconverted.map(({ name, reason }) => `${inlineMarkdownText(name)} — ${inlineMarkdownText(reason)}`);
+  const countLines = (tally: Record<string, number>) => bulletList(Object.entries(tally).sort(([a], [b]) => a.localeCompare(b)).map(([key, count]) => `${key}: ${count}`));
+  return [
+    '## Native playbooks',
+    'A playbook is converted when every cell has a native form, and is imported unapproved: nothing runs before a human approves it. Declared secret names are imported as missing; no value is read.',
+    '',
+    'Cells by kind, over all the playbooks:',
+    ...countLines(playbookImport.cellKinds),
+    '',
+    'Playbooks not converted, by reason:',
+    ...countLines(playbookImport.notConvertedBecause),
+    '',
+    'Playbooks not converted:',
+    ...bulletList(unconvertedLines),
+    '',
+    isArchivingPlaybooks ? ARCHIVE_READABILITY_WARNING : NOT_ARCHIVED_NOTICE,
+    '',
+    'Playbooks left as they are and still approved or armed (check each by hand):',
+    ...bulletList(playbooksStillApprovedOrArmed),
+    '',
+    `${playbookImport.triggersNotImported} Scape trigger(s) not imported: recreate each by hand and leave it disarmed until reviewed.`,
+    '',
+  ];
+}
+
 function managerMissionsSection(missions: ManagerMissionReport[]): string[] {
   const rows = missions.map((mission) => `| ${inlineMarkdownText(mission.name)} | ${mission.bytes} | ${yesOrNo(mission.isLegacyMission)} |`);
   return [
@@ -164,7 +218,7 @@ export function renderImportReport(report: ImportReport): string {
     '',
     'Removed in Scape: the last import wrote the record and the Scape source no longer holds it; it stays in OpenFleet. Not counted by a run limited to one project.',
     '',
-    'Not converted: notes and versions holding at least one lexical node without a markdown form; playbooks archived as inert text in one note per project (playbook counts follow the archive write outcome); columns whose display format, a setting or an option color is dropped; views whose settings are dropped or that cannot be mapped; rows holding a select value that is not one of the column options; log entries that changed nothing; managers whose mission note is outside the import or whose mission is unusable, whose model is not a known alias, or whose granted note or table is not imported.',
+    'Not converted: notes and versions holding at least one lexical node without a markdown form; playbooks with no native form, which stay in Scape unless --archive-playbooks copies their text into one note per project (the write columns of the playbooks row count that note; native playbooks are counted apart); columns whose display format, a setting or an option color is dropped; views whose settings are dropped or that cannot be mapped; rows holding a select value that is not one of the column options; log entries that changed nothing; managers whose mission note is outside the import or whose mission is unusable, whose model is not a known alias, or whose granted note or table is not imported.',
     '',
     '## Orphan datastore files — ignored',
     'These files have no project in the Scape project catalog. Their tables are not read or imported.',
@@ -201,8 +255,9 @@ export function renderImportReport(report: ImportReport): string {
     'Each version below keeps its text; a node without a markdown form is replaced by a "[non converti: type]" marker followed by its text or children. `text-format:N` is a text run carrying a style bit with no markdown form (8 underline, 32 subscript, 64 superscript, 128 highlight); the text stays, the style is lost.',
     ...bulletList(unconvertedNoteVersions),
     '',
+    ...nativePlaybooksSection(report),
     '## Playbook mentions — MIG-05 archives and native resolution',
-    `${report.pendingPlaybookMentions} playbook mention(s) in manager missions have no native playbook resource to resolve. MIG-05 archives their authoring text as notes; native playbook mentions remain "not resolved".`,
+    `${report.pendingPlaybookMentions} playbook mention(s) in manager missions have no native playbook resource to resolve. Their authoring text is archived as notes only with --archive-playbooks; native playbook mentions remain "not resolved".`,
     '',
     '## Scape tool references in manager missions',
     `${report.missionToolReferences.renamed} reference(s) renamed to the OpenFleet tool, ${report.missionToolReferences.pointedAtPlaybookShims} playbook tool reference(s) pointed at docs/playbook-shims.md. Left as they are, no OpenFleet equivalent:`,

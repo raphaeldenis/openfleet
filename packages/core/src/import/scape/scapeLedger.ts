@@ -2,11 +2,14 @@ import { createHash } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import type { EntityName } from './importReport.js';
 
-export const LEDGER_KINDS = ['project', 'note', 'note_version', 'playbook_archive', 'data_store', 'column', 'view', 'row', 'history', 'manager', 'working_state', 'memory_file', 'law'] as const;
+export const LEDGER_KINDS = ['project', 'note', 'note_version', 'playbook_archive', 'playbook', 'data_store', 'column', 'view', 'row', 'history', 'manager', 'working_state', 'memory_file', 'law'] as const;
 export type LedgerKind = (typeof LEDGER_KINDS)[number];
 
+/** Marks a secret declaration the import made, by `<playbook id>/<name>`: it is bookkeeping, not an imported entity, so it takes no part in the counts. */
+type OwnershipKind = 'playbook_secret';
+
 export const ENTITY_OF_LEDGER_KIND: Record<LedgerKind, EntityName> = {
-  project: 'projects', note: 'notes', note_version: 'noteVersions', playbook_archive: 'playbooks', data_store: 'dataStores',
+  project: 'projects', note: 'notes', note_version: 'noteVersions', playbook_archive: 'playbooks', playbook: 'nativePlaybooks',data_store: 'dataStores',
   column: 'columns', view: 'views', row: 'rows', history: 'history', manager: 'managers', working_state: 'workingStates', memory_file: 'memories', law: 'laws',
 };
 
@@ -29,13 +32,13 @@ export const withoutEmptyColumns = <T extends Record<string, HashableValue>>(val
 export class ImportLedger {
   constructor(private readonly db: DatabaseSync) {}
 
-  hashOf(kind: LedgerKind, id: string): string | undefined {
+  hashOf(kind: LedgerKind | OwnershipKind, id: string): string | undefined {
     const entry = this.db.prepare('SELECT record_hash FROM scape_import_ledger WHERE kind = ? AND id = ?').get(kind, id) as { record_hash: string } | undefined;
     return entry?.record_hash;
   }
 
   /** Writes nothing when the entry already holds this hash, so a run that changes nothing leaves the database file as it is. */
-  remember(input: { kind: LedgerKind; id: string; hash: string }): void {
+  remember(input: { kind: LedgerKind | OwnershipKind;id: string; hash: string }): void {
     if (this.hashOf(input.kind, input.id) === input.hash) return;
     this.db
       .prepare(`INSERT INTO scape_import_ledger (kind, id, record_hash, imported_at) VALUES (?, ?, ?, ?)
@@ -43,11 +46,11 @@ export class ImportLedger {
       .run(input.kind, input.id, input.hash, new Date().toISOString());
   }
 
-  forget(kind: LedgerKind, id: string): void {
+  forget(kind: LedgerKind | OwnershipKind, id: string): void {
     this.db.prepare('DELETE FROM scape_import_ledger WHERE kind = ? AND id = ?').run(kind, id);
   }
 
-  idsOf(kind: LedgerKind): string[] {
+  idsOf(kind: LedgerKind | OwnershipKind): string[] {
     return (this.db.prepare('SELECT id FROM scape_import_ledger WHERE kind = ?').all(kind) as { id: string }[]).map((entry) => entry.id);
   }
 }

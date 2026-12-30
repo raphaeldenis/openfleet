@@ -11,6 +11,8 @@ function plannedIdsByKind(plan: ImportPlan): Record<LedgerKind, Set<string>> {
     note: ids(plan.notes),
     note_version: new Set([...plan.noteVersions.map((version) => version.id), ...plan.playbookArchives.map((archive) => playbookArchiveVersionIdOf(archive.id))]),
     playbook_archive: ids(plan.playbookArchives),
+    // A playbook still in Scape is not removed, even when it has no native form any more.
+    playbook: new Set(plan.scapePlaybookIds),
     data_store: ids(plan.dataStores),
     column: ids(plan.columns),
     view: ids(plan.views),

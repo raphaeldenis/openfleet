@@ -65,7 +65,10 @@ const lastSectionStartOf = (text: string, marker: string): number => {
 const importLawsSectionStartOf = (missionText: string): number => Math.max(...IMPORT_SECTION_MARKERS.map((marker) => lastSectionStartOf(missionText, marker)));
 
 /** The bullet the earlier import wrote for a law: its text with the tool references renamed, continuation lines indented. It rebuilds the earlier rewrite only: a law text that speaks of reading the mission with get_argus_status does not match this bullet if an import that points mission reads at get_manager_mission wrote it. */
-const legacyStandingLawBullet = (lawText: string) => `${BULLET_MARK}${renameScapeToolReferences(lawText).text.replaceAll('\n', `\n${CONTINUATION_INDENT}`)}`;
+/** A mission that holds a standing laws copy comes from an import that writes the archive note, and words its playbook pointers so. */
+const LEGACY_MISSION_POINTERS = { isArchivingPlaybooks: true };
+
+const legacyStandingLawBullet = (lawText: string) => `${BULLET_MARK}${renameScapeToolReferences(lawText, LEGACY_MISSION_POINTERS).text.replaceAll('\n', `\n${CONTINUATION_INDENT}`)}`;
 
 function bulletsOf(blockLines: string[]): string[] | undefined {
   const bullets: string[] = [];

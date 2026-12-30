@@ -29,7 +29,7 @@ function fixtureWithPlaybooks() {
   });
   const scratchRoot = join(fixture.workDir, 'snapshots');
   mkdirSync(scratchRoot);
-  const options = { scapeDir: fixture.scapeDir, home: join(fixture.workDir, 'home'), superpowersRoot: join(fixture.workDir, 'docs'), scratchRoot };
+  const options = { scapeDir: fixture.scapeDir, home: join(fixture.workDir, 'home'), superpowersRoot: join(fixture.workDir, 'docs'), scratchRoot, archivePlaybooks: true };
   return { fixture, options };
 }
 

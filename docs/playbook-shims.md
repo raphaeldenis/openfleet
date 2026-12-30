@@ -1,17 +1,149 @@
 # Playbook shims (MIG-05)
 
-The Scape importer archives each project's playbooks in one note named
-**Playbooks (ex-Scape)**. Descriptions and step authoring bodies are escaped
-text marked `[non converti: playbook]`. The archive never runs a step and
-excludes run caches, run history and secret values. Declared secret names
-are listed with **to set as environment variables**. Native playbooks remain
-a later migration step.
+The Scape importer converts a playbook into a native one when it can (see
+below). A playbook it cannot convert stays in Scape: the report lists it by name
+with a reason, as not converted.
 
-The `playbooks` report row counts individual source playbooks. Its write,
-already present and conflict counts follow the outcome of their shared
-project archive. An existing archive with different content is a conflict;
-the importer preserves it for manual review. Repeating an unchanged import
-writes zero records. Dry runs use disposable snapshots and write nothing
+**Importing real data is the human's own act only.** No agent runs an import on
+a real Scape home, and no agent reads, lists or deletes a real archive note or
+database backup.
+
+## Playbook archive (opt-in)
+
+The importer writes no archive note and no note version by default. With
+`--archive-playbooks` on the import command, it copies each project's playbooks
+into one note named **Playbooks (ex-Scape)**. Descriptions and step authoring
+bodies are escaped text, marked `[non converti: playbook]` when the playbook has
+no native form. The archive never runs a step and excludes run caches, run
+history and secret values. Declared secret names are listed with **to set as
+environment variables**. The archive holds every source playbook of the project,
+including those also imported natively.
+
+The note is **readable by any session of the project**. Recognised credentials
+are masked, with a limit: an opaque value with no recognisable shape in a bash
+command, http body or path stays.
+
+A run without the flag leaves the archives of earlier runs exactly as they are.
+
+A manager mission that names a playbook reading tool (`get_playbook`,
+`list_playbooks`) points at the archive note with the flag when the mission's
+project has that note after the run. Without the flag, for a project with no
+playbook, or once the note is removed, it says the playbook stays in Scape. A
+re-import that changes the answer rewrites that wording in a mission left alone
+in OpenFleet, reported as `updated`.
+
+### Removing an archive already written
+
+Only the human does this. An archive lives in two places:
+
+- the database `<home>/openfleet.db`: the note, its versions and its search index;
+- `<home>/backups/`, beside the database: each `openfleet-<schema
+  version>-<timestamp>.db` is a full copy (`VACUUM INTO`), taken before a
+  migration or before an import that changes an existing database. A copy taken
+  after the archive was written holds it.
+
+**What gets deleted:** each note whose id is exactly its own project id followed
+by `@scape-playbooks` **and** that the import ledger records as a
+`playbook_archive` (one **Playbooks (ex-Scape)** note per project), with all its
+versions and its search index entries. The command takes nothing to type but
+`<home>`. No other note is touched, whatever its id or title. An archive moved to
+another project no longer matches: delete it from the app.
+
+1. Stop the daemon and the app.
+2. Make a copy of the database, outside `<home>/backups/`:
+
+```
+sqlite3 <home>/openfleet.db "VACUUM INTO '<home>/openfleet-before-removal.db'"
+```
+
+3. Remove the notes and scrub the freed pages:
+
+```
+sqlite3 <home>/openfleet.db "PRAGMA secure_delete=ON; PRAGMA foreign_keys=ON;
+  DELETE FROM notes WHERE id = project_id || '@scape-playbooks'
+    AND EXISTS (SELECT 1 FROM scape_import_ledger WHERE kind = 'playbook_archive' AND scape_import_ledger.id = notes.id);
+  INSERT INTO note_fts(note_fts) VALUES('optimize');
+  VACUUM; PRAGMA wal_checkpoint(TRUNCATE);"
+```
+
+`foreign_keys=ON` removes the note versions with their note.
+
+4. Start the app and check the result. Then delete the copy of step 2 and, by
+   hand, each backup file that holds the archive: both still contain it. A
+   deleted backup is no longer a restore point.
+
+A later `--archive-playbooks` run does not write a deleted note again.
+
+## Native import
+
+A playbook becomes a native OpenFleet playbook only when every cell of it has a
+native form. It keeps its Scape id, has origin `imported` and is **unapproved**:
+nothing runs before a human approves it. A second import writes nothing. A
+playbook changed in Scape and left alone in OpenFleet is updated, loses its
+approval and disarms the triggers that run it; one edited in OpenFleet is a
+conflict and is kept.
+
+A playbook already imported that no longer converts keeps its last imported
+content, loses its approval and disarms the triggers that run it. Approving it
+again holds until the next import, which withdraws the approval again.
+
+| Scape cell | Native import |
+| --- | --- |
+| `http`, `manual`, `waitFor` | converted |
+| `readFromStore`, `writeToStore` | converted when the table and every named column are imported for the same project |
+| `subPlaybook` | converted when the called playbook is converted too |
+| `bash` | archived: a command string is never executed; rewrite it as a `script` cell |
+| `scapeTool` | archived: `tool` cells do not run yet |
+| `claudePrompt`, `claudeSession`, `customTool`, `calendarEvent` | archived: no runner |
+
+The conversion is strict: an unknown field or shape, an invalid input, a flow
+the save checks refuse, or a value that looks like a literal credential keeps
+the whole playbook archived only. In an `http` cell, a literal value is stored
+only for the headers `Accept`, `Accept-Language`, `Cache-Control`,
+`Content-Type`, `User-Agent` and `X-GitHub-Api-Version`. Every other header, a
+bearer token and a basic password may hold secret references only; a URL with
+userinfo, or a literal value in a credential-named query parameter, keeps the
+playbook archived. A request body is checked for well-known credential formats
+only. The dry run counts every cell by kind and
+every archived playbook by reason, so run it first:
+
+```
+pnpm --filter @openfleet/core import:scape --home <home> --dry-run --state-dir <state-dir> --claude-dir <claude-dir>
+```
+
+Read its **Native playbooks** section. The storage shape of a Scape playbook
+step is inferred, not confirmed: a reason such as `unknown playbook step field
+<name>` on many playbooks means the importer must learn that field. Review each
+imported playbook before approving it: step output names can differ between
+Scape and OpenFleet.
+
+Declared and referenced secret names are recorded as `missing` for the
+playbook. No value is read, copied or logged; enter each one again in
+OpenFleet. A later import removes only the missing declarations the import made
+itself.
+
+### Triggers
+
+No Scape trigger is imported, because its storage shape is not known. The dry
+run reports how many Scape holds. Recreate each one by hand and leave it
+disarmed until reviewed.
+
+Follow-up: a human can dump the schema alone (no rows), so a later import can
+read triggers: `sqlite3 ~/.scape/notes.sqlite ".tables"`, then
+`sqlite3 ~/.scape/notes.sqlite ".schema <trigger table>"`. An agent does not run
+these commands.
+
+## Report counts
+
+The `playbooks` report row counts individual source playbooks. Its `expected`
+column counts them all and its `not converted` column those without a native
+form. The `nativePlaybooks` row counts the converted ones.
+
+The write, already present and conflict columns of the `playbooks` row stay at
+zero without `--archive-playbooks`. With it, they follow the outcome of the
+shared project archive. An existing archive with different content is a
+conflict; the importer preserves it for manual review. Repeating an unchanged
+import writes zero records. Dry runs use disposable snapshots and write nothing
 to either home.
 
 ## OpenFleet mapping

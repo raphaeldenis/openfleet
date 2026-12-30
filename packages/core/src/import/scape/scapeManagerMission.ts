@@ -17,6 +17,8 @@ export interface MissionParts {
   governanceRequests: ScapeGovernanceRequest[];
   resourceGrants: ScapeResourceGrant[];
   availabilityOf: (resource: { kind: MentionKind; id: string }) => ResourceAvailability;
+  /** Off unless said otherwise, as the import command is. */
+  isArchivingPlaybooks?: boolean;
 }
 
 export type MissionToolReferences = Omit<RewrittenToolReferences, 'text'>;
@@ -91,7 +93,7 @@ export function composeMission(parts: MissionParts): Mission {
   const noteBody = closedNoteBody(parts.noteBody);
   const noteSection = noteBody === '' ? [] : [noteBody];
   const composedText = [...noteSection, ...lawsSections(parts.governanceRequests), ...exposedResourcesSection].join(SECTION_SEPARATOR);
-  const { text, renamedCount, playbookPointerCount, unmappedToolNames } = rewriteScapeToolReferences(composedText);
+  const { text, renamedCount, playbookPointerCount, unmappedToolNames } = rewriteScapeToolReferences(composedText, { isArchivingPlaybooks: parts.isArchivingPlaybooks ?? false });
   return {
     text,
     hasUnconvertedGrant: exposedResources.some(({ isConverted }) => !isConverted),

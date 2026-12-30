@@ -10,7 +10,9 @@ import { writeWorkingStates } from './scapeWorkingStatesWriter.js';
 import { ImportLedger, type LedgerKind } from './scapeLedger.js';
 import { reportRemovedInScape } from './scapeRemovals.js';
 import { isLeftAlone, upsertRecord, type RecordValues, type UpsertOutcome, type WritePolicy } from './scapeTarget.js';
+import { writeNativePlaybooks } from './nativePlaybooks.js';
 import { writePlaybookArchives } from './playbookArchive.js';
+import { maskedLiteralCredentials } from './literalCredentials.js';
 
 interface FamilyInput<Extra> {
   db: DatabaseSync;
@@ -69,7 +71,7 @@ function writeProjects(input: { db: DatabaseSync; ledger: ImportLedger; plan: Im
     return { ...project, record: { ...project.record, docs_folder_path: docsFolderPath } };
   });
   writeEntities({ ...input, entity: 'projects', kind: 'project', table: 'projects', planned: keepingAnExistingDocsFolder, policyOf: () => ({ ignoredColumns: ['docs_folder_path'] }) });
-  input.report.projectsWithoutDocsFolder = keepingAnExistingDocsFolder.filter((project) => project.record.docs_folder_path === null).map((project) => project.extra.projectName);
+  input.report.projectsWithoutDocsFolder = keepingAnExistingDocsFolder.filter((project) => project.record.docs_folder_path === null).map((project) => maskedLiteralCredentials(project.extra.projectName));
 }
 
 function removeStaleCurrentVersions(input: { db: DatabaseSync; ledger: ImportLedger; note: PlannedRecord<{ currentVersionId: string }> }): void {
@@ -106,7 +108,7 @@ function writeNotes(input: { db: DatabaseSync; ledger: ImportLedger; plan: Impor
   const noteTitleById = new Map(plan.notes.map((note) => [note.id, String(note.record.title)]));
   for (const version of plan.noteVersions.filter((planned) => hasUnconvertedTypes(planned.extra))) {
     const noteTitle = noteTitleById.get(String(version.record.note_id)) ?? '';
-    report.unconvertedNoteVersions.push({ noteTitle, rev: Number(version.record.rev), nodeTypes: version.extra.unconvertedTypes });
+    report.unconvertedNoteVersions.push({ noteTitle: maskedLiteralCredentials(noteTitle),rev: Number(version.record.rev), nodeTypes: version.extra.unconvertedTypes });
   }
 }
 
@@ -202,6 +204,7 @@ export interface WritePlanOptions {
   coversEveryProject: boolean;
   /** Absent when the run does not cover the Claude memory. */
   memories?: MemoryWriteContext;
+  isArchivingPlaybooks: boolean;
 }
 
 /** The whole write phase, ledger included, is one transaction, each entity family a savepoint inside it: any failure undoes the run. */
@@ -210,7 +213,8 @@ export function writePlan(db: DatabaseSync, plan: ImportPlan, report: ImportRepo
   inTransaction(db, 'importScape', () => {
     inTransaction(db, 'importScapeProjects', () => writeProjects({ db, ledger, plan, report }));
     inTransaction(db, 'importScapeNotes', () => writeNotes({ db, ledger, plan, report }));
-    inTransaction(db, 'importScapePlaybooks', () => writePlaybookArchives({ db, ledger, archives: plan.playbookArchives, report }));
+    inTransaction(db, 'importScapePlaybooks', () => writePlaybookArchives({ db, ledger, archives: plan.playbookArchives, isArchiving: options.isArchivingPlaybooks, report }));
+    inTransaction(db, 'importScapeNativePlaybooks', () => writeNativePlaybooks({ db, ledger, playbooks: plan.nativePlaybooks, scapePlaybookIds: plan.scapePlaybookIds, coversEveryProject: options.coversEveryProject, report }));
     const blockedStores = inTransaction(db, 'importScapeDataStores', () => writeDataStoreDefinitions({ db, ledger, plan, report }));
     const rowOutcomes = inTransaction(db, 'importScapeRows', () => writeRows({ db, ledger, plan, report, blockedStores }));
     inTransaction(db, 'importScapeHistory', () => writeHistory({ db, ledger, plan, report, blockedStores, rowOutcomes }));

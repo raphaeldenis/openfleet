@@ -5,6 +5,7 @@ import { inTransaction } from '../../db/transaction.js';
 import { ManagerRepository } from '../../managers/managerRepository.js';
 import { SessionRepository } from '../../sessions/sessionRepository.js';
 import { addManagerFinding, countOutcome, type ImportReport } from './importReport.js';
+import { playbookArchiveIdOf } from './playbookArchive.js';
 import { ImportLedger } from './scapeLedger.js';
 import type { ImportPlan } from './scapePlan.js';
 import type { PlannedManager } from './scapeManagers.js';
@@ -85,12 +86,22 @@ function addToolReferencesToReport(report: ImportReport, planned: PlannedManager
   for (const toolName of unmappedToolNames) references.withoutEquivalent[toolName] = (references.withoutEquivalent[toolName] ?? 0) + 1;
 }
 
+/** A mission points at the archive note of its project only when that note is stored: one removed in OpenFleet is never written again. */
+function withAMissionNamingOnlyAStoredNote(db: DatabaseSync, planned: PlannedManager): PlannedManager {
+  const { missionTextWithoutArchiveNote, session } = planned;
+  if (missionTextWithoutArchiveNote === undefined) return planned;
+  const isArchiveNoteStored = db.prepare('SELECT 1 FROM notes WHERE id = ? AND project_id = ?').get(playbookArchiveIdOf(session.projectId), session.projectId) !== undefined;
+  if (isArchiveNoteStored) return planned;
+  return { ...planned, manager: { ...planned.manager, missionText: missionTextWithoutArchiveNote } };
+}
+
 /** Writes each planned manager as a closed manager session plus its managers row, through the session and manager repositories. A stored manager that OpenFleet changed is left as it is. */
 export function writeManagers(db: DatabaseSync, plan: ImportPlan, report: ImportReport): Map<string, UpsertOutcome> {
   const repositories: Repositories = { sessions: new SessionRepository(db), managers: new ManagerRepository(db) };
   const ledger = new ImportLedger(db);
   const counts = report.counts.managers;
   const outcomes = new Map<string, UpsertOutcome>();
+  plan.managers = plan.managers.map((planned) => withAMissionNamingOnlyAStoredNote(db, planned));
   for (const planned of plan.managers) {
     const outcome = writeManager({ db, ledger, repositories, planned });
     outcomes.set(planned.id, outcome);
