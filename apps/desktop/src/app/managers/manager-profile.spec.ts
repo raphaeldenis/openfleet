@@ -273,6 +273,49 @@ describe('the manager profile', () => {
       return api;
     };
 
+    describe('a manager with no requested model', () => {
+      const openWithoutModel = async () => {
+        const api = fakeApi();
+        await openProfile({ api, session: sessionOf({ model: undefined }) });
+        await screen.findByRole('button', { name: 'Save' });
+        return { api, modelField: screen.getByRole('combobox', { name: 'Requested model' }) };
+      };
+
+      it('user sees a neutral default entry chosen, not a model', async () => {
+        const { modelField } = await openWithoutModel();
+
+        expect(modelField).toHaveDisplayValue('default');
+        expect(screen.getByTestId('manager-changes-count')).toHaveTextContent('No changes');
+      });
+
+      it('user saves another field and no model is written', async () => {
+        const { api } = await openWithoutModel();
+
+        await userEvent.click(screen.getByRole('button', { name: 'Increase children cap' }));
+        await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+        await waitFor(() => expect(api.updateManager).toHaveBeenCalledWith('m1', { childrenCap: 5 }));
+      });
+
+      it('user picks the first rung and saves it', async () => {
+        const { api, modelField } = await openWithoutModel();
+
+        await userEvent.selectOptions(modelField, 'haiku');
+        await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+        await waitFor(() => expect(api.updateManager).toHaveBeenCalledWith('m1', { model: 'haiku' }));
+      });
+
+      it('user picks a model then goes back to default and has nothing to save', async () => {
+        const { modelField } = await openWithoutModel();
+
+        await userEvent.selectOptions(modelField, 'opus');
+        await userEvent.selectOptions(modelField, 'default');
+
+        expect(screen.getByTestId('manager-changes-count')).toHaveTextContent('No changes');
+      });
+    });
+
     it('user finds the edit form already open, with Save off until something changes', async () => {
       await openEditor();
 
