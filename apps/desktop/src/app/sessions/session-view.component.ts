@@ -62,7 +62,7 @@ type LifecycleBanner = { kind: 'resuming'; isFresh: boolean } | { kind: 'strip';
           <div class="terminal-overlay-controls">
             <of-right-panel-session-toggle />
           </div>
-          <of-terminal [sessionId]="s.id" [isReadOnly]="s.state === 'closed'" />
+          <of-terminal [sessionId]="s.id" [isSessionClosed]="s.state === 'closed'" />
           @if (pendingApproval(); as approval) {
             <of-permission-gate-card [approval]="approval" [directory]="s.directory" />
           }
