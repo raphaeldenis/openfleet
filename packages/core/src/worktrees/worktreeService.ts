@@ -1,7 +1,8 @@
 import { realpathSync } from 'node:fs';
 import { sep } from 'node:path';
 import { OpenFleetError, type RemovedWorktree, type StaleWorktreeCleanup, type StaleWorktreeItem, type StaleWorktreeReason, type WorktreeEntry, type WorktreeList } from '@openfleet/shared';
-import { listRepoWorktrees, mainWorktreeOf, notRemovableReasonOf, pushStateOf, removeWorktree, type RemoveWorktreeInput, type RepoWorktree } from '../git/worktreeInventory.js';
+import { GitReadFailure } from '../git/worktrees.js';
+import { listRepoWorktrees,mainWorktreeOf, notRemovableReasonOf, pushStateOf, removeWorktree, type RemoveWorktreeInput, type RepoWorktree } from '../git/worktreeInventory.js';
 import { ProjectNotFoundError } from '../projects/projectErrors.js';
 import type { ProjectRepository } from '../projects/projectRepository.js';
 import type { SessionService } from '../sessions/sessionService.js';
@@ -24,7 +25,12 @@ const realPathOrSelf = (path: string): string => {
   }
 };
 
-const isSameOrInside = (candidate: string, directory: string): boolean => candidate === directory || candidate.startsWith(`${directory}${sep}`);
+const asReadFailure = (error: unknown): GitReadFailure => {
+  if (error instanceof GitReadFailure) return error;
+  throw error;
+};
+
+const isSameOrInside =(candidate: string, directory: string): boolean => candidate === directory || candidate.startsWith(`${directory}${sep}`);
 
 /**
  * Lists and removes the worktrees of the git repositories a project works in. A project's repositories are the ones its sessions
@@ -35,7 +41,7 @@ export class WorktreeService {
   constructor(private readonly deps: WorktreeServiceDeps) {}
 
   async listForProject(projectId: string, query?: string): Promise<WorktreeList> {
-    const repoPaths = await this.repositoriesOf(projectId);
+    const repoPaths = await this.answeringRepositoriesOf(projectId);
     const perRepository = await Promise.all(repoPaths.map((repoPath) => this.entriesOf(repoPath)));
     return withMatching(perRepository.flat(), query);
   }
@@ -46,7 +52,8 @@ export class WorktreeService {
 
   /** Removes the worktree when it belongs to one of the project's repositories; a path of any other directory is not found, never deleted. */
   async removeForProject(projectId: string, worktreePath: string): Promise<RemovedWorktree> {
-    for (const repoPath of await this.repositoriesOf(projectId)) {
+    const { repoPaths, readFailure } = await this.lookUpRepositories(projectId);
+    for (const repoPath of repoPaths) {
       try {
         return await this.removeFromRepository(repoPath, worktreePath);
       } catch (error) {
@@ -54,6 +61,8 @@ export class WorktreeService {
         if (!isNotInThisRepository) throw error;
       }
     }
+    // The worktree may belong to the repository git cannot read, so its absence is not known.
+    if (readFailure) throw readFailure;
     throw new OpenFleetError('not_found', 'the worktree does not exist.');
   }
 
@@ -71,7 +80,7 @@ export class WorktreeService {
   async cleanStaleForProject(projectId: string, options: { apply: boolean }): Promise<StaleWorktreeCleanup> {
     const items: StaleWorktreeItem[] = [];
     const removed: RemovedWorktree[] = [];
-    for (const repoPath of await this.repositoriesOf(projectId)) {
+    for (const repoPath of await this.answeringRepositoriesOf(projectId)) {
       const linkedWorktrees = (await this.listWorktreesOf(repoPath)).filter((worktree) => !worktree.isMain);
       for (const worktree of linkedWorktrees) {
         const item = await this.staleItemOf(worktree, options.apply, removed);
@@ -110,11 +119,24 @@ export class WorktreeService {
     return { ...identity, reason, eligible: true, outcome: 'removed' };
   }
 
+  /** The repositories of the project that git can read; the others are left out. */
   async repositoriesOf(projectId: string): Promise<string[]> {
+    return (await this.lookUpRepositories(projectId)).repoPaths;
+  }
+
+  /** Like `repositoriesOf`, but throws when git cannot read any repository and at least one fails. */
+  private async answeringRepositoriesOf(projectId: string): Promise<string[]> {
+    const { repoPaths, readFailure } = await this.lookUpRepositories(projectId);
+    if (repoPaths.length === 0 && readFailure) throw readFailure;
+    return repoPaths;
+  }
+
+  private async lookUpRepositories(projectId: string): Promise<{ repoPaths: string[]; readFailure?: GitReadFailure }> {
     if (!this.deps.projects.get(projectId)) throw new ProjectNotFoundError(projectId);
     const directories = this.deps.sessions.list().filter((session) => session.projectId === projectId).map((session) => session.directory);
-    const mainWorktrees = await Promise.all([...new Set(directories)].map((directory) => mainWorktreeOf(directory, this.deps.env)));
-    return [...new Set(mainWorktrees.filter((path): path is string => path !== undefined))];
+    const lookups = await Promise.all([...new Set(directories)].map((directory) => mainWorktreeOf(directory, this.deps.env).catch(asReadFailure)));
+    const repoPaths = [...new Set(lookups.filter((lookup): lookup is string => typeof lookup === 'string'))];
+    return { repoPaths, readFailure: lookups.find((lookup) => lookup instanceof GitReadFailure) };
   }
 
   private async entriesOf(repoPath: string): Promise<WorktreeEntry[]> {

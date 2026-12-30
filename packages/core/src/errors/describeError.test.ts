@@ -28,7 +28,7 @@ import {
 import { DocsFolderNotWritableError, InvalidDocsFolderError, NoteIsNotFileBackedError, ProjectHasNoDocsFolderError } from '../notes/docsFolderService.js';
 import { HandoffNotFoundError, SessionHasNoProjectError, SessionNotFoundForHandoffError } from '../notes/handoffService.js';
 import { SectionError } from '../notes/noteSections.js';
-import { WorktreeError } from '../git/worktrees.js';
+import { WorktreeError, GitReadFailure } from '../git/worktrees.js';
 import { KnowledgeImportError } from '../import/knowledge/knowledgeExportSchema.js';
 import { WorkingStateTooLargeError } from '../workingState/workingStateService.js';
 import { describeError } from './describeError.js';
@@ -130,7 +130,8 @@ const domainErrorCodes: [string, () => unknown, ErrorCode][] = [
   ['WorktreeError invalid_base_ref', () => new WorktreeError('invalid_base_ref', 'base_ref must be the name of a branch or tag, or a commit sha, that already exists in this repository.'), 'invalid_body'],
   ['WorktreeError git_failed', () => new WorktreeError('git_failed', 'fatal: /w/a is not a repository'), 'internal_error'],
   ['WorktreeError exists',() => new WorktreeError('exists', 'worktree already exists: /w/a'), 'worktree_exists'],
-  ['PayloadTooLargeError', () => new PayloadTooLargeError('body exceeds 1 bytes'), 'payload_too_large'],
+  ['GitReadFailure', () => new GitReadFailure(), 'git_unavailable'],
+  ['PayloadTooLargeError',() => new PayloadTooLargeError('body exceeds 1 bytes'), 'payload_too_large'],
   ['InvalidJsonBodyError', () => new InvalidJsonBodyError(), 'invalid_json'],
   ['a SQLite foreign key failure', foreignKeyError, 'project_not_found'],
   ['the stuck-connection error', () => new StuckConnectionError(new Error('disk I/O error')), 'db_stuck'],

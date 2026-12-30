@@ -690,6 +690,37 @@ describe('the sweep of every project', () => {
     expect(state.get(path)).toMatchObject({ decision: 'removable' });
   });
 
+  it('skips a repository git cannot read and still writes the daily line for the others', async () => {
+    const broken = anotherRepository();
+    sessionList.push({ id: 'broken-main', projectId: PROJECT_ID, directory: broken, state: 'closed' });
+    writeFileSync(join(broken, '.git', 'config'), '[core\n');
+    const worktree = await aWorktree('feat-a');
+    ghListsPullRequests(mergedFor(worktree));
+
+    await service.runAllProjects();
+
+    expect(state.get(worktree.path)).toMatchObject({ decision: 'removable' });
+    expect(dailyLines).toHaveLength(1);
+  });
+
+  it('keeps the recorded decisions of a repository that stops being readable during the sweep, and still writes the daily line', async () => {
+    const second = anotherRepository();
+    sessionList.push({ id: 'second-main', projectId: PROJECT_ID, directory: second, state: 'closed' });
+    const path = realpathSync((await createWorktree({ repoPath: second, branchName: 'feat-b', worktreesRoot })).path);
+    await service.passOfRepository({ projectId: PROJECT_ID, repoPath: second });
+    const recordedBefore = state.get(path);
+    githubRepositoryOf = async (repository) => {
+      if (repository === repoPath) writeFileSync(join(second, '.git', 'config'), '[core\n');
+      return GITHUB_REPOSITORY;
+    };
+
+    await service.runAllProjects();
+
+    expect(recordedBefore).toBeDefined();
+    expect(state.get(path)).toEqual(recordedBefore);
+    expect(dailyLines).toHaveLength(1);
+  });
+
   it('survives a failure to list the projects', async () => {
     const failing = new WorktreeGcService({
       projects: { get: () => undefined, list: () => { throw new Error('database closed'); } }, worktrees, state, worktreesRoot, clock: () => 'now', daily: new WorktreeGcDailyRepository(db),

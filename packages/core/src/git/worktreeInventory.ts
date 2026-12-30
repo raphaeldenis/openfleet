@@ -1,7 +1,7 @@
 import { existsSync, realpathSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { OpenFleetError, type RemovedWorktree, type WorktreeRefusalReason } from '@openfleet/shared';
-import { isMissingPathWithin, isPathWithin, run } from './worktrees.js';
+import { GitReadFailure, isMissingPathWithin, isOutsideAnyRepository, isPathWithin, run, WorktreeError } from './worktrees.js';
 
 const STATUS_TIMEOUT_MS = 30_000;
 const LISTING_TIMEOUT_MS = 15_000;
@@ -81,29 +81,29 @@ async function hasInitializedSubmodules(worktreePath: string, env: NodeJS.Proces
   }
 }
 
+/** What git lists for the repository holding `directory`, nothing outside any repository; throws `git_unavailable` when git fails to answer. */
+async function listedWorktreesOf(directory: string, env: NodeJS.ProcessEnv | undefined): Promise<ListedWorktree[]> {
+  // A missing cwd fails the spawn with the same ENOENT as a missing git binary.
+  if (!isDirectory(directory)) return [];
+  try {
+    // LC_ALL=C keeps git's "not a git repository" untranslated.
+    const { stdout } = await run(['worktree', 'list', '--porcelain', '-z'], { cwd: directory, env: { ...gitEnvironment(env), LC_ALL: 'C' }, timeoutMs: LISTING_TIMEOUT_MS });
+    return parsedListing(stdout);
+  } catch (error) {
+    if (error instanceof WorktreeError) throw error;
+    if (isOutsideAnyRepository(error)) return [];
+    throw new GitReadFailure();
+  }
+}
+
 /** The main worktree of the repository the directory belongs to; undefined when it is no git repository. */
 export async function mainWorktreeOf(directory: string, env?: NodeJS.ProcessEnv): Promise<string | undefined> {
-  if (!isDirectory(directory)) return undefined;
-  try {
-    const { stdout } = await run(['worktree', 'list', '--porcelain', '-z'], { cwd: directory, env: gitEnvironment(env), timeoutMs: LISTING_TIMEOUT_MS });
-    return parsedListing(stdout)[0]?.path;
-  } catch (error) {
-    if ((error as { code?: unknown }).code === 'git_unavailable') throw error;
-    return undefined;
-  }
+  return (await listedWorktreesOf(directory, env))[0]?.path;
 }
 
 /** Every worktree of the repository `repoPath` belongs to, the main one first. A directory that is not a repository has none. */
 export async function listRepoWorktrees(input: InventoryInput): Promise<RepoWorktree[]> {
-  if (!isDirectory(input.repoPath)) return [];
-  let listing: ListedWorktree[];
-  try {
-    const { stdout } = await run(['worktree', 'list', '--porcelain', '-z'], { cwd: input.repoPath, env: gitEnvironment(input.env), timeoutMs: LISTING_TIMEOUT_MS });
-    listing = parsedListing(stdout);
-  } catch (error) {
-    if ((error as { code?: unknown }).code === 'git_unavailable') throw error;
-    return [];
-  }
+  const listing = await listedWorktreesOf(input.repoPath, input.env);
   const mainPath = listing[0]?.path;
   if (mainPath === undefined) return [];
   return Promise.all(listing.map(async (listed, index): Promise<RepoWorktree> => {

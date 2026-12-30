@@ -241,6 +241,70 @@ describe('GET /api/projects/:id/worktrees', () => {
   });
 });
 
+describe('when git cannot read a repository of the project', () => {
+  const corruptConfigOf = (repoPath: string) => writeFileSync(join(repoPath, '.git', 'config'), '[core\n');
+  const aProjectWithSessionsIn = async (...directories: string[]): Promise<string> => {
+    const projectId = await createProject();
+    for (const directory of directories) await sessionIn(directory, projectId);
+    return projectId;
+  };
+
+  it('answers git_unavailable instead of an empty list when no repository answers', async () => {
+    const brokenRepo = aRepository();
+    const projectId = await aProjectWithSessionsIn(brokenRepo, tempDirs.make('of-not-a-repo-'));
+    corruptConfigOf(brokenRepo);
+
+    const res = await listWorktrees(projectId);
+
+    expect(res.status).toBe(503);
+    expect(await res.json()).toMatchObject({ error: 'git_unavailable', message: 'git failed while reading the repository.' });
+  });
+
+  it('lists the repositories that still answer', async () => {
+    const [brokenRepo, healthyRepo] = [aRepository(), aRepository()];
+    const projectId = await aProjectWithSessionsIn(brokenRepo, healthyRepo);
+    corruptConfigOf(brokenRepo);
+
+    const entries = await listedOf(projectId);
+
+    expect(entries.map((entry) => entry.path)).toEqual([healthyRepo]);
+  });
+
+  it('answers git_unavailable to a stale cleanup instead of nothing to clean', async () => {
+    const brokenRepo = aRepository();
+    const projectId = await aProjectWithSessionsIn(brokenRepo);
+    corruptConfigOf(brokenRepo);
+
+    const res = await call('POST', `/api/projects/${projectId}/worktrees/stale-cleanup`);
+
+    expect(await res.json()).toMatchObject({ error: 'git_unavailable' });
+  });
+
+  it('answers git_unavailable to the removal of a worktree of the unreadable repository instead of not_found, and deletes nothing', async () => {
+    const [brokenRepo, healthyRepo] = [aRepository(), aRepository()];
+    const worktree = await aWorktreeOf(brokenRepo, 'task/unreadable');
+    const projectId = await aProjectWithSessionsIn(brokenRepo, healthyRepo);
+    corruptConfigOf(brokenRepo);
+
+    const res = await removeWorktreeAt(projectId, worktree);
+
+    expect(await res.json()).toMatchObject({ error: 'git_unavailable' });
+    expect(existsSync(worktree)).toBe(true);
+  });
+
+  it('still removes a worktree of a repository that answers', async () => {
+    const [brokenRepo, healthyRepo] = [aRepository(), aRepository()];
+    const worktree = await aWorktreeOf(healthyRepo, 'task/readable');
+    const projectId = await aProjectWithSessionsIn(brokenRepo, healthyRepo);
+    corruptConfigOf(brokenRepo);
+
+    const res = await removeWorktreeAt(projectId, worktree);
+
+    expect(res.status).toBe(200);
+    expect(existsSync(worktree)).toBe(false);
+  });
+});
+
 describe('DELETE /api/projects/:id/worktrees', () => {
   const projectWithAWorktree = async (branchName = 'task/clean') => {
     const projectId = await createProject();

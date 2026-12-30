@@ -3,6 +3,7 @@ import { basename, sep } from 'node:path';
 import { OpenFleetError, type WorktreeDecision } from '@openfleet/shared';
 import type { GhRepositoryPullRequestsPort, ListedPullRequest } from '../github/ghPullRequestPort.js';
 import { commitsBeyondOf, upstreamStateOf, type RepoWorktree, type UpstreamState } from '../git/worktreeInventory.js';
+import { GitReadFailure } from '../git/worktrees.js';
 import { log } from '../logger.js';
 import type { ProjectRepository } from '../projects/projectRepository.js';
 import { decideWorktreeRemoval, type KnownPullRequest, type PullRequestKnowledge, type WorktreeRemovalDecision } from './worktreeRemovalDecision.js';
@@ -220,7 +221,8 @@ export class WorktreeGcService {
     try {
       await this.passOfRepository(target);
     } catch (error) {
-      this.isSweepComplete = false;
+      // A repository git cannot read is skipped: it does not hold back the daily line of the others.
+      if (!(error instanceof GitReadFailure)) this.isSweepComplete = false;
       log('error', 'worktree-gc: a pass failed', error);
     }
   }
