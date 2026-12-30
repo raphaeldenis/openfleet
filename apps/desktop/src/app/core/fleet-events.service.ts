@@ -150,6 +150,8 @@ export class FleetEventsService {
   readonly workingStates = signal<ReadonlyMap<string, WorkingState>>(new Map());
   // A daemon that predates working states sends no list: a missing state then means "not reported", never "overdue".
   readonly workingStatesReported = signal(false);
+  /** Sessions this client saw close while the live feed held no state for them: the daemon has none to read. */
+  readonly sessionIdsClosedWithoutState = signal<ReadonlySet<string>>(new Set());
   readonly workingStateMaxAgeMinutes = signal<number | undefined>(undefined);
   readonly workingStateMaxBytes = signal<number | undefined>(undefined);
   readonly connected = signal(false);
@@ -347,6 +349,7 @@ export class FleetEventsService {
         this.queuedCounts.set(event.queuedCounts ?? {});
         this.workingStates.set(new Map((event.workingStates ?? []).map((state) => [state.sessionId, state])));
         this.workingStatesReported.set(event.workingStates !== undefined);
+        this.sessionIdsClosedWithoutState.set(new Set());
         this.workingStateMaxAgeMinutes.set(event.workingStateMaxAgeMinutes);
         this.workingStateMaxBytes.set(event.workingStateMaxBytes);
         this.daemonIssues.set(event.daemonIssues ?? []);
@@ -455,7 +458,14 @@ export class FleetEventsService {
     this.backgroundFailures.update((all) => [failure, ...all].slice(0, MAX_BACKGROUND_FAILURES));
   }
 
+  private noteClosureWithoutState(id: string, nextState: Session['state'] | undefined): void {
+    const isClosing = nextState === 'closed' && this.sessions().some((s) => s.id === id && s.state !== 'closed');
+    const hasNoState = this.workingStatesReported() && !this.workingStates().has(id);
+    if (isClosing && hasNoState) this.sessionIdsClosedWithoutState.update((ids) => new Set(ids).add(id));
+  }
+
   private upsertSession(incoming: Session): void {
+    this.noteClosureWithoutState(incoming.id, incoming.state);
     this.sessions.update((all) => {
       const local = all.find((s) => s.id === incoming.id);
       const session = withReadableCloseReason(withoutClosureNotVouchedFor(incoming, local));
@@ -498,6 +508,7 @@ export class FleetEventsService {
   }
 
   private patchSession(id: string, patch: Partial<Session>): void {
+    this.noteClosureWithoutState(id, patch.state);
     this.sessions.update((all) => all.map((s) => (s.id === id ? withReadableCloseReason(withoutStaleClosure({ ...s, ...patch })) : s)));
   }
 
@@ -505,6 +516,7 @@ export class FleetEventsService {
   // reopen keeps "closed, now coming back" recognisable for the whole starting window.
   private markReopened(id: string): void {
     const reopenedAt = new Date().toISOString();
+    this.sessionIdsClosedWithoutState.update((ids) => new Set([...ids].filter((closedId) => closedId !== id)));
     this.sessions.update((all) =>
       all.map((s) => (s.id === id ? { ...s, state: 'starting', exitCode: undefined, closeReason: undefined, closedAt: s.closedAt ?? reopenedAt } : s)),
     );
