@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { loadConfig } from '../config.js';
 import { startDaemon } from '../daemon.js';
 import { openDatabase } from '../db/database.js';
+import { identifySections } from '../notes/noteSections.js';
 import { ProjectRepository } from '../projects/projectRepository.js';
 import { createTempDirTracker } from '../tempDirTracker.js';
 
@@ -75,10 +76,16 @@ function stateOf(noteId: string): NoteState {
   return { exists: row !== undefined, bodyMd: row?.body_md, rev: row?.rev, folder: row?.folder, versions: count };
 }
 
+const scopeSectionIdOf = (noteId: string) => {
+  const { bodyMd = '', rev = 0 } = stateOf(noteId);
+  return identifySections({ id: noteId, rev, bodyMd }).find(({ title }) => title === 'Scope')?.sectionId ?? 'no-scope-section';
+};
+
 interface WriteTool { tool: string; argumentsFor: (noteId: string, rev: number) => Json }
 const WRITE_TOOLS: WriteTool[] = [
   { tool: 'update_note', argumentsFor: (note, rev) => ({ note, body_md: HIJACK, expected_rev: rev }) },
   { tool: 'update_note_section', argumentsFor: (note, rev) => ({ note, heading: 'Scope', content: HIJACK, expected_rev: rev }) },
+  { tool: 'update_note_section', argumentsFor: (note, rev) => ({ note, section_id: scopeSectionIdOf(note), content: HIJACK, expected_rev: rev }) },
   { tool: 'append_to_note', argumentsFor: (note) => ({ note, content: HIJACK }) },
   { tool: 'move_note', argumentsFor: (note, rev) => ({ note, folder: 'plans', expected_rev: rev }) },
   { tool: 'restore_note_version', argumentsFor: (note, rev) => ({ note, rev: 1, expected_rev: rev }) },

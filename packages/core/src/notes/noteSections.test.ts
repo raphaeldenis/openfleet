@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { expectBestCpuUnder } from '../__testing__/linearGrowth.js';
-import { appendSection, getSection, listSections, planStaleSectionWrite, replaceSection } from './noteSections.js';
+import { appendSection, getSection, listSections, planStaleSectionWrite, replaceSection, SectionError, identifySections, replaceSectionById } from './noteSections.js';
 
 describe('planStaleSectionWrite', () => {
   const base = '## Mission\nm1\n\n## Expertise\ne1';
@@ -525,5 +525,55 @@ describe('appendSection', () => {
 
       expect(appendThatHidesRealHeadings).toThrow('content would change the section structure');
     });
+  });
+});
+
+describe('replaceSectionById: bytes outside the target section', () => {
+  const FRAGMENTS = [
+    '## Log', '## Log (2)', '## Plan ##', '# Top', '### Deeper', '  # Indented', '```', '~~~', '```ts', '', '', '- item', '1. Step',
+    'a | b', '--- | ---', '> quote', '[x]:', 'text', 'é 🚀', '    code',
+  ];
+  const CONTENTS = ['', 'new', 'one\ntwo', '- x\n\n1. y', 'a | b\n--- | ---', '### sub\nbody', '```\n## fenced\n```', 'trailing\n\n'];
+
+  const seededRandom = (seed: number) => () => {
+    seed = (seed * 48271) % 2147483647;
+    return seed / 2147483647;
+  };
+
+  it('are identical after every accepted write', () => {
+    const random = seededRandom(20261230);
+    const pick = <T>(items: T[]): T => items[Math.floor(random() * items.length)]!;
+    let acceptedWrites = 0;
+
+    for (let run = 0; run < 3000; run++) {
+      const lineBreak = pick(['\n', '\r\n']);
+      const body = Array.from({ length: 1 + Math.floor(random() * 14) }, () => pick(FRAGMENTS)).join(lineBreak) + pick(['', lineBreak]);
+      const note = { id: 'note', rev: 1, bodyMd: body };
+      const sections = identifySections(note);
+      if (sections.length === 0) continue;
+      const targetIndex = Math.floor(random() * sections.length);
+      const target = sections[targetIndex]!;
+
+      let written: string;
+      try {
+        written = replaceSectionById(note, target.sectionId, pick(CONTENTS));
+      } catch (error) {
+        expect(error).toBeInstanceOf(SectionError);
+        continue;
+      }
+      acceptedWrites++;
+
+      const { startLine } = listSections(body)[targetIndex]!;
+      const targetStart = body.split(/(?<=\n)/).slice(0, startLine).join('').length;
+      const bytesBefore = body.slice(0, targetStart);
+      // The line break closing an empty section that ends the body belongs to its heading line: the write consumes it.
+      const following = body.slice(targetStart + target.text.length);
+      const isOwnTerminator = target.content === '' && /^\r?\n$/.test(following);
+      const bytesAfter = isOwnTerminator ? '' : following;
+      expect(written.startsWith(bytesBefore), JSON.stringify({ body, written })).toBe(true);
+      expect(written.endsWith(bytesAfter), JSON.stringify({ body, written })).toBe(true);
+    }
+
+    expect(acceptedWrites).toBeGreaterThan(500);
   });
 });

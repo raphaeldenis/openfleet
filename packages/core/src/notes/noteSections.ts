@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 export interface Section {
   heading: string;
   level: number;
@@ -46,6 +48,8 @@ const BYTE_ORDER_MARK_PATTERN = /^\uFEFF/;
 const LINE_BREAK_PATTERN = /\r?\n/;
 const DEFAULT_LINE_BREAK = '\n';
 const STRUCTURE_CHANGE_MESSAGE = 'content would change the section structure';
+const UNKNOWN_SECTION_ID_MESSAGE = 'section_id matches no section of this revision: an id is valid only for the contentRev it was listed with; call list_note_sections again';
+const SECTION_ID_HEX_CHARS = 16;
 
 /** A section edit the caller can fix by changing its input; its message names only that input. */
 export class SectionError extends Error {}
@@ -75,6 +79,60 @@ export function replaceSection(bodyMd: string, heading: string, newContent: stri
   const parsed = parse(bodyMd);
   const located = locateSection(parsed, wantedHeading);
   if (!located) throw new SectionError(`section "${heading}" not found`);
+  return replaceLocated(bodyMd, parsed, located, newContent);
+}
+
+export interface IdentifiedSection {
+  sectionId: string;
+  title: string;
+  /** Heading line through the last non-blank line. */
+  text: string;
+  content: string;
+}
+
+/** The revision of a note that section ids are derived for. */
+export interface NoteRevision {
+  id: string;
+  rev: number;
+  bodyMd: string;
+}
+
+/**
+ * Lists the `##` sections in order, each with an id derived from the note id, the rev, its position and its text:
+ * an id is valid only for the revision it was listed with.
+ */
+export function identifySections(note: NoteRevision): IdentifiedSection[] {
+  return identified(note, parse(note.bodyMd)).map(({ located: _located, ...section }) => section);
+}
+
+/** Tells whether a non-blank line sits outside every `##` section: before the first one, or under a `#` heading. */
+export function hasContentOutsideSections(bodyMd: string): boolean {
+  const { lines, headings } = parse(bodyMd);
+  const sections = sectionsOf(headings, lines.length);
+  return lines.some((line, lineIndex) => !isBlank(line) && !sections.some(({ startLine, endLine }) => lineIndex >= startLine && lineIndex <= endLine));
+}
+
+/** Replaces the content of the section `sectionId` names, under the same rules as `replaceSection`. */
+export function replaceSectionById(note: NoteRevision, sectionId: string, newContent: string): string {
+  const parsed = parse(note.bodyMd);
+  const target = identified(note, parsed).find((section) => section.sectionId === sectionId);
+  if (!target) throw new SectionError(UNKNOWN_SECTION_ID_MESSAGE);
+  return replaceLocated(note.bodyMd, parsed, target.located, newContent);
+}
+
+function identified({ id, rev }: NoteRevision, parsed: ParsedBody): (IdentifiedSection & { located: LocatedSection })[] {
+  const { lines, headings } = parsed;
+  const texts = sectionTexts(parsed);
+
+  return sectionsOf(headings, lines.length).map((section, sectionIndex) => {
+    const located = { section, sectionIndex, lines, contentEnd: endOfContent(lines, section) };
+    const text = texts[sectionIndex]!.replace(BYTE_ORDER_MARK_PATTERN, '');
+    const sectionId = createHash('sha256').update(JSON.stringify([id, rev, sectionIndex, text])).digest('hex').slice(0, SECTION_ID_HEX_CHARS);
+    return { sectionId, title: section.heading, text, content: contentOf(located), located };
+  });
+}
+
+function replaceLocated(bodyMd: string, parsed: ParsedBody, located: LocatedSection, newContent: string): string {
   if (newContent === contentOf(located)) return bodyMd;
 
   const { section, sectionIndex, lines, contentEnd } = located;

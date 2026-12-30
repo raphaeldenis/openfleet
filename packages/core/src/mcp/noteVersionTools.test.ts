@@ -26,6 +26,7 @@ import { WorkingStateService } from '../workingState/workingStateService.js';
 import { DataStoreRepository } from '../stores/dataStoreRepository.js';
 import { DataStoreService } from '../stores/dataStoreService.js';
 import { createMcpHandler } from './mcpServer.js';
+import { NOTE_READ_SAFE_BYTES } from './noteReadPaging.js';
 import { knowledgeSearchFor } from './knowledgeTools.testkit.js';
 import { governanceQueueFor } from '../governance/governanceQueueFor.testkit.js';
 
@@ -52,6 +53,8 @@ async function bodyOf(client: Awaited<ReturnType<typeof connect>>, noteId: strin
   return text(await client.callTool({ name: 'get_note', arguments: { note: noteId } })).bodyMd;
 }
 const errorText = (r: unknown) => (r as { content: { text: string }[] }).content[0]!.text;
+const listSectionsOf = async (client: Client, note: string, offset?: number) =>
+  text(await client.callTool({ name: 'list_note_sections', arguments: { note, ...(offset === undefined ? {} : { offset }) } }));
 
 beforeEach(async () => {
   db = openDatabase(':memory:');
@@ -469,6 +472,267 @@ describe('note version tools', () => {
 
       expect(restored.rev).toBe(3);
       expect(nodeDocsFolderFs.readFileSync(note.filePath!)).toBe('v1');
+    });
+  });
+
+  describe('list_note_sections', () => {
+    it('returns the ## sections in order with a title, a preview, a size and the note rev', async () => {
+      const client = await connect(scopedToken);
+      const note = await createNote(client, { body_md: '## Plan\nship it\n\n### Detail\nmore\n\n## Log\nentry' });
+
+      const listed = await listSectionsOf(client, note.id);
+
+      expect(listed).toEqual({
+        contentRev: note.rev,
+        hasContentOutsideSections: false,
+        sections: [
+          { section_id: expect.any(String), kind: 'heading', title: 'Plan', preview: 'ship it\n\n### Detail\nmore', size: 32 },
+          { section_id: expect.any(String), kind: 'heading', title: 'Log', preview: 'entry', size: 12 },
+        ],
+      });
+    });
+
+    it('gives two same-titled sections two ids, even with identical bytes', async () => {
+      const client = await connect(scopedToken);
+      const note = await createNote(client, { body_md: '## Log\nsame\n\n## Log\nsame' });
+
+      const [first, second] = (await listSectionsOf(client, note.id)).sections;
+
+      expect(first.section_id).not.toBe(second.section_id);
+    });
+
+    it('changes every id with each revision, even of an untouched section', async () => {
+      const client = await connect(scopedToken);
+      const note = await createNote(client, { body_md: '## A\none\n\n## B\ntwo' });
+      const [a] = (await listSectionsOf(client, note.id)).sections;
+
+      await client.callTool({ name: 'update_note', arguments: { note: note.id, body_md: '## A\none\n\n## B\ntwo changed', expected_rev: note.rev } });
+      const [aAfter] = (await listSectionsOf(client, note.id)).sections;
+
+      expect(aAfter.section_id).not.toBe(a.section_id);
+    });
+
+    it('gives the same body in two notes different ids', async () => {
+      const client = await connect(scopedToken);
+      const first = await createNote(client, { body_md: '## A\none' });
+      const second = await createNote(client, { body_md: '## A\none' });
+
+      const [inFirst] = (await listSectionsOf(client, first.id)).sections;
+      const [inSecond] = (await listSectionsOf(client, second.id)).sections;
+
+      expect(inFirst.section_id).not.toBe(inSecond.section_id);
+    });
+
+    it.each([
+      ['text before the first section', 'intro\n\n## A\nx', true],
+      ['a # heading above a section', '# Title\n\n## A\nx', true],
+      ['content under a # heading after a section', '## A\nx\n\n# Appendix\ny', true],
+      ['blank lines before the first section', '\n\n## A\nx\n\n### deeper\ny', false],
+    ])('announces content outside every section: %s', async (_label, body, expected) => {
+      const client = await connect(scopedToken);
+      const note = await createNote(client, { body_md: body });
+
+      expect((await listSectionsOf(client, note.id)).hasContentOutsideSections).toBe(expected);
+    });
+
+    it('pages a long list within the safe read size, every section once', async () => {
+      const client = await connect(scopedToken);
+      const body = Array.from({ length: 300 }, (_, index) => `## ${'t'.repeat(300)} ${index}\n${'é'.repeat(200)}`).join('\n\n');
+      const note = await createNote(client, { body_md: body });
+
+      const ids: string[] = [];
+      let offset: number | undefined = 0;
+      while (offset !== undefined) {
+        const result = await client.callTool({ name: 'list_note_sections', arguments: { note: note.id, offset } });
+        expect(Buffer.byteLength(errorText(result), 'utf8')).toBeLessThanOrEqual(NOTE_READ_SAFE_BYTES);
+        const page = text(result);
+        ids.push(...page.sections.map((section: { section_id: string }) => section.section_id));
+        offset = page.nextOffset;
+      }
+
+      expect(new Set(ids).size).toBe(300);
+      expect(ids).toHaveLength(300);
+    });
+
+    it('on another project\'s note fails exactly like a missing note', async () => {
+      const owner = await connect(scopedToken);
+      const note = await createNote(owner);
+      const stranger = await connect(otherToken);
+
+      const strangerResult = await stranger.callTool({ name: 'list_note_sections', arguments: { note: note.id } });
+      const missingResult = await stranger.callTool({ name: 'list_note_sections', arguments: { note: 'does-not-exist' } });
+
+      expect(errorText(strangerResult)).toContain('error note_not_found:');
+      expect(errorText(strangerResult)).toBe(errorText(missingResult));
+    });
+  });
+
+  describe('update_note_section by section_id', () => {
+    type Client_ = Awaited<ReturnType<typeof connect>>;
+    const writeById = (client: Client_, args: { note: string; section_id: string; content: string; expected_rev: number }) =>
+      client.callTool({ name: 'update_note_section', arguments: args });
+    const sectionIdAt = async (client: Client_, noteId: string, index: number): Promise<string> =>
+      (await listSectionsOf(client, noteId)).sections[index].section_id;
+
+    it('replaces the second of two identical sections and nothing else', async () => {
+      const client = await connect(scopedToken);
+      const note = await createNote(client, { body_md: '## Log\nsame\n\n## Log\nsame\n\n# End\nkeep' });
+
+      const updated = text(await writeById(client, { note: note.id, section_id: await sectionIdAt(client, note.id, 1), content: 'rewritten', expected_rev: note.rev }));
+
+      expect(updated.rev).toBe(note.rev + 1);
+      expect(await bodyOf(client, note.id)).toBe('## Log\nsame\n\n## Log\nrewritten\n\n# End\nkeep');
+    });
+
+    it.each([
+      ['both heading and section_id', { heading: 'Log', section_id: 'x' }],
+      ['neither heading nor section_id', {}],
+    ])('refuses %s', async (_label, target) => {
+      const client = await connect(scopedToken);
+      const note = await createNote(client);
+
+      const result = await client.callTool({ name: 'update_note_section', arguments: { note: note.id, ...target, content: 'x', expected_rev: note.rev } });
+
+      expect(errorText(result)).toBe('error invalid_body: pass exactly one of heading or section_id (retry: never)');
+      expect(await bodyOf(client, note.id)).toBe('## Log\nentry 1');
+    });
+
+    it('refuses an unknown id', async () => {
+      const client = await connect(scopedToken);
+      const note = await createNote(client);
+
+      const result = await writeById(client, { note: note.id, section_id: 'nope', content: 'x', expected_rev: note.rev });
+
+      expect(errorText(result)).toContain('error invalid_body: section_id matches no section');
+      expect(await bodyOf(client, note.id)).toBe('## Log\nentry 1');
+    });
+
+    it('refuses the id of a section changed since it was read, at the current rev', async () => {
+      const client = await connect(scopedToken);
+      const note = await createNote(client);
+      const sectionId = await sectionIdAt(client, note.id, 0);
+      const appended = text(await client.callTool({ name: 'append_to_note', arguments: { note: note.id, content: 'entry 2' } }));
+
+      const result = await writeById(client, { note: note.id, section_id: sectionId, content: 'x', expected_rev: appended.rev });
+
+      expect(errorText(result)).toContain('error invalid_body: section_id matches no section');
+      expect(await bodyOf(client, note.id)).toContain('entry 2');
+    });
+
+    it('refuses with stale_revision when the section changed since a stale rev', async () => {
+      const client = await connect(scopedToken);
+      const note = await createNote(client);
+      const sectionId = await sectionIdAt(client, note.id, 0);
+      await client.callTool({ name: 'append_to_note', arguments: { note: note.id, content: 'entry 2' } });
+
+      const result = await writeById(client, { note: note.id, section_id: sectionId, content: 'x', expected_rev: note.rev });
+
+      expect(errorText(result)).toMatch(/^error stale_revision: .*current rev: 2\. /);
+      expect(await bodyOf(client, note.id)).toContain('entry 2');
+    });
+
+    it('refuses a stale write when an identical twin of the section is gone', async () => {
+      const client = await connect(scopedToken);
+      const note = await createNote(client, { body_md: '## Log\nsame\n\n## Log\nsame' });
+      const firstId = await sectionIdAt(client, note.id, 0);
+      await client.callTool({ name: 'update_note', arguments: { note: note.id, body_md: '## Log\nsame', expected_rev: note.rev } });
+
+      const result = await writeById(client, { note: note.id, section_id: firstId, content: 'x', expected_rev: note.rev });
+
+      expect(errorText(result)).toContain('error stale_revision:');
+      expect(await bodyOf(client, note.id)).toBe('## Log\nsame');
+    });
+
+    it('never merges a stale write by id, even when its section is untouched', async () => {
+      const client = await connect(scopedToken);
+      const note = await createNote(client, { body_md: '## A\none\n\n## B\ntwo' });
+      const sectionId = await sectionIdAt(client, note.id, 1);
+      await client.callTool({ name: 'update_note', arguments: { note: note.id, body_md: '## A\nchanged\n\n## B\ntwo', expected_rev: note.rev } });
+
+      const result = await writeById(client, { note: note.id, section_id: sectionId, content: 'x', expected_rev: note.rev });
+
+      expect(errorText(result)).toBe('error stale_revision: the note revision is stale, current rev: 2. Call list_note_sections again, then write with its section_id and contentRev. (retry: after_refresh)');
+      expect(await bodyOf(client, note.id)).toBe('## A\nchanged\n\n## B\ntwo');
+    });
+
+    it('never writes under another folder after the folders are reordered', async () => {
+      const client = await connect(scopedToken);
+      const note = await createNote(client, { body_md: '# Alice\n## Statut\nEn attente\n# Bob\n## Statut\nEn attente' });
+      const aliceId = await sectionIdAt(client, note.id, 0);
+      const reordered = '# Bob\n## Statut\nEn attente\n# Alice\n## Statut\nValidé';
+      await client.callTool({ name: 'update_note', arguments: { note: note.id, body_md: reordered, expected_rev: note.rev } });
+
+      const result = await writeById(client, { note: note.id, section_id: aliceId, content: 'Refusé', expected_rev: note.rev });
+
+      expect(errorText(result)).toContain('error stale_revision:');
+      expect(await bodyOf(client, note.id)).toBe(reordered);
+    });
+
+    it('never writes under another folder with an old id and the new rev', async () => {
+      const client = await connect(scopedToken);
+      const note = await createNote(client, { body_md: '# Alice\n## Statut\nEn attente\n# Bob\n## Statut\nEn attente' });
+      const aliceId = await sectionIdAt(client, note.id, 0);
+      const reordered = '# Bob\n## Statut\nEn attente\n# Alice\n## Statut\nValidé';
+      const moved = text(await client.callTool({ name: 'update_note', arguments: { note: note.id, body_md: reordered, expected_rev: note.rev } }));
+
+      const result = await writeById(client, { note: note.id, section_id: aliceId, content: 'Refusé', expected_rev: moved.rev });
+
+      expect(errorText(result)).toContain('error invalid_body: section_id matches no section');
+      expect(await bodyOf(client, note.id)).toBe(reordered);
+    });
+
+    it('refuses an old id with the new rev after an identical twin is prepended under the same heading', async () => {
+      const client = await connect(scopedToken);
+      const note = await createNote(client, { body_md: '# Team\n## Status\nPending' });
+      const oldId = await sectionIdAt(client, note.id, 0);
+      const twinned = '# Team\n## Status\nPending\n## Status\nPending';
+      const moved = text(await client.callTool({ name: 'update_note', arguments: { note: note.id, body_md: twinned, expected_rev: note.rev } }));
+
+      const result = await writeById(client, { note: note.id, section_id: oldId, content: 'Done', expected_rev: moved.rev });
+
+      expect(errorText(result)).toBe('error invalid_body: section_id matches no section of this revision: an id is valid only for the contentRev it was listed with; call list_note_sections again (retry: never)');
+      expect(await bodyOf(client, note.id)).toBe(twinned);
+    });
+
+    it('refuses another project\'s note exactly like a missing one', async () => {
+      const owner = await connect(scopedToken);
+      const note = await createNote(owner);
+      const sectionId = await sectionIdAt(owner, note.id, 0);
+      const stranger = await connect(otherToken);
+
+      const strangerResult = await writeById(stranger, { note: note.id, section_id: sectionId, content: 'x', expected_rev: note.rev });
+      const missingResult = await writeById(stranger, { note: 'does-not-exist', section_id: sectionId, content: 'x', expected_rev: 1 });
+
+      expect(errorText(strangerResult)).toContain('error note_not_found:');
+      expect(errorText(strangerResult)).toBe(errorText(missingResult));
+    });
+
+    it('refuses content that would change the section structure', async () => {
+      const client = await connect(scopedToken);
+      const note = await createNote(client);
+
+      const result = await writeById(client, { note: note.id, section_id: await sectionIdAt(client, note.id, 0), content: 'x\n## Another', expected_rev: note.rev });
+
+      expect(errorText(result)).toBe('error invalid_body: content would change the section structure (retry: never)');
+      expect(await bodyOf(client, note.id)).toBe('## Log\nentry 1');
+    });
+
+    it.each([
+      ['a table followed by a # heading with a pipe', 'a | b\n--- | ---\n1 | 2', '\n\n# Budget | 2026'],
+      ['a list item followed by an indented # heading', '- item', '\n\n # Title\n\nafter'],
+      ['a table with a list-like row and a quote', 'a | b\n--- | ---\n- item | x\n> keep', ''],
+      ['a bullet list then an ordered list', '- a\n- b\n\n1. Deploy\n2. Check', ''],
+      ['a reference definition followed by prose', '[x]:\n  https://example.org\nDeploy only after approval.', ''],
+    ])('keeps %s whole inside its section, moving nothing outside', async (_label, sectionContent, afterSection) => {
+      const client = await connect(scopedToken);
+      const before = '# Doc\nintro\n\n## Target\n';
+      const after = `${afterSection}\n\n## Next\nkeep\n`;
+      const note = await createNote(client, { body_md: `${before}${sectionContent}${after}` });
+      const sectionId = await sectionIdAt(client, note.id, 0);
+
+      await writeById(client, { note: note.id, section_id: sectionId, content: `${sectionContent}\nadded`, expected_rev: note.rev });
+
+      expect(await bodyOf(client, note.id)).toBe(`${before}${sectionContent}\nadded${after}`);
     });
   });
 });

@@ -24,12 +24,20 @@ A note is read in full when its response has no `complete: false`, or when conti
 
 `expected_rev` is required. When it is the current rev, the section is replaced.
 
-When it is older, the daemon reads the body of revision `expected_rev` from `note_versions` and compares the target section there with the current body:
+When it is older and the section is named by `heading`, the daemon reads the body of revision `expected_rev` from `note_versions` and compares the target section there with the current body:
 
 - the section exists once in both and has the same content: the write is applied to the current revision (one atomic `UPDATE … WHERE rev = ?`, one new version row) and the reply carries `merged: true` with the new rev;
 - anything else (content changed, section deleted or created since, the title appears twice, no sections, unknown base revision): `stale_revision`. The message ends with `Conflicting sections: <titles>.` and the error `detail` is `{ currentRev, conflictingSections }`.
 
 Sections are the `##` blocks. Nothing is merged inside a section.
+
+## Writing a section by id
+
+`list_note_sections { note }` answers `contentRev` (the note's `rev`, to pass as `expected_rev`), `hasContentOutsideSections` and one entry per `##` section: `section_id`, `kind: "heading"`, `title`, `preview`, `size`. A section runs from a `##` heading to the next `#` or `##`, and replacing it replaces all of that; `###` and deeper stay inside. Text before the first section or under a `#` heading is announced by `hasContentOutsideSections` and is not editable by section.
+
+A `section_id` is valid only for the `contentRev` it was listed with: every write to the note changes the ids, so list the sections again before writing. It is derived from the note id, the rev, the position of the section and its text (heading line to last non-blank line); nothing is stored. Two same-titled sections have two ids.
+
+`update_note_section` takes exactly one of `heading` or `section_id`. A write by id never merges: any `expected_rev` other than the current rev is `stale_revision`, whatever happened to the section, and the caller lists the sections again. With the current rev, an id listed at another revision (or matching no section) is `invalid_body`, nothing is written, and the message says to call `list_note_sections` again.
 
 ## `restore_note_version`
 

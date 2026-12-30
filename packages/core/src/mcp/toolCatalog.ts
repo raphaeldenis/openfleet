@@ -45,6 +45,7 @@ export const TOOL_CATALOG: Readonly<Record<string, ToolCatalogEntry>> = {
   delete_note: { domain: 'notes', category: 'destructive' },
   get_note: { domain: 'notes', category: 'read_only' },
   get_note_version: { domain: 'notes', category: 'read_only' },
+  list_note_sections: { domain: 'notes', category: 'read_only' },
   list_note_versions: { domain: 'notes', category: 'read_only' },
   list_notes: { domain: 'notes', category: 'read_only' },
   move_note: { domain: 'notes', category: 'additive' },
