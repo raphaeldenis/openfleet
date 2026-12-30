@@ -15,4 +15,7 @@ const HOME_ISOLATION_SETUP = './src/testSetup/isolateHome.testkit.ts';
 // Every fetch of a test opens its own connection: a socket reused after the event loop stalled on a synchronous call fails with ECONNRESET.
 const CLOSE_CONNECTION_SETUP = './src/testSetup/closeConnectionAfterEachFetch.testkit.ts';
 
-export default defineConfig({ test: { include: ['src/**/*.test.ts'], exclude: excludedFiles, env: workerEnvironmentRecordingTheTerminal({ stdinIsTerminal: isatty(0) }), setupFiles: [HOME_ISOLATION_SETUP, CLOSE_CONNECTION_SETUP], passWithNoTests: true, testTimeout: INTEGRATION_TIMEOUT_MILLISECONDS, hookTimeout: INTEGRATION_TIMEOUT_MILLISECONDS } });
+// Every temporary folder of a run lives in one folder, removed when the run ends.
+const TEMP_DIRECTORY_GLOBAL_SETUP = './src/testSetup/isolateTempDirectory.testkit.ts';
+
+export default defineConfig({ test: { globalSetup: [TEMP_DIRECTORY_GLOBAL_SETUP], include: ['src/**/*.test.ts'],exclude: excludedFiles, env: workerEnvironmentRecordingTheTerminal({ stdinIsTerminal: isatty(0) }), setupFiles: [HOME_ISOLATION_SETUP, CLOSE_CONNECTION_SETUP], passWithNoTests: true, testTimeout: INTEGRATION_TIMEOUT_MILLISECONDS, hookTimeout: INTEGRATION_TIMEOUT_MILLISECONDS } });
