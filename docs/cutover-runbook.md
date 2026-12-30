@@ -145,8 +145,9 @@ and every note of an archived project, a system project or `Uncategorized`.
 The other fields of a Scape note are not imported.
 
 A note with N Scape versions gets N + 1 OpenFleet versions. Revisions 1 to N are
-the Scape versions in creation order, each with its `source` as change summary.
-Revision N + 1 holds the current body, with the change summary `current`. An
+the Scape versions, ordered by the `createdAt` value as Scape stores it, each with
+its `source` as change summary. Revision N + 1 holds the current body, with the
+change summary `current`. An
 OpenFleet version has no title, so the title of a Scape version is not imported.
 
 `yjsState` is the state of Scape's collaborative editor. OpenFleet has no such

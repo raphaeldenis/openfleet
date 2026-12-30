@@ -104,20 +104,41 @@ describe('importScape', () => {
       expect([notes[MARKDOWN_NOTE_ID]?.shared, notes[PLAN_NOTE_ID]?.shared]).toEqual([1, 0]);
     });
 
-    it('takes the text and the shared flag of a note that holds a Scape collaborative editing state, which stays in Scape', () => {
+    it.each([
+      {
+        format: 'markdown', noteId: MARKDOWN_NOTE_ID, title: 'House rules', body: '# Rules\n\nbe kind', shared: 1,
+        versions: [
+          { id: 'ver-a', body: '# Rules v1', summary: 'user' },
+          { id: 'ver-b', body: '# Rules v2', summary: 'mcp_append' },
+          { id: `${MARKDOWN_NOTE_ID}@rev3`, body: '# Rules\n\nbe kind', summary: 'current' },
+        ],
+      },
+      {
+        format: 'Lexical', noteId: LEXICAL_NOTE_ID, title: 'Mission', body: 'lexical hello', shared: 0,
+        versions: [
+          { id: 'ver-lex', body: 'lexical hello', summary: 'user' },
+          { id: `${LEXICAL_NOTE_ID}@rev2`, body: 'lexical hello', summary: 'current' },
+        ],
+      },
+    ])('leaves in Scape the collaborative editing state of a $format note, and takes its text, shared flag and versions', ({ noteId, title, body, shared, versions }) => {
       editScapeNotes(fixture, (db) => {
         db.exec('ALTER TABLE notes ADD COLUMN yjsState BLOB');
-        db.prepare('UPDATE notes SET yjsState = ? WHERE id = ?').run(Buffer.from('collaborative state'), MARKDOWN_NOTE_ID);
+        db.prepare('UPDATE notes SET yjsState = ? WHERE id = ?').run(Buffer.from('collaborative state'), noteId);
       });
 
       run();
 
-      const note = openTarget().prepare('SELECT * FROM notes WHERE id = ?').get(MARKDOWN_NOTE_ID);
+      const db = openTarget();
+      const note = db.prepare('SELECT * FROM notes WHERE id = ?').get(noteId);
+      const versionRows = db.prepare('SELECT * FROM note_versions WHERE note_id = ? ORDER BY rev').all(noteId);
       const isoDate = expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/);
       expect({ ...note }).toEqual({
-        id: MARKDOWN_NOTE_ID, project_id: CCM_PROJECT_ID, title: 'House rules', body_md: '# Rules\n\nbe kind', shared: 1, rev: 3,
+        id: noteId, project_id: CCM_PROJECT_ID, title, body_md: body, shared, rev: versions.length,
         folder: null, file_path: null, source_hash: null, created_at: isoDate, updated_at: isoDate,
       });
+      expect(versionRows.map((row) => ({ ...row }))).toEqual(versions.map((version, index) => ({
+        id: version.id, note_id: noteId, rev: index + 1, body_md: version.body, author: 'scape-import', change_summary: version.summary, created_at: isoDate,
+      })));
     });
 
     it('sets rev to the number of versions plus one and ISO dates from both Scape date formats', () => {
