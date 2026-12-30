@@ -8,7 +8,7 @@ The MCP tool contract of the OpenFleet server. One section per `contract_version
 
 - CORE-GIT-WORKTREE-REMOVE-BOUND01 (core and desktop; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: removing a worktree gives git 10 minutes instead of 30 seconds, so a large worktree is less likely to be left half deleted. When git is stopped anyway, the refusal says first not to commit what is left, where it read "git refused to remove the worktree". The app shows the daemon's message and hint for a removal git did not complete, where it read "Git refused to remove it because it changed in the meantime.".
 
-- DESIGN-TERMINAL-CLOSED-INSET01 (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): the session screen's terminal, live or closed, is a rounded panel with room on both sides of its text. It keeps the full height of the view.
+- DESIGN-TERMINAL-CLOSED-INSET01 (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): the session screen's terminal, live or closed, is a rounded panel with an edge shadow and room on both sides of its text. It keeps the full height of the view.
 
 - UI-CLOSED-TERMINAL-RING-AFTER-COPY01 (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: copying a mouse selection in a closed session's terminal no longer draws the keyboard focus ring. After a click in that terminal, the ring comes back with Tab or Shift+Tab; other keys, such as PageUp, no longer draw it.
 

@@ -121,7 +121,7 @@ type LifecycleBanner = { kind: 'resuming'; isFresh: boolean } | { kind: 'strip';
     .terminal-area { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; gap: .625rem; padding: 0 .5rem; }
     .terminal-group {
       position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column;
-      padding: 0 1.25rem; border-radius: var(--term-radius); background: var(--term-bg);
+      padding: 0 1.25rem; border-radius: var(--term-radius); background: var(--term-bg); box-shadow: var(--term-shadow);
       /* Not hidden: focusing xterm's textarea, left below a shrunken terminal, would scroll the rows out of the panel. */
       overflow: clip;
     }
