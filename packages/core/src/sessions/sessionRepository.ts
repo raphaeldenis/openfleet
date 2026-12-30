@@ -62,7 +62,22 @@ const toSession = (r: Row): Session => ({
 });
 
 export class SessionRepository {
+  // ponytail: in memory, so a session that closes before its new launch answers shows the earlier id again after a daemon restart.
+  private readonly idsLaunchedWithoutAnswer = new Set<string>();
+
   constructor(private readonly db: DatabaseSync) {}
+
+  markLaunchedWithoutAnswer(id: string): void {
+    this.idsLaunchedWithoutAnswer.add(id);
+  }
+
+  // The stored id stays, as the baseline of the drift comparison: the view hides it while it does not describe the session.
+  private toSessionView(row: Row): Session {
+    const session = toSession(row);
+    const isClosedUnderAnotherModel = row.state === 'closed' && row.resolved_for_model !== row.model;
+    const isResolvedModelHidden = isClosedUnderAnotherModel || this.idsLaunchedWithoutAnswer.has(row.id);
+    return isResolvedModelHidden ? { ...session, resolvedModel: undefined, modelDriftedFrom: undefined } : session;
+  }
 
   insert(row: NewSessionRow): void {
     const hasReadDirectories = (row.read_directories ?? []).length > 0;
@@ -82,10 +97,10 @@ export class SessionRepository {
   }
   get(id: string): Session | undefined {
     const row = this.db.prepare('SELECT * FROM sessions WHERE id = ?').get(id) as Row | undefined;
-    return row ? toSession(row) : undefined;
+    return row ? this.toSessionView(row) : undefined;
   }
   list(): Session[] {
-    return (this.db.prepare('SELECT * FROM sessions ORDER BY created_at').all() as unknown as Row[]).map(toSession);
+    return (this.db.prepare('SELECT * FROM sessions ORDER BY created_at').all() as unknown as Row[]).map((row) => this.toSessionView(row));
   }
   // exit_code and close_reason describe a close, so they go as soon as the session leaves 'closed'. closed_at also marks a
   // reopened session as "closed, coming back" for the whole 'starting' window, so it only goes once the
@@ -136,6 +151,7 @@ export class SessionRepository {
     const isComputed = input.driftedFrom !== undefined;
     this.db.prepare('UPDATE sessions SET resolved_model = ?, cli_version = ?, resolved_for_model = ?, model_drifted_from = CASE WHEN ? THEN ? ELSE model_drifted_from END WHERE id = ?')
       .run(input.resolvedModel, input.cliVersion, input.requestedModel, Number(isComputed), input.driftedFrom ?? null, input.id);
+    this.idsLaunchedWithoutAnswer.delete(input.id);
   }
   // `IS ?` matches a NULL requested model too.
   resolvedModelUnderAlias(input: { id: string; requestedModel: string | null }): string | undefined {
@@ -214,11 +230,11 @@ export class SessionRepository {
   // still be rejected, and this lookup is the one place every such row passes through regardless of history.
   byHookToken(token: string): Session | undefined {
     const row = this.db.prepare(`SELECT * FROM sessions WHERE hook_token = ? AND state <> 'closed'`).get(token) as Row | undefined;
-    return row ? toSession(row) : undefined;
+    return row ? this.toSessionView(row) : undefined;
   }
   byMcpToken(token: string): Session | undefined {
     const row = this.db.prepare(`SELECT * FROM sessions WHERE mcp_token = ? AND state <> 'closed'`).get(token) as Row | undefined;
-    return row ? toSession(row) : undefined;
+    return row ? this.toSessionView(row) : undefined;
   }
   setTokens(id: string, hookToken: string, mcpToken: string): void {
     this.db.prepare('UPDATE sessions SET hook_token = ?, mcp_token = ? WHERE id = ?').run(hookToken, mcpToken, id);

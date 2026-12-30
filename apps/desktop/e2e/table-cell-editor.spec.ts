@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Route } from '@playwright/test';
 import { api, fulfillWithJson, interceptDaemonGet, signInAsAdmin } from './support/daemon';
 
 test('edits from the keyboard, keeps rejected input and refreshes row details and history', async ({ page }) => {
@@ -56,8 +56,14 @@ test('edits from the keyboard, keeps rejected input and refreshes row details an
   await expect(editButton).toBeFocused();
   await expect(details).toContainText('First\nSecond');
   expect(writes).toBe(2);
+  const servedLocally = (route: Route) => route.fulfill({ contentType: 'text/html', body: '<title>Task</title>' });
+  await page.context().route('https://example.com/**', servedLocally);
+  const link = details.getByRole('link');
+  await expect(link).toHaveAttribute('href', 'https://example.com/task');
+  await expect(link).toHaveAttribute('target', '_blank');
+  await expect(link).toHaveAttribute('rel', 'noopener noreferrer');
   const popupOpened = page.waitForEvent('popup');
-  await details.getByRole('link').click();
+  await link.click();
   const popup = await popupOpened;
   await expect(popup).toHaveURL('https://example.com/task');
   await popup.close();

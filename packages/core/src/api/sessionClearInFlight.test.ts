@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { LONG_WALL_CLOCK_WAIT_MS } from '../__testing__/wallClockWait.js';
 import { openDatabase } from '../db/database.js';
 import { EventBus } from '../events/eventBus.js';
 import { ApprovalService } from '../governance/approvalService.js';
@@ -77,7 +78,10 @@ const changePermissionMode = async (id: string) => ((await postJson(`/api/sessio
 const lastLaunch = () => harness.launches.at(-1)!;
 
 describe('a user whose model switch lands between the SessionEnd and the SessionStart of a /clear', () => {
+  const bootHeldOnFakeClock = () => rebootOnFakeClock({ clearInFlightTimeoutMs: CLEAR_IN_FLIGHT_TIMEOUT_MS, clearFlushGraceMs: CLEAR_FLUSH_GRACE_MS });
+
   it('sees the switch deferred, then relaunched on the cleared conversation once the new conversation starts', async () => {
+    await bootHeldOnFakeClock();
     const id = await runningSession();
     const clearedId = randomUUID();
     const launchesBefore = harness.launches.length;
@@ -85,15 +89,18 @@ describe('a user whose model switch lands between the SessionEnd and the Session
 
     const answer = await switchModel(id);
     await sessionStartByClear(id, clearedId);
+    const launchesBeforeTheFlush = harness.launches.length;
+    await advance(CLEAR_FLUSH_GRACE_MS);
 
     expect(answer.status).toBe('deferred');
-    expect(harness.launches).toHaveLength(launchesBefore);
-    await expect.poll(() => harness.launches.length).toBe(launchesBefore + 1);
+    expect(launchesBeforeTheFlush).toBe(launchesBefore);
+    expect(harness.launches).toHaveLength(launchesBefore + 1);
     expect(lastLaunch().cliSessionId).toBe(clearedId);
     expect(lastLaunch().resuming).toBe(true);
   });
 
   it('sees a permission-mode change landing in the same window relaunched on the cleared conversation', async () => {
+    await bootHeldOnFakeClock();
     const id = await runningSession();
     const clearedId = randomUUID();
     const launchesBefore = harness.launches.length;
@@ -101,26 +108,31 @@ describe('a user whose model switch lands between the SessionEnd and the Session
 
     const answer = await changePermissionMode(id);
     await sessionStartByClear(id, clearedId);
+    await advance(CLEAR_FLUSH_GRACE_MS);
 
     expect(answer.status).toBe('deferred');
-    await expect.poll(() => harness.launches.length).toBe(launchesBefore + 1);
+    expect(harness.launches).toHaveLength(launchesBefore + 1);
     expect(lastLaunch().cliSessionId).toBe(clearedId);
   });
 
   it('sees the relaunch wait for the new conversation to be flushed before the old process is killed', async () => {
+    await bootHeldOnFakeClock();
     const id = await runningSession();
     const oldHandle = harness.handles.at(-1)!;
     await sessionEndByClear(id);
     await switchModel(id);
 
     await sessionStartByClear(id, randomUUID());
-    await new Promise((resolve) => setTimeout(resolve, CLEAR_FLUSH_GRACE_MS / 2));
+    await advance(CLEAR_FLUSH_GRACE_MS - 1);
+    const isKilledBeforeTheFlushEnds = oldHandle.killed;
+    await advance(1);
 
-    expect(oldHandle.killed).toBe(false);
-    await expect.poll(() => oldHandle.killed).toBe(true);
+    expect(isKilledBeforeTheFlushEnds).toBe(false);
+    expect(oldHandle.killed).toBe(true);
   });
 
   it('sees the relaunch stay held when another hook lets the session look idle inside the window', async () => {
+    await bootHeldOnFakeClock();
     const id = await runningSession();
     const launchesBefore = harness.launches.length;
     await sessionEndByClear(id);
@@ -128,20 +140,25 @@ describe('a user whose model switch lands between the SessionEnd and the Session
 
     await sendHook(id, { hook_event_name: 'UserPromptSubmit' });
     await sendHook(id, { hook_event_name: 'Stop' });
+    const launchesInsideTheWindow = harness.launches.length;
+    await advance(CLEAR_IN_FLIGHT_TIMEOUT_MS);
 
-    expect(harness.launches).toHaveLength(launchesBefore);
-    await expect.poll(() => harness.launches.length, { timeout: 3000 }).toBe(launchesBefore + 1);
+    expect(launchesInsideTheWindow).toBe(launchesBefore);
+    expect(harness.launches).toHaveLength(launchesBefore + 1);
   });
 
   it('sees the relaunch go ahead on the current conversation when the new conversation never starts', async () => {
+    await bootHeldOnFakeClock();
     const id = await runningSession();
     const launchesBefore = harness.launches.length;
     await sessionEndByClear(id);
 
     await switchModel(id);
+    const launchesInsideTheWindow = harness.launches.length;
+    await advance(CLEAR_IN_FLIGHT_TIMEOUT_MS);
 
-    expect(harness.launches).toHaveLength(launchesBefore);
-    await expect.poll(() => harness.launches.length, { timeout: 3000 }).toBe(launchesBefore + 1);
+    expect(launchesInsideTheWindow).toBe(launchesBefore);
+    expect(harness.launches).toHaveLength(launchesBefore + 1);
     expect(lastLaunch().cliSessionId).toBe(id);
   });
 });
@@ -160,17 +177,18 @@ describe('a user switching the model with no /clear in flight', () => {
   });
 
   it('sees a session whose /clear finished long ago relaunch right away', async () => {
+    await rebootOnFakeClock({ clearInFlightTimeoutMs: CLEAR_IN_FLIGHT_TIMEOUT_MS, clearFlushGraceMs: CLEAR_FLUSH_GRACE_MS });
     const id = await runningSession();
     const clearedId = randomUUID();
     await sessionEndByClear(id);
     await sessionStartByClear(id, clearedId);
-    await new Promise((resolve) => setTimeout(resolve, CLEAR_FLUSH_GRACE_MS + 100));
+    await advance(CLEAR_IN_FLIGHT_TIMEOUT_MS);
     const launchesBefore = harness.launches.length;
 
     const answer = await switchModel(id);
 
     expect(answer.status).toBe('relaunching');
-    await expect.poll(() => harness.launches.length, { timeout: 200, interval: 10 }).toBe(launchesBefore + 1);
+    await expect.poll(() => harness.launches.length, { timeout: LONG_WALL_CLOCK_WAIT_MS, interval: 10 }).toBe(launchesBefore + 1);
     expect(lastLaunch().cliSessionId).toBe(clearedId);
   });
 });

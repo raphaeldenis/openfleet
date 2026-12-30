@@ -8,7 +8,7 @@ import { FleetEventsService } from '../core/fleet-events.service';
 import { compactElapsedLabel, elapsedSecondsSince } from '../design/elapsed-time';
 import { ErrorLineComponent } from '../design/error-line.component';
 import { KindBadgeComponent, type InboxKind } from '../design/kind-badge.component';
-import { tickingNow } from '../working-state/working-state-freshness';
+import { tickingNow } from '../design/shared-clock';
 import { GovernanceApprovedTexts, type ApprovedKind } from './governance-approved-texts.store';
 import { PROPOSAL_TYPE_LABELS, excerptOf, proposalDetailsOf, waitingCountLabelOf, type Detail } from './governance-details';
 import { GovernanceResourceNames } from './governance-resource-names.service';

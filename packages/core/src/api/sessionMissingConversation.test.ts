@@ -56,6 +56,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
   await server.close();
 });
@@ -489,13 +490,15 @@ describe('a user closing a session while a /clear is still in flight', () => {
   it('sees the flush of the new conversation finish before a daemon shutdown kills the process', async () => {
     await server.close();
     await bootDaemon({ clearInFlightTimeoutMs: 60_000, clearFlushGraceMs: 300 });
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const id = await runningSession();
     await userTypesClear(id);
     const handle = harness.handles.at(-1)!;
 
     const shuttingDown = service.closeAll();
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    await vi.advanceTimersByTimeAsync(299);
     const isKilledDuringFlush = handle.killed;
+    await vi.advanceTimersByTimeAsync(1);
     await shuttingDown;
 
     expect(isKilledDuringFlush).toBe(false);

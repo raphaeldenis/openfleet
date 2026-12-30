@@ -17,6 +17,7 @@ function noticeRaisedAtPrompt(sessionModels: SessionModels, models: ModelOverrid
   const session = { id: 'session-walnut', ...sessionModels } as Session;
   const sessions = {
     get: () => session,
+    asJudgedByPolicy: () => session,
     contextTokensOfLatestTurn: () => contextTokens,
     setContextNoticeTokens: (_sessionId: string, tokens: number) => { raisedNotice = tokens; },
   } as unknown as SessionService;

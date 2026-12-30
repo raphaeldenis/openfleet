@@ -27,7 +27,7 @@ const PENDING_PROBE = 'asserts that a promise is still pending after a few milli
 /** The only sites that may wait on a short wall-clock literal, each counted per file and form. The list only shrinks: an entry whose count no longer matches fails the guard. */
 const WALL_CLOCK_EXCEPTIONS: readonly WallClockException[] = [
   { file: 'packages/core/src/daemon.commandPolicyConfig.test.ts', form: 'poll option', expectedUses: 1, reason: SHORT_POLL_OF_A_BOOTED_DAEMON },
-  { file: 'packages/core/src/api/sessionClearInFlight.test.ts', form: 'poll option', expectedUses: 4, reason: SHORT_POLL_OF_A_BOOTED_DAEMON },
+  { file: 'packages/core/src/api/sessionClearInFlight.test.ts', form: 'poll option', expectedUses: 1, reason: SHORT_POLL_OF_A_BOOTED_DAEMON },
   { file: 'packages/core/src/escalation/arbiter.qe.test.ts', form: 'poll option', expectedUses: 13, reason: SHORT_POLL_OF_A_BOOTED_DAEMON },
   { file: 'packages/core/src/escalation/criteriaApproval.qe.test.ts', form: 'poll option', expectedUses: 1, reason: SHORT_POLL_OF_A_BOOTED_DAEMON },
   { file: 'packages/core/src/escalation/escalationRaised.qe.test.ts', form: 'poll option', expectedUses: 4, reason: SHORT_POLL_OF_A_BOOTED_DAEMON },

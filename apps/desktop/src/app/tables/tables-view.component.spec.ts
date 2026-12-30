@@ -1,13 +1,16 @@
 import { render, screen, within } from '@testing-library/angular/zoneless';
 import userEvent from '@testing-library/user-event';
 import { inputBinding, signal } from '@angular/core';
+import { provideRouter } from '@angular/router';
 import type { DataStore, DsColumn, DsRow, DsRowHistoryEntry } from '@openfleet/shared';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiError, FleetApiService } from '../core/fleet-api.service';
 import { NO_VALUE_GROUP_ID } from './table-kanban.component';
 import { TablesViewComponent } from './tables-view.component';
 
 const NOW = '2026-09-29T10:00:00.000Z';
+
+afterEach(() => localStorage.clear());
 
 const store = (id: string, displayName: string): DataStore => ({ id, projectId: 'p1', displayName, createdAt: NOW, updatedAt: NOW });
 const page = <T>(items: T[], total = items.length) => ({ items, total, limit: 100, offset: 0 });
@@ -52,7 +55,7 @@ function fakeApi(options: FakeOptions = {}) {
 }
 
 const renderView = (api: ReturnType<typeof fakeApi>, extraBindings: ReturnType<typeof inputBinding>[] = []) =>
-  render(TablesViewComponent, { providers: [{ provide: FleetApiService, useValue: api }], bindings: extraBindings });
+  render(TablesViewComponent, { providers: [{ provide: FleetApiService, useValue: api }, provideRouter([])], bindings: extraBindings });
 
 const deferred = <T>() => {
   let resolve!: (value: T) => void;

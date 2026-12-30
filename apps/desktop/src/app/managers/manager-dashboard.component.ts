@@ -1,4 +1,5 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, Injector, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, Injector, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
+import { tickingNow } from '../design/shared-clock';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { NgTemplateOutlet } from '@angular/common';
 import { ActivatedRoute, Router } from '@angular/router';
@@ -302,11 +303,9 @@ export class ManagerDashboardComponent {
   protected readonly pauseAction = new PulsePauseAction(this.api);
   protected readonly reopening = new ManagerReopenAction(this.api);
   private readonly managerId = toSignal(this.route.paramMap.pipe(map((params) => params.get('id') ?? '')), { initialValue: '' });
-  private readonly now = signal(Date.now());
+  private readonly now = tickingNow();
 
   constructor() {
-    const tick = setInterval(() => this.now.set(Date.now()), 1000);
-    inject(DestroyRef).onDestroy(() => clearInterval(tick));
     void this.loadProjects();
     // A card's PulseNowAction is created once per component instance; navigating from one
     // manager to another reuses that instance, so its pending/message state must reset by hand.

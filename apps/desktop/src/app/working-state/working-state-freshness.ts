@@ -1,8 +1,6 @@
-import { DestroyRef, inject, signal, type Signal } from '@angular/core';
 import { WORKING_STATE_SECTIONS, type WorkingState, type WorkingStateSectionKey } from '@openfleet/shared';
 
 const MINUTE_MS = 60_000;
-const TICK_MS = 1000;
 
 export type OverdueReason = 'missing' | 'too_old' | 'time_unknown' | 'fleet_changed' | 'oversize';
 
@@ -29,9 +27,16 @@ const renderedSectionOf = (state: WorkingState, key: WorkingStateSectionKey): st
   return `## ${SECTION_HEADINGS[key]}\n${lines.join('\n')}\n`;
 };
 
+const measuredSizes = new WeakMap<WorkingState, number>();
+
+/** A state is replaced on change, never mutated, so each one is rendered and measured once. */
 export function stateSizeInBytes(state: WorkingState): number {
+  const measured = measuredSizes.get(state);
+  if (measured !== undefined) return measured;
   const rendered = WORKING_STATE_SECTIONS.map((key) => renderedSectionOf(state, key)).join('\n');
-  return new TextEncoder().encode(rendered).length;
+  const size = new TextEncoder().encode(rendered).length;
+  measuredSizes.set(state, size);
+  return size;
 }
 
 const isReadableTime = (iso: string): boolean => !Number.isNaN(Date.parse(iso));
@@ -62,12 +67,4 @@ export function overdueExplanation(reason: OverdueReason, state: WorkingState | 
   if (reason === 'too_old') return `Written ${minutesLabel(ageInWholeMinutes(state, rules.nowMs))} ago, limit ${minutesLabel(rules.maxAgeMinutes ?? 0)}`;
   if (reason === 'fleet_changed') return 'Written before the last spawn or close';
   return `Larger than the ${rules.maxBytes ?? 0} byte limit (${stateSizeInBytes(state)} bytes)`;
-}
-
-/** A clock signal that moves every second, so an age-based view flips without waiting for an event. */
-export function tickingNow(): Signal<number> {
-  const now = signal(Date.now());
-  const tick = setInterval(() => now.set(Date.now()), TICK_MS);
-  inject(DestroyRef).onDestroy(() => clearInterval(tick));
-  return now;
 }

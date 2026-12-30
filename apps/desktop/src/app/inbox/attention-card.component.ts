@@ -4,7 +4,7 @@ import { MANAGER_ROLE } from '@openfleet/shared';
 import { compactElapsedLabel, elapsedSecondsSince } from '../design/elapsed-time';
 import { KindBadgeComponent } from '../design/kind-badge.component';
 import { ComposerComponent } from '../sessions/composer.component';
-import { tickingNow } from '../working-state/working-state-freshness';
+import { tickingNow } from '../design/shared-clock';
 import type { AttentionItem } from '../working-state/attention-items';
 import { showBidiControlsAsEscapes, showInvisibleControlsAsEscapes } from '../core/bidi-escapes';
 

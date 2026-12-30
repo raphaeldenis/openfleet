@@ -15,7 +15,7 @@ import type { DataStore } from '@openfleet/shared';
         (click)="selected.emit(store.id)"
       >{{ store.displayName }}</button>
     }
-    <button type="button" class="add" data-testid="table-add" aria-label="New table" (click)="addRequested.emit()">+</button>
+    <button type="button" class="add" data-testid="table-add" aria-label="New table" [disabled]="isAddDisabled()" (click)="addRequested.emit()">+</button>
   `,
   styles: `
     :host { display: flex; gap: .25rem; min-width: 0; overflow-x: auto }
@@ -26,12 +26,14 @@ import type { DataStore } from '@openfleet/shared';
     }
     .pill.active { background: var(--active) }
     .add { padding: 0 .5rem; color: var(--mut) }
+    .add:disabled { opacity: .5; cursor: not-allowed }
     .pill:focus-visible, .add:focus-visible { outline: .125rem solid var(--accent); outline-offset: -.125rem }
   `,
 })
 export class TableListComponent {
   readonly stores = input.required<DataStore[]>();
   readonly activeStoreId = input<string | null>(null);
+  readonly isAddDisabled = input(false);
   readonly selected = output<string>();
   readonly addRequested = output<void>();
 }

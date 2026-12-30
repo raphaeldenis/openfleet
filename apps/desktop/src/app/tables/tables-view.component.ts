@@ -1,4 +1,5 @@
 import { afterNextRender, ChangeDetectionStrategy, Component, computed, effect, ElementRef, inject, Injector, input, linkedSignal, signal, untracked, viewChild } from '@angular/core';
+import { ActivatedRoute, Router } from '@angular/router';
 import { MAX_ROW_BATCH, orderedKanbanOptions, type DataStore, type DsColumn, type DsRow, type DsRowHistoryEntry, type DsView, type Project, type WhereClause } from '@openfleet/shared';
 import { copyFor, isStaleRowError } from '../core/error-copy';
 import { ApiError, FleetApiService, type StoreScope } from '../core/fleet-api.service';
@@ -26,6 +27,21 @@ const ROWS_PAGE_LIMIT = 1000;
 const HISTORY_PAGE_LIMIT = 500;
 const TABLE_NAME_MAX_LENGTH = 200;
 const SKELETON_ROW_COUNT = 6;
+const LAST_CHOSEN_PROJECT_KEY = 'openfleet.tables.last-project';
+function readLastChosenProjectId(): string | null {
+  try {
+    return localStorage.getItem(LAST_CHOSEN_PROJECT_KEY);
+  } catch {
+    return null;
+  }
+}
+function rememberLastChosenProjectId(projectId: string): void {
+  try {
+    localStorage.setItem(LAST_CHOSEN_PROJECT_KEY, projectId);
+  } catch {
+    // The page works the same without a remembered project.
+  }
+}
 const describeFailure = (error: unknown): string => {
   const status = error instanceof ApiError ? error.status : 0;
   if (status === 0) return 'The daemon did not answer this request.';
@@ -57,12 +73,15 @@ const describeCellFailure = (error: unknown): string => {
     <div class="toolbar" [attr.inert]="editing() ? '' : null">
       @if (projects().length > 0) {
         <select class="scope of-focus-ring" data-testid="tables-project-scope" aria-label="Project scope" [value]="activeProjectId()" (change)="chooseProject($any($event.target).value)">
+          @if (isUnknownProject()) {
+            <option value="" disabled selected>Pick a project</option>
+          }
           @for (project of projects(); track project.id) {
             <option [value]="project.id" [selected]="project.id === activeProjectId()">{{ project.name }}</option>
           }
         </select>
       }
-      <of-table-list [stores]="stores()" [activeStoreId]="activeStoreId()" (selected)="openStore($event)" (addRequested)="startCreatingTable()" />
+      <of-table-list [stores]="stores()" [activeStoreId]="activeStoreId()" [isAddDisabled]="isUnknownProject()" (selected)="openStore($event)" (addRequested)="startCreatingTable()" />
       <span class="spacer"></span>
       <div class="toggle" role="group" aria-label="Layout">
         <button type="button" class="of-focus-ring" data-testid="tables-toggle-grid" [class.on]="viewMode() === 'grid'" [attr.aria-pressed]="viewMode() === 'grid'" (click)="viewMode.set('grid')">▦ Grid</button>
@@ -101,7 +120,12 @@ const describeCellFailure = (error: unknown): string => {
             <button #clearMismatchesShortcut type="button" class="of-btn of-btn--secondary" data-testid="tables-clear-mismatches" [disabled]="isClearingMismatches()" (click)="clearMismatchedValues()">Clear those values</button>
           </div>
         }
-        @if (loadFailure(); as failure) {
+        @if (isUnknownProject()) {
+          <div class="message" role="status" data-testid="tables-project-not-found">
+            <span class="message-title">Project not found</span>
+            <span>It may have been deleted. Pick another project above.</span>
+          </div>
+        } @else if (loadFailure(); as failure) {
           <div class="card" role="status" data-testid="tables-load-error">
             <of-error-line class="card-title">{{ failureTitle() }}</of-error-line>
             <span class="muted">{{ failure.reason }}</span>
@@ -239,6 +263,8 @@ export class TablesViewComponent {
   readonly storeId = input<string | undefined>(undefined);
 
   private readonly api = inject(FleetApiService);
+  private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
   private readonly injector = inject(Injector);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly historyPanel = viewChild<ElementRef<HTMLElement>>('historyPanel');
@@ -289,8 +315,16 @@ export class TablesViewComponent {
   private latestLinkLookup = 0;
   private readonly actionsInFlight = new Set<string>();
 
-  protected readonly activeProjectId = computed(() => this.chosenProjectId() ?? this.projects()[0]?.id);
+  private readonly lastChosenProjectId = signal(readLastChosenProjectId());
+  protected readonly activeProjectId = computed(() => {
+    const lastChosenProject = this.projects().find((project) => project.id === this.lastChosenProjectId());
+    return this.chosenProjectId() ?? lastChosenProject?.id ?? this.projects()[0]?.id;
+  });
   protected readonly hasNoProject = computed(() => this.hasLoadedProjects() && this.activeProjectId() === undefined);
+  protected readonly isUnknownProject = computed(() => {
+    const hasProjects = this.projects().length > 0;
+    return hasProjects && !this.projects().some((project) => project.id === this.activeProjectId());
+  });
   protected readonly hasNoTables = computed(() => this.hasLoadedStores() && this.stores().length === 0);
   protected readonly failureTitle = computed(() => {
     const target = this.loadFailure()?.target;
@@ -368,7 +402,8 @@ export class TablesViewComponent {
     void this.loadProjects();
     effect(() => {
       const projectId = this.activeProjectId();
-      if (projectId) untracked(() => void this.loadStores(projectId));
+      if (this.isUnknownProject()) untracked(() => this.dropShownProject());
+      else if (projectId) untracked(() => void this.loadStores(projectId));
     });
     effect(() => {
       const requestedStoreId = this.storeId();
@@ -409,7 +444,21 @@ export class TablesViewComponent {
     }
   }
 
+  /** A link to an unknown project may have started loading before the projects arrived: its answers are dropped. */
+  private dropShownProject(): void {
+    this.latestStoresRequest++;
+    this.clearFailureOf('stores');
+    this.hasLoadedStores.set(false);
+    this.stores.set([]);
+    this.closeShownTable();
+  }
+
   private showMissingStore(): void {
+    this.closeShownTable();
+    this.isLinkedStoreMissing.set(true);
+  }
+
+  private closeShownTable(): void {
     this.closeEditor();
     this.latestHistoryRequest++;
     this.latestTableRequest++;
@@ -420,7 +469,6 @@ export class TablesViewComponent {
     this.columns.set([]);
     this.rows.set([]);
     this.rowTotal.set(0);
-    this.isLinkedStoreMissing.set(true);
   }
 
   private openFirstStoreWhenNoneIsOpen(): void {
@@ -434,6 +482,9 @@ export class TablesViewComponent {
     this.isLinkSetAside.set(true);
     this.closeEditor();
     this.chosenProjectId.set(projectId);
+    this.lastChosenProjectId.set(projectId);
+    rememberLastChosenProjectId(projectId);
+    void this.router.navigate([], { relativeTo: this.route, queryParams: { projectId }, replaceUrl: true });
   }
 
   protected openStore(storeId: string): void {
@@ -543,6 +594,7 @@ export class TablesViewComponent {
   }
 
   protected startCreatingTable(): void {
+    if (this.isUnknownProject()) return;
     if (this.activeProjectId() === undefined) {
       this.actionError.set('No project to create a table in yet.');
       return;
