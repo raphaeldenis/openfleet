@@ -4,6 +4,9 @@ The MCP tool contract of the OpenFleet server. One section per `contract_version
 
 ## Unreleased — no contract_version change
 
+- STATE-01j-FOLLOWUP01 unwatched sessions (core only; no tool, route, input schema, migration, error code or `contract_version` change; behaviour change): Fixed: at boot the daemon clears the context notice of a session whose role the settings no longer watch.
+- STATE-01j-FOLLOWUP01 new grid (core only; no tool, route, input schema, migration, error code or `contract_version` change; behaviour change): Fixed: at boot a stored context notice that is not a threshold of the current settings comes down to the highest one it reaches, and is cleared when it is under the first.
+
 - E2E-MAIN-RED01 (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: on the Command policy screen a rule identifier stays on one line again in the Rule column, and the Enable/Disable buttons stay inside the card (identifiers in slightly smaller type, narrower table cells).
 
 - UI-MOCKUP-DRIFT-QA-LOT5 long note (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; behaviour change): Fixed: a long note cut at its render budget shows a "Long note" card with the number of elements shown and in total, around "Show the rest".

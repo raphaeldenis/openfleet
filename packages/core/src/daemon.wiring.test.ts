@@ -724,4 +724,28 @@ describe('context notice of a booted daemon', () => {
     const sessions = (await (await api('/api/sessions')).json()) as { id: string; contextNoticeTokens?: number }[];
     expect(sessions.find((session) => session.id === manager.id)?.contextNoticeTokens).toBe(6000);
   });
+
+  const noticesAfterRestart = async (contextNotice: object, storedNotices: Record<string, number>) => {
+    const ids = Object.keys(storedNotices);
+    await bootDaemon({ contextNotice }, { seedPreviousRun: (config) => {
+      seedPreviousRun(config, { managerIds: ids, sessions: ids.map((id) => ({ id, state: 'idle', role: 'manager' })) });
+      const db = openDatabase(config.dbPath);
+      for (const [id, tokens] of Object.entries(storedNotices)) new SessionRepository(db).setContextNoticeTokens(id, tokens);
+      db.close();
+    } });
+    const sessions = (await (await api('/api/sessions')).json()) as { id: string; contextNoticeTokens?: number }[];
+    return Object.fromEntries(sessions.map((session) => [session.id, session.contextNoticeTokens]));
+  };
+
+  it('drops the stored notice of a session the new settings no longer watch, without waiting for a turn', async () => {
+    const notices = await noticesAfterRestart({ roles: { manager: false } }, { lead: 400_000 });
+
+    expect(notices).toEqual({ lead: undefined });
+  });
+
+  it('brings each stored notice down to a threshold of the new grid, and drops the one under its first threshold', async () => {
+    const notices = await noticesAfterRestart({ firstAt: 200_000, every: 200_000 }, { under: 100_000, between: 500_000, onGrid: 600_000 });
+
+    expect(notices).toEqual({ under: undefined, between: 400_000, onGrid: 600_000 });
+  });
 });
