@@ -1,8 +1,9 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
-import { api, adminHeaders, signInAsAdmin, useFakeSessions } from './support/daemon';
+import { api, adminHeaders, signInAsAdmin, uniqueName, useFakeSessions } from './support/daemon';
 
 const fakeSessions = useFakeSessions();
 const ANY_PULSE_SECONDS = 3600;
+const GOVERNOR = uniqueName('Governor');
 
 test.beforeEach(async ({ page }) => {
   await signInAsAdmin(page);
@@ -30,7 +31,7 @@ const openLaws = async (page: Page, managerId: string) => {
 };
 
 test('a human edits a law in place and the new text and revision show', async ({ page, request }) => {
-  const manager = await createManager(request, 'Governor');
+  const manager = await createManager(request, GOVERNOR);
   await enactLaw(request, manager.id, 'Never deploy on Friday');
   const laws = await openLaws(page, manager.id);
   await expect(laws.getByText('Never deploy on Friday')).toBeVisible();
@@ -46,7 +47,7 @@ test('a human edits a law in place and the new text and revision show', async ({
 });
 
 test('a stale edit tells the law changed, keeps the draft and shows the current text', async ({ page, request }) => {
-  const manager = await createManager(request, 'Governor');
+  const manager = await createManager(request, GOVERNOR);
   await enactLaw(request, manager.id, 'Never deploy on Friday');
   const laws = await openLaws(page, manager.id);
   await laws.getByRole('button', { name: 'Edit law: Never deploy on Friday' }).click();
@@ -62,7 +63,7 @@ test('a stale edit tells the law changed, keeps the draft and shows the current 
 });
 
 test('a human withdraws a law after a confirmation and it moves to the withdrawn laws', async ({ page, request }) => {
-  const manager = await createManager(request, 'Governor');
+  const manager = await createManager(request, GOVERNOR);
   await enactLaw(request, manager.id, 'Never deploy on Friday');
   const laws = await openLaws(page, manager.id);
 
@@ -76,7 +77,7 @@ test('a human withdraws a law after a confirmation and it moves to the withdrawn
 });
 
 test('a law changed through the API shows without a reload', async ({ page, request }) => {
-  const manager = await createManager(request, 'Governor');
+  const manager = await createManager(request, GOVERNOR);
   await enactLaw(request, manager.id, 'Never deploy on Friday');
   const laws = await openLaws(page, manager.id);
   await expect(laws.getByText('Never deploy on Friday')).toBeVisible();

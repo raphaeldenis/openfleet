@@ -51,7 +51,7 @@ const aRepository = (): string => realpathSync(makeRepo());
 const aWorktreeOf = async (repoPath: string, branchName: string): Promise<string> =>
   realpathSync((await createWorktree({ repoPath, branchName, worktreesRoot })).path);
 const sessionIn = (directory: string, projectId: string | undefined) =>
-  sessions.create({ directory, name: `Session in ${directory.slice(-12)}`, harness: 'fake', emoji: '🤖', projectId });
+  sessions.create({ directory, name: `Session in ${directory.slice(-12)} ${crypto.randomUUID()}`, harness: 'fake', emoji: '🤖', projectId });
 
 beforeEach(async () => {
   const db = openDatabase(':memory:');

@@ -5,7 +5,7 @@ import { FakeHarness } from '../harness/fakeHarness.js';
 import { createPtyUsageWarning } from '../process/ptyUsageWarning.js';
 import { SessionService } from './sessionService.js';
 
-const spec = { name: 'worker', emoji: '🤖', directory: '/tmp', harness: 'fake' } as const;
+const spec = { get name() { return `worker ${crypto.randomUUID()}`; }, emoji: '🤖', directory: '/tmp', harness: 'fake' as const };
 
 function bootDaemonWithPtyUsage(usages: Array<{ inUse: number; limit: number }>) {
   const warnings: string[] = [];

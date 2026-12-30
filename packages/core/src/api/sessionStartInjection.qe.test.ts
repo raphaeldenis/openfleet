@@ -69,6 +69,11 @@ const writeState = (writtenAtIso: string, sections: WorkingStateSections = SMALL
 };
 const writeStateNow = (sections: WorkingStateSections = SMALL_STATE) => writeState(new Date().toISOString(), sections);
 const spawnChild = (name: string, directory = '/tmp') => sessions.create({ directory, name, harness: 'fake', emoji: '🧒', parentId: managerId });
+// Linked after the creation: more live children than the global cap lets `create` spawn, a fleet that reopens can still reach.
+const spawnChildPastTheCap = async (name: string, directory = '/tmp') => {
+  const child = await sessions.create({ directory, name, harness: 'fake', emoji: '🧒' });
+  db.prepare('UPDATE sessions SET parent_id = ? WHERE id = ?').run(managerId, child.id);
+};
 const setChildDirectory = (id: string, directory: string) => db.prepare('UPDATE sessions SET directory = ? WHERE id = ?').run(directory, id);
 const transcriptNamed = (fileName: string) => {
   const dir = join(claudeConfigDir, 'projects', '-tmp-manager');
@@ -119,7 +124,7 @@ describe('QE: user can trust the 9,000 character budget to the last character', 
 
   it('lists 40 children and says "and 1 more" for 41, naming the first 40 by creation order', async () => {
     writeStateNow();
-    for (let i = 1; i <= 41; i += 1) await spawnChild(`Child-${String(i).padStart(2, '0')}`);
+    for (let i = 1; i <= 41; i += 1) await spawnChildPastTheCap(`Child-${String(i).padStart(2, '0')}`);
 
     const context = contextOf(await sessionStarted('clear'));
 
@@ -130,7 +135,7 @@ describe('QE: user can trust the 9,000 character budget to the last character', 
 
   it('counts characters as UTF-16 units, so emoji-heavy content stays under 9,000 in code points and in units', async () => {
     writeStateNow({ ...EMPTY, plan: Array.from({ length: 20 }, (_, i) => `étape ${i} ${'🚀'.repeat(60)}`) });
-    for (let i = 1; i <= 40; i += 1) await spawnChild(`Enfant-${i}-🧒🧒`, `/tmp/${'é'.repeat(150)}`);
+    for (let i = 1; i <= 40; i += 1) await spawnChildPastTheCap(`Enfant-${i}-🧒🧒`, `/tmp/${'é'.repeat(150)}`);
 
     const context = contextOf(await sessionStarted('clear'));
 

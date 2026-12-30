@@ -1,8 +1,8 @@
 import { appendFileSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { CLOSED_SNAPSHOTS_KEPT, EMIT_COALESCE_MS, MAX_FOLD_BYTES, MAX_QUEUED_HOOKS, TODO_CHUNK_BYTES, type SessionTodos } from '@openfleet/shared';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { CLOSED_SNAPSHOTS_KEPT, EMIT_COALESCE_MS, MAX_FOLD_BYTES, MAX_QUEUED_HOOKS, SEEN_CALLS_KEPT, TODO_CHUNK_BYTES, type SessionTodos } from '@openfleet/shared';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EventBus } from '../events/eventBus.js';
 import { recentLogLines } from '../logger.js';
 import { narrowTodoHookCall, type TodoHookCall } from './todoHookCall.js';
@@ -660,5 +660,117 @@ describe('after a resume the rows rebuilt from the old transcript are unverified
     await nextTurns();
 
     expect(tracker.get(SESSION)?.items).toEqual([{ id: '1', content: 'Fresh', status: 'pending' }]);
+  });
+});
+
+describe('a transcript history that arrives in parts', () => {
+  const textOf = (lines: string[]) => `${lines.join('\n')}\n`;
+  const oldList = (toolUseId: string) => [assistantLine(toolUseId, 'TaskList', {}), resultLine(toolUseId, { tasks: [{ id: '1', subject: 'Ship', status: 'pending' }] })];
+  const startWith = (text: string) => {
+    writeFileSync(transcriptPath(), text);
+    paths.set(SESSION, transcriptPath());
+  };
+
+  it('keeps a live completion when the rest of an old TaskList is appended after it', async () => {
+    const tracker = newTracker();
+    const history = textOf([...transcriptCreate('toolu_c', '1', 'Ship'), ...oldList('toolu_l')]);
+    const cut = history.length - 40;
+    startWith(history.slice(0, cut));
+    tracker.repair(SESSION);
+    await tracker.read(SESSION);
+    tracker.applyHook(SESSION, updateHook('toolu_live', '1', 'completed'));
+    await tracker.read(SESSION);
+
+    appendFileSync(transcriptPath(), history.slice(cut));
+    tracker.catchUp(SESSION);
+
+    expect(rowsOf(await tracker.read(SESSION))).toEqual(['1:completed:Ship']);
+  });
+
+  it('clears the stale mark once a live call evicted from the buffer of 200 shows up in the transcript', async () => {
+    const tracker = newTracker();
+    tracker.applyHook(SESSION, createCall('toolu_evicted', '1', 'Live only'));
+    await nextTurns();
+    for (let index = 0; index < MAX_QUEUED_HOOKS; index += 1) {
+      tracker.applyHook(SESSION, updateHook(`toolu_update_${index}`, '2', 'completed'));
+      await nextTurns(1);
+    }
+    startWith(textOf(transcriptCreate('toolu_other', '3', 'Unrelated')));
+    tracker.catchUp(SESSION);
+    const beforeItShowsUp = await tracker.read(SESSION);
+
+    appendFileSync(transcriptPath(), textOf(transcriptCreate('toolu_evicted', '1', 'Live only')));
+    tracker.catchUp(SESSION);
+    const afterItShowsUp = await tracker.read(SESSION);
+
+    expect(beforeItShowsUp.stale).toBe(true);
+    expect(afterItShowsUp.stale).toBeUndefined();
+  });
+
+  it('marks the rows appended after a first non-empty prefix unverified, and a rejected TaskUpdate drops them', async () => {
+    const tracker = newTracker();
+    startWith(textOf(transcriptCreate('toolu_h1', '1', 'Old one')));
+    tracker.repair(SESSION);
+    await tracker.read(SESSION);
+
+    appendFileSync(transcriptPath(), textOf(transcriptCreate('toolu_h2', '2', 'Old two')));
+    tracker.catchUp(SESSION);
+    const afterTheRest = await tracker.read(SESSION);
+    tracker.applyHook(SESSION, updateHook('toolu_rejected', '2', 'completed', false));
+    const afterTheRejection = await tracker.read(SESSION);
+
+    expect(afterTheRest.items.map((item) => item.unverified)).toEqual([true, true]);
+    expect(rowsOf(afterTheRejection)).toEqual(['1:pending:Old one']);
+  });
+
+  it('forgets the rows of a file that is rewritten shorter, instead of folding the new one over them', async () => {
+    const tracker = newTracker();
+    startWith(textOf([...transcriptCreate('toolu_1', '1', 'Gone with the old file'), ...transcriptCreate('toolu_2', '2', 'Gone too')]));
+    tracker.repair(SESSION);
+    await tracker.read(SESSION);
+
+    writeFileSync(transcriptPath(), textOf(transcriptCreate('toolu_3', '3', 'Only this')));
+    tracker.catchUp(SESSION);
+
+    expect(rowsOf(await tracker.read(SESSION))).toEqual(['3:pending:Only this']);
+  });
+});
+
+describe('the ids confirmed by live calls over a long session', () => {
+  it('are kept for the newest SEEN_CALLS_KEPT only, so a row confirmed longer ago is unverified again', async () => {
+    const tracker = newTracker();
+    writeFileSync(transcriptPath(), `${transcriptCreate('toolu_h', '1', 'Confirmed long ago').join('\n')}\n`);
+    paths.set(SESSION, transcriptPath());
+    tracker.applyHook(SESSION, updateHook('toolu_first', '1', 'completed'));
+    await tracker.read(SESSION);
+    for (let index = 0; index < SEEN_CALLS_KEPT; index += 1) {
+      tracker.applyHook(SESSION, updateHook(`toolu_${index}`, `other-${index}`, 'completed'));
+      await nextTurns(1);
+    }
+
+    appendFileSync(transcriptPath(), `${transcriptCreate('toolu_h2', '2', 'Later').join('\n')}\n`);
+    tracker.catchUp(SESSION);
+    const todos = await tracker.read(SESSION);
+
+    expect(todos.items.find((item) => item.id === '1')?.unverified).toBe(true);
+  });
+});
+
+describe('the default schedule', () => {
+  afterEach(() => { vi.useRealTimers(); });
+
+  it('sends the change only once the coalescing window has passed, never while the call is folded', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const sessions = { get: () => undefined, trustedTranscriptFileOf: () => undefined };
+    const tracker = new TodoTracker({ sessions, bus });
+    tracker.onUpdate((todos) => emitted.push(todos));
+
+    tracker.applyHook(SESSION, createCall('toolu_1', '1', 'One'));
+    await nextTurns();
+    const eventsBeforeTheWindow = emitted.length;
+    vi.advanceTimersByTime(EMIT_COALESCE_MS);
+
+    expect(eventsBeforeTheWindow).toBe(0);
+    expect(emitted).toHaveLength(1);
   });
 });

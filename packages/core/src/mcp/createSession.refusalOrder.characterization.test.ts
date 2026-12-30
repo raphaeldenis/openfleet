@@ -292,7 +292,7 @@ const pairs: Pair[] = [
     },
   },
   {
-    first: 'error duplicate_child', second: 'error children_cap: children cap reached (1/1)',
+    first: 'error duplicate_child', second: 'error children_cap: manager children cap reached (1/1)',
     call: async (world, { hasFirst }) => {
       const manager = await world.createManager();
       duringTheChecks(() => world.createSession(hasFirst ? 'Builder' : 'Reviewer', { parentId: manager.id }));
@@ -300,7 +300,7 @@ const pairs: Pair[] = [
     },
   },
   {
-    first: 'error children_cap: children cap reached (1/1)', second: 'error base_not_read',
+    first: 'error children_cap: manager children cap reached (1/1)', second: 'error base_not_read',
     call: async (world, { hasFirst }) => {
       const manager = await world.createManager({ hasReadBase: false });
       if (hasFirst) await world.createSession('Reviewer', { parentId: manager.id });

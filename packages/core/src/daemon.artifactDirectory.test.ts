@@ -67,7 +67,7 @@ const createSession = async (extra: Record<string, unknown>) =>
   (await (await api('/api/sessions', { method: 'POST', body: JSON.stringify({ directory: config.worktreesRoot, harness: 'fake', emoji: '🤖', ...extra }) })).json()) as { id: string };
 const createManager = ({ projectId = PROJECT_ID, name = MANAGER_NAME }: { projectId?: string; name?: string } = {}) =>
   createSession({ name, projectId, manager: { childrenCap: 2, mission: 'Ship the thing' } });
-const createChildOf = (parentId: string) => createSession({ name: 'Worker', parentId, role: 'DEV' });
+const createChildOf = (parentId: string, name = 'Worker') => createSession({ name, parentId, role: 'DEV' });
 const hookTokenOf = (sessionId: string) => (daemon!.db.prepare('SELECT hook_token FROM sessions WHERE id = ?').get(sessionId) as { hook_token: string }).hook_token;
 
 interface HookAnswer { hookSpecificOutput?: { permissionDecision?: string; permissionDecisionReason?: string } }
@@ -114,7 +114,7 @@ describe('a Write to the artifact directory of a manager', () => {
     await bootDaemon();
     const manager = await createManager();
     const child = await createChildOf(manager.id);
-    const grandchild = await createChildOf(child.id);
+    const grandchild = await createChildOf(child.id, 'Grandchild');
 
     const answer = await write(grandchild.id, join(managerDirectoryOf(), 'x.md'), 'hi');
 

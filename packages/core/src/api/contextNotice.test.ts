@@ -97,8 +97,8 @@ const assistantLine = (fields: { contextTokens?: number; usage?: unknown; isSide
 const writeTranscript = (id: string, ...lines: string[]) => writeFileSync(transcriptOf(id), lines.join(''));
 const contextGrowsTo = (id: string, contextTokens: number) => writeTranscript(id, assistantLine({ contextTokens }));
 
-const createManager = async (model?: string) => (await managers.createManagerSession({ directory: '/tmp', name: 'Boss', harness: 'fake', emoji: '🤖', model, manager: { childrenCap: 3, mission: 'mission' } })).id;
-const createChildOf = async (parentId: string) => (await sessions.create({ directory: '/tmp', name: 'Worker', harness: 'fake', emoji: '🤖', parentId })).id;
+const createManager = async (model?: string) => (await managers.createManagerSession({ directory: '/tmp', name: `Boss ${crypto.randomUUID()}`, harness: 'fake', emoji: '🤖', model, manager: { childrenCap: 3, mission: 'mission' } })).id;
+const createChildOf = async (parentId: string) => (await sessions.create({ directory: '/tmp', name: `Worker ${crypto.randomUUID()}`, harness: 'fake', emoji: '🤖', parentId })).id;
 const createPlainSession = async (model?: string) => (await sessions.create({ directory: '/tmp', name: 'Solo', harness: 'fake', emoji: '🤖', model })).id;
 
 const sessionOf = (id: string): Session => sessions.list().find((session) => session.id === id)!;

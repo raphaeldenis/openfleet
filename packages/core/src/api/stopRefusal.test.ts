@@ -199,7 +199,11 @@ describe('user can see a manager refused until its state matches its fleet', () 
     fx.setNow(fx.now() - 5 * MINUTE_MS);
     fx.workingStates.update(sessionId, STATE_WITH_ONE_TODO);
     fx.setNow(fx.now() + 5 * MINUTE_MS);
-    for (let index = 1; index <= 13; index++) await fx.sessions.create({ directory: '/tmp', name: `Kid-${String(index).padStart(2, '0')}`, harness: 'fake', emoji: '🧒', parentId: sessionId });
+    // Linked after the creation: more live children than the global cap lets `create` spawn, a fleet that reopens can still reach.
+    for (let index = 1; index <= 13; index++) {
+      const child = await fx.sessions.create({ directory: '/tmp', name: `Kid-${String(index).padStart(2, '0')}`, harness: 'fake', emoji: '🧒' });
+      fx.db.prepare('UPDATE sessions SET parent_id = ? WHERE id = ?').run(sessionId, child.id);
+    }
 
     const refused = await stop();
 

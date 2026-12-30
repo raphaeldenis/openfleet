@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { adminHeaders, api, fulfillWithJson, interceptDaemonGet, signInAsAdmin, useFakeSessions } from './support/daemon';
+import { adminHeaders, api, fulfillWithJson, interceptDaemonGet, signInAsAdmin, uniqueName, useFakeSessions } from './support/daemon';
 
 const fakeSessions = useFakeSessions();
 const READ_AT = '2026-10-15T12:00:00.000Z';
@@ -12,7 +12,7 @@ const baseFact = (page: import('@playwright/test').Page) => page.getByRole('regi
 
 test('a manager that never read the base shows the current version as not read, with nothing to click', async ({ page, request }) => {
   await signInAsAdmin(page);
-  const manager = await fakeSessions.create(request, { name: 'Lead', manager: { pulseSeconds: 3600, childrenCap: 2, mission: 'Ship the base' } });
+  const manager = await fakeSessions.create(request, { name: uniqueName('Lead'), manager: { pulseSeconds: 3600, childrenCap: 2, mission: 'Ship the base' } });
   const { version } = await (await request.get(`${api}/api/manager-base`, { headers: adminHeaders })).json();
 
   await openProfile(page, manager.id);
@@ -25,7 +25,7 @@ test('a manager that never read the base shows the current version as not read, 
 for (const theme of ['light', 'dark'] as const) {
   test(`design QA: the base line of the manager profile, read and not read, in the ${theme} theme`, async ({ page, request }, testInfo) => {
     await signInAsAdmin(page, { theme });
-    const manager = await fakeSessions.create(request, { name: 'Lead', manager: { pulseSeconds: 3600, childrenCap: 2, mission: 'Ship the base' } });
+    const manager = await fakeSessions.create(request, { name: uniqueName('Lead'), manager: { pulseSeconds: 3600, childrenCap: 2, mission: 'Ship the base' } });
     const { version, sha } = await (await request.get(`${api}/api/manager-base`, { headers: adminHeaders })).json();
 
     await openProfile(page, manager.id);

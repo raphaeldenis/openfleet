@@ -323,7 +323,7 @@ export function registerTools(server: McpServer, deps: RegisterToolsDeps): void 
       return refuse(
         'duplicate_child',
         `session ${child.id} (${child.name}) is already a live child of yours (state ${child.state}) with the same ${sameAs}.`,
-        `Message it with send_session_message, close_session ${child.id} if it is stuck or dead and spawn again, or pass allow_duplicate: true if two sessions are intended.`,
+        `Message it with send_session_message, close_session ${child.id} if stuck or dead and respawn, or pass allow_duplicate: true with a different name if two are intended.`,
       );
     };
     const earlyDuplicateRefusal = refuseLiveDuplicate();
@@ -357,7 +357,7 @@ export function registerTools(server: McpServer, deps: RegisterToolsDeps): void 
       // a deleted record) is capped at 0 rather than treated as unlimited — defence in depth.
       const childrenCap = managers.get(caller.id)?.childrenCap ?? 0;
       if (activeChildren < childrenCap) return undefined;
-      return refuse('children_cap', `children cap reached (${activeChildren}/${childrenCap})`);
+      return refuse('children_cap', `manager children cap reached (${activeChildren}/${childrenCap})`);
     };
     // Asked here, so a refused caller gets no base or note warning, and again right before the insert:
     // creating the session awaits, and other calls change these three answers meanwhile.

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { fulfillWithJson, interceptDaemonGet, signInAsAdmin, useFakeSessions } from './support/daemon';
+import { fulfillWithJson, interceptDaemonGet, signInAsAdmin, uniqueName, useFakeSessions } from './support/daemon';
 
 const fakeSessions = useFakeSessions();
 
@@ -54,7 +54,7 @@ for (const theme of THEMES) {
       await expect(MISSION_ERROR(page)).toBeVisible();
       await page.screenshot({ path: shotName('over'), fullPage: true });
 
-      const manager = await fakeSessions.create(request, { name: 'Lead', manager: { pulseSeconds: 3600, childrenCap: 2, mission: 'Ship the delta' } });
+      const manager = await fakeSessions.create(request, { name: uniqueName('Lead'), manager: { pulseSeconds: 3600, childrenCap: 2, mission: 'Ship the delta' } });
       await interceptDaemonGet(page, `/api/managers/${manager.id}`, async (route) => {
         const real = await (await route.fetch()).json();
         await fulfillWithJson(route, 200, { ...real, manager: { ...real.manager, missionText: 'l'.repeat(LEGACY_MISSION_BYTES), legacyMission: true } });

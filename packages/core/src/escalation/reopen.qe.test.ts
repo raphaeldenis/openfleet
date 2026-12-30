@@ -47,11 +47,11 @@ async function aNote(title: string): Promise<{ id: string }> {
 }
 
 async function bootManager() {
-  const root = await adminApi('/api/sessions', { method: 'POST', body: JSON.stringify({ directory: worktreesRoot, name: 'Root', harness: 'fake', emoji: '🤖', projectId: PROJECT_ID }) });
+  const root = await adminApi('/api/sessions', { method: 'POST', body: JSON.stringify({ directory: worktreesRoot, name: `Root ${crypto.randomUUID()}`, harness: 'fake', emoji: '🤖', projectId: PROJECT_ID }) });
   const rootClient = await connect(((await root.json()) as { id: string }).id);
   const directory = join(worktreesRoot, `manager-${randomUUID()}`);
   mkdirSync(directory);
-  const created = parsed(await rootClient.callTool({ name: 'create_session', arguments: { directory, name: 'Spawned', allow_duplicate: true, manager: { children_cap: 3, mission: 'Ship', pulse_seconds: 3600 } } }));
+  const created = parsed(await rootClient.callTool({ name: 'create_session', arguments: { directory, name: `Spawned ${crypto.randomUUID()}`, allow_duplicate: true, manager: { children_cap: 3, mission: 'Ship', pulse_seconds: 3600 } } }));
   const client = await connect(created.id);
   await client.callTool({ name: 'get_manager_base', arguments: {} });
   await client.callTool({ name: 'bootstrap_project_profile', arguments: {} });
