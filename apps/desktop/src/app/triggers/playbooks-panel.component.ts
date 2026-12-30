@@ -40,16 +40,16 @@ const SOURCE_LABELS = { edit: 'Edit', restore: 'Restore' } as const;
           }
         }
         @if (isCreating()) {
-          <form class="new-playbook" aria-label="New playbook" (submit)="create($event)">
+          <form class="new-playbook" aria-label="New playbook" (submit)="create($event)" (keydown.escape)="cancelCreation()">
             <label>Name <input #nameField type="text" placeholder="Untitled Playbook" [value]="newName()" (input)="newName.set($any($event.target).value)" /></label>
             @if (creationFailure(); as message) { <p class="error" role="alert" data-testid="create-playbook-error"><of-error-line>{{ message }}</of-error-line></p> }
             <div class="actions">
               <button type="submit" class="of-btn of-btn--compact" [disabled]="isCreationInFlight()">Create</button>
-              <button type="button" class="of-btn of-btn--compact" (click)="isCreating.set(false)">Cancel</button>
+              <button type="button" class="of-btn of-btn--compact" (click)="cancelCreation()">Cancel</button>
             </div>
           </form>
         } @else {
-          <button type="button" class="of-btn of-btn--compact create" (click)="startCreating()">New playbook</button>
+          <button #createButton type="button" class="of-btn of-btn--compact create" (click)="startCreating()">New playbook</button>
         }
         @if (loadedPlaybooks(); as items) {
           @if (items.length === 0) {
@@ -200,6 +200,7 @@ export class PlaybooksPanelComponent {
   protected readonly newName = signal('');
   protected readonly creationFailure = signal<string | undefined>(undefined);
   private readonly nameField = viewChild<ElementRef<HTMLElement>>('nameField');
+  private readonly createButton = viewChild<ElementRef<HTMLElement>>('createButton');
 
   protected readonly loadedPlaybooks = computed(() => loadedValueOf(this.playbooks()));
   protected readonly loadedDetail = computed(() => loadedValueOf(this.detail()));
@@ -231,6 +232,11 @@ export class PlaybooksPanelComponent {
     this.creationFailure.set(undefined);
     this.isCreating.set(true);
     this.focusAfterRender(this.nameField);
+  }
+
+  protected cancelCreation(): void {
+    this.isCreating.set(false);
+    this.focusAfterRender(this.createButton);
   }
 
   /** Creates the playbook, then opens it; a draft, a selection or a project chosen meanwhile keeps the screen. */
