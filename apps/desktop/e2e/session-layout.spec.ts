@@ -2,7 +2,8 @@ import { expect, test, type Page } from '@playwright/test';
 import { signInAsAdmin, useFakeSessions } from './support/daemon';
 
 const WIDTH_TOLERANCE_PX = 1;
-const TERMINAL_AREA_PADDING_PX = 16;
+// The .5rem gutter and the panel's 1.25rem padding, on both sides.
+const GUTTER_PLUS_PANEL_PADDING_PX = 56;
 const ONE_TERMINAL_CELL_PLUS_SCROLLBAR_PX = 24;
 const RIGHT_PANEL_STORAGE_KEY = 'openfleet.rightPanel.open';
 
@@ -46,7 +47,7 @@ for (const viewport of viewports) {
 
         const outletWidth = await widthOf(page, 'app-outlet');
         expect(await sessionColumnWidthOf(page)).toBeGreaterThanOrEqual(outletWidth - WIDTH_TOLERANCE_PX);
-        expect(await terminalHostWidthOf(page)).toBeGreaterThanOrEqual(outletWidth - TERMINAL_AREA_PADDING_PX - WIDTH_TOLERANCE_PX);
+        expect(await terminalHostWidthOf(page)).toBeGreaterThanOrEqual(outletWidth - GUTTER_PLUS_PANEL_PADDING_PX - WIDTH_TOLERANCE_PX);
         expect(await scrollOffsetsOf(page)).toEqual({ document: 0, shell: 0, body: 0, overflowsHorizontally: false });
       });
     }

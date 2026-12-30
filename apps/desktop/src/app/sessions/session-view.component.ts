@@ -119,12 +119,17 @@ type LifecycleBanner = { kind: 'resuming'; isFresh: boolean } | { kind: 'strip';
     :host { display: flex; flex: 1; min-width: 0; min-height: 0; }
     .session-view { flex: 1; min-width: 0; display: flex; flex-direction: column; height: 100%; min-height: 0; }
     .terminal-area { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; gap: .625rem; padding: 0 .5rem; }
-    .terminal-group { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+    .terminal-group {
+      position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column;
+      padding: 0 1.25rem; border-radius: var(--term-radius); background: var(--term-bg);
+      /* Not hidden: focusing xterm's textarea, left below a shrunken terminal, would scroll the rows out of the panel. */
+      overflow: clip;
+    }
     .terminal-group:focus { outline: none; }
     /* The ring is an overlay because the terminal paints over an inset outline. xterm's textarea matches :focus-visible
        even on a click, so a closed terminal tells a click apart itself. */
     .terminal-group:focus-visible::after, .terminal-group--closed:not(.terminal-group--pointer-used):focus-within::after {
-      content: ''; position: absolute; inset: 0; z-index: 1; pointer-events: none; border: .125rem solid var(--accent);
+      content: ''; position: absolute; inset: 0; z-index: 1; pointer-events: none; border: .125rem solid var(--accent); border-radius: inherit;
     }
     .terminal-overlay-controls {
       position: absolute; top: .5rem; right: 1rem; z-index: 2; display: flex; align-items: center; gap: .5rem;
