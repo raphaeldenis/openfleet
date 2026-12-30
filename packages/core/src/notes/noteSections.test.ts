@@ -684,3 +684,36 @@ describe('replaceSectionById: bytes outside the target section', () => {
     expect(acceptedWrites).toBeGreaterThan(500);
   });
 });
+
+describe('a written section that hides or moves a heading', () => {
+  const writers = {
+    replaceSection: (bodyMd: string, content: string) => replaceSection(bodyMd, 'A', content),
+    replaceSectionById: (bodyMd: string, content: string) => {
+      const note = { id: 'note', rev: 1, bodyMd };
+      return replaceSectionById(note, identifySections(note)[0]!.sectionId, content);
+    },
+    appendSection: (bodyMd: string, content: string) => appendSection(bodyMd, 'A', content),
+  };
+
+  describe.each(Object.entries(writers))('through %s', (_writer, write) => {
+    it.each(['~~~', '```'])('is refused with %s fences', (fence) => {
+      const cases = [
+        { body: `## A\n## B\n# H\n${fence}`, content: `## B\n# H\n${fence}` },
+        { body: `## A\n# H\n${fence}`, content: `# H\n${fence}` },
+        { body: `${fence}\n## A`, content: `${fence}\n## A` },
+      ];
+
+      for (const { body, content } of cases) {
+        expect(() => write(body, content), body).toThrow('content would change the section structure');
+      }
+    });
+
+    it('accepts balanced fenced code and ### subheadings that move the following headings', () => {
+      const content = '### Sub\n```\n## not a heading\n```\n~~~\n# neither\n~~~';
+
+      const written = write('## A\n## B\nkept\n# H\n## C', content);
+
+      expect(written).toBe(`## A\n${content}\n## B\nkept\n# H\n## C`);
+    });
+  });
+});

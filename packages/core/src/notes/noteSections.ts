@@ -164,7 +164,7 @@ function identified({ id, rev }: NoteRevision, parsed: ParsedBody): (IdentifiedS
 function replaceLocated(bodyMd: string, parsed: ParsedBody, located: LocatedSection, newContent: string): string {
   if (newContent === contentOf(located)) return bodyMd;
 
-  const { section, sectionIndex, lines, contentEnd } = located;
+  const { section, lines, contentEnd } = located;
   const lineBreak = firstLineBreakOf(bodyMd);
   const headingLine = lines[section.startLine]!;
   const contentLines = lines.slice(section.startLine + 1, contentEnd);
@@ -177,7 +177,17 @@ function replaceLocated(bodyMd: string, parsed: ParsedBody, located: LocatedSect
   const newBlock = hasNewContent ? normalizeLineBreaks(newContent, lineBreak) + contentLineBreak : '';
 
   const replaced = joinLines(lines.slice(0, section.startLine)) + headingLine.text + headingLineBreak + newBlock + joinLines(followingLines);
-  return ensureStructure(replaced, { outline: outlineOf(parsed.headings), sectionTexts: anyTextAt(sectionTexts(parsed), sectionIndex) });
+  return ensureOnlySectionWritten(replaced, parsed, located);
+}
+
+/** Accepts a body that differs in the target section only: headings above it keep their line, headings below it follow its change in length. */
+function ensureOnlySectionWritten(newBodyMd: string, parsed: ParsedBody, { section, sectionIndex, lines }: LocatedSection): string {
+  const addedLineCount = splitLines(newBodyMd).length - lines.length;
+  return ensureStructure(newBodyMd, {
+    headingLines: headingLinesOf(parsed.headings).map((line) => (line > section.startLine ? line + addedLineCount : line)),
+    outline: outlineOf(parsed.headings),
+    sectionTexts: anyTextAt(sectionTexts(parsed), sectionIndex),
+  });
 }
 
 export interface StaleSectionWriteInput {
@@ -224,10 +234,7 @@ export function appendSection(bodyMd: string, heading: string, content: string):
   if (located && newContent === '') return bodyMd;
 
   if (!located) return withNewSection(bodyMd, parsed, { heading: wantedHeading, content: newContent, lineBreak });
-  return ensureStructure(insertAtContentEnd(located, newContent, lineBreak), {
-    outline: outlineOf(parsed.headings),
-    sectionTexts: anyTextAt(sectionTexts(parsed), located.sectionIndex),
-  });
+  return ensureOnlySectionWritten(insertAtContentEnd(located, newContent, lineBreak), parsed, located);
 }
 
 function insertAtContentEnd({ lines, contentEnd }: LocatedSection, newContent: string, lineBreak: string): string {
@@ -285,7 +292,7 @@ const headingLinesOf = (headings: Heading[]) => headings.map((heading) => headin
 
 /** What an edit leaves behind: the level 1 and 2 headings, and each `##` section's text (`undefined` for the one it writes). */
 interface ExpectedStructure {
-  /** The line of each heading, for an edit that moves none. */
+  /** The line of each heading, for an edit that keeps them all. */
   headingLines?: number[];
   outline: string[];
   sectionTexts: (string | undefined)[];
