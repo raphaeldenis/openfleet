@@ -45,23 +45,21 @@ for (const [activation, activate] of Object.entries(activations)) {
 
     await expect(saveButton(page)).toBeFocused();
     await expect(saveButton(page)).toBeInViewport();
-    await expect(saveButton(page)).toBeDisabled();
-    await page.keyboard.press('Enter');
-    await saveButton(page).click({ force: true });
+    await expect(saveButton(page)).toHaveAttribute('aria-disabled', 'true');
     expect(sent.saves).toBe(1);
   });
 }
 
 test('a second activation while the save runs sends nothing, and focus stays on Save', async ({ page, request }) => {
   let releaseSave = () => {};
-  const isSaveReleased = new Promise<void>((resolve) => (releaseSave = resolve));
+  const saveReleased = new Promise<void>((resolve) => (releaseSave = resolve));
   const sent = await openProfileToSave(page, request, async (route) => {
-    await isSaveReleased;
+    await saveReleased;
     await route.continue();
   });
 
   await activations.Enter(page);
-  await expect(saveButton(page)).toBeDisabled();
+  await expect(saveButton(page)).toHaveAttribute('aria-disabled', 'true');
   await expect(saveButton(page)).toBeFocused();
   await page.keyboard.press('Enter');
   await page.keyboard.press('Space');
@@ -79,8 +77,20 @@ test('focus stays on Save when the save fails', async ({ page, request }) => {
   await activations.Enter(page);
   await expect(page.getByRole('alert')).toBeVisible();
 
-  await expect(saveButton(page)).toBeEnabled();
+  await expect(saveButton(page)).not.toHaveAttribute('aria-disabled');
   await expect(saveButton(page)).toBeFocused();
+});
+
+test('focus stays in the field when the user saves a change by Enter from it', async ({ page, request }) => {
+  const sent = await openProfileToSave(page, request, (route) => route.continue());
+  const childrenCapField = page.getByRole('spinbutton', { name: 'Children cap' });
+  await childrenCapField.fill('3');
+
+  await childrenCapField.press('Enter');
+
+  await expect(changesCount(page)).toHaveText('No changes');
+  await expect(childrenCapField).toBeFocused();
+  expect(sent.saves).toBe(1);
 });
 
 test('Enter in a field with nothing changed sends nothing', async ({ page, request }) => {

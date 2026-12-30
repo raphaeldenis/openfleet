@@ -359,7 +359,7 @@ describe('the manager profile', () => {
       await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Requested model' }), 'opus');
 
       expect(screen.getByTestId('manager-changes-count')).toHaveTextContent('2 changed');
-      expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+      expect(screen.getByRole('button', { name: 'Save' })).not.toHaveAttribute('aria-disabled');
     });
 
     it('user changes the children cap and saves it, and only that', async () => {
