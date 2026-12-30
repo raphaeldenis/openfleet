@@ -103,6 +103,7 @@ export class SessionStateSource {
 
   private onClosed(sessionId: string, reason: SessionCloseReason | undefined): void {
     this.forgetWaitsOf(sessionId);
+    this.chainCauses.delete(sessionId);
     const session = this.deps.sessions.get(sessionId);
     const hasFailed = reason !== undefined && ERROR_CLOSE_REASONS.includes(reason);
     if (session === undefined || !hasFailed) return;
