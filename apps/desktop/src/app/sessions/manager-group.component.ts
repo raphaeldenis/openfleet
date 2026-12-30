@@ -7,6 +7,7 @@ import { FleetEventsService } from '../core/fleet-events.service';
 import { WatchedSession } from '../core/watched-session';
 import { StateChipComponent } from '../design/state-chip.component';
 import { countdownLabel, countdownSecondsUntil } from '../managers/manager-countdown';
+import { PULSES_PAUSED_HEADER } from '../managers/pulse-pause';
 
 interface ManagerRow {
   readonly session: Session;
@@ -95,9 +96,11 @@ export class ManagerGroupComponent {
         const view = views.find((candidate) => candidate.sessionId === session.id);
         const isClosed = session.state === 'closed';
         const hasNoPulse = isClosed || !view;
-        const countdown = hasNoPulse ? NO_PULSE_LABEL : countdownLabel(countdownSecondsUntil(view.nextPulseAt, now));
-        const countdownTip = hasNoPulse ? 'No pulse — manager closed' : `Next pulse in ${countdown}`;
-        return { session, view, countdown, countdownTip };
+        if (hasNoPulse) return { session, view, countdown: NO_PULSE_LABEL, countdownTip: 'No pulse — manager closed' };
+        const isPaused = view.pulseEnabled === false;
+        if (isPaused) return { session, view, countdown: NO_PULSE_LABEL, countdownTip: PULSES_PAUSED_HEADER };
+        const countdown = countdownLabel(countdownSecondsUntil(view.nextPulseAt, now));
+        return { session, view, countdown, countdownTip: `Next pulse in ${countdown}` };
       });
   });
 

@@ -2,19 +2,20 @@ import { NgTemplateOutlet } from '@angular/common';
 import { ChangeDetectionStrategy, Component, computed, input, signal } from '@angular/core';
 import { countRenderCost, parseMarkdownBlocks, takeWithinRenderBudget } from './markdown-blocks';
 import { MarkdownTableComponent } from './markdown-table.component';
+import { RenderBudgetCardComponent } from './render-budget-card.component';
 
 const NODES_PER_CHUNK = 2000;
 
 /** Renders markdown as read-only text: headings, paragraphs, lists, quotes, code, tables. A long document shows in chunks. */
 @Component({
   selector: 'of-markdown-view',
-  imports: [NgTemplateOutlet, MarkdownTableComponent],
+  imports: [NgTemplateOutlet, MarkdownTableComponent, RenderBudgetCardComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="doc">
       <ng-container [ngTemplateOutlet]="blockList" [ngTemplateOutletContext]="{ $implicit: blocks() }" />
       @if (hasHiddenContent()) {
-        <button type="button" class="of-btn of-btn--secondary show-rest" (click)="showNextChunk()">Show the rest</button>
+        <of-render-budget-card [shownElements]="shownElements()" [totalElements]="totalElements()" (showRest)="showNextChunk()" />
       }
     </div>
 
@@ -78,7 +79,6 @@ const NODES_PER_CHUNK = 2000;
     .doc blockquote { display: flex; flex-direction: column; gap: .5rem; padding-left: .875rem; border-left: 3px solid var(--line); color: var(--mut) }
     .doc code { font-family: var(--mono); font-size: .75rem; padding: 0 .25rem; border-radius: .25rem; background: var(--sunk) }
     .doc pre { padding: .5rem .625rem; border-radius: .375rem; background: var(--sunk); font-family: var(--mono); font-size: .75rem; line-height: 1.5; overflow: auto }
-    .show-rest { align-self: flex-start }
   `,
 })
 export class MarkdownViewComponent {
@@ -88,7 +88,9 @@ export class MarkdownViewComponent {
   private readonly chunksShown = signal(1);
   private readonly allBlocks = computed(() => parseMarkdownBlocks(this.markdown()));
   protected readonly blocks = computed(() => takeWithinRenderBudget(this.allBlocks(), this.chunksShown() * this.nodesPerChunk()));
-  protected readonly hasHiddenContent = computed(() => countRenderCost(this.blocks()) < countRenderCost(this.allBlocks()));
+  protected readonly shownElements = computed(() => countRenderCost(this.blocks()));
+  protected readonly totalElements = computed(() => countRenderCost(this.allBlocks()));
+  protected readonly hasHiddenContent = computed(() => this.shownElements() < this.totalElements());
 
   protected showNextChunk(): void {
     this.chunksShown.update((chunks) => chunks + 1);
