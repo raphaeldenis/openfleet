@@ -16,22 +16,22 @@ import { runInputsOf } from './run-inputs';
           <label [for]="'run-input-' + declared.name">{{ declared.name }} <span class="muted">{{ declared.type }}{{ isDemanded(declared) ? ', required' : '' }}</span></label>
           @switch (declared.type) {
             @case ('bool') {
-              <select [id]="'run-input-' + declared.name" [name]="declared.name" [required]="isDemanded(declared)">
+              <select class="of-input" [id]="'run-input-' + declared.name" [name]="declared.name" [required]="isDemanded(declared)">
                 <option value="">{{ declared.default === undefined ? 'Not set' : 'Default: ' + defaultText(declared) }}</option>
                 <option value="true">true</option>
                 <option value="false">false</option>
               </select>
             }
-            @case ('json') { <textarea rows="3" [id]="'run-input-' + declared.name" [name]="declared.name" [required]="isDemanded(declared)" [placeholder]="defaultText(declared)"></textarea> }
-            @default { <input type="text" [id]="'run-input-' + declared.name" [name]="declared.name" [required]="isDemanded(declared)" [placeholder]="defaultText(declared)" /> }
+            @case ('json') { <textarea class="of-input of-input--textarea" rows="3" [id]="'run-input-' + declared.name" [name]="declared.name" [required]="isDemanded(declared)" [placeholder]="defaultText(declared)"></textarea> }
+            @default { <input class="of-input" type="text" [id]="'run-input-' + declared.name" [name]="declared.name" [required]="isDemanded(declared)" [placeholder]="defaultText(declared)" /> }
           }
           @if (declared.description; as description) { <span class="muted">{{ plainTextOf(description) }}</span> }
         </div>
       }
       @if (problem(); as message) { <p class="error" role="alert"><of-error-line>{{ message }}</of-error-line></p> }
       <div class="actions">
-        <button type="submit" class="of-btn of-btn--compact" [disabled]="isStarting()">Start run</button>
-        <button type="button" class="of-btn of-btn--compact" (click)="cancelled.emit()">Cancel</button>
+        <button type="submit" class="of-btn of-btn--primary of-btn--compact" [disabled]="isStarting()">Start run</button>
+        <button type="button" class="of-btn of-btn--secondary of-btn--compact" (click)="cancelled.emit()">Cancel</button>
       </div>
     </form>
   `,

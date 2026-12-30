@@ -4,6 +4,7 @@ import { FleetApiService } from '../core/fleet-api.service';
 import type { PlaybookRunView, PlaybookView } from '../core/playbook-trigger-views';
 import { BannerComponent } from '../design/banner.component';
 import { ErrorLineComponent } from '../design/error-line.component';
+import { absoluteDateLabel } from '../notes/note-age';
 import { LOADING, failedLoadOf, loadedValueOf, type Load } from './load-state';
 import { cellResultsOf } from './playbook-run-cells';
 import { PlaybookRunInputsComponent } from './playbook-run-inputs.component';
@@ -16,8 +17,8 @@ import { PlaybookRunInputsComponent } from './playbook-run-inputs.component';
   template: `
     <h3>Runs</h3>
     <div class="actions">
-      <button #runButton type="button" class="of-btn of-btn--compact" [disabled]="isStarting()" (click)="run()">Run</button>
-      <button type="button" class="of-btn of-btn--compact" (click)="refresh()">Refresh</button>
+      <button #runButton type="button" class="of-btn of-btn--secondary of-btn--compact" [disabled]="isStarting()" (click)="run()">Run</button>
+      <button type="button" class="of-btn of-btn--secondary of-btn--compact" (click)="refresh()">Refresh</button>
     </div>
     @if (isAskingInputs()) {
       <of-playbook-run-inputs [inputs]="playbook().inputs" [isStarting]="isStarting()" (submitted)="start($event)" (cancelled)="closeInputs()" />
@@ -28,7 +29,7 @@ import { PlaybookRunInputsComponent } from './playbook-run-inputs.component';
       @case ('loading') { <p class="muted" role="status">Loading runs…</p> }
       @case ('failed') {
         <of-banner data-testid="runs-error" variant="error" glyph="✕" title="Runs unavailable" [description]="historyFailure()">
-          <button type="button" class="of-btn of-btn--compact" (click)="refresh()">Retry runs</button>
+          <button type="button" class="of-btn of-btn--secondary of-btn--compact" (click)="refresh()">Retry runs</button>
         </of-banner>
       }
     }
@@ -41,7 +42,7 @@ import { PlaybookRunInputsComponent } from './playbook-run-inputs.component';
             <li>
               <button type="button" class="run of-focus-ring" [attr.data-testid]="'run-' + run.id" [attr.aria-current]="run.id === openedId() ? 'true' : null" (click)="open(run.id)">
                 <span [attr.data-status]="run.status">{{ run.status }}</span>
-                <time [attr.datetime]="run.startedAt">{{ run.startedAt }}</time>
+                <time [attr.datetime]="run.startedAt">{{ startedText(run.startedAt) }}</time>
                 <span class="muted">rev. {{ run.playbookRev }}</span>
               </button>
             </li>
@@ -121,6 +122,10 @@ export class PlaybookRunsComponent {
         void this.loadHistory();
       });
     });
+  }
+
+  protected startedText(startedAt: string): string {
+    return absoluteDateLabel(startedAt) ?? startedAt;
   }
 
   /** A playbook that declares inputs asks for them first. */

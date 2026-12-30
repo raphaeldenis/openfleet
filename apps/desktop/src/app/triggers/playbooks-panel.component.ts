@@ -35,21 +35,21 @@ const SOURCE_LABELS = { edit: 'Edit', restore: 'Restore' } as const;
           @case ('loading') { <div class="skeleton" data-testid="playbooks-loading" role="status" aria-label="Loading playbooks"></div> }
           @case ('failed') {
             <of-banner data-testid="playbooks-error" variant="error" glyph="✕" title="Playbooks unavailable" [description]="failureMessage()">
-              <button type="button" class="of-btn of-btn--compact" (click)="reload()">Retry</button>
+              <button type="button" class="of-btn of-btn--secondary of-btn--compact" (click)="reload()">Retry</button>
             </of-banner>
           }
         }
         @if (isCreating()) {
           <form class="new-playbook" aria-label="New playbook" (submit)="create($event)" (keydown.escape)="cancelCreation()">
-            <label>Name <input #nameField type="text" placeholder="Untitled Playbook" [value]="newName()" (input)="newName.set($any($event.target).value)" /></label>
+            <label>Name <input #nameField class="of-input" type="text"placeholder="Untitled Playbook" [value]="newName()" (input)="newName.set($any($event.target).value)" /></label>
             @if (creationFailure(); as message) { <p class="error" role="alert" data-testid="create-playbook-error"><of-error-line>{{ message }}</of-error-line></p> }
             <div class="actions">
-              <button type="submit" class="of-btn of-btn--compact" [disabled]="isCreationInFlight()">Create</button>
-              <button type="button" class="of-btn of-btn--compact" (click)="cancelCreation()">Cancel</button>
+              <button type="submit" class="of-btn of-btn--primary of-btn--compact" [disabled]="isCreationInFlight()">Create</button>
+              <button type="button" class="of-btn of-btn--secondary of-btn--compact" (click)="cancelCreation()">Cancel</button>
             </div>
           </form>
         } @else {
-          <button #createButton type="button" class="of-btn of-btn--compact create" (click)="startCreating()">New playbook</button>
+          <button #createButton type="button" class="of-btn of-btn--secondary of-btn--compact create" (click)="startCreating()">New playbook</button>
         }
         @if (loadedPlaybooks(); as items) {
           @if (items.length === 0) {
@@ -60,7 +60,7 @@ const SOURCE_LABELS = { edit: 'Edit', restore: 'Restore' } as const;
                 <li>
                   <button type="button" class="row of-focus-ring" [attr.aria-current]="playbook.id === selectedId() ? 'true' : null" (click)="select(playbook.id)">
                     <span class="row-title">{{ playbook.name }}</span>
-                    <span class="row-meta">{{ playbook.flow.cells.length }} cells · rev. {{ playbook.contentRev }}</span>
+                    <span class="row-meta">{{ cellCountText(playbook.flow.cells.length) }} · rev. {{ playbook.contentRev }}</span>
                   </button>
                 </li>
               }
@@ -97,7 +97,7 @@ const SOURCE_LABELS = { edit: 'Edit', restore: 'Restore' } as const;
             @case ('loading') { <div class="skeleton" data-testid="playbook-detail-loading" role="status" aria-label="Loading details"></div> }
             @case ('failed') {
               <of-banner data-testid="playbook-detail-error" variant="error" glyph="✕" title="Details unavailable" [description]="detailFailureMessage()">
-                <button type="button" class="of-btn of-btn--compact" (click)="select(playbook.id)">Retry</button>
+                <button type="button" class="of-btn of-btn--secondary of-btn--compact" (click)="select(playbook.id)">Retry</button>
               </of-banner>
             }
           }
@@ -122,18 +122,18 @@ const SOURCE_LABELS = { edit: 'Edit', restore: 'Restore' } as const;
             @if (restoreFailure(); as failure) {
               <div class="restore-failure">
                 <p #restoreAlert tabindex="-1" class="error" role="alert" data-testid="restore-error"><of-error-line>{{ failure.message }}</of-error-line></p>
-                @if (failure.isReloadAdvised) { <button type="button" class="of-btn of-btn--compact" (click)="reloadPlaybook(playbook.id)">Reload</button> }
+                @if (failure.isReloadAdvised) { <button type="button" class="of-btn of-btn--secondary of-btn--compact" (click)="reloadPlaybook(playbook.id)">Reload</button> }
               </div>
             }
             <ul class="versions" aria-label="Playbook versions">
               @for (version of loaded.versions.versions; track version.rev) {
                 <li>
-                  <span>Rev. {{ version.rev }} · {{ sourceLabel(version.source) }} · {{ version.cellCount }} cells</span>
-                  <button type="button" class="of-btn of-btn--compact" [attr.aria-label]="'Read revision ' + version.rev" (click)="readVersion(playbook.id, version.rev)">Read</button>
+                  <span>Rev. {{ version.rev }} · {{ sourceLabel(version.source) }} · {{ cellCountText(version.cellCount) }}</span>
+                  <button type="button" class="of-btn of-btn--secondary of-btn--compact" [attr.aria-label]="'Read revision ' + version.rev" (click)="readVersion(playbook.id, version.rev)">Read</button>
                   @if (version.rev === loaded.versions.currentContentRev) {
                     <span class="muted">current revision</span>
                   } @else {
-                    <button type="button" class="of-btn of-btn--compact" [attr.aria-label]="'Restore revision ' + version.rev" [disabled]="isRestoring()" (click)="restore(playbook.id, version.rev)">Restore</button>
+                    <button type="button" class="of-btn of-btn--secondary of-btn--compact" [attr.aria-label]="'Restore revision ' + version.rev" [disabled]="isRestoring()" (click)="restore(playbook.id, version.rev)">Restore</button>
                   }
                 </li>
               }
@@ -293,6 +293,7 @@ export class PlaybooksPanelComponent {
     }
   }
 
+  protected cellCountText(count: number): string { return count === 1 ? '1 cell' : `${count} cells`; }
   protected originLabel(playbook: PlaybookView): string { return ORIGIN_LABELS[playbook.origin]; }
   protected sourceLabel(source: keyof typeof SOURCE_LABELS): string { return SOURCE_LABELS[source]; }
 
