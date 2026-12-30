@@ -12,9 +12,25 @@ export function fullLineOf({ text, marker }: PendingLine): string {
   return marker === undefined ? text : `${text} ${marker}`;
 }
 
+/** A line whose key stays the same while other lines arrive or leave around it. */
+export interface KeyedPendingLine extends PendingLine {
+  readonly key: string;
+}
+
+/** Tells identical lines apart by their rank among themselves. */
+function withKeys(lines: readonly PendingLine[]): KeyedPendingLine[] {
+  const seenCounts = new Map<string, number>();
+  return lines.map((line) => {
+    const identity = `${line.marker ?? ''}\n${line.text}`;
+    const rank = seenCounts.get(identity) ?? 0;
+    seenCounts.set(identity, rank + 1);
+    return { ...line, key: `${rank}\n${identity}` };
+  });
+}
+
 /** What one child waits on, as the children table shows it. */
 export interface ChildWaits {
-  readonly pendingLines: readonly PendingLine[];
+  readonly pendingLines: readonly KeyedPendingLine[];
   readonly blockers: readonly string[];
 }
 
@@ -57,7 +73,7 @@ export function childWaitsBySessionId({ children, states, answeredReplies, appro
       const questionLines = (item?.questions ?? []).map((line) => questionLineOf(line, openEscalationIds));
       const pendingLines = [...gatedCallLinesOf(child, approvals), ...questionLines].map(({ text, marker }) => ({ text: showBidiControlsAsEscapes(text), marker }));
       const blockers = (item?.blockers ?? []).map(showBidiControlsAsEscapes);
-      return [child.id, { pendingLines, blockers }];
+      return [child.id, { pendingLines: withKeys(pendingLines), blockers }];
     }),
   );
 }
