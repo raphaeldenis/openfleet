@@ -4,9 +4,11 @@ import type { DatabaseSync } from 'node:sqlite';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import type { Session } from '@openfleet/shared';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { LONG_WALL_CLOCK_WAIT_MS } from '../__testing__/wallClockWait.js';
 import { loadConfig, type Config } from '../config.js';
 import { startDaemon, type Daemon } from '../daemon.js';
+import { SessionService } from '../sessions/sessionService.js';
 import { createTempDirTracker } from '../tempDirTracker.js';
 
 const MINUTE_MS = 60_000;
@@ -47,8 +49,34 @@ const stopDaemon = async () => {
   for (const client of clients) await client.close();
   await daemon.close();
 };
-const restartDaemon = async ({ stoppedForMs, whileStopped = () => {} }: { stoppedForMs: number; whileStopped?: (db: DatabaseSync) => void }) => {
-  await stopDaemon();
+/** Starts the shutdown and holds it, its sessions still open and its server still answering, while `act` runs. */
+const stopDaemonAfter = async (act: () => unknown) => {
+  let closeTheSessions = () => {};
+  const gate = new Promise<void>((resolve) => { closeTheSessions = resolve; });
+  const closeAll = SessionService.prototype.closeAll;
+  const heldCloseAll = vi.spyOn(SessionService.prototype, 'closeAll').mockImplementation(async function (this: SessionService) {
+    await gate;
+    await closeAll.call(this);
+  });
+  const shutdown = daemon.close();
+  try {
+    await vi.waitFor(() => expect(heldCloseAll).toHaveBeenCalled(), { timeout: LONG_WALL_CLOCK_WAIT_MS });
+    await act();
+  } finally {
+    for (const client of clients) await client.close();
+    closeTheSessions();
+    await shutdown;
+    heldCloseAll.mockRestore();
+  }
+};
+interface Restart {
+  stoppedForMs: number;
+  whileShuttingDown?: () => unknown;
+  whileStopped?: (db: DatabaseSync) => void;
+}
+const restartDaemon = async ({ stoppedForMs, whileShuttingDown, whileStopped = () => {} }: Restart) => {
+  if (whileShuttingDown) await stopDaemonAfter(whileShuttingDown);
+  else await stopDaemon();
   whileStopped(daemon.db);
   daemon.db.close();
   nowMs += stoppedForMs;
@@ -164,6 +192,47 @@ describe('the silence check when the daemon restarts while a child stays silent'
     expect(storedSilenceChecks()).toEqual([]);
     expect(livingTimers()).toEqual([]);
     expect(silenceLinesToLead()).toEqual([]);
+  });
+
+  it('keeps the check armed by a message sent while the daemon is shutting down', async () => {
+    await restartDaemon({ stoppedForMs: 4 * MINUTE_MS, whileShuttingDown: managerMessagesChild });
+
+    expect(storedSilenceChecks()).toEqual([{ child_id: workerId, manager_id: leadId }]);
+    expect(livingTimers().map((timer) => timer.delayMs)).toEqual([SILENCE_DELAY_MS - 4 * MINUTE_MS]);
+    nowMs += SILENCE_DELAY_MS - 4 * MINUTE_MS;
+    fireLivingTimers();
+    expect(silenceLinesToLead()).toHaveLength(1);
+  });
+
+  it('does not wake the manager during the shutdown about a child messaged while it runs', async () => {
+    let wakes: string[] = [];
+
+    await restartDaemon({
+      stoppedForMs: MINUTE_MS,
+      whileShuttingDown: async () => {
+        await managerMessagesChild();
+        nowMs += SILENCE_DELAY_MS;
+        makeChildStateOld();
+        fireLivingTimers();
+        wakes = silenceLinesToLead();
+      },
+    });
+
+    expect(wakes).toEqual([]);
+  });
+
+  it('forgets the check of a child closed by its user while the daemon is shutting down', async () => {
+    await restartDaemon({
+      stoppedForMs: MINUTE_MS,
+      whileShuttingDown: async () => {
+        await managerMessagesChild();
+        const closed = await api(`/api/sessions/${workerId}/close`, { method: 'POST' });
+        expect(closed.status).toBe(200);
+      },
+    });
+
+    expect(storedSilenceChecks()).toEqual([]);
+    expect(livingTimers()).toEqual([]);
   });
 
   it('keeps one deadline when the manager messages the child again after the restart', async () => {
