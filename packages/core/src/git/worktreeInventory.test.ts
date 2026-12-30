@@ -1,8 +1,9 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
 import { OpenFleetError } from '@openfleet/shared';
 import { afterEach, describe, expect, it } from 'vitest';
+import { describeError } from '../errors/describeError.js';
 import { childEnvironmentForGit } from '../process/childEnvironment.js';
 import { createTempDirTracker } from '../tempDirTracker.js';
 import { makeRepo } from './testRepo.js';
@@ -25,6 +26,15 @@ const aWorktree = async (fixture: Fixture, branchName: string): Promise<string> 
 const worktreePathsOf = (repoPath: string): string[] =>
   git(repoPath, 'worktree', 'list', '--porcelain').split('\n').filter((line) => line.startsWith('worktree ')).map((line) => line.slice('worktree '.length));
 const entryFor = async (fixture: Fixture, path: string) => (await listRepoWorktrees(fixture)).find((entry) => entry.path === path);
+
+/** An environment whose `git worktree remove` deletes one file of the worktree, then never ends; every other git command is the real one. */
+function envWithGitThatStallsAfterDeleting(fileName: string): NodeJS.ProcessEnv {
+  const realGit = execFileSync('/bin/sh', ['-c', 'command -v git'], { env: gitEnv, encoding: 'utf8' }).trim();
+  const binDir = tempDirs.make('of-stalling-git-');
+  const script = ['#!/bin/sh', 'if [ "$1 $2" = "worktree remove" ]; then', `  /bin/mv "$4/${fileName}" "${binDir}/taken"`, '  exec /bin/sleep 30', 'fi', `exec "${realGit}" "$@"`, ''].join('\n');
+  writeFileSync(join(binDir, 'git'), script, { mode: 0o755 });
+  return { ...gitEnv, PATH: `${binDir}${delimiter}${gitEnv['PATH']}` };
+}
 
 async function expectRefusal(removal: Promise<unknown>, reason: string): Promise<void> {
   const refusal = await removal.then(() => undefined, (error: unknown) => error);
@@ -321,6 +331,25 @@ describe('removeWorktree', () => {
       expect(existsSync(join(worktree, 'late.txt'))).toBe(true);
       expect(git(fixture.repoPath, 'branch', '--list', 'task/race').trim()).toContain('task/race');
     });
+  });
+
+  it('when git is stopped part way, says first not to commit what is left, even behind a long path and branch', async () => {
+    const fixture = aFixture();
+    writeFileSync(join(fixture.repoPath, 'alpha.txt'), 'a\n');
+    git(fixture.repoPath, 'add', 'alpha.txt');
+    git(fixture.repoPath, 'commit', '-m', 'alpha');
+    const longName = `task/${'a'.repeat(120)}/${'b'.repeat(120)}`;
+    const worktree = await aWorktree(fixture, longName);
+    const env = envWithGitThatStallsAfterDeleting('alpha.txt');
+
+    const failure = await removeWorktree({ ...fixture, worktreePath: worktree, env, removalTimeoutMs: 1_000 }).then(() => undefined, (error: unknown) => error);
+
+    expect(failure).toMatchObject({ code: 'constraint_violation', options: { detail: { reason: 'removal_refused' } } });
+    expect(existsSync(join(worktree, 'alpha.txt'))).toBe(false);
+    const envelope = describeError(failure);
+    expect(envelope.message).toMatch(/^do not commit what is left: git was stopped/);
+    expect(envelope.message).toContain('half deleted');
+    expect(envelope.hint).toContain('git worktree prune');
   });
 
   it('matches the worktree through a symlinked spelling of its path', async () => {

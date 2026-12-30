@@ -6,6 +6,8 @@ The MCP tool contract of the OpenFleet server. One section per `contract_version
 
 - UI-MANAGER-PROFILE-LATE-SHIFT01 (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: on the manager screen, when the profile arrives late or changes, a focused element that is on screen at that moment stays on screen; the page scrolls just enough to show it.
 
+- CORE-GIT-WORKTREE-REMOVE-BOUND01 (core only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: removing a worktree gives git 10 minutes instead of 30 seconds, so a large worktree is no longer left half deleted. When git is stopped anyway, the refusal says first not to commit what is left, where it read "git refused to remove the worktree".
+
 - TEST-SHUTDOWN-LATE-STOPS-HOLD-FLAKE01 (tests only; no tool, route, input schema, migration, error code or `contract_version` change): Fixed: `daemon.shutdownLateStops.test.ts` gives the shutdown's bounded stops a ceiling no test reaches, and still holds the shutdown in the integration poller's stop. The 2200 ms ceiling abandoned that stop, so a slow machine lost the hold.
 
 - UI-TERMINAL-CLOSED-READONLY01 (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: a closed session's terminal sends nothing to the agent, and PageUp, PageDown and the up and down arrows scroll its scrollback. A keyboard user sees a focus ring around it, and the group named "Terminal" holds the terminal alone.

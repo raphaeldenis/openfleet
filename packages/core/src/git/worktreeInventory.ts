@@ -5,6 +5,8 @@ import { isMissingPathWithin, isPathWithin, run } from './worktrees.js';
 
 const STATUS_TIMEOUT_MS = 30_000;
 const LISTING_TIMEOUT_MS = 15_000;
+/** Far longer than a read: a removal that is stopped leaves the worktree half deleted. */
+const REMOVAL_TIMEOUT_MS = 10 * 60_000;
 const MAX_LISTING_BYTES = 64 * 1024 * 1024;
 const SHORT_HEAD_CHARS = 12;
 const NO_FSMONITOR = ['-c', 'core.fsmonitor=false'];
@@ -205,6 +207,14 @@ function refusalFor(reason: WorktreeRefusalReason, liveSessionId: string | undef
   return new OpenFleetError('constraint_violation', message, { hint, detail: { reason } });
 }
 
+/** The instruction comes first, so that a capped message keeps it: what a stopped git leaves reads as uncommitted deletions. */
+function stoppedRemovalError(): OpenFleetError {
+  return new OpenFleetError('constraint_violation', 'do not commit what is left: git was stopped while removing the worktree, which may be half deleted, and the missing files would be committed as deletions.', {
+    hint: 'The branch is kept. To finish, delete the worktree directory, then run git worktree prune in its repository.',
+    detail: { reason: 'removal_refused' },
+  });
+}
+
 async function countIgnoredFiles(worktreePath: string, env: NodeJS.ProcessEnv | undefined): Promise<number | undefined> {
   try {
     const { stdout } = await run(['ls-files', '--others', '--ignored', '--exclude-standard', '-z'], { cwd: worktreePath, env: gitEnvironment(env), timeoutMs: STATUS_TIMEOUT_MS, maxBufferBytes: MAX_LISTING_BYTES });
@@ -222,6 +232,8 @@ export interface RemoveWorktreeInput extends InventoryInput {
   afterChecks?: () => void;
   /** Read synchronously, after every check and the ignored files count, immediately before git is spawned; false refuses the removal. */
   isStillAllowed?: () => boolean;
+  /** How long git may take to delete the worktree before it is stopped. */
+  removalTimeoutMs?: number;
 }
 
 /**
@@ -243,10 +255,11 @@ export async function removeWorktree(input: RemoveWorktreeInput): Promise<Remove
   const isRefusedAtTheLastMoment = input.isStillAllowed?.() === false;
   if (isRefusedAtTheLastMoment) throw refusalFor('removal_refused', undefined);
   try {
-    await run(['worktree', 'remove', '--', worktree.path], { cwd: worktree.repoPath, env: gitEnvironment(input.env), timeoutMs: STATUS_TIMEOUT_MS });
+    await run(['worktree', 'remove', '--', worktree.path], { cwd: worktree.repoPath, env: gitEnvironment(input.env), timeoutMs: input.removalTimeoutMs ?? REMOVAL_TIMEOUT_MS });
   } catch (error) {
     if ((error as { code?: unknown }).code === 'git_unavailable') throw error;
-    throw refusalFor('removal_refused', undefined);
+    const wasGitStopped = Boolean((error as { signal?: unknown }).signal);
+    throw wasGitStopped ? stoppedRemovalError() : refusalFor('removal_refused', undefined);
   }
   return { removed: worktree.path, branch: worktree.branch, ...(ignoredFileCount !== undefined && { ignoredFileCount }) };
 }
