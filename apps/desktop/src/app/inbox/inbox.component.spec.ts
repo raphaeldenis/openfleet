@@ -247,7 +247,7 @@ describe('InboxComponent', () => {
 
   it('shows the empty state with the mockup copy when nothing needs the human', async () => {
     // Arrange & Act
-    await render(InboxComponent, { providers: [{ provide: FleetApiService, useValue: { decide: vi.fn() } }, { provide: FleetEventsService, useValue: { ...fakeEvents(), approvals: signal([]) } }] });
+    await render(InboxComponent, { providers: [{ provide: FleetApiService, useValue: { decide: vi.fn() } }, { provide: FleetEventsService, useValue: Object.assign(fakeEvents(), { approvals: signal([]) }) }] });
 
     // Assert
     expect(screen.getByTestId('inbox-empty')).toHaveTextContent('Nothing needs you');

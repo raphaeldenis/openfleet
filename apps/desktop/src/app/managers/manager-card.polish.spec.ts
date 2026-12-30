@@ -41,8 +41,6 @@ const eventsOfOneManager = () =>
     sessions: signal([managerSession]),
     managers: signal([linkedManager]),
     snapshotReceived: signal(true),
-    workingStateMaxAgeMinutes: signal<number | undefined>(30),
-    workingStateMaxBytes: signal<number | undefined>(6144),
   });
 
 const renderSidebar = () =>

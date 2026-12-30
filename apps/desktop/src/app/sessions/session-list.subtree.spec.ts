@@ -25,8 +25,6 @@ const renderList = (listed: unknown[] | WritableSignal<unknown[]> = sessions) =>
         provide: FleetEventsService,
         useValue: fakeFleetEvents({
           sessions: isSignal(listed) ? listed : signal(listed),
-          workingStateMaxAgeMinutes: signal(30),
-          workingStateMaxBytes: signal(6144),
         }),
       },
     ],

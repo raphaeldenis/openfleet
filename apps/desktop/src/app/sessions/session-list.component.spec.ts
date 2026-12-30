@@ -14,8 +14,6 @@ function fakeEvents(overrides: { sessions?: unknown[]; managers?: unknown[]; wor
     sessions: signal(overrides.sessions ?? []),
     managers: signal(overrides.managers ?? []),
     workingStatesReported: signal(overrides.workingStatesReported ?? false),
-    workingStateMaxAgeMinutes: signal<number | undefined>(30),
-    workingStateMaxBytes: signal<number | undefined>(6144),
   });
 }
 

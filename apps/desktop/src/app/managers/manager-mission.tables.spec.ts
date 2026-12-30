@@ -33,8 +33,6 @@ async function renderMissionPanelShowing(missionText: string): Promise<void> {
     sessions: signal([MANAGER_SESSION]),
     managers: signal([profileWithMission(missionText).manager]),
     snapshotReceived: signal(true),
-    workingStateMaxAgeMinutes: signal<number | undefined>(30),
-    workingStateMaxBytes: signal<number | undefined>(6144),
   });
   await render(ManagerDashboardComponent, {
     providers: [

@@ -17,8 +17,6 @@ const events = fakeFleetEvents({
   sessions: signal([session]),
   managers: signal([pausedManager]),
   snapshotReceived: signal(true),
-  workingStateMaxAgeMinutes: signal(30),
-  workingStateMaxBytes: signal(6144),
 });
 
 describe('the paused wake line of a manager', () => {

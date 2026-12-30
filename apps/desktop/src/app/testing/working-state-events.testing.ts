@@ -17,7 +17,6 @@ export function fakeWorkingStateEvents(options: FakeEventsOptions = {}) {
   const { sessions = [sessionOf()], states = [], escalations = [], reported = true } = options;
   return fakeFleetEvents({
     escalations: signal(escalations),
-    knownEscalationIds: signal<ReadonlySet<string>>(new Set(escalations.map(({ id }) => id))),
     sessions: signal(sessions),
     workingStates: signal<ReadonlyMap<string, WorkingState>>(new Map(states.map((state) => [state.sessionId, state]))),
     workingStatesReported: signal(reported),

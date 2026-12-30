@@ -30,8 +30,7 @@ async function renderOpenSession(reopenSession = vi.fn().mockResolvedValue({}), 
 }
 
 /** A session working in a plain folder, with no git worktree behind it. */
-const renderOpenPlainFolderSession = (reopenSession = vi.fn().mockResolvedValue({})) =>
-  renderOpenSession(reopenSession, { worktree: undefined });
+const renderOpenPlainFolderSession = () => renderOpenSession(vi.fn().mockResolvedValue({}), { worktree: undefined });
 
 const strip = () => screen.queryByTestId('lifecycle-banner');
 const card = () => screen.getByTestId('session-closed-footer');

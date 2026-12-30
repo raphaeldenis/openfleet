@@ -44,8 +44,6 @@ async function openProfile(api = fakeApi()) {
     sessions: signal([sessionOf()]),
     managers: liveManagers,
     snapshotReceived: signal(true),
-    workingStateMaxAgeMinutes: signal<number | undefined>(30),
-    workingStateMaxBytes: signal<number | undefined>(6144),
   });
   await render(ManagerDashboardComponent, {
     providers: [

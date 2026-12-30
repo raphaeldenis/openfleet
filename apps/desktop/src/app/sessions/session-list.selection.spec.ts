@@ -15,8 +15,6 @@ const legolas = { id: 'c2', name: 'Legolas', emoji: '🏹', state: 'generating' 
 async function renderListAt(url: string) {
   const events = fakeFleetEvents({
     sessions: signal([gimli, legolas]),
-    workingStateMaxAgeMinutes: signal<number | undefined>(30),
-    workingStateMaxBytes: signal<number | undefined>(6144),
   });
   const { fixture } = await render(SessionListComponent, {
     providers: [provideRouter([{ path: 'session/:id', component: PageComponent }, { path: 'inbox', component: PageComponent }]), { provide: FleetEventsService, useValue: events }],

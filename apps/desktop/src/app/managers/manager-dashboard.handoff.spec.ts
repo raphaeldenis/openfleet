@@ -60,8 +60,6 @@ async function renderDashboard({ session = MANAGER_SESSION, getHandoffPreview = 
           sessions,
           managers: signal([MANAGER_VIEW]),
           snapshotReceived: signal(true),
-          workingStateMaxAgeMinutes: signal<number | undefined>(30),
-          workingStateMaxBytes: signal<number | undefined>(6144),
         }),
       },
     ],

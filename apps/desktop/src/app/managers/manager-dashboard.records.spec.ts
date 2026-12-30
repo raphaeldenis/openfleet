@@ -56,8 +56,6 @@ async function renderManagerBoundTo(binding: Binding, api: object, secondBinding
     managers: signal([{ ...MANAGER, ...binding }, { ...MANAGER, sessionId: 'm2', ...secondBinding }]),
     noteChanges,
     snapshotReceived: signal(true),
-    workingStateMaxAgeMinutes: signal(30),
-    workingStateMaxBytes: signal(6144),
   });
   const { fixture } = await render(ManagerDashboardComponent, {
     providers: [

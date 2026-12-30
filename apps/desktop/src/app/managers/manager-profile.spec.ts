@@ -58,8 +58,6 @@ async function openProfile({ api = fakeApi(), session = sessionOf(), children = 
     knownEscalationIds: signal(new Set<string>()),
     managers: signal([managerViewOf()]),
     snapshotReceived: signal(true),
-    workingStateMaxAgeMinutes: signal<number | undefined>(30),
-    workingStateMaxBytes: signal<number | undefined>(6144),
   });
   await render(ManagerDashboardComponent, {
     providers: [

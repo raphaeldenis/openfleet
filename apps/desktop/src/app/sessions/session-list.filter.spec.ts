@@ -16,8 +16,6 @@ const closedManager = { id: 'm1', name: 'Capitaine', emoji: '🧭', role: 'manag
 async function renderList(options: { sessions: unknown[]; projects?: { id: string; name: string }[] }) {
   const events = fakeFleetEvents({
     sessions: signal(options.sessions),
-    workingStateMaxAgeMinutes: signal<number | undefined>(30),
-    workingStateMaxBytes: signal<number | undefined>(6144),
   });
   const api = { listProjects: vi.fn().mockResolvedValue({ items: options.projects ?? [] }), pulseNow: vi.fn() };
   await render(SessionListComponent, {
