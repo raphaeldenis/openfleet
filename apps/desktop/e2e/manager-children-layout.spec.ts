@@ -71,10 +71,11 @@ test('with the right panel open at 1200, a long command and an open escalation k
 
   const cell = row.getByTestId('child-pending-question');
   await expect(cell).toContainText('(in the Inbox)');
-  await row.scrollIntoViewIfNeeded();
-  // Only the table scrolls: scrollIntoView on a marker also scrolls the clamped box that hides it.
-  await page.locator('.children .table').evaluate((table) => { table.scrollLeft = table.scrollWidth; });
-  for (const marker of ['(gated)', '(in the Inbox)']) await expect(cell.getByText(marker)).toBeInViewport({ ratio: 1 });
+  // The table scrolls under the wheel, as for a user: scrollIntoView on a marker also scrolls the clamped box that hides it.
+  await row.hover();
+  await page.mouse.wheel(10_000, 0);
+  // Exact: a substring match takes the whole cut line, whose own box is in view while the marker is not.
+  for (const marker of ['(gated)', '(in the Inbox)']) await expect(cell.getByText(marker, { exact: true })).toBeInViewport({ ratio: 1 });
 
   // Closing the sessions after the test releases the hook that waits for this decision.
   decision.catch(() => undefined);
