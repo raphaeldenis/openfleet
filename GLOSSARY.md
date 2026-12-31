@@ -35,11 +35,11 @@ The chain of parent sessions above a session, following the parent id set when e
 Defined in: `packages/core/src/managers/lineage.ts`
 
 **Children cap**:
-The number of counted children a manager may hold; `create_session` refuses a manager's spawn at the cap. A child waiting for an automatic restart still counts, the arbiter does not, and a global cap applies as well.
+The number of counted children at which `create_session` refuses a manager's spawn. A child waiting for an automatic restart counts and the arbiter does not; a global cap also applies at creation, and reopening a child checks neither cap.
 Defined in: `packages/shared/src/childrenCap.ts`
 
 **Session**:
-One agent running in a harness, with a name, a directory, a state and optionally a model and a permission mode. Two open sessions of the same project cannot share a name, the arbiter apart.
+One agent running in a harness, with a name, a directory, a state and optionally a model and a permission mode. Creating a session, or renaming an open one, is refused when another open session of the same project has the name, the arbiter apart; reopening does not check.
 _Avoid_: agent, run
 Defined in: `packages/shared/src/session.ts`
 
@@ -121,7 +121,7 @@ Reviews the diff for over-engineering. The findings gate asks for one ponytail l
 Defined in: `packages/core/src/review/findingsGate.ts`
 
 **Adversarial reviewer**:
-Gives the delivery verdict with `report_ship_verdict`; the tool accepts the `reviewer` role.
+Gives the delivery verdict with `report_ship_verdict`; the tool accepts a `reviewer` spawned by a manager.
 Defined in: `packages/core/src/mcp/shipVerdictTools.ts`
 
 **RETRO**:
@@ -206,7 +206,7 @@ _Avoid_: issue, comment
 Defined in: `packages/core/src/review/reviewFindingsRepository.ts`
 
 **Findings gate**:
-The command policy check on commands that open a pull request, such as `gh pr create`. It asks for passing `qe` and `qa` lines and a `go` verdict at the head commit, and a `ponytail` line; a human can waive every step but the verdict.
+The command policy check on commands that open a pull request, such as `gh pr create`, run by a manager's child sessions; observe mode records without blocking. It asks for passing `qe` and `qa` lines and a `go` verdict at the head commit, and a `ponytail` line; a human can waive every step but the verdict.
 Defined in: `packages/core/src/review/findingsGate.ts`
 
 **Severity**:
@@ -262,7 +262,7 @@ A check that has to pass before an action goes ahead.
 Defined in: this glossary; see **Findings gate** and `packages/core/src/review/runGateStep.ts`
 
 **Hook**:
-An event the `claude` CLI sends to the daemon at a fixed moment of a session, such as before a tool call or when a turn ends.
+An event an agent CLI sends to the daemon at a fixed moment of a session, such as before a tool call or when a turn ends.
 Defined in: `packages/shared/src/hooks.ts`
 
 **Permission profile**:
@@ -292,7 +292,7 @@ The `[pulse]` message the daemon sends a watching manager: on its interval, on r
 Defined in: `packages/core/src/managers/pulseScheduler.ts`
 
 **Manager mode**:
-Watching receives pulses and messages; sleeping receives messages but no timed pulse; disabled receives nothing automated, which is held until reactivation. See `docs/manager-mode.md`.
+Watching receives pulses and messages; sleeping receives messages but no timed pulse; disabled gets no pulse, and its queued messages and scheduled events are held until reactivation. See `docs/manager-mode.md`.
 Defined in: `packages/shared/src/managers.ts`
 
 **Wake**:
@@ -326,5 +326,5 @@ Defined in: `packages/core/src/workingState/contextNotice.ts`
 ### Migration
 
 **Cutover**:
-The switch from Scape to OpenFleet; its backlog rows are tagged [CUTOVER].
+The switch from Scape to OpenFleet.
 Defined in: `docs/cutover-runbook.md`
