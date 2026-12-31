@@ -146,6 +146,16 @@ describe('UsageTabComponent', () => {
       expect(api.getDailyUsage).toHaveBeenCalledTimes(2);
     });
 
+    it('shows the loading state while Try again reads', async () => {
+      let reads = 0;
+      await renderUsageTab({ getDailyUsage: () => (++reads === 1 ? Promise.reject(new Error('boom')) : pendingRead().promise) });
+
+      await userEvent.click(await screen.findByRole('button', { name: 'Try again' }));
+
+      expect(await screen.findByRole('status', { name: 'Loading usage' })).toBeInTheDocument();
+      expect(screen.queryByRole('alert')).toBeNull();
+    });
+
     it('asks the daemon for the last seven UTC days', async () => {
       const api = await renderUsageTab();
       await screen.findByTestId('usage-tab-empty');

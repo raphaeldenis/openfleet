@@ -333,7 +333,7 @@ export class GovernanceProposalsComponent {
     this.decidedElsewhereIds.update((ids) => new Set(ids).add(proposalId));
     if (this.denyingId() === proposalId) this.denyingId.set(undefined);
     const isStillShown = this.events.proposals().some((candidate) => candidate.id === proposalId);
-    const hadFocus = this.cardKeepingFocusId === proposalId;
+    const hadFocus = (this.idOfCardHoldingFocus() ?? this.cardKeepingFocusId) === proposalId;
     if (isStillShown && hadFocus) this.focusWhenRendered(() => this.host.nativeElement.querySelector<HTMLElement>(`[data-proposal-id="${proposalId}"]`), { onlyIfFocusIsFree: true });
   }
 
@@ -345,7 +345,7 @@ export class GovernanceProposalsComponent {
   private passFocusOnWhenItsCardLeft(cardIds: readonly string[]): void {
     const idsBefore = this.cardIdsBeforeRender;
     this.cardIdsBeforeRender = cardIds;
-    const focusedId = this.cardKeepingFocusId;
+    const focusedId = this.idOfCardHoldingFocus() ?? this.cardKeepingFocusId;
     const hasFocusedCardLeft = focusedId !== undefined && idsBefore.includes(focusedId) && !cardIds.includes(focusedId);
     if (!hasFocusedCardLeft) return;
     this.cardKeepingFocusId = undefined;
