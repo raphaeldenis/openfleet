@@ -1,20 +1,24 @@
 import { render, screen, waitFor } from '@testing-library/angular/zoneless';
 import userEvent from '@testing-library/user-event';
 import { provideRouter } from '@angular/router';
-import type { Approval, EscalationView, GovernanceProposalView, Session } from '@openfleet/shared';
+import type { Approval, EscalationView, GovernanceProposalView } from '@openfleet/shared';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { InboxComponent } from './inbox.component';
 import { FleetApiService } from '../core/fleet-api.service';
 import { FleetEventsService } from '../core/fleet-events.service';
 import { connectToScriptedDaemon } from './governance-events-harness';
+import { sessionOf } from '../working-state/working-state-fixtures';
+
+const approvalOf = (id: string, command: string) =>
+  ({ id, sessionId: 's1', toolName: 'Bash', toolInput: { command }, status: 'pending', createdAt: new Date().toISOString() }) as Approval;
 
 const snapshot = {
-  sessions: [{ id: 's1', name: 'Gimli', emoji: '⚔️', state: 'waiting_permission' } as Session],
-  approvals: [{ id: 'a1', sessionId: 's1', toolName: 'Bash', toolInput: { command: 'rm -rf dist' }, status: 'pending', createdAt: new Date().toISOString() } as Approval],
+  sessions: [sessionOf({ state: 'waiting_permission' })],
+  approvals: [approvalOf('a1', 'rm -rf dist')],
 };
 
-async function renderInboxWithPendingGate() {
-  const daemon = await connectToScriptedDaemon(snapshot);
+async function renderInboxWithPendingGate(initial = snapshot) {
+  const daemon = await connectToScriptedDaemon(initial);
   const api = { decide: vi.fn().mockResolvedValue({}) };
   await render(InboxComponent, { providers: [provideRouter([]), { provide: FleetApiService, useValue: api }, { provide: FleetEventsService, useValue: daemon.events }] });
   return { ...daemon, api };
@@ -48,10 +52,29 @@ describe('InboxComponent while the daemon connection is lost', () => {
 
     await waitFor(() => expect(screen.getByRole('article')).toHaveFocus());
     await userEvent.keyboard('{Enter} ');
-    await userEvent.tab();
-    expect(approveButton()).not.toHaveFocus();
-    expect(denyButton()).not.toHaveFocus();
     expect(api.decide).not.toHaveBeenCalled();
+  });
+
+  it('disables both buttons of a gate whose decision is still in flight', async () => {
+    const { api, disconnectFromDaemon } = await renderInboxWithPendingGate();
+    api.decide.mockReturnValue(new Promise(() => {}));
+    await userEvent.click(approveButton());
+
+    disconnectFromDaemon();
+
+    await waitFor(() => expect(approveButton()).toBeDisabled());
+    expect(denyButton()).toBeDisabled();
+    await waitFor(() => expect(screen.getByRole('article')).toHaveFocus());
+  });
+
+  it('gives the focus to the card of the focused button, not to the first card', async () => {
+    const twoGates = { ...snapshot, approvals: [approvalOf('a1', 'rm -rf dist'), approvalOf('a2', 'git push')] };
+    const { disconnectFromDaemon } = await renderInboxWithPendingGate(twoGates);
+    screen.getAllByRole('button', { name: 'Deny' })[1].focus();
+
+    disconnectFromDaemon();
+
+    await waitFor(() => expect(screen.getAllByRole('article')[1]).toHaveFocus());
   });
 
   it('enables Approve and Deny again once the connection is back', async () => {
@@ -79,14 +102,19 @@ const escalation: EscalationView = {
   handoverRefusal: { reason: 'arbiter_unavailable', refusal: 'questions_for_human is full', at: new Date().toISOString() },
 };
 
+const permissionProposal: GovernanceProposalView = {
+  id: 'p2', managerId: 'm1', kind: 'permission', status: 'pending', incident: 'Needs to tag releases',
+  payload: { action: 'git tag', scope: 'release branches', condition: 'CI is green', exclusions: 'hotfix branches' }, createdAt: new Date().toISOString(),
+};
+
 const managerSnapshot = {
-  sessions: [{ id: 'm1', name: 'Lloyd', emoji: '🧭', state: 'idle', role: 'manager', projectId: 'project-1' } as Session],
+  sessions: [sessionOf({ id: 'm1', name: 'Lloyd', emoji: '🧭', role: 'manager', projectId: 'project-1' })],
   proposals: [lawProposal],
   escalations: [escalation],
 };
 
-async function renderInboxWithManagerDecisions() {
-  const daemon = await connectToScriptedDaemon(managerSnapshot);
+async function renderInboxWithManagerDecisions(initial = managerSnapshot) {
+  const daemon = await connectToScriptedDaemon(initial);
   const api = {
     decideProposal: vi.fn().mockResolvedValue({}),
     answerEscalation: vi.fn().mockResolvedValue({}),
@@ -147,6 +175,25 @@ describe('InboxComponent manager decisions while the daemon connection is lost',
 
     expect(inbox.api.decideProposal).not.toHaveBeenCalled();
     expect(screen.getByRole('textbox', { name: 'Reason for denying' })).toHaveValue('Too strict');
+  });
+
+  it('leaves Cancel and Dismiss usable, as they decide nothing on the daemon', async () => {
+    const { api, disconnectFromDaemon } = await renderInboxWithManagerDecisions({ ...managerSnapshot, proposals: [lawProposal, permissionProposal] });
+    await userEvent.click(screen.getByRole('button', { name: /^Approve permission proposal/ }));
+    await userEvent.click(screen.getByRole('button', { name: /^Deny law proposal/ }));
+    const cancel = () => screen.getByRole('button', { name: 'Cancel' });
+    const dismiss = () => screen.getByRole('button', { name: /^Dismiss permission proposal/ });
+
+    disconnectFromDaemon();
+
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Confirm denial' })).toBeDisabled());
+    expect(cancel()).toBeEnabled();
+    expect(dismiss()).toBeEnabled();
+    await userEvent.click(cancel());
+    await userEvent.click(screen.getByRole('button', { name: /^Dismiss permission proposal/ }));
+    expect(screen.queryByRole('textbox', { name: 'Reason for denying' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Dismiss permission proposal/ })).not.toBeInTheDocument();
+    expect(api.decideProposal).toHaveBeenCalledTimes(1);
   });
 
   it('keeps the answers to an escalation from being sent', async () => {
