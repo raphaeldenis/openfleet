@@ -1,4 +1,5 @@
 // The masking rules shared by the error envelope (describeError) and the structured logger, so both hide the same secrets.
+// Each rule finds the ranges of a text it replaces; the masked text is those ranges written over it, rule after rule.
 //
 // Documented ceilings, left readable on purpose:
 // - A JWT payload that does not start with `eyJ` (valid JSON whitespace before its first key) is not recognised by format.
@@ -6,6 +7,8 @@
 // - A collection that runs past QUOTED_VALUE_LIMIT is cut there: what follows the cut (a second element, a suffix object) stays readable.
 // - A short, numeric or literal-looking unquoted value (`token: abc`, `token: 123456789`, `token: null`) and a backtick-quoted value stay readable: they cannot be told from a counter or prose.
 // - A collection is masked only under a key whose last noun is a credential (`token`, `accessToken`, `x-api-key`, `token_value`) and, under a plural one (`tokens`, `secrets`, `credentials`), only when it holds a string value: `tokens: [1,2]` and `maxTokens: {"in":12}` count things and stay readable, `maxTokens: {"model":"x"}` is masked. `tokenizer`, `password_policy` and `ticketCount` are diagnostics whatever they hold. A string under such a key (`tokenizer: cl100k_base`) is still masked: any key holding a secret word hides its string.
+
+import { applyRanges, composedRanges, rangesOfChain, type HistoricalReading, type MaskRange, type RangeFinder } from '@openfleet/shared';
 
 // Any key naming a credential, in any case and anywhere in the name: `token`, `authTokens`, `refreshTokenString`, `TOKENS`, …
 export const SECRET_KEY = /token|secret|authorization|password|cookie|ticket|api[_-]?key/i;
@@ -41,7 +44,7 @@ const BASIC_CREDENTIAL = new RegExp(`\\bBasic[${WHITESPACE}]+(?=[A-Za-z0-9+/]*[0
 // Behind an Authorization header the word Basic is certain to introduce a credential, whatever characters it holds.
 const AUTHORIZED_BASIC_CREDENTIAL = new RegExp(`\\b((?:Proxy-)?Authorization[${WHITESPACE}]*[:=][${WHITESPACE}]*)Basic[${WHITESPACE}]+[^${WHITESPACE}${QUOTES}&;]+`, 'gi');
 // A head cut inside a credential leaves a prefix too short or too plain for the rules above to recognise.
-const CREDENTIAL_CUT_BY_THE_HEAD = new RegExp(`\\b(Basic[${WHITESPACE}]+)[A-Za-z0-9+/=]+$`);
+const CREDENTIAL_CUT_BY_THE_HEAD = new RegExp(`\\b(Basic[${WHITESPACE}]+)[A-Za-z0-9+/=]+$`, 'g');
 // The scan starts at `://` only and stops at the next `/`, so its runs never overlap; the credentials end at the last `@` before it (a password may hold a raw `@`, not a raw `/`).
 const URL_CREDENTIALS = new RegExp(`(:\\/\\/)[^${WHITESPACE}/${QUOTES}]+@`, 'g');
 // The key class excludes every character that can start a parameter: a run of them stays linear.
@@ -77,22 +80,21 @@ const nestsMoreParametersThanChecked = (value: string): boolean => {
 };
 
 /** Masks the value of a secret-named parameter; a parameter nested behind a `?` or `#` of a plain value is scanned on its own. */
-const maskingQueryParameters = (text: string, depth: number): string => {
+const queryParameterRanges = (text: string, depth: number): MaskRange[] => {
   const parameters = new RegExp(QUERY_PARAMETER.source, 'g');
-  let masked = '';
-  let copiedUpTo = 0;
+  const ranges: MaskRange[] = [];
   for (let found = parameters.exec(text); found; found = parameters.exec(text)) {
     const [parameter = '', prefix = '', key = '', value = ''] = found;
     const isSecretParameter = SECRET_KEY.test(withEscapesDecoded(key)) || nestsMoreParametersThanChecked(value) || hidesSecretBehindEscapes(value, depth);
     if (isSecretParameter) {
-      masked += `${text.slice(copiedUpTo, found.index)}${prefix}${key}=${MASK}`;
-      copiedUpTo = found.index + parameter.length;
+      const valueStart = found.index + prefix.length + key.length + 1;
+      ranges.push({ start: valueStart, end: found.index + parameter.length, mask: MASK });
       continue;
     }
     const nestedStart = value.search(NESTED_PARAMETER_START);
     if (nestedStart >= 0) parameters.lastIndex = found.index + parameter.length - value.length + nestedStart;
   }
-  return masked + text.slice(copiedUpTo);
+  return ranges;
 };
 
 // Credentials that identify themselves by their format, whatever surrounds them: provider keys, JWTs, and PEM private keys (up to their footer, or to the end of a cut text).
@@ -207,10 +209,9 @@ const cookieValueFrom = (pairs: string, valueStart: number): CookieValue => {
   return { start: contentStart, end: contentEnd, next: isClosed ? contentEnd + 1 : contentEnd };
 };
 
-/** Masks the value of every `name=value` pair (`Cookie`), or of the first one only (`Set-Cookie`, whose attributes stay readable). */
-const maskedCookiePairs = (pairs: string, isSetCookie: boolean): string => {
-  let masked = '';
-  let copiedUpTo = 0;
+/** The value of every `name=value` pair (`Cookie`), or of the first one only (`Set-Cookie`, whose attributes stay readable). */
+const cookiePairRanges = (pairs: string, isSetCookie: boolean): MaskRange[] => {
+  const ranges: MaskRange[] = [];
   let cursor = 0;
   while (cursor < pairs.length) {
     const nameEnd = endOfRun(pairs, cursor, COOKIE_NAME_CHARACTER);
@@ -222,31 +223,26 @@ const maskedCookiePairs = (pairs: string, isSetCookie: boolean): string => {
     const hasValueMark = pairs.charAt(nameEnd) === '=';
     const value = hasValueMark ? cookieValueFrom(pairs, nameEnd + 1) : null;
     const hasContent = value !== null && value.end > value.start;
-    if (value && hasContent) {
-      masked += pairs.slice(copiedUpTo, value.start) + MASK;
-      copiedUpTo = value.end;
-    }
+    if (value && hasContent) ranges.push({ start: value.start, end: value.end, mask: MASK });
     if (isSetCookie) break;
     cursor = value && hasContent ? value.next : nameEnd;
   }
-  return masked + pairs.slice(copiedUpTo);
+  return ranges;
 };
 
-/** Masks the value of every cookie, whatever its name: a `Cookie` header lists pairs, a `Set-Cookie` header starts with one pair and goes on with readable attributes (Path, HttpOnly, Max-Age, …). */
-const maskingCookieHeaders = (text: string): string => {
+/** The value of every cookie, whatever its name: a `Cookie` header lists pairs, a `Set-Cookie` header starts with one pair and goes on with readable attributes (Path, HttpOnly, Max-Age, …). */
+const cookieHeaderRanges: RangeFinder = (text) => {
   const headers = new RegExp(COOKIE_HEADER_START.source, 'gi');
-  let masked = '';
-  let copiedUpTo = 0;
+  const ranges: MaskRange[] = [];
   for (let header = headers.exec(text); header; header = headers.exec(text)) {
     const [headerStart = '', headerName = ''] = header;
     const pairsStart = header.index + headerStart.length;
     const pairsEnd = endOfHeaderValue(text, pairsStart);
     const isSetCookie = headerName.length > 'Cookie'.length;
-    masked += text.slice(copiedUpTo, pairsStart) + maskedCookiePairs(text.slice(pairsStart, pairsEnd), isSetCookie);
-    copiedUpTo = pairsEnd;
+    for (const { start, end, mask } of cookiePairRanges(text.slice(pairsStart, pairsEnd), isSetCookie)) ranges.push({ start: pairsStart + start, end: pairsStart + end, mask });
     headers.lastIndex = pairsEnd;
   }
-  return masked + text.slice(copiedUpTo);
+  return ranges;
 };
 
 const KEY_RUN = /[A-Za-z0-9_.-]+/g;
@@ -460,11 +456,10 @@ const colonValueAfter = (text: string, keyEnd: number, keyName: string): ColonVa
   return authorizationCredentialsFrom(text, valueStart, keyName) ?? unquotedValueFrom(text, valueStart);
 };
 
-/** Masks the value that follows a secret-named key with a colon (`{"token":"…"}`, `password: …`); the scan visits each key run once and resumes after the value it read. */
-const maskingColonValues = (text: string): string => {
+/** The value that follows a secret-named key with a colon (`{"token":"…"}`, `password: …`); the scan visits each key run once and resumes after the value it read. */
+const colonValueRanges: RangeFinder = (text) => {
   const keys = new RegExp(KEY_RUN.source, 'g');
-  let masked = '';
-  let copiedUpTo = 0;
+  const ranges: MaskRange[] = [];
   for (let key = keys.exec(text); key; key = keys.exec(text)) {
     const [keyName = ''] = key;
     if (!SECRET_KEY.test(keyName) && credentialNounOf(keyName) === 'none') continue;
@@ -472,22 +467,49 @@ const maskingColonValues = (text: string): string => {
     if (!value) continue;
     keys.lastIndex = value.end;
     if (!value.isCredential) continue;
-    masked += `${text.slice(copiedUpTo, value.start)}${MASK}`;
-    copiedUpTo = value.end;
+    ranges.push({ start: value.start, end: value.end, mask: MASK });
   }
-  return masked + text.slice(copiedUpTo);
+  return ranges;
 };
 
-/** `depth` counts the escape decodings already unwrapped. */
+/** The range that turns `text.slice(start, end)` into `written`, narrowed to what differs between the two; none when they are equal. The comparison is case sensitive. */
+const rewrittenRanges = ({ text, start, end, written }: { text: string; start: number; end: number; written: string }): MaskRange[] => {
+  const original = text.slice(start, end);
+  if (original === written) return [];
+  const shorterLength = Math.min(original.length, written.length);
+  let prefix = 0;
+  while (prefix < shorterLength && original[prefix] === written[prefix]) prefix += 1;
+  let suffix = 0;
+  while (suffix < shorterLength - prefix && original[original.length - 1 - suffix] === written[written.length - 1 - suffix]) suffix += 1;
+  return [{ start: start + prefix, end: end - suffix, mask: written.slice(prefix, written.length - suffix) }];
+};
+
+/** A rule that rewrites every match of a global pattern. */
+export const rewriting = (pattern: RegExp, writtenFor: (match: RegExpExecArray) => string): RangeFinder => (text) =>
+  Array.from(text.matchAll(pattern)).flatMap((match) => rewrittenRanges({ text, start: match.index, end: match.index + match[0].length, written: writtenFor(match) }));
+
+const wellKnownCredentialRanges = rewriting(WELL_KNOWN_CREDENTIAL, () => MASK);
+const bearerTokenRanges = rewriting(BEARER_TOKEN, () => `Bearer ${MASK}`);
+const authorizedBasicRanges = rewriting(AUTHORIZED_BASIC_CREDENTIAL, ([, header = '']) => `${header}Basic ${MASK}`);
+const basicCredentialRanges = rewriting(BASIC_CREDENTIAL, () => `Basic ${MASK}`);
+const urlCredentialRanges = rewriting(URL_CREDENTIALS, ([, scheme = '']) => `${scheme}${MASK}@`);
+const hookTokenRanges = rewriting(HOOK_TOKEN, () => `/hooks/${MASK}`);
+
+/** The rules of one pass, in their order; `depth` counts the escape decodings already unwrapped. */
+const rulesOfOnePass = (depth: number): readonly RangeFinder[] => [
+  wellKnownCredentialRanges,
+  bearerTokenRanges,
+  authorizedBasicRanges,
+  basicCredentialRanges,
+  urlCredentialRanges,
+  colonValueRanges,
+  cookieHeaderRanges,
+  (text) => queryParameterRanges(text, depth),
+  hookTokenRanges,
+];
+
 function maskedSecretsOnce(text: string, depth: number): string {
-  const withoutUrlCredentials = text
-    .replace(WELL_KNOWN_CREDENTIAL, MASK)
-    .replace(BEARER_TOKEN, `Bearer ${MASK}`)
-    .replace(AUTHORIZED_BASIC_CREDENTIAL, `$1Basic ${MASK}`)
-    .replace(BASIC_CREDENTIAL, `Basic ${MASK}`)
-    .replace(URL_CREDENTIALS, `$1${MASK}@`);
-  const withoutSecretParameters = maskingQueryParameters(maskingCookieHeaders(maskingColonValues(withoutUrlCredentials)), depth);
-  return withoutSecretParameters.replace(HOOK_TOKEN, `/hooks/${MASK}`);
+  return rulesOfOnePass(depth).reduce((masked, rule) => applyRanges(masked, rule(masked)), text);
 }
 
 // A mask can leave text that reads as a new secret to an earlier rule (a hook segment, then `/token=`; `Authorization::=`): passes repeat until the text settles, so masking twice equals masking once.
@@ -503,12 +525,26 @@ export function maskedSecrets(text: string): string {
   return masked;
 }
 
+/** What `maskedSecrets` replaces, as ranges of the received text: applying them gives its output. */
+export const secretRanges: RangeFinder = (text) => {
+  let masked = text;
+  let ranges: readonly MaskRange[] = [];
+  for (let pass = 0; pass < MASKING_PASSES_UNTIL_SETTLED; pass += 1) {
+    const found = rangesOfChain(masked, rulesOfOnePass(0));
+    const next = applyRanges(masked, found);
+    if (next === masked) break;
+    ranges = composedRanges({ text, earlier: ranges, later: found });
+    masked = next;
+  }
+  return ranges;
+};
+
 // The cut fell between `://` and the `@` that ends the credentials, so the `@` the rule above needs is gone.
-const URL_CREDENTIALS_CUT_BY_THE_HEAD = /(:\/\/)[^\s/@"'`]+$/;
+const URL_CREDENTIALS_CUT_BY_THE_HEAD = /(:\/\/)[^\s/@"'`]+$/g;
 
 // A well-known credential the cut left under its rule's minimum length: only its prefix and its first characters remain.
 const WELL_KNOWN_CREDENTIAL_CUT_BY_THE_HEAD =
-  /\b(?:sk-|gh[pousr]_|github_pat_|AKIA|ASIA|eyJ|xoxe\.|xox[abcdeprs]-|xapp-|AIza|npm_|glpat-|[sr]k_(?:live|test)_|whsec_|hf_)[A-Za-z0-9_.%-]*$/;
+  /\b(?:sk-|gh[pousr]_|github_pat_|AKIA|ASIA|eyJ|xoxe\.|xox[abcdeprs]-|xapp-|AIza|npm_|glpat-|[sr]k_(?:live|test)_|whsec_|hf_)[A-Za-z0-9_.%-]*$/g;
 
 const CREDENTIAL_CHARACTER = /[A-Za-z0-9_.%-]/;
 const LONGEST_CUT_CREDENTIAL_TAIL = 512;
@@ -533,13 +569,26 @@ const startOfUnfinishedJwt = (head: string, finalRunStart: number): number => {
 };
 
 // Only the final run of credential characters can hold a cut credential: testing just its last characters keeps the anchored rule linear, and the unfinished JWT is located by its marks alone.
-const maskingCutWellKnownCredential = (head: string): string => {
+const cutCredentialTailRanges = rewriting(WELL_KNOWN_CREDENTIAL_CUT_BY_THE_HEAD, () => MASK);
+
+const cutWellKnownCredentialRanges: RangeFinder = (head) => {
   const finalRunStart = startOfFinalCredentialRun(head);
   const unfinishedJwtStart = startOfUnfinishedJwt(head, finalRunStart);
-  if (unfinishedJwtStart >= 0) return head.slice(0, unfinishedJwtStart) + MASK;
+  if (unfinishedJwtStart >= 0) return rewrittenRanges({ text: head, start: unfinishedJwtStart, end: head.length, written: MASK });
   const tailStart = Math.max(finalRunStart, head.length - LONGEST_CUT_CREDENTIAL_TAIL);
-  return head.slice(0, tailStart) + head.slice(tailStart).replace(WELL_KNOWN_CREDENTIAL_CUT_BY_THE_HEAD, MASK);
+  return cutCredentialTailRanges(head.slice(tailStart)).map(({ start, end, mask }) => ({ start: tailStart + start, end: tailStart + end, mask }));
 };
 
-export const maskingCutCredential = (head: string): string =>
-  maskingCutWellKnownCredential(head.replace(CREDENTIAL_CUT_BY_THE_HEAD, `$1${MASK}`).replace(URL_CREDENTIALS_CUT_BY_THE_HEAD, `$1${MASK}`));
+const RULES_OF_A_CUT_HEAD: readonly RangeFinder[] = [
+  rewriting(CREDENTIAL_CUT_BY_THE_HEAD, ([, scheme = '']) => `${scheme}${MASK}`),
+  rewriting(URL_CREDENTIALS_CUT_BY_THE_HEAD, ([, separator = '']) => `${separator}${MASK}`),
+  cutWellKnownCredentialRanges,
+];
+
+export const maskingCutCredential = (head: string): string => RULES_OF_A_CUT_HEAD.reduce((masked, rule) => applyRanges(masked, rule(masked)), head);
+
+/** What `maskingCutCredential` replaces, as ranges of the received head. */
+export const cutCredentialRanges: RangeFinder = (head) => rangesOfChain(head, RULES_OF_A_CUT_HEAD);
+
+/** Replays what a path does to a text (cuts, cleanings, maskings, in its own order) and reports it as ranges of that text. */
+export const historicalReadingOf = (text: string, composition: readonly RangeFinder[]): HistoricalReading => ({ ranges: rangesOfChain(text, composition) });

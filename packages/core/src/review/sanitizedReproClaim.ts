@@ -1,14 +1,15 @@
 import { isBlankText, type ReproClaim } from '@openfleet/shared';
 import { maskedSecrets } from '../redact.js';
 
-const TERMINAL_COLOUR_SEQUENCE = /\u001b\[[0-9;?]*[ -/]*[@-~]/g;
-const CONTROL_CHARACTERS_BUT_LINE_BREAK_AND_TAB = /[\u0000-\u0008\u000b-\u001f\u007f]/g;
+export const TERMINAL_COLOUR_SEQUENCE = /\u001b\[[0-9;?]*[ -/]*[@-~]/g;
+export const CONTROL_CHARACTERS_BUT_LINE_BREAK_AND_TAB = /[\u0000-\u0008\u000b-\u001f\u007f]/g;
 
-const INVISIBLE_CHARACTERS = /[\u{80}-\u{9f}\u{e0000}-\u{e007f}]|\p{Cf}/gu;
+export const INVISIBLE_CHARACTERS = /[\u{80}-\u{9f}\u{e0000}-\u{e007f}]|\p{Cf}/gu;
+export const LINE_OR_PARAGRAPH_BREAK = /\r\n?|[\p{Zl}\p{Zp}]/gu;
 
 const oneLine = (text: string) => text.replace(/\s+/g, ' ').trim();
 const withoutControlCharacters = (text: string) => text.replace(TERMINAL_COLOUR_SEQUENCE, '').replace(CONTROL_CHARACTERS_BUT_LINE_BREAK_AND_TAB, '').replace(INVISIBLE_CHARACTERS, '');
-const withLfLineBreaks = (text: string) => text.replace(/\r\n?|[\p{Zl}\p{Zp}]/gu, '\n');
+const withLfLineBreaks = (text: string) => text.replace(LINE_OR_PARAGRAPH_BREAK, '\n');
 
 const claimOf = (claim: string) => maskedSecrets(oneLine(withoutControlCharacters(claim)));
 const commandOf = (command: string) => maskedSecrets(oneLine(withoutControlCharacters(command)));

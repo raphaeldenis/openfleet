@@ -4,6 +4,8 @@ The MCP tool contract of the OpenFleet server. One section per `contract_version
 
 ## Unreleased — no contract_version change
 
+- SEC-MASKING-STEP1-ENGINE01 (core and shared; no tool, route, input schema, migration, error code or `contract_version` change; no visible change): Changed: the secret masking rules report the ranges of text they replace, and the masked text is built from those ranges. The output is the same as before.
+
 - CORE-WORKTREE-STOPPED-ADD-NO-FORCE01 (daemon; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: the advice after an interrupted `git worktree add` no longer proposes forcing the removal; if git refuses, the worktree stays and a human is told.
 
 - CORE-HANDOVER-LEDGER-DAEMON-LINES01 (no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: a session's handovers no longer include links and spec paths from a prompt the daemon typed, that is a line that opens with one of its prefixes (scheduled event, sleep, child restart, harness exit, OpenFleet notice, verdict, arbiter, pulse) or a trigger message. A prompt that names such a prefix further on is still recorded, while a human prompt that opens with a daemon prefix records nothing. Entries already recorded stay. The same applies when Claude Code reports a long typed line as pasted content, and a long delivered message reported that way is no longer typed a second time.
