@@ -20,6 +20,7 @@ const PROJECT_ID = randomUUID();
 const directories = createTempDirTracker();
 let daemon: Daemon;
 let config: Config;
+let home: string;
 let client: Client | undefined;
 
 const api = (path: string, init: RequestInit = {}) => fetch(`${daemon.server.url}${path}`, {
@@ -40,6 +41,10 @@ async function aRootSessionIn(directory: string): Promise<string> {
   return (await response.json()).id;
 }
 
+async function startTheDaemon(): Promise<void> {
+  daemon = await startDaemon(config, { claudeConfigPath: join(home, 'harness-config.json'), power: { api: { acquire: () => ({ release: () => {} }) } } });
+}
+
 /** Puts a repository of its own at the given path, in place of whatever is there. */
 function aNewRepositoryAt(path: string): void {
   rmSync(path, { recursive: true, force: true });
@@ -47,13 +52,13 @@ function aNewRepositoryAt(path: string): void {
 }
 
 beforeEach(async () => {
-  const home = directories.make('of-foreign-repo-');
+  home = directories.make('of-foreign-repo-');
   config = loadConfig({ OPENFLEET_HOME: home, OPENFLEET_PORT: '0', [E2E_FLAG_ENV]: E2E_FLAG_ON });
   mkdirSync(config.worktreesRoot, { recursive: true });
   const seedDb = openDatabase(config.dbPath);
   new ProjectRepository(seedDb).insert({ id: PROJECT_ID, name: 'Fleet', docsFolderPath: null, createdAt: 't0' });
   seedDb.close();
-  daemon = await startDaemon(config, { claudeConfigPath: join(home, 'harness-config.json'), power: { api: { acquire: () => ({ release: () => {} }) } } });
+  await startTheDaemon();
 });
 
 afterEach(async () => {
@@ -64,7 +69,10 @@ afterEach(async () => {
 });
 
 describe('remove_worktree from a session reopened in a folder another repository took over', () => {
-  it('refuses to remove a worktree of that other repository and leaves it on disk', async () => {
+  it.each([
+    ['the same daemon', async () => {}],
+    ['a restarted daemon', async () => { await daemon.close(); await startTheDaemon(); }],
+  ])('refuses to remove a worktree of that other repository and leaves it on disk, with %s', async (_daemon, restartIfNeeded) => {
     const folder = join(realpathSync(directories.make('of-taken-over-')), 'checkout');
     aNewRepositoryAt(folder);
     const sessionId = await aRootSessionIn(folder);
@@ -79,11 +87,13 @@ describe('remove_worktree from a session reopened in a folder another repository
     const uncommitted = execFileSync('git', ['status', '--porcelain'], { cwd: otherWorktree, env: childEnvironmentForGit(process.env), encoding: 'utf8' });
     expect(uncommitted).toBe('');
 
+    await restartIfNeeded();
     expect((await api(`/api/sessions/${sessionId}/reopen`, { method: 'POST' })).status).toBe(200);
     client = await connect(sessionId);
     const result = await client.callTool({ name: 'remove_worktree', arguments: { path: otherWorktree } }) as { content: { text: string }[]; isError?: boolean };
 
     const outcome = { isRefused: result.isError === true, isWorktreeKept: existsSync(otherWorktree), isIgnoredFileKept: existsSync(ignoredFile) };
     expect(outcome, result.content[0]!.text.replaceAll(config.worktreesRoot, '<worktrees>')).toEqual({ isRefused: true, isWorktreeKept: true, isIgnoredFileKept: true });
+    expect(result.content[0]!.text).toContain('(reason: project_unverified)');
   });
 });

@@ -10,7 +10,7 @@ import { openDatabase } from '../db/database.js';
 import { EventBus } from '../events/eventBus.js';
 import { ApprovalService } from '../governance/approvalService.js';
 import { DiskGuard, GIB } from '../diskGuard/diskGuard.js';
-import { creatingProjectOf } from '../git/worktreeProjectMarker.js';
+import { creatingProjectOf, writeProjectMarker } from '../git/worktreeProjectMarker.js';
 import { createWorktree } from '../git/worktrees.js';
 import { makeRepo } from '../git/testRepo.js';
 import { FakeHarness } from '../harness/fakeHarness.js';
@@ -79,6 +79,11 @@ function aHookScript(body: string, mode = 0o700): string {
 }
 const configureHook = (script: string, timeoutSeconds?: number) => projects.update(projectId, { postCreateHookScript: script, ...(timeoutSeconds !== undefined && { postCreateHookTimeoutSeconds: timeoutSeconds }) });
 const aWorktree = async (branchName: string): Promise<string> => realpathSync((await createWorktree({ repoPath, branchName, worktreesRoot })).path);
+const aMarkedWorktree = async (branchName: string): Promise<string> => {
+  const worktreePath = await aWorktree(branchName);
+  await writeProjectMarker({ worktreePath, projectId });
+  return worktreePath;
+};
 
 beforeEach(async () => {
   const db = openDatabase(':memory:');
@@ -342,7 +347,7 @@ describe('the disk guard on the worktree tools', () => {
   });
 
   it('still removes a worktree under the threshold: freeing space always works', async () => {
-    const linked = await aWorktree('task/to-free');
+    const linked = await aMarkedWorktree('task/to-free');
     disk.freeGiB = 1;
 
     const result = await (await connect(leadToken)).callTool({ name: 'remove_worktree', arguments: { repo_path: repoPath, path: linked } });
@@ -404,8 +409,48 @@ describe('remove_worktree', () => {
   const removeTool = async (token: string, path: string, repo = repoPath) =>
     (await connect(token)).callTool({ name: 'remove_worktree', arguments: { repo_path: repo, path } });
 
+  const refusalHintOf = (result: unknown): string => /\(reason: project_unverified\) (.*) \(retry: /.exec(textOf(result))?.[1] ?? '';
+
+  it.each([
+    ['carries no project marker', async (_linked: string) => {}],
+    ['is marked for another project', async (linked: string) => writeProjectMarker({ worktreePath: linked, projectId: newId() })],
+  ])('refuses a worktree that %s with project_unverified, and keeps it', async (_case, mark) => {
+    const linked = await aWorktree('task/unverified');
+    await mark(linked);
+
+    const result = await removeTool(leadToken, linked);
+
+    expect(textOf(result)).toContain('error constraint_violation');
+    expect(textOf(result)).not.toContain(linked);
+    expect(existsSync(linked)).toBe(true);
+    const hint = refusalHintOf(result);
+    expect(hint).not.toBe('');
+    expect(hint.length).toBeLessThan(200);
+    expect(hint).not.toMatch(/delet|remov|forc|\brm\b|prune/i);
+  });
+
+  it('refuses a caller without a project with project_unverified, and keeps the worktree', async () => {
+    const outsider = await startSession({ directory: repoPath });
+    const linked = await aMarkedWorktree('task/no-project-caller');
+
+    const result = await removeTool(outsider.token, linked);
+
+    expect(textOf(result)).toContain('(reason: project_unverified)');
+    expect(existsSync(linked)).toBe(true);
+  });
+
+  it('removes a worktree its own create_worktree made', async () => {
+    const client = await connect(leadToken);
+    const created = jsonOf<{ path: string }>(await client.callTool({ name: 'create_worktree', arguments: { repo_path: repoPath, branch_name: 'task/own' } }));
+
+    const result = await removeTool(leadToken, created.path);
+
+    expect(isError(result)).toBe(false);
+    expect(existsSync(created.path)).toBe(false);
+  });
+
   it('lets a root session remove a clean worktree, keeps the branch and answers what went', async () => {
-    const linked = await aWorktree('task/clean');
+    const linked = await aMarkedWorktree('task/clean');
 
     const result = await removeTool(leadToken, linked);
 
@@ -417,8 +462,8 @@ describe('remove_worktree', () => {
 
   it('lets a manager remove a clean worktree of its own repository', async () => {
     const lead = await startSession({ directory: repoPath });
-    const manager = await startSession({ directory: repoPath, role: MANAGER_ROLE, parentId: (await sessions.list().find((s) => s.name === 'S0'))!.id });
-    const linked = await aWorktree('task/by-manager');
+    const manager = await startSession({ directory: repoPath, role: MANAGER_ROLE, parentId: (await sessions.list().find((s) => s.name === 'S0'))!.id, projectId });
+    const linked = await aMarkedWorktree('task/by-manager');
 
     const result = await removeTool(manager.token, linked);
 

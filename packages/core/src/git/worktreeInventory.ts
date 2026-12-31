@@ -2,6 +2,7 @@ import { existsSync, realpathSync, statSync } from 'node:fs';
 import { basename, dirname, join, resolve, sep } from 'node:path';
 import { OpenFleetError, type RemovedWorktree, type WorktreeRefusalReason } from '@openfleet/shared';
 import { findRevision, GitReadFailure, isMissingPathWithin, isOutsideAnyRepository, isPathWithin, run, WorktreeError, type GitRunOptions } from './worktrees.js';
+import { findProjectMarkerPath, projectIdInMarker } from './worktreeProjectMarker.js';
 
 const STATUS_TIMEOUT_MS = 30_000;
 const LISTING_TIMEOUT_MS = 15_000;
@@ -237,6 +238,20 @@ function refusalFor(reason: WorktreeRefusalReason, liveSessionId: string | undef
   return new OpenFleetError('constraint_violation', message, { hint, detail: { reason } });
 }
 
+function projectUnverifiedError(): OpenFleetError {
+  return new OpenFleetError('constraint_violation', 'the daemon cannot confirm that your project created this worktree.', {
+    hint: 'Leave it in place and tell the human which worktree it is.',
+    detail: { reason: 'project_unverified' },
+  });
+}
+
+/** Answers, each time it is called, whether the worktree's marker names the required project; always true when none is required. */
+async function projectCheckOf({ requiredProject, env }: RemoveWorktreeInput, worktreePath: string): Promise<() => boolean> {
+  if (!requiredProject) return () => true;
+  const markerPath = await findProjectMarkerPath({ worktreePath, env });
+  return () => markerPath !== undefined && requiredProject.id !== undefined && projectIdInMarker(markerPath) === requiredProject.id;
+}
+
 /** A half-deleted worktree lists as dirty, whose advice is to commit: this message says the opposite first. */
 function stoppedRemovalError(): OpenFleetError {
   return new OpenFleetError('constraint_violation', 'do not commit what is left: git was stopped while removing the worktree, which may be half deleted, and the missing files would be committed as deletions.', {
@@ -278,6 +293,8 @@ async function countIgnoredFiles(worktreePath: string, env: NodeJS.ProcessEnv | 
 
 export interface RemoveWorktreeInput extends InventoryInput {
   worktreePath: string;
+  /** When set, only a worktree whose marker names this project is removed; an undefined id removes nothing. */
+  requiredProject?: { id: string | undefined };
   /** The id of a live session working in the given worktree, when there is one. */
   findLiveSessionIn?: (worktree: RepoWorktree) => string | undefined;
   /** Runs once every check passed, right before git is asked to remove: lets a test change the worktree in that window. */
@@ -302,8 +319,12 @@ export async function removeWorktree(input: RemoveWorktreeInput): Promise<Remove
   const refusalReason = notRemovableReasonOf({ ...worktree, isInUse: liveSessionId !== undefined });
   if (refusalReason) throw refusalFor(refusalReason, liveSessionId);
 
+  const isCreatedForRequiredProject = await projectCheckOf(input, worktree.path);
+  if (!isCreatedForRequiredProject()) throw projectUnverifiedError();
+
   input.afterChecks?.();
   const ignoredFileCount = await countIgnoredFiles(worktree.path, input.env);
+  if (!isCreatedForRequiredProject()) throw projectUnverifiedError();
   const isRefusedAtTheLastMoment = input.isStillAllowed?.() === false;
   if (isRefusedAtTheLastMoment) throw refusalFor('removal_refused', undefined);
   try {
