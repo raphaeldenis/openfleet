@@ -18,7 +18,7 @@ const DISARM_AFTER_REPLACEMENT_MS = 500;
   // Keeps its natural height as a flex sibling of the terminal instead of being shrunk with it.
   host: { style: 'display: block; flex: none;' },
   template: `
-    <div #card class="gate-card" data-testid="permission-gate-card" tabindex="-1" role="group" aria-label="Permission needed">
+    <div #card class="gate-card of-focus-ring"data-testid="permission-gate-card" tabindex="-1" role="group" aria-label="Permission needed">
       <div class="gate-header">
         <span class="gate-warning" data-testid="gate-warning"><span class="gate-glyph" aria-hidden="true">!</span> Permission needed</span>
         <span class="gate-tool" data-testid="gate-tool-name">{{ approval().toolName }}</span>
@@ -48,7 +48,6 @@ const DISARM_AFTER_REPLACEMENT_MS = 500;
       border: 1px solid color-mix(in oklch, var(--state-waiting-permission) 55%, transparent);
       border-radius: .5rem; background: color-mix(in oklch, var(--state-waiting-permission) 8%, var(--panel));
     }
-    .gate-card:focus-visible { outline: .125rem solid var(--accent); outline-offset: .125rem; }
     .gate-header { display: flex; align-items: center; gap: .5rem; }
     .gate-warning { color: var(--fg); font-weight: 600; }
     .gate-glyph { color: var(--state-waiting-permission); }
@@ -62,7 +61,6 @@ const DISARM_AFTER_REPLACEMENT_MS = 500;
 export class PermissionGateCardComponent {
   readonly approval = input.required<Approval>();
   readonly directory = input('');
-  /** While the connection is down the request cannot be decided, and Tab does not stop on Approve or Deny. */
   readonly isDisconnected = input(false);
   private readonly now = tickingNow();
   protected readonly waitingTime = computed(() => waitingTimeLabel({ since: this.approval().createdAt, nowMs: this.now() }));

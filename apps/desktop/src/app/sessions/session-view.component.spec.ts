@@ -520,14 +520,13 @@ describe('SessionViewComponent permission gate while the connection is down', ()
   async function renderGate({ isConnectedAtFirst = true } = {}) {
     const api = fakeApi();
     const events = fakeEvents([session({ state: 'waiting_permission' })], [approval()]);
-    const connected = events.connected as ReturnType<typeof signal<boolean>>;
-    connected.set(isConnectedAtFirst);
+    events.connected.set(isConnectedAtFirst);
     const { fixture } = await render(SessionViewComponent, {
       bindings: [inputBinding('sessionId', () => 's1')],
       providers: [{ provide: FleetApiService, useValue: api }, { provide: FleetEventsService, useValue: events }],
     });
     const setConnected = async (isConnected: boolean) => {
-      connected.set(isConnected);
+      events.connected.set(isConnected);
       await fixture.whenStable();
     };
     return { api, events, setConnected };
