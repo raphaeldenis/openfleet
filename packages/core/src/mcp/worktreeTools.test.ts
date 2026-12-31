@@ -439,6 +439,46 @@ describe('remove_worktree', () => {
     expect(existsSync(linked)).toBe(true);
   });
 
+  it('refuses a caller without a project a worktree that carries no project marker, with project_unverified', async () => {
+    const outsider = await startSession({ directory: repoPath });
+    const linked = await aWorktree('task/no-project-anywhere');
+
+    const result = await removeTool(outsider.token, linked);
+
+    expect(textOf(result)).toContain('(reason: project_unverified)');
+    expect(existsSync(linked)).toBe(true);
+  });
+
+  it.each([
+    ['dirty', (linked: string) => writeFileSync(join(linked, 'wip.txt'), 'x')],
+    ['detached', (linked: string) => git(linked, 'checkout', '--detach')],
+    ['locked', (linked: string) => git(repoPath, 'worktree', 'lock', linked)],
+    ['without its .git file', (linked: string) => rmSync(join(linked, '.git'))],
+    ['gone from disk', (linked: string) => rmSync(linked, { recursive: true })],
+  ])('answers project_unverified, and nothing about its state, for a worktree of another project that is %s', async (_state, changeState) => {
+    const linked = await aWorktree('task/of-another-project');
+    await writeProjectMarker({ worktreePath: linked, projectId: newId() });
+    changeState(linked);
+
+    const result = await removeTool(leadToken, linked);
+
+    expect(textOf(result)).toMatch(/^error constraint_violation: the daemon cannot confirm that your project created this worktree\. \(reason: project_unverified\) /);
+    expect(textOf(result)).not.toMatch(/dirty|uncommitted|detached|locked|missing|\.git/);
+  });
+
+  it('does not name the live session of a worktree of another project', async () => {
+    const linked = await aWorktree('task/busy-elsewhere');
+    await writeProjectMarker({ worktreePath: linked, projectId: newId() });
+    const occupant = await startSession({ directory: linked });
+
+    const result = await removeTool(leadToken, linked);
+
+    expect(textOf(result)).toContain('(reason: project_unverified)');
+    expect(textOf(result)).not.toContain(occupant.id);
+    expect(textOf(result)).not.toContain('directory_in_use');
+    expect(existsSync(linked)).toBe(true);
+  });
+
   it('removes a worktree its own create_worktree made', async () => {
     const client = await connect(leadToken);
     const created = jsonOf<{ path: string }>(await client.callTool({ name: 'create_worktree', arguments: { repo_path: repoPath, branch_name: 'task/own' } }));
@@ -496,7 +536,7 @@ describe('remove_worktree', () => {
   });
 
   it('refuses a worktree used by a live session with directory_in_use', async () => {
-    const linked = await aWorktree('task/busy');
+    const linked = await aMarkedWorktree('task/busy');
     await startSession({ directory: linked });
 
     const result = await removeTool(leadToken, linked);
@@ -506,14 +546,14 @@ describe('remove_worktree', () => {
     expect(existsSync(linked)).toBe(true);
   });
 
-  it('refuses a worktree that lost its .git file under a live session with directory_in_use, not as missing', async () => {
-    const linked = await aWorktree('task/busy-broken');
+  it('refuses a worktree that lost its .git file under a live session with project_unverified, not as missing', async () => {
+    const linked = await aMarkedWorktree('task/busy-broken');
     await startSession({ directory: linked });
     rmSync(join(linked, '.git'));
 
     const result = await removeTool(leadToken, linked);
 
-    expect(textOf(result)).toContain('error directory_in_use');
+    expect(textOf(result)).toContain('(reason: project_unverified)');
     expect(textOf(result)).not.toContain('delete the directory');
   });
 
@@ -522,7 +562,7 @@ describe('remove_worktree', () => {
     ['detached', (linked: string) => git(linked, 'checkout', '--detach')],
     ['locked', (linked: string) => git(repoPath, 'worktree', 'lock', linked)],
   ])('refuses a %s worktree with constraint_violation naming the reason, and keeps it', async (reason, makeUnsafe) => {
-    const linked = await aWorktree(`task/${reason}`);
+    const linked = await aMarkedWorktree(`task/${reason}`);
     if (reason === 'dirty') writeFileSync(join(linked, 'wip.txt'), 'x');
     makeUnsafe(linked);
 

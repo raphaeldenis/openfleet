@@ -248,7 +248,8 @@ function projectUnverifiedError(): OpenFleetError {
 /** Answers, each time it is called, whether the worktree's marker names the required project; always true when none is required. */
 async function projectCheckOf({ requiredProject, env }: RemoveWorktreeInput, worktreePath: string): Promise<() => boolean> {
   if (!requiredProject) return () => true;
-  const markerPath = await findProjectMarkerPath({ worktreePath, env });
+  // git cannot be started in a missing directory, and that failure reads as a missing git.
+  const markerPath = isDirectory(worktreePath) ? await findProjectMarkerPath({ worktreePath, env }) : undefined;
   return () => markerPath !== undefined && requiredProject.id !== undefined && projectIdInMarker(markerPath) === requiredProject.id;
 }
 
@@ -317,10 +318,13 @@ export async function removeWorktree(input: RemoveWorktreeInput): Promise<Remove
 
   const liveSessionId = input.findLiveSessionIn?.(worktree);
   const refusalReason = notRemovableReasonOf({ ...worktree, isInUse: liveSessionId !== undefined });
-  if (refusalReason) throw refusalFor(refusalReason, liveSessionId);
+  const isNeverRemovable = refusalReason === 'main' || refusalReason === 'outside_root';
+  if (isNeverRemovable) throw refusalFor(refusalReason, liveSessionId);
 
+  // Before any refusal about its state: nothing about another project's worktree is told.
   const isCreatedForRequiredProject = await projectCheckOf(input, worktree.path);
   if (!isCreatedForRequiredProject()) throw projectUnverifiedError();
+  if (refusalReason) throw refusalFor(refusalReason, liveSessionId);
 
   input.afterChecks?.();
   const ignoredFileCount = await countIgnoredFiles(worktree.path, input.env);
