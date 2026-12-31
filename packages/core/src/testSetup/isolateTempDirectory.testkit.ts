@@ -1,4 +1,5 @@
-import { chmodSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { mkdtempSync } from 'node:fs';
+import { chmod, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -8,16 +9,18 @@ export const RUN_TEMP_DIRECTORY_VARIABLE = 'OPENFLEET_TEST_RUN_TEMP_DIRECTORY';
 const FOLDER_PREFIX = 'of-';
 
 // A folder without owner rights keeps its entries from being removed. Links are not followed.
-function makeFoldersRemovable(folder: string): void {
-  chmodSync(folder, 0o700);
-  const subfolders = readdirSync(folder, { withFileTypes: true }).filter((entry) => entry.isDirectory());
-  for (const subfolder of subfolders) makeFoldersRemovable(join(folder, subfolder.name));
+async function makeFoldersRemovable(folder: string): Promise<void> {
+  await chmod(folder, 0o700);
+  const entries = await readdir(folder, { withFileTypes: true });
+  const subfolders = entries.filter((entry) => entry.isDirectory());
+  for (const subfolder of subfolders) await makeFoldersRemovable(join(folder, subfolder.name));
 }
 
-function removeRunDirectory(runDirectory: string): void {
+// Asynchronous: Vitest runs teardown while it stops the last workers, and a blocked event loop leaves their replies unread.
+async function removeRunDirectory(runDirectory: string): Promise<void> {
   try {
-    makeFoldersRemovable(runDirectory);
-    rmSync(runDirectory, { recursive: true, force: true });
+    await makeFoldersRemovable(runDirectory);
+    await rm(runDirectory, { recursive: true, force: true });
   } catch (error) {
     console.warn(`The temp folder of the test run stays in place: ${runDirectory} (${String(error)})`);
   }
@@ -29,18 +32,18 @@ function restoreTmpdirVariable(formerValue: string | undefined): void {
 }
 
 // Vitest runs this once for the root config and once for each project listing it: only the first call owns the folder.
-export default function setup(): () => void {
+export default function setup(): () => Promise<void> {
   const isAlreadySetUp = process.env[RUN_TEMP_DIRECTORY_VARIABLE] !== undefined;
-  if (isAlreadySetUp) return () => {};
+  if (isAlreadySetUp) return async () => {};
 
   const formerTmpdir = process.env.TMPDIR;
   const runDirectory = mkdtempSync(join(tmpdir(), FOLDER_PREFIX));
   process.env.TMPDIR = runDirectory;
   process.env[RUN_TEMP_DIRECTORY_VARIABLE] = runDirectory;
 
-  return () => {
+  return async () => {
     delete process.env[RUN_TEMP_DIRECTORY_VARIABLE];
     restoreTmpdirVariable(formerTmpdir);
-    removeRunDirectory(runDirectory);
+    await removeRunDirectory(runDirectory);
   };
 }
