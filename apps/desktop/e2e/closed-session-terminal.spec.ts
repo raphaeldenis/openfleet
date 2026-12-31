@@ -1,5 +1,6 @@
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 import { adminHeaders, api, exitFakeCli, sessionStateLabel, proxyDaemonSocket, signInAsAdmin, uniqueName, useFakeSessions } from './support/daemon';
+import { terminalRows, waitForShrunkTerminal } from './support/terminal';
 
 const fakeSessions = useFakeSessions();
 
@@ -41,11 +42,11 @@ async function openLiveSession(page: Page, request: APIRequestContext, { theme, 
 
 async function openClosedSession(page: Page, request: APIRequestContext, options: { theme?: 'light' | 'dark'; lines?: number } = {}): Promise<void> {
   const session = await openLiveSession(page, request, options);
-  const liveScreen = await terminalScreen(page).innerText();
+  const liveRowCount = await terminalRows(page).count();
   await exitFakeCli(request, session.id, { code: 0 });
   await expect(sessionStateLabel(page)).toHaveText('closed · exit 0');
-  // The closed card takes rows from the terminal; keys pressed before it has shrunk scroll by the old page.
-  await expect.poll(() => terminalScreen(page).innerText()).not.toBe(liveScreen);
+  // The closed card takes rows from the terminal.
+  await waitForShrunkTerminal(page, liveRowCount);
 }
 
 /** The top edge of the terminal area as it is painted: where a focus ring shows, and no text or cursor does. */
