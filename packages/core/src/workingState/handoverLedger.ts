@@ -2,6 +2,7 @@ import type { Handover, HandoverKind } from '@openfleet/shared';
 import type { DatabaseSync } from 'node:sqlite';
 import { createContext, Script } from 'node:vm';
 import { inTransaction } from '../db/transaction.js';
+import { textOfPastedContent } from '../harness/textOfPastedContent.js';
 import { newId } from '../ids.js';
 import { log } from '../logger.js';
 import { DAEMON_LINE_PREFIXES } from '../sessions/daemonLines.js';
@@ -149,7 +150,8 @@ function matchWithinBudget({ text, pattern, handoverPatternBudgetMs }: { text: s
 
 function isTypedByHuman(prompt: string): boolean {
   const isEnvelopedMessage = [AGENT_MESSAGE_BEGIN, TRIGGER_MESSAGE_BEGIN].some((beginMarker) => prompt.includes(beginMarker));
-  const isDaemonLine = DAEMON_LINE_PREFIXES.some((prefix) => prompt.trimStart().startsWith(prefix));
+  const typedText = textOfPastedContent(prompt).trimStart();
+  const isDaemonLine = DAEMON_LINE_PREFIXES.some((prefix) => typedText.startsWith(prefix));
   return !isEnvelopedMessage && !isDaemonLine;
 }
 
