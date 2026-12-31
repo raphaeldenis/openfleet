@@ -1,7 +1,7 @@
 import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { columnsByCellKey, hasConvertibleColumnType, mapChange, mapColumn, mapNote, mapRow, mapVersions, mapView, type MappedColumn, type SelectedOption } from './scapeMappers.js';
-import type { MentionTargetIds, RecordValues, StoredPlaybookInputs } from './scapeTarget.js';
+import type { MentionTargetIds, RecordValues, StoredPlanInputs, StoredPlaybookInputs } from './scapeTarget.js';
 import type { MentionTarget } from '../lexicalNode.js';
 import { withValidDisplayColumns } from './scapeColumnSettings.js';
 import { ScapeImportError } from './scapeImportError.js';
@@ -27,8 +27,8 @@ export interface ImportPlan {
   scapePlaybookIds: string[];
   playbookImport: PlaybookImportTally;
   projects: PlannedRecord<{ projectName: string; hasDocsFolder: boolean }>[];
-  notes: PlannedRecord<{ unconvertedTypes: string[]; currentVersionId: string }>[];
-  noteVersions: PlannedRecord<{ unconvertedTypes: string[] }>[];
+  notes: PlannedRecord<{ unconvertedContent: string[]; currentVersionId: string }>[];
+  noteVersions: PlannedRecord<{ unconvertedContent: string[] }>[];
   dataStores: PlannedRecord[];
   columns: PlannedRecord<{ hasUnconvertedPart: boolean }>[];
   views: PlannedRecord<{ hasDroppedFields: boolean }>[];
@@ -46,7 +46,7 @@ export interface ImportPlan {
   memories: PlannedMemory[] | undefined;
 }
 
-export interface PlanOptions { projectName: string | undefined; superpowersRoot: string; managersRoot: string; stateDir: string | undefined; stateRoot: string | undefined; memorySource?: MemorySource; isArchivingPlaybooks: boolean; storedPlaybookInputs: StoredPlaybookInputs; storedTargetIds: MentionTargetIds; deletedTargetIds: MentionTargetIds }
+export interface PlanOptions extends StoredPlanInputs { projectName: string | undefined; superpowersRoot: string; managersRoot: string; stateDir: string | undefined; stateRoot: string | undefined; memorySource?: MemorySource; isArchivingPlaybooks: boolean }
 
 const directoryNamesIn = (root: string): string[] =>
   existsSync(root) ? readdirSync(root, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name) : [];
@@ -103,11 +103,11 @@ function planNotes(input: { plan: ImportPlan; source: ScapeSource; project: Scap
   for (const note of source.notesOf(project.id)) {
     const versions = mapVersions(source.versionsOf(note.id), { isImportedTarget });
     const mapped = mapNote(note, { versionCount: versions.length, isImportedTarget });
-    plan.notes.push({ id: note.id, record: mapped.record, extra: { unconvertedTypes: mapped.unconvertedTypes, currentVersionId: mapped.currentVersion.id } });
+    plan.notes.push({ id: note.id, record: mapped.record, extra: { unconvertedContent: mapped.unconvertedContent, currentVersionId: mapped.currentVersion.id } });
     for (const version of versions) {
-      plan.noteVersions.push({ id: version.id, record: version.record, extra: { unconvertedTypes: version.unconvertedTypes } });
+      plan.noteVersions.push({ id: version.id, record: version.record, extra: { unconvertedContent: version.unconvertedContent } });
     }
-    plan.noteVersions.push({ id: mapped.currentVersion.id, record: mapped.currentVersion.record, extra: { unconvertedTypes: mapped.unconvertedTypes } });
+    plan.noteVersions.push({ id: mapped.currentVersion.id, record: mapped.currentVersion.record, extra: { unconvertedContent: mapped.unconvertedContent } });
   }
 }
 

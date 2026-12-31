@@ -1,5 +1,5 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
-import { api, adminHeaders, signInAsAdmin, uniqueName, useFakeSessions } from './support/daemon';
+import { api, adminHeaders, enactLaw, signInAsAdmin, uniqueName, useFakeSessions } from './support/daemon';
 
 const fakeSessions = useFakeSessions();
 const ANY_PULSE_SECONDS = 3600;
@@ -11,13 +11,6 @@ test.beforeEach(async ({ page }) => {
 
 async function createManager(request: APIRequestContext, name: string) {
   return fakeSessions.create(request, { name, emoji: '🧭', manager: { pulseSeconds: ANY_PULSE_SECONDS, childrenCap: 1, mission: 'Govern' } });
-}
-
-async function enactLaw(request: APIRequestContext, managerId: string, text: string) {
-  await request.post(`${api}/api/managers/${managerId}/fake-propose-law`, { headers: adminHeaders, data: { text, incident: `Incident for ${text}` } });
-  const pending = await (await request.get(`${api}/api/governance/proposals`, { headers: adminHeaders })).json() as { id: string; payload: { text: string } }[];
-  const proposal = pending.find((candidate) => candidate.payload.text === text)!;
-  await request.post(`${api}/api/governance/proposals/${proposal.id}/decide`, { headers: adminHeaders, data: { decision: 'approve' } });
 }
 
 async function lawsOf(request: APIRequestContext, managerId: string) {

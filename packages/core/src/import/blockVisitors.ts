@@ -95,11 +95,12 @@ const isMergedCell = (cell: LexicalNode): boolean => numberField(cell, 'colSpan'
 const isHeaderCell = (cell: LexicalNode): boolean => numberField(cell, 'headerState', 0) > 0;
 
 const renderCellBlock = (node: LexicalNode, context: RenderContext): string => {
-  const skipsBlockRendering = node.type === 'heading' || node.type === 'code';
-  if (skipsBlockRendering) context.reportDroppedLayout(node);
-  if (node.type === 'heading') return context.renderInline(childrenOf(node));
-  if (node.type === 'code') return codeTextOf(node, context).split('\n').map(wrapInlineCode).join(TABLE_CELL_LINE_BREAK);
-  return context.renderBlocks([node]);
+  const isHeading = node.type === 'heading';
+  const isRenderedAsBlock = !isHeading && node.type !== 'code';
+  if (isRenderedAsBlock) return context.renderBlocks([node]);
+  context.reportDroppedLayout(node);
+  if (isHeading) return context.renderInline(childrenOf(node));
+  return codeTextOf(node, context).split('\n').map(wrapInlineCode).join(TABLE_CELL_LINE_BREAK);
 };
 
 const escapeTablePipes = (markdown: string): string => markdown.replace(/(\\*)\|/g, (pipeWithBackslashes: string, backslashes: string) => {

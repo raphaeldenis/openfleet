@@ -40,7 +40,10 @@ async function setup(escalations: EscalationView[], { apiPatch = {}, onNoCardLef
   return { ...daemon, api, fixture };
 }
 
-const answerField = (questionText: string) => screen.getByRole<HTMLTextAreaElement>('textbox', { name: questionText });
+const refused = (patch: Partial<NonNullable<EscalationView['handoverRefusal']>> = {}): EscalationView['handoverRefusal'] =>
+  ({ reason: 'arbiter_unavailable', refusal: 'questions_for_human already holds 20 items', at: new Date().toISOString(), ...patch });
+
+const answerField =(questionText: string) => screen.getByRole<HTMLTextAreaElement>('textbox', { name: questionText });
 const submitButton = () => screen.getByRole<HTMLButtonElement>('button', { name: /^Send answers/ });
 
 afterEach(() => {
@@ -200,8 +203,6 @@ describe('EscalationCardsComponent', () => {
   });
 
   describe('a hand-over the daemon could not list in the manager questions', () => {
-    const refused = (patch: Partial<NonNullable<EscalationView['handoverRefusal']>> = {}): EscalationView['handoverRefusal'] =>
-      ({ reason: 'arbiter_unavailable', refusal: 'questions_for_human already holds 20 items', at: new Date().toISOString(), ...patch });
     const retryButton = () => screen.getByRole('button', { name: /^Retry hand-over/ });
 
     it('says on the card why the escalation is not listed, and still lets the human answer', async () => {
@@ -262,7 +263,6 @@ describe('EscalationCardsComponent', () => {
 
   describe('focus', () => {
     const createdMinutesAgo = (minutes: number): string => new Date(Date.now() - minutes * MINUTE_MS).toISOString();
-    const refusedByArbiter = { reason: 'arbiter_unavailable', refusal: 'questions_for_human already holds 20 items', at: new Date().toISOString() } as const;
 
     it('hands the focus to the answer field of the card that takes the place of the answered card', async () => {
       const second = escalationOf({ id: 'e2', ticket: 'CCM-2', createdAt: createdMinutesAgo(5), questions: [questionOf('q1', { text: 'Other question?' })] });
@@ -329,7 +329,7 @@ describe('EscalationCardsComponent', () => {
 
     it('hands the focus on when the retry button that held it left the card before the card did', async () => {
       const second = escalationOf({ id: 'e2', ticket: 'CCM-2', createdAt: createdMinutesAgo(5), questions: [questionOf('q1', { text: 'Other question?' })] });
-      const first = escalationOf({ createdAt: createdMinutesAgo(10), questions: [questionOf('q1')], handoverRefusal: refusedByArbiter });
+      const first = escalationOf({ createdAt: createdMinutesAgo(10), questions: [questionOf('q1')], handoverRefusal: refused() });
       const { raiseEscalationOnDaemon, resolveEscalationOnDaemon } = await setup([first, second]);
       await userEvent.click(screen.getByRole('button', { name: /^Retry hand-over/ }));
       raiseEscalationOnDaemon({ ...first, handoverRefusal: undefined });
@@ -342,7 +342,7 @@ describe('EscalationCardsComponent', () => {
 
     it('tells its host when the only card left after its retry button took the focus with it', async () => {
       const onNoCardLeft = vi.fn();
-      const only = escalationOf({ questions: [questionOf('q1')], handoverRefusal: refusedByArbiter });
+      const only = escalationOf({ questions: [questionOf('q1')], handoverRefusal: refused() });
       const { raiseEscalationOnDaemon, resolveEscalationOnDaemon } = await setup([only], { onNoCardLeft });
       await userEvent.click(screen.getByRole('button', { name: /^Retry hand-over/ }));
       raiseEscalationOnDaemon({ ...only, handoverRefusal: undefined });
