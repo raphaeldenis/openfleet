@@ -50,6 +50,11 @@ interface TranscriptSource {
   billingCode: string;
 }
 
+interface Release {
+  source: TranscriptSource;
+  cursor: Cursor | undefined;
+}
+
 interface AfterChunk {
   cursor: Cursor | undefined;
   transcriptText: string;
@@ -83,7 +88,10 @@ const afterChunk = (path: string, cursor: Cursor | undefined, read: ChunkRead): 
 export class TranscriptUsageIngestion {
   private readonly cursors = new Map<string, Cursor>();
   private readonly fullSessions = new Set<string>();
-  private readonly releaseIngestions = new Map<Promise<void>, string>();
+  /** The sessions whose released transcripts are being read, one at a time for each. */
+  private readonly releaseIngestions = new Map<string, Promise<void>>();
+  /** The release each of those sessions reads next; a later one takes its place. */
+  private readonly waitingReleases = new Map<string, Release>();
   private isAbandoningReleaseIngestions = false;
 
   constructor(private readonly deps: TranscriptUsageIngestionDeps) {}
@@ -106,29 +114,22 @@ export class TranscriptUsageIngestion {
       if (this.fullSessions.has(sessionId)) return;
       const source = this.sourceOf(sessionId);
       if (!source) return;
-      const startedAt = performance.now();
-      const ingestion = this.ingestRemainder(source, this.cursorFor(sessionId, source.path))
-        .catch(() => this.logFailure(sessionId))
-        .finally(() => {
-          this.releaseIngestions.delete(ingestion);
-          const durationMs = Math.round(performance.now() - startedAt);
-          if (durationMs > SLOW_RELEASE_INGESTION_MS) log('warn', 'usage ingestion: reading a released transcript was slow', undefined, { code: 'usage_close_slow', sessionId, durationMs });
-        });
-      this.releaseIngestions.set(ingestion, sessionId);
+      this.waitingReleases.set(sessionId, { source, cursor: this.cursorFor(sessionId, source.path) });
+      if (!this.releaseIngestions.has(sessionId)) this.releaseIngestions.set(sessionId, this.readWaitingReleases(sessionId));
     } catch {
       this.logFailure(sessionId);
     }
   }
 
-  /** Resolves when every reading started by ingestAtRelease has ended. Never rejects. */
+  /** Resolves when every reading asked of ingestAtRelease has ended. Never rejects. */
   async releaseIngestionsSettled(): Promise<void> {
-    await Promise.all(this.releaseIngestions.keys());
+    await Promise.all(this.releaseIngestions.values());
   }
 
   /** Logs the sessions whose reading is still running and records nothing more from any of them. */
   abandonReleaseIngestions(): void {
     this.isAbandoningReleaseIngestions = true;
-    this.releaseIngestions.forEach((sessionId) => log('warn', 'usage ingestion: the daemon stops before a released transcript is read, the rest of it is not recorded', undefined, { code: 'usage_close_abandoned', sessionId }));
+    this.releaseIngestions.forEach((_reading, sessionId) => log('warn', 'usage ingestion: the daemon stops before a released transcript is read, the rest of it is not recorded', undefined, { code: 'usage_close_abandoned', sessionId }));
   }
 
   forget(sessionId: string): void {
@@ -147,6 +148,28 @@ export class TranscriptUsageIngestion {
     else this.cursors.delete(sessionId);
     const sessionIsFull = this.record(source, after.transcriptText);
     if (sessionIsFull) this.stopIngestingFullSession(sessionId);
+  }
+
+  private async readWaitingReleases(sessionId: string): Promise<void> {
+    let release = this.waitingReleases.get(sessionId);
+    while (release) {
+      this.waitingReleases.delete(sessionId);
+      await this.readRelease(release);
+      release = this.waitingReleases.get(sessionId);
+    }
+    this.releaseIngestions.delete(sessionId);
+  }
+
+  private async readRelease({ source, cursor }: Release): Promise<void> {
+    const { sessionId } = source;
+    const startedAt = performance.now();
+    try {
+      await this.ingestRemainder(source, cursor);
+    } catch {
+      this.logFailure(sessionId);
+    }
+    const durationMs = Math.round(performance.now() - startedAt);
+    if (durationMs > SLOW_RELEASE_INGESTION_MS) log('warn', 'usage ingestion: reading a released transcript was slow', undefined, { code: 'usage_close_slow', sessionId, durationMs });
   }
 
   private async ingestRemainder(source: TranscriptSource, startCursor: Cursor | undefined): Promise<void> {

@@ -3,7 +3,8 @@ import { join } from 'node:path';
 import { E2E_FLAG_ENV, E2E_FLAG_ON } from '@openfleet/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { loadConfig, type Config } from './config.js';
-import { startDaemon, type Daemon } from './daemon.js';
+import { startDaemon, type Daemon, type DaemonOptions } from './daemon.js';
+import { FakeHandle } from './harness/fakeHarness.js';
 import { recentLogLines } from './logger.js';
 import { createTempDirTracker } from './tempDirTracker.js';
 
@@ -57,7 +58,7 @@ afterEach(async () => {
   tempDirs.removeAll();
 });
 
-const bootDaemon = async () => { daemon = await startDaemon(config, { usageIngestion: true }); };
+const bootDaemon = async (options: DaemonOptions = {}) => { daemon = await startDaemon(config, { ...options, usageIngestion: true }); };
 const stopDaemon = async () => {
   await daemon?.close();
   daemon = undefined;
@@ -212,6 +213,63 @@ describe('the usage of the last transcript lines of a session', () => {
     await stopDaemon();
 
     expect(recentLogLines().filter((line) => line.includes('usage_close_abandoned') && line.includes(id))).toHaveLength(1);
+  });
+
+  it('is counted when the CLI being relaunched writes it while dying', async () => {
+    await bootDaemon();
+    const id = await createSession();
+    await postHook(id, 'SessionStart');
+    await postHook(id, 'UserPromptSubmit');
+    const kill = FakeHandle.prototype.kill;
+    const dyingCli = vi.spyOn(FakeHandle.prototype, 'kill').mockImplementationOnce(function (this: FakeHandle, options) {
+      setTimeout(() => {
+        writeAssistantLine(id, 'm1');
+        kill.call(this, options);
+      }, 200);
+    });
+    await api(`/api/sessions/${id}/permission-mode`, { method: 'POST', body: JSON.stringify({ mode: 'plan' }) });
+
+    await postHook(id, 'Stop', { stop_hook_active: true });
+
+    await vi.waitFor(async () => expect(await usageOf(id)).toEqual(countedOnce(1)));
+    dyingCli.mockRestore();
+  });
+
+  it('reads nothing at a SessionStart that names the same transcript again', async () => {
+    await bootDaemon();
+    const id = await createSession();
+    await postHook(id, 'SessionStart');
+
+    await postHook(id, 'SessionStart', { source: 'resume' });
+
+    expect(heldReads.asked).toBe(0);
+  });
+
+  it('reads no replaced transcript at a hook other than SessionStart', async () => {
+    await bootDaemon();
+    const id = await createSession();
+    await postHook(id, 'SessionStart');
+
+    await postHook(id, 'UserPromptSubmit', { cliSessionId: '00000000-0000-4000-8000-000000000002' });
+
+    expect(heldReads.asked).toBe(0);
+  });
+
+  it('delays a daemon shutdown by the ceiling at most, beside the power release', async () => {
+    const POWER_RELEASE_MS = 1500;
+    const releasePowerSlowly = () => new Promise<void>((resolve) => { setTimeout(resolve, POWER_RELEASE_MS); });
+    await bootDaemon({ power: { api: { acquire: () => ({ release: () => {} }), close: releasePowerSlowly } } });
+    const id = await createSession();
+    await postHook(id, 'UserPromptSubmit');
+    writeAssistantLine(id, 'm1');
+    holdTranscriptReads();
+    const startedAt = performance.now();
+
+    await stopDaemon();
+    const shutdownMs = performance.now() - startedAt;
+
+    expect(shutdownMs).toBeGreaterThanOrEqual(1900);
+    expect(shutdownMs).toBeLessThan(3000);
   });
 
   it('is counted once across a close, a reopen, a daemon restart and another close', async () => {

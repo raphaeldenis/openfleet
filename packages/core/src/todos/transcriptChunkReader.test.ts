@@ -3,7 +3,7 @@ import { appendFileSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { readTranscriptChunk, type ChunkRead } from './transcriptChunkReader.js';
+import { readTranscriptChunk, readTranscriptChunkAsync, type ChunkRead } from './transcriptChunkReader.js';
 
 const BIG = 1024 * 1024;
 let directory: string;
@@ -19,6 +19,33 @@ const chunkOf = (read: ChunkRead) => {
   if (read.kind !== 'chunk') throw new Error(`expected a chunk, got ${read.kind}`);
   return read;
 };
+
+describe('reading a transcript without holding the event loop', () => {
+  const MICROTASKS_A_SYNCHRONOUS_READ_NEEDS = 20;
+  const request = { offset: 0, maxBytes: BIG, windowBytes: BIG };
+
+  it('has not answered once the microtasks queued before it have run', async () => {
+    writeFileSync(path, 'one\n');
+    let hasAnswered = false;
+
+    const reading = readTranscriptChunkAsync(path, request).then((read) => { hasAnswered = true; return read; });
+    for (let turn = 0; turn < MICROTASKS_A_SYNCHRONOUS_READ_NEEDS; turn += 1) await Promise.resolve();
+    const hasAnsweredAfterTheMicrotasks = hasAnswered;
+
+    expect(hasAnsweredAfterTheMicrotasks).toBe(false);
+    expect(chunkOf(await reading).text).toBe('one\n');
+  });
+
+  it('reads a missing file as nothing', async () => {
+    await expect(readTranscriptChunkAsync(path, request)).resolves.toEqual({ kind: 'nothing' });
+  });
+
+  it('reads a named pipe without a writer as nothing, without hanging', async () => {
+    execFileSync('mkfifo', [path]);
+
+    await expect(readTranscriptChunkAsync(path, request)).resolves.toEqual({ kind: 'nothing' });
+  }, 5_000);
+});
 
 describe('reading a transcript by position', () => {
   it('reads every complete line of a file from the start', () => {

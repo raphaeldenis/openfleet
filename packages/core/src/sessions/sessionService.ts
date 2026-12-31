@@ -1199,17 +1199,18 @@ export class SessionService {
   // Resolves false when the old process outlived the force kill: it may still be running.
   private async retireForRelaunch(sessionId: string): Promise<boolean> {
     this.disarmInterruptWatch(sessionId);
-    this.releaseTranscript(sessionId);
     // Any approval still gating this session belonged to the process about to die: ApprovalService
     // listens for this to expire it and answer its waiting hook, rather than leave it pending forever
     // behind a relaunch it can never come back from (AUD-07).
     this.deps.bus.emit({ type: 'session.relaunching', sessionId });
     this.repo.setTokens(sessionId, newToken(), newToken());
     const handle = this.handles.get(sessionId);
-    if (!handle) return true;
     this.handles.delete(sessionId);
     activeHandleBySessionId.delete(sessionId);
-    return this.killWithEscalation({ handle, escalateAfterMs: DEFAULT_CLOSE_ESCALATE_MS, sessionId });
+    const hasExited = handle ? await this.killWithEscalation({ handle, escalateAfterMs: DEFAULT_CLOSE_ESCALATE_MS, sessionId }) : true;
+    // Released once the old process has had its last write; its revoked tokens keep any hook from renaming the path meanwhile.
+    this.releaseTranscript(sessionId);
+    return hasExited;
   }
 
   applyInput(sessionId: string, input: SessionInput): void {
@@ -1226,7 +1227,9 @@ export class SessionService {
       return;
     }
     if (input.kind === 'hook' && input.event.transcript_path && isTrustedTranscriptPath(input.event.transcript_path)) {
-      this.followTranscript(sessionId, input.event.transcript_path);
+      const startsAConversation = input.event.hook_event_name === 'SessionStart';
+      if (startsAConversation) this.releaseReplacedTranscript(sessionId, input.event.transcript_path);
+      this.transcriptPaths.set(sessionId, input.event.transcript_path);
     }
     if (input.kind === 'hook' && input.event.hook_event_name === 'SessionStart') {
       this.adoptCliSessionId(sessionId, input.event.session_id);
@@ -1297,11 +1300,10 @@ export class SessionService {
     this.guarded(sessionId, () => this.advance(sessionId));
   }
 
-  private followTranscript(sessionId: string, transcriptPath: string): void {
+  private releaseReplacedTranscript(sessionId: string, nextPath: string): void {
     const previousPath = this.transcriptPaths.get(sessionId);
-    const leavesAnotherTranscript = previousPath !== undefined && previousPath !== transcriptPath;
+    const leavesAnotherTranscript = previousPath !== undefined && previousPath !== nextPath;
     if (leavesAnotherTranscript) this.releaseTranscript(sessionId);
-    this.transcriptPaths.set(sessionId, transcriptPath);
   }
 
   // Listeners run while the path is still the session's, under the CLI id that names it.

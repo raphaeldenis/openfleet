@@ -284,6 +284,91 @@ describe('TranscriptUsageIngestion', () => {
       expect(storedIds(db)).toEqual([]);
     });
 
+    const heldReads = () => {
+      const held: { path: string; answer: () => void }[] = [];
+      const read: typeof readTranscriptChunkAsync = (path, request) =>
+        new Promise((resolve) => { held.push({ path, answer: () => resolve(readTranscriptChunkAsync(path, request)) }); });
+      return { held, read: vi.fn(read) };
+    };
+
+    const answerEveryReadUntilSettled = async (ingestion: TranscriptUsageIngestion, held: { answer: () => void }[]) => {
+      let isSettled = false;
+      const settled = ingestion.releaseIngestionsSettled().then(() => { isSettled = true; });
+      await vi.waitFor(() => {
+        held.splice(0).forEach(({ answer }) => answer());
+        expect(isSettled).toBe(true);
+      });
+      await settled;
+    };
+
+    it('reads one released transcript of a session at a time, and only the latest of those released meanwhile', async () => {
+      const paths = Array.from({ length: 30 }, (_, index) => writeTranscript([assistantLine(`m${index}`, 'a')]));
+      let releasedPath = paths[0]!;
+      const { held, read } = heldReads();
+      const db = openDatabase(':memory:');
+      const ingestion = new TranscriptUsageIngestion({ ledger: new UsageLedgerService(db), trustedTranscriptFileOf: () => releasedPath, parentOf: () => undefined, createdAtOf: () => SESSION_CREATED_AT, clock: () => NOW_MS, readChunkAtRelease: read });
+
+      paths.forEach((path) => { releasedPath = path; ingestion.ingestAtRelease('s1'); });
+      const readsStartedAtOnce = read.mock.calls.length;
+      await answerEveryReadUntilSettled(ingestion, held);
+
+      expect(readsStartedAtOnce).toBe(1);
+      expect(storedIds(db).sort()).toEqual(['m0', 'm29']);
+    });
+
+    it('is not settled while the read of another session is still running', async () => {
+      const transcriptOfSession: Record<string, string> = { first: writeTranscript([assistantLine('m1', 'a')]), second: writeTranscript([assistantLine('m2', 'a')]) };
+      const { held, read } = heldReads();
+      const db = openDatabase(':memory:');
+      const readChunkAtRelease: typeof readTranscriptChunkAsync = (path, request) => (path === transcriptOfSession.second ? read(path, request) : readTranscriptChunkAsync(path, request));
+      const ingestion = new TranscriptUsageIngestion({ ledger: new UsageLedgerService(db), trustedTranscriptFileOf: (sessionId) => transcriptOfSession[sessionId], parentOf: () => undefined, createdAtOf: () => SESSION_CREATED_AT, clock: () => NOW_MS, readChunkAtRelease });
+      ingestion.ingestAtRelease('first');
+      ingestion.ingestAtRelease('second');
+      let isSettled = false;
+
+      const settled = ingestion.releaseIngestionsSettled().then(() => { isSettled = true; });
+      await vi.waitFor(() => expect(storedIds(db)).toEqual(['m1']));
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      const isSettledWithTheSecondReadRunning = isSettled;
+      await answerEveryReadUntilSettled(ingestion, held);
+      await settled;
+
+      expect(isSettledWithTheSecondReadRunning).toBe(false);
+    });
+
+    it('holds on to no read that has ended', async () => {
+      const sessionId = `s-ended-${randomUUID()}`;
+      const readChunkAtRelease = vi.fn(readTranscriptChunkAsync);
+      const { ingestion } = newIngestion({ transcriptFile: writeTranscript([assistantLine('m1', 'a')]), readChunkAtRelease });
+      ingestion.ingestAtRelease(sessionId);
+      await ingestion.releaseIngestionsSettled();
+      const readsOfTheFirstRelease = readChunkAtRelease.mock.calls.length;
+
+      ingestion.ingestAtRelease(sessionId);
+      await ingestion.releaseIngestionsSettled();
+      ingestion.abandonReleaseIngestions();
+
+      expect(readChunkAtRelease.mock.calls.length).toBeGreaterThan(readsOfTheFirstRelease);
+      expect(recentLogLines().filter((line) => line.includes(sessionId))).toEqual([]);
+    });
+
+    it('records nothing from the last lines of a backlog once abandoned during that read', async () => {
+      let ingestionToAbandon: TranscriptUsageIngestion | undefined;
+      const readChunkAtRelease: typeof readTranscriptChunkAsync = (path, request) => {
+        const isReadOfTheLastLines = request.windowBytes < request.maxBytes;
+        if (isReadOfTheLastLines) ingestionToAbandon!.abandonReleaseIngestions();
+        return readTranscriptChunkAsync(path, request);
+      };
+      const { db, ingestion } = newIngestion({ transcriptFile: writeTranscript(messageLines(0, 200)), chunkBytes: SMALL_CHUNK_BYTES, readChunkAtRelease });
+      ingestionToAbandon = ingestion;
+
+      ingestion.ingestAtRelease('s1');
+      await ingestion.releaseIngestionsSettled();
+
+      expect(storedIds(db)).toContain('m0');
+      expect(storedIds(db)).not.toContain('m199');
+    });
+
     it('logs a read that fails, without the error text', async () => {
       const sessionId = `s-failing-${randomUUID()}`;
       const canary = `canary-${randomUUID()}`;
