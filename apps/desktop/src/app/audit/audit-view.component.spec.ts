@@ -264,6 +264,16 @@ describe('AuditViewComponent', () => {
       expect(lastQuery(api).cursor).toBe('5');
     });
 
+    it('moves the keyboard focus to the last row shown when the last page brings none', async () => {
+      await renderAudit((query) => Promise.resolve(query.cursor
+        ? { items: [] }
+        : { items: [row({ id: 5, action: 'create_note' }), row({ id: 4, action: 'delete_note' })], nextCursor: '4' }));
+
+      await userEvent.click(await screen.findByRole('button', { name: 'Load more' }));
+
+      await vi.waitFor(() => expect(screen.getByRole('button', { name: 'Details of delete_note' })).toHaveFocus());
+    });
+
     it('offers no Load more on the last page', async () => {
       await renderAudit(() => Promise.resolve({ items: [row()] }));
       await screen.findByTestId('audit-row-7');
