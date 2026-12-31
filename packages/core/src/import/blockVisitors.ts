@@ -30,12 +30,17 @@ export const visitHeading: NodeVisitor = (node, context) => {
 
 export const visitQuote: NodeVisitor = (node, context) => prefixEveryLine(context.renderInline(childrenOf(node)), '> ');
 
-const codeTextOf = (node: LexicalNode): string => childrenOf(node)
-    .map((child) => (child.type === 'linebreak' ? '\n' : stringField(child, 'text')))
-    .join('');
+/** Syntax colors are computed from the code, so only a style or a format set on a token is lost. */
+const isStyledToken = (token: LexicalNode): boolean => stringField(token, 'style') !== '' || numberField(token, 'format', 0) !== 0;
 
-export const visitCode: NodeVisitor = (node) => {
-  const codeText = codeTextOf(node);
+const codeTextOf = (node: LexicalNode, context: RenderContext): string => {
+  const tokens = childrenOf(node);
+  if (tokens.some(isStyledToken)) context.reportLoss('text-style');
+  return tokens.map((token) => (token.type === 'linebreak' ? '\n' : stringField(token, 'text'))).join('');
+};
+
+export const visitCode: NodeVisitor = (node, context) => {
+  const codeText = codeTextOf(node, context);
   const fence = delimiterLongerThanAnyBacktickRunIn(codeText, { minimumLength: MINIMUM_FENCE_LENGTH });
   return `${fence}${stringField(node, 'language')}\n${codeText}\n${fence}`;
 };
@@ -64,6 +69,7 @@ export const visitList: NodeVisitor = (node, context) => {
   let lastMarkerWidth = 0;
 
   for (const item of childrenOf(node)) {
+    context.reportDroppedLayout(item);
     const hasOnlyNestedLists = isOnlyNestedLists(item);
     const hasParentItem = lastMarkerWidth > 0;
     if (hasOnlyNestedLists && hasParentItem) {
@@ -86,11 +92,13 @@ export const visitList: NodeVisitor = (node, context) => {
 
 const isMergedCell = (cell: LexicalNode): boolean => numberField(cell, 'colSpan', 1) > 1 || numberField(cell, 'rowSpan', 1) > 1;
 
+const isHeaderCell = (cell: LexicalNode): boolean => numberField(cell, 'headerState', 0) > 0;
+
 const renderCellBlock = (node: LexicalNode, context: RenderContext): string => {
   const skipsBlockRendering = node.type === 'heading' || node.type === 'code';
-  if (skipsBlockRendering) context.reportDroppedIndent(node);
+  if (skipsBlockRendering) context.reportDroppedLayout(node);
   if (node.type === 'heading') return context.renderInline(childrenOf(node));
-  if (node.type === 'code') return codeTextOf(node).split('\n').map(wrapInlineCode).join(TABLE_CELL_LINE_BREAK);
+  if (node.type === 'code') return codeTextOf(node, context).split('\n').map(wrapInlineCode).join(TABLE_CELL_LINE_BREAK);
   return context.renderBlocks([node]);
 };
 
@@ -101,6 +109,8 @@ const escapeTablePipes = (markdown: string): string => markdown.replace(/(\\*)\|
 
 const renderTableCell = (cell: LexicalNode, context: RenderContext): string => {
   if (isMergedCell(cell)) context.reportLoss('merged-table-cell');
+  if (stringField(cell, 'backgroundColor') !== '') context.reportLoss('table-cell-background');
+  context.reportDroppedLayout(cell);
   const cellMarkdown = childrenOf(cell).map((node) => renderCellBlock(node, context)).filter((block) => block !== '').join('\n\n');
   const singleLineCell = cellMarkdown.replace(/\s*\n+/g, TABLE_CELL_LINE_BREAK);
   return escapeTablePipes(singleLineCell);
@@ -110,6 +120,9 @@ export const visitTable: NodeVisitor = (node, context) => {
   const rows = childrenOf(node).map((row) => childrenOf(row).map((cell) => renderTableCell(cell, context)));
   const [headerRow, ...bodyRows] = rows;
   if (headerRow === undefined) return '';
+  // Markdown marks the first row as the header and no other cell.
+  const bodyCells = childrenOf(node).slice(1).flatMap(childrenOf);
+  if (bodyCells.some(isHeaderCell)) context.reportLoss('table-header');
   const columnCount = rows.reduce((widest, row) => Math.max(widest, row.length), 0);
   if (columnCount === 0) return '';
 

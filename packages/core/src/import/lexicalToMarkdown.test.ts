@@ -718,6 +718,56 @@ describe('convertLexicalToMarkdown', () => {
       expect(convertLexicalToMarkdown(documentOf(table(cell('wide', spans), cell('b')))).unconvertedTypes).toEqual(['merged-table-cell']);
     });
 
+    it.each([
+      ['a paragraph', { ...paragraph(text('x')), format: 'center' }],
+      ['a heading', { ...heading('h2', text('x')), format: 'right' }],
+      ['a quote', { type: 'quote', format: 'justify', children: [text('x')] }],
+      ['a list item', bulletList({ ...listItem(text('x')), format: 'end' })],
+      ['a table cell', table({ ...cell('x'), format: 'center' })],
+      ['a heading inside a table cell', table(tableCell({ ...heading('h2', text('x')), format: 'center' }))],
+    ])('reports the alignment of %s', (_block, node) => {
+      expect(convertLexicalToMarkdown(documentOf(node)).unconvertedTypes).toEqual(['alignment']);
+    });
+
+    it.each(['', 'left', 'start'])('reports no alignment for the reading-side format %j', (format) => {
+      expect(convertLexicalToMarkdown(documentOf({ ...paragraph(text('x')), format })).unconvertedTypes).toEqual([]);
+    });
+
+    it('reports the background color of a table cell', () => {
+      const result = convertLexicalToMarkdown(documentOf(table({ ...cell('x'), backgroundColor: '#ff0000' })));
+
+      expect(result.unconvertedTypes).toEqual(['table-cell-background']);
+    });
+
+    const headerCell = (headerState: number): Node => ({ ...cell('x'), headerState });
+    const rows = (...cellsByRow: Node[][]): Node => ({ type: 'table', children: cellsByRow.map((cells) => tableRow(...cells)) });
+
+    it.each([
+      ['a header column', rows([headerCell(3), headerCell(1)], [headerCell(2), headerCell(0)])],
+      ['a second header row', rows([headerCell(1)], [headerCell(1)])],
+    ])('reports %s, which markdown cannot mark', (_header, node) => {
+      expect(convertLexicalToMarkdown(documentOf(node)).unconvertedTypes).toEqual(['table-header']);
+    });
+
+    it('reports no header loss for a header first row', () => {
+      expect(convertLexicalToMarkdown(documentOf(rows([headerCell(1)], [headerCell(0)]))).unconvertedTypes).toEqual([]);
+    });
+
+    it.each([
+      ['a style', { style: 'color: #ff0000;' }],
+      ['a format', { format: 1 }],
+    ])('reports %s on a code token', (_loss, attributes) => {
+      const code: Node = { type: 'code', children: [{ type: 'code-highlight', text: 'const', highlightType: 'keyword', ...attributes }] };
+
+      expect(convertLexicalToMarkdown(documentOf(code))).toEqual({ markdown: '```\nconst\n```', unconvertedTypes: ['text-style'] });
+    });
+
+    it('reports no loss for the syntax colors of code tokens', () => {
+      const code: Node = { type: 'code', children: [{ type: 'code-highlight', text: 'const', highlightType: 'keyword', style: '', format: 0 }] };
+
+      expect(convertLexicalToMarkdown(documentOf(code)).unconvertedTypes).toEqual([]);
+    });
+
     it('reports nothing for plain text, no indentation and single cells', () => {
       const plain = [{ ...paragraph(styled('a', '')), indent: 0 }, table(cell('b', { colSpan: 1, rowSpan: 1 }))];
 

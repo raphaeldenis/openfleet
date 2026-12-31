@@ -10,7 +10,8 @@ export interface RenderContext {
   renderUnconverted(typeLabel: string): string;
   /** Records a loss that leaves no marker in the markdown. */
   reportLoss(label: string): void;
-  reportDroppedIndent(node: LexicalNode): void;
+  /** Reports the indentation and alignment of a block, which markdown does not carry. */
+  reportDroppedLayout(node: LexicalNode): void;
   isImportedNote(noteId: string): boolean;
 }
 

@@ -45,6 +45,7 @@ const VISITOR_BY_NODE_TYPE: Record<string, NodeVisitor> = {
 const INLINE_NODE_TYPES = new Set(['text', 'tab', 'link', 'autolink', 'linebreak', 'mention', 'mission-law-bound']);
 const LEADING_LINE_BREAK = /^(?: {2})?\n+/;
 const MAX_NESTING_DEPTH = 100;
+const DROPPED_ALIGNMENTS = new Set(['center', 'right', 'justify', 'end']);
 const NESTING_TOO_DEEP_LABEL = 'nesting-too-deep';
 const NO_TYPE_LABEL = '(sans type)';
 
@@ -74,10 +75,12 @@ export function convertLexicalToMarkdown(input: string | object, { isImportedNot
     unconvertedTypes.add(label);
   };
 
-  const reportDroppedIndent = (node: LexicalNode): void => {
+  const reportDroppedLayout = (node: LexicalNode): void => {
     // A list item holds its depth in the nested list around it.
     const isDroppingIndent = node.type !== 'listitem' && numberField(node, 'indent', 0) > 0;
     if (isDroppingIndent) reportLoss('indent');
+    const isDroppingAlignment = DROPPED_ALIGNMENTS.has(stringField(node, 'format'));
+    if (isDroppingAlignment) reportLoss('alignment');
   };
 
   const renderUnconverted = (typeLabel: string): string => {
@@ -107,7 +110,7 @@ export function convertLexicalToMarkdown(input: string | object, { isImportedNot
   const renderNode = (node: LexicalNode): string => {
     const isTooDeep = nestingDepth >= MAX_NESTING_DEPTH;
     if (isTooDeep) return renderUnconverted(NESTING_TOO_DEEP_LABEL);
-    reportDroppedIndent(node);
+    reportDroppedLayout(node);
     nestingDepth += 1;
     try {
       return renderKnownOrUnknownNode(node);
@@ -124,7 +127,7 @@ export function convertLexicalToMarkdown(input: string | object, { isImportedNot
     },
     renderUnconverted,
     reportLoss,
-    reportDroppedIndent,
+    reportDroppedLayout,
     isImportedNote,
   };
   const isWrittenAsReference = (node: LexicalNode): boolean => node.type === 'mention' && !isMentionOfUnimportedNote(node, context);
