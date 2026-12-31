@@ -119,12 +119,19 @@ export function storedPlaybookInputsIn(db: DatabaseSync, playbookIds: string[]):
   return new Map(rows.map((row) => [row.id, declarationsIn(row.inputs_json)]));
 }
 
+/** What the home already holds that the plan depends on. */
+export interface StoredPlanInputs {
+  storedPlaybookInputs: StoredPlaybookInputs;
+  storedNoteIds: ReadonlySet<string>;
+}
+
 /** Reads from a snapshot of the home's database, so the home stays untouched; a home without a database stores none. */
-export function storedPlaybookInputsOf(input: { home: string; scratchRoot: string; playbookIds: string[] }): StoredPlaybookInputs {
-  if (!existsSync(join(input.home, DATABASE_FILE_NAME))) return new Map();
+export function storedPlanInputsOf(input: { home: string; scratchRoot: string; playbookIds: string[] }): StoredPlanInputs {
+  if (!existsSync(join(input.home, DATABASE_FILE_NAME))) return { storedPlaybookInputs: new Map(), storedNoteIds: new Set() };
   const snapshot = openDryRunTarget(input);
   try {
-    return storedPlaybookInputsIn(snapshot.db, input.playbookIds);
+    const noteRows = snapshot.db.prepare('SELECT id FROM notes').all() as { id: string }[];
+    return { storedPlaybookInputs: storedPlaybookInputsIn(snapshot.db, input.playbookIds), storedNoteIds: new Set(noteRows.map((row) => row.id)) };
   } finally {
     snapshot.dispose();
   }

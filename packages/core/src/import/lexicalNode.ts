@@ -8,6 +8,10 @@ export interface RenderContext {
   renderBlocks(nodes: LexicalNode[]): string;
   renderInline(nodes: LexicalNode[]): string;
   renderUnconverted(typeLabel: string): string;
+  /** Records a loss that leaves no marker in the markdown. */
+  reportLoss(label: string): void;
+  reportDroppedIndent(node: LexicalNode): void;
+  isImportedNote(noteId: string): boolean;
 }
 
 export type NodeVisitor = (node: LexicalNode, context: RenderContext) => string;

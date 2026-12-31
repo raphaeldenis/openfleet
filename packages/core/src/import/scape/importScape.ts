@@ -11,7 +11,7 @@ import { ScapeImportError } from './scapeImportError.js';
 import { MemoryFilesJournal } from './scapeMemoriesWriter.js';
 import { buildImportPlan, playbookIdsToPlan, type ImportPlan } from './scapePlan.js';
 import { ScapeSource } from './scapeSource.js';
-import { assertNoOtherProcessHolds, backUpCommittedState, openDryRunTarget, openWritableTarget, storedPlaybookInputsOf, type StoredPlaybookInputs, type TargetDatabase, type UpsertOutcome } from './scapeTarget.js';
+import { assertNoOtherProcessHolds, backUpCommittedState, openDryRunTarget, openWritableTarget, storedPlanInputsOf, type StoredPlanInputs,type TargetDatabase, type UpsertOutcome } from './scapeTarget.js';
 import { writePlan } from './scapeWriter.js';
 
 export const IMPORT_REPORT_FILE_NAME = 'import-report.md';
@@ -56,11 +56,11 @@ function writeReportFile(report: ImportReport, directory: string): string {
   return reportPath;
 }
 
-/** A re-import is checked against what each stored playbook declares, so the home is read before the plan. */
-function readStoredPlaybookInputs(options: ImportScapeOptions, playbookIds: string[]): StoredPlaybookInputs {
+/** A re-import is checked against what the home holds (playbook declarations, notes), so it is read before the plan. */
+function readStoredPlanInputs(options: ImportScapeOptions, playbookIds: string[]): StoredPlanInputs {
   try {
     if (!options.dryRun) assertNoOtherProcessHolds(join(options.home, DATABASE_FILE_NAME));
-    return storedPlaybookInputsOf({ home: options.home, scratchRoot: options.scratchRoot ?? tmpdir(), playbookIds });
+    return storedPlanInputsOf({ home: options.home, scratchRoot: options.scratchRoot ?? tmpdir(), playbookIds });
   } catch (cause) {
     if (cause instanceof ScapeImportError) throw cause;
     throw new ScapeImportError({ code: 'IMPORT_WRITE_FAILED', message: `the import could not read ${options.home}: ${(cause as Error).message}`, cause });
@@ -69,9 +69,9 @@ function readStoredPlaybookInputs(options: ImportScapeOptions, playbookIds: stri
 
 function planFromScape(source: ScapeSource, options: ImportScapeOptions): ImportPlan {
   try {
-    const storedPlaybookInputs = readStoredPlaybookInputs(options, playbookIdsToPlan(source, options.projectName));
+    const storedPlanInputs = readStoredPlanInputs(options, playbookIdsToPlan(source, options.projectName));
     const memorySource = options.claudeDir === undefined ? undefined : { scapeDir: options.scapeDir, scapeClaudeDir: options.scapeClaudeDir ?? options.claudeDir };
-    return buildImportPlan(source, { projectName: options.projectName, superpowersRoot: options.superpowersRoot, managersRoot: managersRootOf(options), stateDir: options.stateDir, stateRoot: options.stateRoot, memorySource, isArchivingPlaybooks: options.archivePlaybooks ?? false, storedPlaybookInputs });
+    return buildImportPlan(source, { projectName: options.projectName, superpowersRoot: options.superpowersRoot, managersRoot: managersRootOf(options), stateDir: options.stateDir, stateRoot: options.stateRoot, memorySource, isArchivingPlaybooks: options.archivePlaybooks ?? false, ...storedPlanInputs });
   } catch (cause) {
     if (cause instanceof ScapeImportError) throw cause;
     throw new ScapeImportError({ code: 'SCAPE_SOURCE_UNREADABLE', message: `the Scape data cannot be read: ${(cause as Error).message}`, cause });

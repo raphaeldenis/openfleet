@@ -8,6 +8,8 @@ The MCP tool contract of the OpenFleet server. One section per `contract_version
 
 - CORE-WORKTREE-DELETE-NONCANONICAL-PATH01 (core only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: removing a worktree whose folder is deleted gets the same answer as the listed path (in use, or gone) instead of `not_found` when the path asked for goes through a symlink whose target still exists and holds no `..`.
 
+- PARITY-NOTE-IMPORT-LOSSES01 (core only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: the Scape note import reports the text styles, indentation and merged table cells it drops. A mention of a note that is not imported becomes its label as plain text instead of a `@note:` reference to nothing, and is reported. A re-import applies these bodies to notes OpenFleet left alone. The report section "Lexical node types not converted" is now "Lexical content not converted".
+
 - UI-MANAGER-SAVE-FOCUS-BODY01 (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: on a manager's profile, focus stays on Save while the profile saves and after it, whether the save succeeds or fails. A Save button that has nothing to send now takes the keyboard focus, and is announced as unavailable.
 
 - TEST-DISKGUARD-STATFS-RACE01 (core tests only; no production, tool, route, input schema, migration, error code or `contract_version` change): Fixed: `freeBytesOfFilesystem.test.ts` mocks `stat` as well as `statfs`, so a slow disk no longer lets the faked deadline fire before the measurement reaches `statfs`.
