@@ -250,18 +250,18 @@ export class ProjectWorktreesComponent {
       if (this.projectId() !== projectId) return;
       const resultText = this.resultTextOf(entry, removed.ignoredFileCount);
       this.dropFromList(entry.path);
+      this.removalResult.set(resultText);
       if (this.awaitedRemoval() !== removal) return;
       this.confirming.set(undefined);
-      this.removalResult.set(resultText);
       afterNextRender(() => this.resultLine()?.nativeElement.focus(), { injector: this.injector });
     } catch (error) {
       if (this.projectId() !== projectId) return;
+      this.removalFailure.set({ text: copyFor(error, { action: 'remove_worktree' }).text, worktreePath: entry.path });
       if (this.awaitedRemoval() !== removal) {
         void this.loadWorktrees({ projectId, isQuiet: true });
         return;
       }
       this.confirming.set(undefined);
-      this.removalFailure.set({ text: copyFor(error, { action: 'remove_worktree' }).text, worktreePath: entry.path });
       afterNextRender(() => this.removeButtonOf(entry.path)?.focus(), { injector: this.injector });
       const isResultUnknown = !(error instanceof ApiError);
       void this.loadWorktrees({ projectId, isQuiet: true, reportsFailure: isResultUnknown }).then(() => this.rescueFocusLostWithTheRow());

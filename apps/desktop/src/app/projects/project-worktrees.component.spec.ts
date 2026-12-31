@@ -502,13 +502,16 @@ describe('the worktrees of a project', () => {
       expect(within(confirmation()).getByRole('button', { name: 'Removing…' })).toHaveAttribute('aria-disabled', 'true');
     });
 
-    it.each(['succeeds', 'fails'])('leaves a newer confirmation alone when a removal started before leaving the project %s', async (outcome) => {
+    const partialRemoval = () => refusalError('constraint_violation', 'removal_refused', { message: 'do not commit what is left.' });
+
+    const userLeavesTheProjectDuringARemovalAndComesBack = async () => {
       const api = fakeApi({ [FLEET_ID]: [worktree(), worktree({ branch: 't2/web', path: '/w/t2' })], [ARMADA_ID]: [] });
-      let endFirstRemoval: () => void = () => undefined;
+      const firstRemoval = { succeed: (): void => undefined, fail: (_error: Error): void => undefined };
       api.removeWorktree.mockImplementation((_projectId, path) =>
         new Promise((resolve, reject) => {
           if (path === '/w/t2') return;
-          endFirstRemoval = outcome === 'succeeds' ? () => resolve({ removed: path, branch: 't1/api' }) : () => reject(new TypeError('Failed to fetch'));
+          firstRemoval.succeed = () => resolve({ removed: path, branch: 't1/api' });
+          firstRemoval.fail = reject;
         }),
       );
       const { projectId, fixture } = await renderWorktrees({ api });
@@ -517,17 +520,46 @@ describe('the worktrees of a project', () => {
       projectId.set(ARMADA_ID);
       expect(await screen.findByText(/No worktrees yet/)).toBeInTheDocument();
       projectId.set(FLEET_ID);
-      await userEvent.click(await screen.findByRole('button', { name: 'Remove worktree t2/web' }));
-      await userEvent.click(confirmButton());
+      await screen.findByRole('button', { name: 'Remove worktree t2/web' });
       api.listWorktrees.mockResolvedValue(listOf([worktree({ branch: 't2/web', path: '/w/t2' })]));
+      return { firstRemoval, fixture };
+    };
 
-      endFirstRemoval();
+    const userStartsAnotherRemoval = async () => {
+      await userEvent.click(removeButtonOf('t2/web'));
+      await userEvent.click(confirmButton());
+    };
+
+    it('shows the failure of a removal started before leaving the project and coming back', async () => {
+      const { firstRemoval } = await userLeavesTheProjectDuringARemovalAndComesBack();
+
+      firstRemoval.fail(partialRemoval());
+
+      expect(await screen.findByRole('alert')).toHaveTextContent('Do not commit what is left.');
+    });
+
+    it('shows the result of a removal started before leaving the project and coming back', async () => {
+      const { firstRemoval } = await userLeavesTheProjectDuringARemovalAndComesBack();
+
+      firstRemoval.succeed();
+
+      expect(await screen.findByRole('status', { name: 'Removal result' })).toHaveTextContent('Removed t1/api');
+    });
+
+    it.each([
+      ['succeeds', 'status', 'Removed t1/api'],
+      ['fails', 'alert', 'Do not commit what is left.'],
+    ] as const)('shows the answer and leaves a newer confirmation alone when an earlier removal %s', async (outcome, role, words) => {
+      const { firstRemoval, fixture } = await userLeavesTheProjectDuringARemovalAndComesBack();
+      await userStartsAnotherRemoval();
+
+      if (outcome === 'succeeds') firstRemoval.succeed();
+      else firstRemoval.fail(partialRemoval());
       await waitFor(() => expect(screen.queryByText('t1/api', { selector: 'li *' })).not.toBeInTheDocument());
       await fixture.whenStable();
 
+      expect(screen.getByRole(role)).toHaveTextContent(words);
       expect(within(confirmation()).getByRole('button', { name: 'Removing…' })).toHaveAttribute('aria-disabled', 'true');
-      expect(screen.queryByRole('status', { name: 'Removal result' })).not.toBeInTheDocument();
-      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     });
 
     it('ignores a late answer for the project the user left', async () => {
