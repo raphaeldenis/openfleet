@@ -389,7 +389,6 @@ export class ManagerDashboardComponent {
       this.managerId();
       this.pulse.reset();
       this.pauseAction.reset();
-      this.reopening.reset();
       this.keyboardResume.forget();
     });
     effect(() => {

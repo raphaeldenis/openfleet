@@ -279,7 +279,7 @@ describe('reopening a closed session fresh', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Start new conversation' }));
 
     // Assert
-    await waitFor(() => expect(strip()).toHaveTextContent('Resume failed'));
+    await waitFor(() => expect(strip()).toHaveTextContent('Reopen failed'));
     expect(screen.getByTestId('lifecycle-message')).toHaveTextContent('directory no longer exists');
     expectActionable(screen.getByRole('button', { name: /reopen fresh/i }));
   });
