@@ -497,13 +497,21 @@ describe('a removal that leaves files behind, once git no longer lists the workt
     expect(await inventoryOf(worktree.path)).toBeUndefined();
   });
 
-  it('keeps its record while the folder cannot be reached, and lists it again after', async () => {
+  /** The paths of the two worktree lists: the project's and the repository's. */
+  const listedPaths = async (): Promise<string[]> => {
+    const lists = await Promise.all([worktrees.listForProject(PROJECT_ID), worktrees.listForRepository(repoPath)]);
+    return lists.flatMap(({ items }) => items.map(({ path }) => path));
+  };
+
+  it('keeps its record while the folder cannot be reached, lists it in neither list, and lists it again after', async () => {
     const worktree = await aPartlyRemovedWorktree();
     announced = [];
 
     chmodSync(worktreesRoot, 0o000);
     try {
       await service.runAllProjects();
+
+      expect(await listedPaths()).not.toContain(worktree.path);
     } finally {
       chmodSync(worktreesRoot, 0o755);
     }
@@ -518,6 +526,8 @@ describe('a removal that leaves files behind, once git no longer lists the workt
     renameSync(worktreesRoot, `${worktreesRoot}-away`);
     try {
       await service.runAllProjects();
+
+      expect(await listedPaths()).not.toContain(worktree.path);
     } finally {
       renameSync(`${worktreesRoot}-away`, worktreesRoot);
     }

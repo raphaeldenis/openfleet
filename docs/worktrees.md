@@ -76,7 +76,7 @@ Each entry: `repoPath`, `path`, `branch` (`null` when detached), `head`, `isMain
 
 The MCP tool `list_worktrees` lists the worktrees of the caller's own repository.
 
-**Leftover files.** When a removal the daemon records makes git drop a worktree but leaves files in its folder, the entry stays in both lists while the folder exists, with `removable: false`, `notRemovableReason: removal_refused`, `isDirty: true` and an empty `head`. After a restart of the daemon, it leaves the project list when no other session of that project reaches its repository, and the daily line when no session of any project does. git no longer tracks the folder: **do not commit what is left**. Save any files to keep, then run `chmod -R u+w` on the folder and delete it. The branch is kept. The project page shows the row as "Leftover files", without a Remove button.
+**Leftover files.** When a removal the daemon records makes git drop a worktree but leaves files in its folder, the entry stays in both lists while the folder exists and can be read, with `removable: false`, `notRemovableReason: removal_refused`, `isDirty: true` and an empty `head`. A folder that cannot be reached (permissions, an unmounted volume, its parent folder away) is in neither list: its record is kept and the daily line still counts it. After a restart of the daemon, it leaves the project list when no other session of that project reaches its repository, and the daily line when no session of any project does. git no longer tracks the folder: **do not commit what is left**. Save any files to keep, then run `chmod -R u+w` on the folder and delete it. The branch is kept. The project page shows the row as "Leftover files", without a Remove button.
 
 ## Removal
 
@@ -95,11 +95,17 @@ It refuses when the worktree is in one of these states. Every refusal leaves eve
 | `locked` | `git worktree lock` is set | `constraint_violation` |
 | `detached` | HEAD is detached: its commits would be lost | `constraint_violation` |
 | `dirty` | uncommitted, staged or untracked files | `constraint_violation` |
-| `status_failed` | `git status` failed or timed out: not provably clean. The stale cleanup and the automatic removal also report it when git fails while reading the push state | `constraint_violation` |
+| `status_failed` | `git status` failed or timed out: not provably clean | `constraint_violation` |
 | `submodules` | it holds initialized submodules | `constraint_violation` |
 | `removal_refused` | git did not complete the removal after the checks passed | `constraint_violation` |
 
 `constraint_violation` answers carry `detail.reason`; the MCP error text names it as `(reason: dirty)`. A path that is not a worktree of the project's repositories answers `not_found` and nothing is deleted.
+
+**When the push state cannot be read.** A single removal does not read it. The stale cleanup and the automatic removal do, and report a failed read as follows:
+
+- The stale cleanup reads it only for a worktree none of the reasons above keeps, and then reports `status_failed`. A locked, missing, dirty or submodule worktree keeps its own reason: the push state is not read.
+- The automatic removal reads it for every worktree whose pull request is merged. A main, outside-root, missing, locked or detached worktree keeps its own reason; any other is recorded `to_triage` / `status_failed`, a dirty or submodule worktree and one in use included.
+- A broken or unreadable remote-tracking ref is not seen as a failed read: git answers as for a missing ref, so it reads as a gone upstream. The stale cleanup keeps such a worktree (`no_upstream`). The automatic removal can then remove it when it is clean, idle and merged, **ignored files included**; the branch is kept.
 
 **A stopped removal may leave part of the worktree.** Git has 10 minutes to delete the worktree. A git stopped before it ends, by that bound or by a signal, can leave the worktree half deleted: the answer carries `removal_refused` with a message that says not to commit what is left, and how to finish. Save the files to keep first: run `git status` in the worktree, and if it fails (its `.git` file may already be gone), look through the directory. Then delete the directory and run `git worktree remove <path>` in the repository: it drops that registration only, where `git worktree prune` would also drop the registration of every other worktree whose directory is missing. The branch is kept.
 
@@ -190,6 +196,8 @@ Sur toute installation, le retrait automatique reste éteint tant qu'un humain n
 - une pull request **fusionnée** : seules comptent les pull requests du dépôt lui-même (jamais un fork de même nom de branche, ni une pull request dont `gh` n'a pas dit la provenance), la plus récente de la branche décide, même si une plus ancienne était fusionnée (une branche réutilisée n'est pas retirable sur la foi de l'ancienne fusion) ; l'état connu ne sert que si `gh` est muet, ou si `gh` répond sans aucune pull request pour la branche et que l'état connu est une fusion du même dépôt GitHub et de la même branche ; changer de branche ou d'`origin` écarte l'état connu ; ouverte → `kept` `pr-open` ; fermée sans fusion → `to_triage` `closed-unmerged` ; `gh` a répondu sans la branche → `to_triage` `no-pr` ; `gh` muet et rien jamais vu → `kept` `gh-unavailable` ;
 - tous les commits poussés (`no_upstream`, `unpushed_commits` ; un upstream disparu après la fusion ne conclut pas « non poussé ») et contenus dans la tête de la pull request fusionnée (`commits-beyond-pr` : un commit local au-delà, ou une pull request d'un fork de même nom de branche dont la tête n'est pas dans ce dépôt) ;
 - aucune session vivante ni processus dont le répertoire courant est dans le worktree (`kept` `in_use` ; si `lsof` ne répond pas, tout est tenu pour utilisé).
+
+**État de push illisible.** Le daemon ne le lit que pour un worktree dont la pull request est fusionnée. Si git échoue à le lire, un worktree principal, hors de la racine, disparu (`missing`), verrouillé ou détaché garde sa raison ; tout autre est noté `to_triage` `status_failed`, y compris s'il est sale, contient un sous-module ou est utilisé. Le nettoyage des périmés ne le lit que pour un worktree qu'aucune autre raison ne retient et répond alors `status_failed` ; un worktree sale ou avec sous-module y garde `dirty` ou `submodules`. Une référence de suivi distante cassée ou illisible n'est pas vue comme un échec : git répond comme pour une référence absente, l'upstream est alors tenu pour disparu. Le nettoyage des périmés garde ce worktree (`no_upstream`) ; le retrait automatique peut le retirer s'il est propre, inutilisé et fusionné, **fichiers ignorés compris** (la branche est conservée).
 
 Seule une pull request fusionnée rend un worktree retirable : une pull request fermée sans fusion et une branche sans pull request restent `to_triage`, jamais retirées par le daemon.
 

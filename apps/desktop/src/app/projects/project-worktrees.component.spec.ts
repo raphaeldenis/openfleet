@@ -900,7 +900,7 @@ describe('the worktrees of a project', () => {
       it('moves the focus to the Remove button of its row when the row has lost its session', async () => {
         const { listAfterRemoval, fixture } = await userHoldsTheSessionLinkWhileTheListIsOnItsWay();
 
-        listAfterRemoval.arrive([worktree({ branch: 't2/web', path: '/w/t2' })]);
+        listAfterRemoval.arrive([worktree({ branch: 't3/cli', path: '/w/t3' }), worktree({ branch: 't2/web', path: '/w/t2' })]);
         await fixture.whenStable();
 
         await waitFor(() => expect(removeButtonOf('t2/web')).toHaveFocus());

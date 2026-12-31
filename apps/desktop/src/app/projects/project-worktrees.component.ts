@@ -303,7 +303,8 @@ export class ProjectWorktreesComponent {
 
   /**
    * A row that leaves the list, or stops offering removal, takes its confirmation with it, and hands the focus it loses to the answer about
-   * it, or to the first landing point when no answer names it. Retry and the empty state hand theirs to the first landing point.
+   * it, or to the first landing point when no answer names it. A focused session link that goes hands the focus to the Remove button of its
+   * row, or to the first landing point when there is none. Retry and the empty state hand theirs to the first landing point.
    */
   private showList(items: readonly WorktreeEntry[]): void {
     const focusedPath = this.focusedRowPath();
