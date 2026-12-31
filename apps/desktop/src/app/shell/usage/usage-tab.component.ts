@@ -1,15 +1,16 @@
-import { ChangeDetectionStrategy, Component, computed, effect, inject, signal, untracked } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, computed, effect, inject, signal, untracked } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router, RouterLink } from '@angular/router';
 import { filter } from 'rxjs';
 import { FleetApiService } from '../../core/fleet-api.service';
 import { FleetEventsService } from '../../core/fleet-events.service';
 import type { UsageDailyRow } from '../../core/usage-daily-parser';
+import { passFocusOnWhenControlLeaves } from '../../design/pass-focus-on';
 import { InboxNeedingYou } from '../../inbox/inbox-needing-you';
 import { usageRangeOf } from '../../usage/usage-days';
 import { weekSummaryOf, type WeekSummary } from '../../usage/usage-week-summary';
 
-type LedgerLoad = { status: 'loading' } | { status: 'failed' } | { status: 'loaded'; rows: readonly UsageDailyRow[]; requestedAt: Date };
+type LedgerLoad = { status: 'loading' } | { status: 'failed'; isRetrying?: boolean } | { status: 'loaded'; rows: readonly UsageDailyRow[]; requestedAt: Date };
 
 const ALL_MANAGERS = 'All managers';
 const TOKENS_TITLE = 'input + output, cache excluded';
@@ -48,7 +49,7 @@ function needsYouLabelOf(itemCount: number): string {
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [RouterLink],
   template: `
-    <div class="tab" role="region" aria-label="Usage" data-testid="usage-tab">
+    <div class="tab" role="region" aria-label="Usage" tabindex="-1" data-testid="usage-tab">
       <a class="bridge" routerLink="/inbox" data-testid="usage-tab-bridge">
         <span class="bridge-glyph" aria-hidden="true">⌂</span>
         <span class="bridge-text"><span class="bridge-title">The Bridge</span><span class="bridge-sub">{{ bridgeLabel() }}</span></span>
@@ -59,9 +60,13 @@ function needsYouLabelOf(itemCount: number): string {
           <p class="message" role="status" aria-label="Loading usage">Loading usage…</p>
         }
         @case ('failed') {
-          <div class="message" role="alert">
-            <p>Usage unavailable — the daemon could not read the usage ledger.</p>
-            <button type="button" class="of-btn of-btn--secondary of-btn--compact" (click)="tryAgain()">Try again</button>
+          <div class="message">
+            @if (isRetrying()) {
+              <p role="status" aria-label="Loading usage">Loading usage…</p>
+            } @else {
+              <p role="alert">Usage unavailable — the daemon could not read the usage ledger.</p>
+            }
+            <button type="button" class="of-btn of-btn--secondary of-btn--compact" data-try-again [attr.aria-disabled]="isRetrying() ? 'true' : null" (click)="tryAgain()">Try again</button>
           </div>
         }
         @default {
@@ -105,6 +110,7 @@ function needsYouLabelOf(itemCount: number): string {
   styles: `
     :host { display: flex; flex-direction: column; flex: 1; min-height: 0; }
     .tab { display: flex; flex-direction: column; flex: 1; min-height: 0; gap: .625rem; padding: .625rem; overflow-y: auto; color: var(--fg); font-size: .8125rem; }
+    .tab:focus-visible { outline: .125rem solid var(--accent); outline-offset: -.125rem; }
     .bridge { display: flex; align-items: center; gap: .625rem; padding: .625rem .75rem; border: 1px solid var(--line); border-radius: .625rem; background: var(--panel); color: var(--fg); text-decoration: none; }
     .bridge:hover { background: var(--hover); }
     .bridge:focus-visible { outline: .125rem solid var(--accent); outline-offset: -.125rem; }
@@ -151,6 +157,10 @@ export class UsageTabComponent {
   });
   protected readonly tokensTitle = TOKENS_TITLE;
   protected readonly load = signal<LedgerLoad>({ status: 'loading' });
+  protected readonly isRetrying = computed(() => {
+    const load = this.load();
+    return load.status === 'failed' && load.isRetrying === true;
+  });
   protected readonly week = computed(() => {
     const load = this.load();
     const hasNoRows = load.status !== 'loaded' || load.rows.length === 0;
@@ -160,6 +170,9 @@ export class UsageTabComponent {
   private latestReadNumber = 0;
 
   constructor() {
+    const host: HTMLElement = inject(ElementRef).nativeElement;
+    // Try again leaves with the failed view: the region takes the focus, never a control.
+    passFocusOnWhenControlLeaves((control) => (control.hasAttribute('data-try-again') ? () => host.querySelector<HTMLElement>('[role="region"]') : undefined));
     void this.reload();
     inject(Router).events.pipe(
       filter((event) => event instanceof NavigationEnd),
@@ -170,7 +183,8 @@ export class UsageTabComponent {
   }
 
   protected tryAgain(): void {
-    this.load.set({ status: 'loading' });
+    if (this.isRetrying()) return;
+    this.load.set({ status: 'failed', isRetrying: true });
     void this.reload();
   }
 

@@ -18,8 +18,14 @@ export function passFocusOnWhenControlLeaves(targetAfter: (control: HTMLElement)
     const target = host.contains(control) ? targetAfter(control) : undefined;
     held = target && { control, target };
   };
+  /** A press moves the focus after its event: a scrollbar leaves it in place, blank space drops it. */
   const releaseOnPressElsewhere = (event: Event): void => {
-    if (!held?.control.contains(event.target as Node)) held = undefined;
+    const pressed = held;
+    if (!pressed || pressed.control.contains(event.target as Node)) return;
+    setTimeout(() => {
+      const hasFocusLeft = document.activeElement !== pressed.control;
+      if (held === pressed && hasFocusLeft) held = undefined;
+    });
   };
 
   document.addEventListener('focusin', holdFocusedControl);

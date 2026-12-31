@@ -50,6 +50,17 @@ async function openInboxWithCards(page: Page, escalations: EscalationView[]) {
   return socket;
 }
 
+/** Keeps the answer to the escalation waiting until `release`. */
+async function holdAnswerTo(page: Page, escalation: EscalationView) {
+  let release: () => void = () => {};
+  const released = new Promise<void>((resolve) => { release = resolve; });
+  await interceptDaemonPost(page, `/api/escalations/${escalation.id}/answer`, async (route) => {
+    await released;
+    await fulfillWithJson(route, 200, answeredCopyOf(escalation));
+  });
+  return { release };
+}
+
 /** Writes the answer in the card, which leaves the focus in it. */
 async function fillAnswerOf(page: Page, escalation: EscalationView): Promise<void> {
   await answerFieldOf(page, escalation).fill(ANSWER_TEXT);
@@ -63,12 +74,7 @@ test.beforeEach(async ({ page }) => {
 test('after the last card is answered and gone, the focus is on the Inbox heading', async ({ page }) => {
   const socket = await openInboxWithCards(page, [OLDEST, NEWEST]);
   expect(await displayedCardIds(page)).toEqual([OLDEST.id, NEWEST.id]);
-  let releaseAnswer: () => void = () => {};
-  const answerReleased = new Promise<void>((resolve) => { releaseAnswer = resolve; });
-  await interceptDaemonPost(page, `/api/escalations/${NEWEST.id}/answer`, async (route) => {
-    await answerReleased;
-    await fulfillWithJson(route, 200, answeredCopyOf(NEWEST));
-  });
+  const heldAnswer = await holdAnswerTo(page, NEWEST);
   await fillAnswerOf(page, NEWEST);
 
   try {
@@ -81,7 +87,7 @@ test('after the last card is answered and gone, the focus is on the Inbox headin
     await expect(cardOf(page, NEWEST)).toHaveCount(0);
     await expect(page.getByTestId('inbox-title')).toBeFocused();
   } finally {
-    releaseAnswer();
+    heldAnswer.release();
   }
 });
 
@@ -111,14 +117,22 @@ test('the only card resolved elsewhere while it holds the focus leaves the focus
   await expect(page.getByTestId('inbox-title')).toBeFocused();
 });
 
+test('a new question that turns off the focused send button passes the focus to its card', async ({ page }) => {
+  const socket = await openInboxWithCards(page, [OLDEST]);
+  await fillAnswerOf(page, OLDEST);
+  await sendButtonOf(page, OLDEST).focus();
+  await expect(sendButtonOf(page, OLDEST)).toBeFocused();
+
+  await socket.pushToPage({ type: 'escalation.raised', escalation: { ...OLDEST, questions: [...OLDEST.questions, questionOf('esc-a-q2')] } });
+
+  await expect(sendButtonOf(page, OLDEST)).toBeDisabled();
+  await expect(cardOf(page, OLDEST)).toBeFocused();
+  await expect(cardOf(page, OLDEST)).toHaveCSS('outline-style', 'solid');
+});
+
 test('a card whose answer is still being sent keeps the focus in the other card when it disappears', async ({ page }) => {
   const socket = await openInboxWithCards(page, [OLDEST, NEWEST]);
-  let releaseAnswer: () => void = () => {};
-  const answerReleased = new Promise<void>((resolve) => { releaseAnswer = resolve; });
-  await interceptDaemonPost(page, `/api/escalations/${OLDEST.id}/answer`, async (route) => {
-    await answerReleased;
-    await fulfillWithJson(route, 200, answeredCopyOf(OLDEST));
-  });
+  const heldAnswer = await holdAnswerTo(page, OLDEST);
   await fillAnswerOf(page, OLDEST);
   await sendButtonOf(page, OLDEST).click();
   await expect(sendButtonOf(page, OLDEST)).toBeDisabled();
@@ -132,6 +146,6 @@ test('a card whose answer is still being sent keeps the focus in the other card 
     await expect(cardOf(page, OLDEST)).toHaveCount(0);
     await expect(sendButtonOf(page, NEWEST)).toBeFocused();
   } finally {
-    releaseAnswer();
+    heldAnswer.release();
   }
 });

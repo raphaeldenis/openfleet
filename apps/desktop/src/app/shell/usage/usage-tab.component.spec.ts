@@ -10,26 +10,15 @@ import { FleetEventsService } from '../../core/fleet-events.service';
 import type { UsageDailyRow } from '../../core/usage-daily-parser';
 import { InboxNeedingYou } from '../../inbox/inbox-needing-you';
 import { fakeFleetEvents } from '../../testing/fleet-events.testing';
+import { expectActionable } from '../../../testing/busy-control.testing';
+import { usageRowOf } from '../../../testing/usage-row.testing';
 import { UsageTabComponent } from './usage-tab.component';
 
 @Component({ selector: 'test-stub', template: '' })
 class StubPageComponent {}
 
-const bucket = (overrides: Partial<UsageDailyRow> = {}): UsageDailyRow => ({
-  dayUtc: new Date().toISOString().slice(0, 10),
-  model: 'claude-sonnet',
-  sessionId: 's1',
-  billingCode: 'general',
-  biller: 'api',
-  costStatus: 'reported',
-  messageCount: 1,
-  inputTokens: 1_200,
-  outputTokens: 300,
-  cacheReadInputTokens: 9_000,
-  cacheCreationInputTokens: 500,
-  costUsd: 0.42,
-  ...overrides,
-});
+const bucket = (overrides: Partial<UsageDailyRow> = {}): UsageDailyRow =>
+  usageRowOf({ dayUtc: new Date().toISOString().slice(0, 10), inputTokens: 1_200, outputTokens: 300, cacheReadInputTokens: 9_000, cacheCreationInputTokens: 500, costUsd: 0.42, ...overrides });
 
 interface DayRange { fromDayUtc: string; toDayUtc: string }
 
@@ -154,6 +143,47 @@ describe('UsageTabComponent', () => {
 
       expect(await screen.findByRole('status', { name: 'Loading usage' })).toBeInTheDocument();
       expect(screen.queryByRole('alert')).toBeNull();
+    });
+
+    const retryByKeyboard = async (retry: Promise<UsageDailyRow[]>) => {
+      let reads = 0;
+      const api = await renderUsageTab({ getDailyUsage: () => (++reads === 1 ? Promise.reject(new Error('boom')) : retry) });
+      const tryAgain = await screen.findByRole('button', { name: 'Try again' });
+      tryAgain.focus();
+      await userEvent.keyboard('{Enter}');
+      return { api, tryAgain };
+    };
+
+    it('keeps the focus on a busy Try again while it reads, and reads once however often it is pressed', async () => {
+      const { api, tryAgain } = await retryByKeyboard(pendingRead().promise);
+
+      await userEvent.keyboard('{Enter}');
+
+      expect(await screen.findByRole('status', { name: 'Loading usage' })).toBeInTheDocument();
+      expect(tryAgain).toHaveFocus();
+      expect(tryAgain).toHaveAttribute('aria-disabled', 'true');
+      expect(api.getDailyUsage).toHaveBeenCalledTimes(2);
+    });
+
+    it('keeps the focus on Try again, ready to press, when it fails again', async () => {
+      const retry = pendingRead();
+      const { tryAgain } = await retryByKeyboard(retry.promise);
+
+      retry.reject(new Error('boom'));
+
+      expect(await screen.findByRole('alert')).toHaveTextContent('Usage unavailable');
+      expect(tryAgain).toHaveFocus();
+      expectActionable(tryAgain);
+    });
+
+    it('passes the focus to the Usage region when Try again succeeds', async () => {
+      const retry = pendingRead();
+      await retryByKeyboard(retry.promise);
+
+      retry.resolve([bucket()]);
+
+      await screen.findByTestId('usage-tab-week-total');
+      await waitFor(() => expect(screen.getByRole('region', { name: 'Usage' })).toHaveFocus());
     });
 
     it('asks the daemon for the last seven UTC days', async () => {

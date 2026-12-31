@@ -1,22 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { UsageDailyRow } from '../core/usage-daily-parser';
 import { dailyTotalsOf, usageRangeOf } from './usage-days';
+import { usageRowOf } from '../../testing/usage-row.testing';
 
-const bucket = (overrides: Partial<UsageDailyRow> = {}): UsageDailyRow => ({
-  dayUtc: '2026-10-30',
-  model: 'opus',
-  sessionId: 's1',
-  billingCode: 'general',
-  biller: 'api',
-  costStatus: 'reported',
-  messageCount: 1,
-  inputTokens: 100,
-  outputTokens: 10,
-  cacheReadInputTokens: 1_000,
-  cacheCreationInputTokens: 50,
-  costUsd: 0.5,
-  ...overrides,
-});
+const bucket = (overrides: Partial<UsageDailyRow> = {}): UsageDailyRow =>
+  usageRowOf({ model: 'opus', inputTokens: 100, outputTokens: 10, cacheReadInputTokens: 1_000, cacheCreationInputTokens: 50, costUsd: 0.5, ...overrides });
 
 describe('dailyTotalsOf', () => {
   it('sums the buckets of one day across sessions and models', () => {
