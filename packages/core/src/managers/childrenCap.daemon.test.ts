@@ -140,6 +140,34 @@ describe('spawning children against the cap', () => {
   }, 60_000);
 });
 
+const reopen = (childId: string) => api(`/api/sessions/${childId}/reopen`, { method: 'POST', body: '{}' });
+
+describe('a human reopening a closed child at the cap', () => {
+  it('is never refused at the per-manager cap: it answers 200 and the manager keeps one child more than its cap', async () => {
+    const { id, client } = await aManagerWithCap(1);
+    const closedChild = await spawnChild(client);
+    await closeChild(client, closedChild.childId);
+    await spawnChild(client);
+
+    const reopening = await reopen(closedChild.childId);
+
+    expect(reopening.status).toBe(200);
+    expect(liveChildrenCountOf(id)).toBe(2);
+  });
+
+  it('is never refused at the global cap: it answers 200 and a 13th child is open', async () => {
+    const { id, client } = await aManagerWithCap(64);
+    const closedChild = await spawnChild(client);
+    await closeChild(client, closedChild.childId);
+    for (let index = 0; index < 12; index += 1) await spawnChild(client);
+
+    const reopening = await reopen(closedChild.childId);
+
+    expect(reopening.status).toBe(200);
+    expect(liveChildrenCountOf(id)).toBe(13);
+  }, 60_000);
+});
+
 describe('a cap edited through the API', () => {
   it('shows the manager the new cap and the new headroom', async () => {
     const { id, client } = await aManagerWithCap(2);

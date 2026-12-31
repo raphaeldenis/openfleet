@@ -196,6 +196,35 @@ describe('a child that crashes on its own', () => {
     await runNextScheduledRestart();
   });
 
+  it('is never refused its automatic restart at the per-manager cap, even once the cap drops below its open children', async () => {
+    const { id: managerId, client } = await aManager({ childrenCap: 2 });
+    const { childId } = await spawnChild(client);
+    await spawnChild(client);
+    crashAfterOutput(childId);
+    await api(`/api/managers/${managerId}`, { method: 'PATCH', body: JSON.stringify({ childrenCap: 1 }) });
+
+    await runNextScheduledRestart();
+
+    expect(stateOf(childId)).not.toBe('closed');
+    expect(launchCountOf(childId)).toBe(2);
+  });
+
+  it('is never refused its automatic restart at the global cap, even once 13 children count against it', async () => {
+    const { client } = await aManager({ childrenCap: 64 });
+    const closedByParent = await spawnChild(client);
+    await client.callTool({ name: 'close_session', arguments: { session_id: closedByParent.childId } });
+    const { childId } = await spawnChild(client);
+    for (let index = 0; index < 11; index += 1) await spawnChild(client);
+    crashAfterOutput(childId);
+    const reopening = await api(`/api/sessions/${closedByParent.childId}/reopen`, { method: 'POST', body: '{}' });
+
+    await runNextScheduledRestart();
+
+    expect(reopening.status).toBe(200);
+    expect(stateOf(childId)).not.toBe('closed');
+    expect(launchCountOf(childId)).toBe(2);
+  }, 60_000);
+
   it('shows restartPending to the manager and the API while the restart waits, and no longer once it ran', async () => {
     const { client } = await aManager();
     const { childId } = await spawnChild(client);
