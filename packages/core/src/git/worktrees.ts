@@ -1,9 +1,12 @@
 import { execFile } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync, realpathSync, statSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
 import { childEnvironmentForGit } from '../process/childEnvironment.js';
 import { maskedSecrets } from '../redact.js';
+import { isLinkedWorktreeRoot } from './linkedWorktree.js';
+import { runGitInProcessGroup } from './processGroupGit.js';
 
 const runExecFile = promisify(execFile);
 
@@ -23,7 +26,7 @@ export async function run(args: string[], options: GitRunOptions): Promise<{ std
     });
   } catch (error) {
     // The caller checked the cwd exists, so a spawn ENOENT means the git binary itself is not on the PATH.
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') throw new WorktreeError('git_unavailable', 'git is not available to the daemon.');
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') throw gitMissing();
     throw error;
   }
 }
@@ -33,6 +36,8 @@ export class WorktreeError extends Error {
     super(message);
   }
 }
+
+const gitMissing = (): WorktreeError => new WorktreeError('git_unavailable', 'git is not available to the daemon.');
 
 const SAFE_BRANCH = /^[A-Za-z0-9._][A-Za-z0-9._\/-]*$/;
 // git writes refs/heads/<name>.lock, and that file name hits the 255-character filename limit past 250.
@@ -53,16 +58,6 @@ export interface GitTimeouts { lookupMs: number; worktreeAddMs: number }
 
 // A legitimate post-checkout hook may install dependencies, so `worktree add` gets minutes.
 const GIT_WORKTREE_ADD_TIMEOUT_MS = 10 * 60_000;
-
-/**
- * True when the timeout stopped git itself. execFile also sets `killed` when git had already exited and a hook's process still held its
- * pipes, with no signal then; an output overflow kills git too and carries its own code.
- */
-const isTimedOut = (error: unknown): boolean => {
-  const { killed, signal, code } = error as { killed?: boolean; signal?: string | null; code?: unknown };
-  const isStoppedByExecFile = killed === true && signal === 'SIGKILL';
-  return isStoppedByExecFile && code !== 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER';
-};
 
 // The instruction comes first: the caller's answer is cut to a length that a long branch or path exceeds.
 // The answer shortens the OpenFleet home to "~", which reads as the user home: the directory is named relative to the OpenFleet home instead.
@@ -120,13 +115,42 @@ async function resolveBaseRefCommit(input: { repoPath: string; baseRef: string; 
   return commit ?? refuseBaseRef();
 }
 
+const MAX_FOLDER_NAME_CHARS = 255;
+const REPOSITORY_TAG_CHARS = 8;
+
+/** The branch's folder name plus a tag that only this repository has, cut to the filename limit. */
+const folderOfRepository = (branchFolderName: string, repoCommonDir: string): string => {
+  const repositoryTag = createHash('sha256').update(repoCommonDir).digest('hex').slice(0, REPOSITORY_TAG_CHARS);
+  return `${branchFolderName.slice(0, MAX_FOLDER_NAME_CHARS - REPOSITORY_TAG_CHARS - 1)}-${repositoryTag}`;
+};
+
+/**
+ * The folder named after the branch, unless a worktree of another repository holds it: this repository then gets its own.
+ * A repository that already has its own folder keeps it, so asking again is refused even once the branch folder is free.
+ */
+async function worktreeFolderFor(input: { repoPath: string; branchName: string; worktreesRoot: string; timeoutMs?: number }): Promise<string> {
+  const branchFolderName = input.branchName.replaceAll('/', '-');
+  const branchFolder = join(input.worktreesRoot, branchFolderName);
+  const repoCommonDir = await gitCommonDir(input.repoPath, input.timeoutMs);
+  if (repoCommonDir === undefined) return branchFolder;
+
+  const ownFolder = join(input.worktreesRoot, folderOfRepository(branchFolderName, repoCommonDir));
+  if (existsSync(ownFolder)) return ownFolder;
+  if (!isLinkedWorktreeRoot(branchFolder)) return branchFolder;
+
+  // A folder that git cannot read is left to the `exists` refusal.
+  const holderCommonDir = await gitCommonDir(branchFolder, input.timeoutMs).catch(readFailureOrRethrow);
+  const isHeldByAnotherRepository = typeof holderCommonDir === 'string' && holderCommonDir !== repoCommonDir;
+  return isHeldByAnotherRepository ? ownFolder : branchFolder;
+}
+
 export async function createWorktree(input: { repoPath: string; branchName: string; worktreesRoot: string; baseRef?: string; env?: NodeJS.ProcessEnv; timeouts?: Partial<GitTimeouts> }): Promise<{ path: string; branch: string }> {
   const lookupTimeoutMs = input.timeouts?.lookupMs;
   const worktreeAddTimeoutMs = input.timeouts?.worktreeAddMs ?? GIT_WORKTREE_ADD_TIMEOUT_MS;
   if (!isValidBranchName(input.branchName)) throw new WorktreeError('invalid_branch', `invalid branch name: ${input.branchName}`);
   if (!isDirectory(input.repoPath)) throw new WorktreeError('directory_missing', 'the repository directory does not exist.');
 
-  const worktreePath = join(input.worktreesRoot, input.branchName.replaceAll('/', '-'));
+  const worktreePath = await worktreeFolderFor({ ...input, timeoutMs: lookupTimeoutMs });
   if (existsSync(worktreePath)) throw new WorktreeError('exists', `worktree already exists: ${worktreePath}`);
 
   const branchExists = (await findRevision({ repoPath: input.repoPath, revision: `refs/heads/${input.branchName}`, env: input.env, timeoutMs: lookupTimeoutMs })) !== undefined;
@@ -139,13 +163,10 @@ export async function createWorktree(input: { repoPath: string; branchName: stri
   const args = branchExists
     ? ['worktree', 'add', '--', worktreePath, input.branchName]
     : newBranchArgs;
-  try {
-    await run(args, { cwd: input.repoPath, env: input.env, timeoutMs: worktreeAddTimeoutMs });
-  } catch (error) {
-    if (error instanceof WorktreeError) throw error;
-    if (isTimedOut(error)) throw unfinishedWorktreeAdd({ worktreePath, createsBranch: !branchExists });
-    throw new WorktreeError('git_failed', shortenedGitFailure((error as Error).message));
-  }
+  const failure = await runGitInProcessGroup(args, { cwd: input.repoPath, env: childEnvironmentForGit(input.env ?? process.env), timeoutMs: worktreeAddTimeoutMs });
+  if (failure?.isGitMissing) throw gitMissing();
+  if (failure?.isTimedOut) throw unfinishedWorktreeAdd({ worktreePath, createsBranch: !branchExists });
+  if (failure) throw new WorktreeError('git_failed', shortenedGitFailure(failure.message));
   return { path: worktreePath, branch: input.branchName };
 }
 
