@@ -60,7 +60,7 @@ async function aMergedWorktree(repoPath: string, { projectId = PROJECT_ID as str
 const adminDirectoryOf = (worktreePath: string): string => git(worktreePath, 'rev-parse', '--absolute-git-dir').trim();
 
 /** The automatic pass of a daemon that has just started: it remembers no repository of any session. */
-async function passAfterRestart({ root = worktreesRoot, projectId = PROJECT_ID } = {}): Promise<void> {
+async function passAfterRestart({ root = worktreesRoot, projectId = PROJECT_ID, afterRemovalChecks = (_worktreePath: string): void => {} } = {}): Promise<void> {
   const worktrees = new WorktreeService({
     projects, worktreesRoot: root, gcState: state,
     sessions: { list: () => sessions as never, directoryRealpathOf: () => undefined },
@@ -71,6 +71,7 @@ async function passAfterRestart({ root = worktreesRoot, projectId = PROJECT_ID }
     githubRepositoryOf: async () => 'acme/widgets',
     processCwds: async () => [],
     daily: new WorktreeGcDailyRepository(db),
+    afterRemovalChecks,
   });
   await service.runPassForProject(projectId);
 }
@@ -216,6 +217,29 @@ describe('automatic removal of a worktree the project cannot be shown to have cr
     const refusals = recentLogLines().filter((line) => line.includes('created for another project') && (JSON.parse(line) as { ts: string }).ts >= startedAt);
     expect(refusals).toHaveLength(1);
     expect(refusals[0]).toContain('project_unverified');
+  });
+
+  it('keeps a worktree whose marker changes after the last checks, right before git runs', async () => {
+    const repoPath = aPushedRepository();
+    aSessionIn(repoPath);
+    const worktreePath = await aMergedWorktree(repoPath);
+    const marker = join(adminDirectoryOf(worktreePath), MARKER);
+
+    await passAfterRestart({ afterRemovalChecks: () => writeFileSync(marker, OTHER_PROJECT_ID) });
+
+    expect(existsSync(worktreePath)).toBe(true);
+    expect(judgementOf(worktreePath)).toEqual(UNVERIFIED);
+  });
+
+  it('reports an unverified worktree while the project has removal off', async () => {
+    projects.update(PROJECT_ID, { worktreeAutoRemoval: false });
+    const repoPath = aPushedRepository();
+    aSessionIn(repoPath);
+    const worktreePath = await aMergedWorktree(repoPath, { projectId: null });
+
+    await passAfterRestart();
+
+    expect(judgementOf(worktreePath)).toEqual(UNVERIFIED);
   });
 
   it('keeps a worktree whose marker is a symbolic link', async () => {

@@ -41,9 +41,9 @@ let mergedWorktrees: LinkedWorktree[];
 const git = (cwd: string, ...args: string[]): string =>
   execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', ...args], { cwd, env: childEnvironmentForGit(process.env), encoding: 'utf8' });
 
-async function aMergedWorktree(branch: string): Promise<LinkedWorktree> {
+async function aMergedWorktree(branch: string, { projectId = PROJECT_WITH_REMOVAL } = {}): Promise<LinkedWorktree> {
   const path = realpathSync((await createWorktree({ repoPath, branchName: branch, worktreesRoot })).path);
-  await writeProjectMarker({ projectId: PROJECT_WITH_REMOVAL, worktreePath: path });
+  await writeProjectMarker({ projectId, worktreePath: path });
   writeFileSync(join(path, `${branch}.txt`), branch);
   git(path, 'add', '.');
   git(path, 'commit', '-m', `work on ${branch}`);
@@ -193,6 +193,15 @@ describe('the growth guard for a project whose automatic removal is on', () => {
 });
 
 describe('the growth guard on a repository shared by two projects', () => {
+  it('counts for a removing project only the worktrees created for it', async () => {
+    await aMergedWorktree('feat-own');
+    await aMergedWorktree('feat-theirs', { projectId: PROJECT_WITHOUT_REMOVAL });
+    await decidedByPassOfRemovalOffProject();
+    isHealingBroken = true;
+
+    expect(await createFor(PROJECT_WITH_REMOVAL)).toBeUndefined();
+  });
+
   it('follows the setting of the project of the call, at the same count', async () => {
     await aMergedWorktree('feat-one');
     await aMergedWorktree('feat-two');
