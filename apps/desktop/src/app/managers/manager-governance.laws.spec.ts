@@ -25,6 +25,17 @@ const lawConflict = () => new ApiError(409, 'PATCH → 409', 'law_revision_confl
   error: 'law_revision_conflict', kind: 'conflict', retry: 'after_refresh', message: 'the law changed since it was read.', detail: { currentRev: 2 },
 });
 
+/** A save the daemon has not answered yet: the test decides when and how it does. */
+function pendingSave() {
+  let accept: () => void = () => undefined;
+  let refuse: (reason: ApiError) => void = () => undefined;
+  const answer = new Promise<void>((resolve, reject) => {
+    accept = resolve;
+    refuse = reject;
+  });
+  return { answer, accept: () => accept(), refuse: (reason: ApiError) => refuse(reason) };
+}
+
 async function renderSection(laws: LawView[], apiPatch: Record<string, unknown> = {}) {
   const daemon = await connectToScriptedDaemon();
   const api = {
@@ -187,20 +198,107 @@ describe('the laws of a manager', () => {
       expect(screen.queryByText(EDIT_CONFLICT_COPY)).toBeNull();
     });
 
-    it('keeps Save available on another law when the conflict of a cancelled edit arrives late', async () => {
-      let refuseSave: (reason: ApiError) => void = () => undefined;
-      const editLaw = vi.fn().mockReturnValue(new Promise((_, reject) => (refuseSave = reject)));
-      await renderSection([law(), law({ id: 'law-2', text: 'Close idle sessions' })], { editLaw });
+    it('saves another law against its own revision when the conflict of a cancelled edit arrives late', async () => {
+      const lawA = law();
+      const lawB = law({ id: 'law-2', text: 'Close idle sessions' });
+      const firstSave = pendingSave();
+      const editLaw = vi.fn().mockReturnValueOnce(firstSave.answer).mockResolvedValue({});
+      const { api } = await renderSection([lawA, lawB], { editLaw });
       await lawsSection();
+      api.getManagerGovernance.mockResolvedValue(viewWith([law({ text: 'Never force-push to main', revision: 2 }), lawB]));
       await userEvent.click(editButton('Never force-push'));
       await userEvent.click(screen.getByRole('button', { name: 'Save law' }));
       await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
       await userEvent.click(editButton('Close idle sessions'));
-
-      refuseSave(lawConflict());
-      await screen.findByText(EDIT_CONFLICT_COPY);
+      firstSave.refuse(lawConflict());
+      await screen.findByText('Never force-push to main');
 
       expectActionable(screen.getByRole('button', { name: 'Save law' }));
+      expect(screen.getByText(CONFLICT_COPY)).toBeVisible();
+      await userEvent.click(screen.getByRole('button', { name: 'Save law' }));
+
+      expect(editLaw).toHaveBeenLastCalledWith({ lawId: 'law-2', text: 'Close idle sessions', expectedRevision: 1 });
+    });
+
+    it('does not move a reopened editor to the revision that refused the cancelled one', async () => {
+      const firstSave = pendingSave();
+      const editLaw = vi.fn().mockReturnValueOnce(firstSave.answer).mockResolvedValue({});
+      const { api } = await renderSection([law()], { editLaw });
+      await lawsSection();
+      api.getManagerGovernance.mockResolvedValue(viewWith([law({ text: 'Never force-push to main', revision: 2 })]));
+      await userEvent.click(editButton('Never force-push'));
+      await userEvent.click(screen.getByRole('button', { name: 'Save law' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      await userEvent.click(editButton('Never force-push'));
+      firstSave.refuse(lawConflict());
+      await screen.findByText('Never force-push to main');
+
+      await userEvent.type(screen.getByRole('textbox', { name: 'Law text' }), '!');
+      await userEvent.click(screen.getByRole('button', { name: 'Save law' }));
+
+      expect(editLaw).toHaveBeenLastCalledWith({ lawId: 'law-1', text: 'Never force-push!', expectedRevision: 1 });
+    });
+
+    it('keeps the draft of another law when an earlier save succeeds late', async () => {
+      const firstSave = pendingSave();
+      const editLaw = vi.fn().mockReturnValue(firstSave.answer);
+      const { api } = await renderSection([law(), law({ id: 'law-2', text: 'Close idle sessions' })], { editLaw });
+      await lawsSection();
+      await userEvent.click(editButton('Never force-push'));
+      await userEvent.click(screen.getByRole('button', { name: 'Save law' }));
+      await userEvent.click(editButton('Close idle sessions'));
+      await userEvent.type(screen.getByRole('textbox', { name: 'Law text' }), ' early');
+
+      firstSave.accept();
+      await waitFor(() => expect(api.getManagerGovernance).toHaveBeenCalledTimes(2));
+
+      expect(screen.getByRole('textbox', { name: 'Law text' })).toHaveValue('Close idle sessions early');
+    });
+
+    it('drops the message about a draft once another law is edited', async () => {
+      const editLaw = vi.fn().mockRejectedValue(lawConflict());
+      await renderSection([law(), law({ id: 'law-2', text: 'Close idle sessions' })], { editLaw });
+      await lawsSection();
+      await userEvent.click(editButton('Never force-push'));
+      await userEvent.click(screen.getByRole('button', { name: 'Save law' }));
+      await screen.findByText(EDIT_CONFLICT_COPY);
+
+      await userEvent.click(editButton('Close idle sessions'));
+
+      expect(screen.queryByText(EDIT_CONFLICT_COPY)).toBeNull();
+    });
+
+    it.each([
+      { change: 'adds a trailing space', typed: ' ' },
+      { change: 'types a letter and deletes it', typed: 'x{Backspace}' },
+    ])('keeps Save unavailable when the user $change, which leaves the refused text', async ({ typed }) => {
+      const editLaw = vi.fn().mockRejectedValue(lawConflict());
+      await renderSection([law()], { editLaw });
+      await lawsSection();
+      await userEvent.click(editButton('Never force-push'));
+      await userEvent.click(screen.getByRole('button', { name: 'Save law' }));
+      await screen.findByText(EDIT_CONFLICT_COPY);
+
+      await userEvent.type(screen.getByRole('textbox', { name: 'Law text' }), typed);
+      await userEvent.click(screen.getByRole('button', { name: 'Save law' }));
+
+      expect(screen.getByRole('button', { name: 'Save law' })).toHaveAttribute('aria-disabled', 'true');
+      expect(editLaw).toHaveBeenCalledTimes(1);
+    });
+
+    it('describes the unavailable Save with the conflict message, until the draft changes', async () => {
+      const editLaw = vi.fn().mockRejectedValue(lawConflict());
+      await renderSection([law()], { editLaw });
+      await lawsSection();
+      await userEvent.click(editButton('Never force-push'));
+      await userEvent.click(screen.getByRole('button', { name: 'Save law' }));
+      await screen.findByText(EDIT_CONFLICT_COPY);
+      const saveButton = screen.getByRole('button', { name: 'Save law' });
+
+      expect(saveButton).toHaveAccessibleDescription(EDIT_CONFLICT_COPY);
+      await userEvent.type(screen.getByRole('textbox', { name: 'Law text' }), '!');
+
+      expect(saveButton).not.toHaveAccessibleDescription();
     });
 
     it('saves the kept draft against the reloaded revision', async () => {
