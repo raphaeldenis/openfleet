@@ -3,6 +3,7 @@ import type { CloseHandoffResult, HandoffTarget, SessionState } from '@openfleet
 import { ErrorLineComponent } from '../design/error-line.component';
 import { EarlyEscapeHintService } from '../core/early-escape-hint.service';
 import { copyFor, INTERRUPT_ERROR } from '../core/error-copy';
+import { passFocusOnWhenControlLeaves } from '../design/pass-focus-on';
 import { FleetApiService } from '../core/fleet-api.service';
 import { PendingSwitchesService } from '../core/pending-switches.service';
 import { SessionRequestsService } from '../core/session-requests';
@@ -55,7 +56,7 @@ const unavailableReasonOf = (target: HandoffTarget): string =>
           </button>
         }
         @if (closeVisible()) {
-          <button #closeTrigger type="button" class="of-btn of-btn--secondary" data-testid="session-close" [disabled]="closing()" (click)="requestClose()">
+          <button #closeTrigger type="button" class="of-btn of-btn--secondary" data-testid="session-close" [attr.aria-disabled]="closing() ? 'true' : null" (click)="requestClose()">
             Close…
           </button>
         }
@@ -201,7 +202,10 @@ export class SessionActionsComponent {
   private dialogOpening = 0;
   private wasClosed = false;
 
+  private readonly host: HTMLElement = inject(ElementRef).nativeElement;
+
   constructor() {
+    passFocusOnWhenControlLeaves(() => () => this.closeTrigger()?.nativeElement ?? this.controlOfTheSameRow());
     effect(() => {
       if (this.confirmingClose()) this.cancelButton()?.nativeElement.focus();
     });
@@ -328,6 +332,12 @@ export class SessionActionsComponent {
       this.earlyEscapeHint.escapeSent(sessionId, stateSinceWhenEscapeWasSent);
     };
     await this.requests.run({ sessionId, kind: 'interrupt', message: INTERRUPT_ERROR, action: sendEscape });
+  }
+
+  /** The shown tab when these actions sit in the tab bar, else the first actionable button of the row they sit in. */
+  private controlOfTheSameRow(): HTMLElement | null | undefined {
+    const row = this.host.parentElement;
+    return row?.querySelector<HTMLElement>('[aria-current="page"]') ?? row?.querySelector<HTMLElement>('button:not(:disabled)');
   }
 
   private hasLeftSession(sessionId: string): boolean {

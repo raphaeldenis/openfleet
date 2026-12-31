@@ -415,7 +415,7 @@ describe('SessionActionsComponent', () => {
       apiAnswering: (answer: (sessionId: string) => Promise<unknown>): Api => ({ closeSession: vi.fn(answer), sendInput: vi.fn() }),
       requestOf: (api: Api) => api.closeSession,
       requestArgsFor: (sessionId: string) => [sessionId],
-      busyMarker: { attribute: 'disabled', value: '' },
+      busyMarker: { attribute: 'aria-disabled', value: 'true' },
     },
     {
       action: 'interrupt',
@@ -700,7 +700,7 @@ describe('SessionActionsComponent', () => {
       sessionId.set('s1');
       await flush();
 
-      expect(screen.getByTestId('session-close')).toHaveAttribute('disabled');
+      expect(screen.getByTestId('session-close')).toHaveAttribute('aria-disabled', 'true');
     });
 
     it('dismisses the dialog on Escape after a click on its text moved focus off the buttons', async () => {
@@ -776,17 +776,18 @@ describe('SessionActionsComponent', () => {
     it('does not refocus Close when the failed close belongs to a session the user has left, even if the new session has its own error', async () => {
       const closeOnS1 = deferred();
       const api = {
-        closeSession: vi.fn(() => closeOnS1.promise),
-        sendInput: vi.fn(() => Promise.reject(new Error('boom'))),
+        closeSession: vi.fn((id: string) => (id === 's1' ? closeOnS1.promise : Promise.reject(new Error('boom')))),
+        sendInput: vi.fn(),
       };
-      const { sessionId, flush } = await renderControllable(api, 'generating');
+      const { sessionId, flush } = await renderControllable(api, 'idle');
       await confirmClose();
       sessionId.set('s2');
       await flush();
-      fireEvent.click(screen.getByTestId('session-interrupt'));
+      await confirmClose();
       await flush();
-      expect(screen.getByTestId('session-action-error')).toHaveTextContent(/could not interrupt/i);
-      expect(screen.getByTestId('session-close')).not.toHaveFocus();
+      expect(screen.getByTestId('session-action-error')).toHaveTextContent(/could not close/i);
+      // Focus is free again, so only the left session keeps Close from taking it.
+      (document.activeElement as HTMLElement).blur();
 
       closeOnS1.reject(new Error('boom'));
       await flush();
@@ -835,7 +836,7 @@ describe('SessionActionsComponent', () => {
       interrupt.resolve({});
       await flush();
 
-      expect(screen.getByTestId('session-close')).toHaveAttribute('disabled');
+      expect(screen.getByTestId('session-close')).toHaveAttribute('aria-disabled', 'true');
       expect(screen.getByTestId('session-interrupt')).toHaveAttribute('disabled');
     });
 

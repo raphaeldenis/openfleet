@@ -110,14 +110,49 @@ describe('probe: signal while the sessions are still resuming', () => {
   const SESSION_SERVICE = pathToFileURL(join(CORE_ROOT, 'src', 'sessions', 'sessionService.ts')).href;
   const SHUTDOWN_GUARD_MS = DEFAULT_GUARD_TIMEOUT_MS;
   const SLOW_MACHINE_MARGIN_MS = 10_000;
-  interface SlowSessions { resumeMs: number; closeMs: number; isResumeTimedFromSigterm?: boolean }
-  const slowSessionsPreload = ({ resumeMs, closeMs, isResumeTimedFromSigterm = false }: SlowSessions) => {
+  interface SlowSessions { resumeMs: number; closeMs: number; isResumeTimedFromSigterm?: boolean; isShutdownClockVirtual?: boolean }
+  // From SIGTERM on, the daemon's clock and timers only move when a pause says so: the shutdown guard and the pauses
+  // keep their order whatever the machine's load. The close gives the real timers back before the real close runs.
+  const VIRTUAL_SHUTDOWN_CLOCK = `
+      const realTimers = { setTimeout: globalThis.setTimeout, clearTimeout: globalThis.clearTimeout };
+      const armed = new Set();
+      // Far from zero, so that a duration read as an absolute time shows.
+      const clockStartsAt = 60_000;
+      let virtualNow = clockStartsAt;
+      process.once('SIGTERM', () => {
+        performance.now = () => virtualNow;
+        globalThis.setTimeout = (fire, ms) => {
+          const timer = { dueAt: virtualNow + ms, fire, unref: () => timer };
+          armed.add(timer);
+          return timer;
+        };
+        globalThis.clearTimeout = (timer) => { if (!armed.delete(timer)) realTimers.clearTimeout(timer); };
+      });
+      const pause = async (ms) => {
+        const pauseEndsAt = virtualNow + ms;
+        const due = [...armed].filter((timer) => timer.dueAt <= pauseEndsAt).sort((a, b) => a.dueAt - b.dueAt);
+        for (const timer of due) {
+          armed.delete(timer);
+          virtualNow = timer.dueAt;
+          timer.fire();
+        }
+        virtualNow = pauseEndsAt;
+      };
+      const endOfClose = () => {
+        Object.assign(globalThis, realTimers);
+      };
+  `;
+  const REAL_SHUTDOWN_CLOCK = `
+      const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+      const endOfClose = () => {};
+  `;
+  const slowSessionsPreload = ({ resumeMs, closeMs, isResumeTimedFromSigterm = false, isShutdownClockVirtual = false }: SlowSessions) => {
     const awaitSigterm = isResumeTimedFromSigterm ? "await new Promise((resolve) => process.once('SIGTERM', resolve));" : '';
     const preload = join(tempDirs.make('of-preload-'), 'slowSessions.mjs');
     writeFileSync(preload, `
       import { SessionService } from ${JSON.stringify(SESSION_SERVICE)};
       const { resumeAll, closeAll } = SessionService.prototype;
-      const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+      ${isShutdownClockVirtual ? VIRTUAL_SHUTDOWN_CLOCK : REAL_SHUTDOWN_CLOCK}
       SessionService.prototype.resumeAll = async function (...args) {
         console.log('resumeAll started');
         ${awaitSigterm}
@@ -129,6 +164,7 @@ describe('probe: signal while the sessions are still resuming', () => {
       SessionService.prototype.closeAll = async function (...args) {
         console.log('closeAll called');
         await pause(${closeMs});
+        endOfClose();
         return closeAll.apply(this, args);
       };
     `);
@@ -192,7 +228,7 @@ describe('probe: signal while the sessions are still resuming', () => {
   }, 40_000);
 
   /** `resumeMs` counts from the moment the daemon receives the signal, so how late the signal arrives takes nothing from the margins. */
-  const terminateDuringResume = async (delays: { resumeMs: number; closeMs: number }) => {
+  const terminateDuringResume = async (delays: { resumeMs: number; closeMs: number; isShutdownClockVirtual?: boolean }) => {
     const preload = slowSessionsPreload({ ...delays, isResumeTimedFromSigterm: true });
     const { daemon } = await bootOnFreePort({ OPENFLEET_HOME: homeWith() }, preload);
     await waitFor(() => daemon.stdout().includes('resumeAll started'), 'the resume to start');
@@ -204,14 +240,24 @@ describe('probe: signal while the sessions are still resuming', () => {
     return { code, elapsedMs: Date.now() - signalAt };
   };
 
+  const resumeEndingLateMs = SHUTDOWN_GUARD_MS - 1_250;
+  const terminateDuringLateResume = ({ closeMs }: { closeMs: number }) =>
+    terminateDuringResume({ resumeMs: resumeEndingLateMs, closeMs, isShutdownClockVirtual: true });
+
   it('a resume that ends late in the shutdown guard still leaves the close the time to finish', async () => {
-    const resumeEndingLateMs = SHUTDOWN_GUARD_MS - 1_250;
     const closeOverrunningTheGuardMs = 1_300;
 
-    const { code, elapsedMs } = await terminateDuringResume({ resumeMs: resumeEndingLateMs, closeMs: closeOverrunningTheGuardMs });
+    const { code } = await terminateDuringLateResume({ closeMs: closeOverrunningTheGuardMs });
 
     expect(code).toBe(0);
-    expect(elapsedMs).toBeGreaterThan(SHUTDOWN_GUARD_MS);
+  }, 40_000);
+
+  it('a close that outlasts the total cap after a late resume exits 3', async () => {
+    const closeOutlastingTheTotalCapMs = 2_900;
+
+    const { code } = await terminateDuringLateResume({ closeMs: closeOutlastingTheTotalCapMs });
+
+    expect(code).toBe(3);
   }, 40_000);
 
   it('a resume that outlasts the shutdown guard exits 3 at the guard instead of hanging', async () => {

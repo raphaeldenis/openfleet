@@ -4,7 +4,7 @@ import { OpenFleetError } from '@openfleet/shared';
 import type { ConversationPresence, Harness, HarnessHandle, HarnessLaunch, HarnessRefusalRequest } from '../harness.js';
 import { log } from '../../logger.js';
 import { buildGeminiEnvironment } from './geminiEnvironment.js';
-import { assertSettingsFileIsInPlace, prepareGeminiHome, removeSettingsAfterTurn, repositoryHomeFor, SettingsFileNotRemovedError, sessionHomeFor, type PreparedGeminiHome, type SettingsFileToRemove } from './geminiHome.js';
+import { assertSettingsFileIsInPlace, forgetSettingsFileLeftOnDisk, prepareGeminiHome, removeSettingsAfterTurn, repositoryHomeFor, SettingsFileNotRemovedError, sessionHomeFor, type PreparedGeminiHome, type SettingsFileToRemove } from './geminiHome.js';
 import { createGeminiHookReporter, type GeminiHookReporter } from './geminiHookReporter.js';
 import { buildGeminiLaunchConfig, refuseAnUnsafeGeminiLaunch } from './geminiLaunchConfig.js';
 import { prepareLaunchDirectory } from './geminiLaunchDirectory.js';
@@ -287,9 +287,22 @@ class GeminiCliHandle implements HarnessHandle {
 
   private async finishClosing(exitCode: number): Promise<void> {
     await this.draining;
+    this.removeSettingsLeftByTheTurns();
     for (const diagnostic of this.closingDiagnostics) await this.report(() => this.reporter.notification(diagnostic));
     await this.report(() => this.reporter.sessionEnd('other'));
     this.exitListeners.forEach((listener) => listener(exitCode, { wasConversationNotFound: false }));
+  }
+
+  // The last retry of this handle: a file that still cannot be removed is named, then no longer tracked.
+  private removeSettingsLeftByTheTurns(): void {
+    const remaining = this.unremovedSettings;
+    if (remaining === undefined) return;
+    const removalFailure = removeSettingsOf(remaining);
+    if (removalFailure === undefined) return;
+    forgetSettingsFileLeftOnDisk(remaining);
+    const message = settingsNotRemovedMessage(removalFailure);
+    const isAlreadyReported = this.closingDiagnostics.includes(message);
+    if (!isAlreadyReported) this.closingDiagnostics.push(message);
   }
 
   private emitData(text: string): void {

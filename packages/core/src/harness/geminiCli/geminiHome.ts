@@ -14,10 +14,10 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'nod
 // `startDaemon` in daemon.ts before `resumeAll`), which removes the settings file of an interrupted turn; that
 // guarantee holds for a start that reaches `resumeAll`: an error of `rmSync` interrupts the sweep.
 // Limits: (1) the proof without digest (a write that failed) assumes every write goes through this service; an
-// external rewrite of the same inode is not detected. (2) The registry keeps an entry while the unlink of a file
-// fails and its handle is abandoned; it is bounded by the number of files left on disk and lost at a restart, where
-// the sweep takes over. (3) A failed `close` may leave the complete JSON on disk, and a partial write may stop before
-// the token or after it: the code treats every failed write as a file that may hold the token.
+// external rewrite of the same inode is not detected. (2) A file that a closing handle cannot remove, or a failed
+// preparation with no identity, stays on disk until the sweep of the next start; the registry forgets it.
+// (3) A failed `close` may leave the complete JSON on disk, and a partial write may stop before the token or after it:
+// the code treats every failed write as a file that may hold the token.
 // What the module does check: links and hard links present before a write, the identity of the settings file
 // (taken from the descriptor that wrote it) and of the `.gemini` folder before a delete.
 
@@ -144,11 +144,11 @@ export function removeSettingsAfterTurn(settings: SettingsFileToRemove): void {
   forgetTheTurnIfStillTheLatest({ settingsPath: settings.settingsPath, generation: settings.settingsOwnership.generation });
 }
 
-/**
- * A removal that throws never reaches this line: the turn stays tracked while the unlink of its file fails.
- * If the handle is abandoned meanwhile, the entry stays: the registry is bounded by the number of files left on disk
- * and is lost at a restart, where the sweep of the sessions root takes over.
- */
+/** Stops tracking a file nobody retries to remove: it stays on disk until the boot sweep of the sessions root. */
+export function forgetSettingsFileLeftOnDisk({ settingsPath, settingsOwnership }: SettingsFileToRemove): void {
+  forgetTheTurnIfStillTheLatest({ settingsPath, generation: settingsOwnership.generation });
+}
+
 function forgetTheTurnIfStillTheLatest({ settingsPath, generation }: { settingsPath: string; generation: number }): void {
   if (latestGenerationBySettingsPath.get(settingsPath) === generation) latestGenerationBySettingsPath.delete(settingsPath);
 }
@@ -241,6 +241,7 @@ function throwAfterRemovingTheSettingsFile({ settingsPath, generation, preparati
   } catch (removalError) {
     errors.push(removalError);
     if (remaining !== undefined) throw new SettingsFileNotRemovedError({ errors, settingsPath, remaining });
+    forgetTheTurnIfStillTheLatest({ settingsPath, generation });
   }
   const hasASingleError = errors.length === 1;
   if (hasASingleError) throw errors[0];

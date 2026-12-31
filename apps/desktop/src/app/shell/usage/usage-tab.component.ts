@@ -1,5 +1,7 @@
-import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
-import { RouterLink } from '@angular/router';
+import { ChangeDetectionStrategy, Component, computed, effect, inject, signal, untracked } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { NavigationEnd, Router, RouterLink } from '@angular/router';
+import { filter } from 'rxjs';
 import { FleetApiService } from '../../core/fleet-api.service';
 import { FleetEventsService } from '../../core/fleet-events.service';
 import type { UsageDailyRow } from '../../core/usage-daily-parser';
@@ -59,7 +61,7 @@ function needsYouLabelOf(itemCount: number): string {
         @case ('failed') {
           <div class="message" role="alert">
             <p>Usage unavailable — the daemon could not read the usage ledger.</p>
-            <button type="button" class="of-btn of-btn--secondary of-btn--compact" (click)="reload()">Try again</button>
+            <button type="button" class="of-btn of-btn--secondary of-btn--compact" (click)="tryAgain()">Try again</button>
           </div>
         }
         @default {
@@ -155,18 +157,58 @@ export class UsageTabComponent {
     return hasNoRows ? undefined : weekViewOf(weekSummaryOf(load.rows, load.requestedAt));
   });
 
+  private latestReadNumber = 0;
+
   constructor() {
+    void this.reload();
+    inject(Router).events.pipe(
+      filter((event) => event instanceof NavigationEnd),
+      takeUntilDestroyed(),
+    ).subscribe(() => void this.reload());
+    this.reloadWhenASessionEnds();
+    this.reloadWhenTheDaemonConnectionComesBack();
+  }
+
+  protected tryAgain(): void {
+    this.load.set({ status: 'loading' });
     void this.reload();
   }
 
-  protected async reload(): Promise<void> {
-    this.load.set({ status: 'loading' });
+  private async reload(): Promise<void> {
+    const readNumber = ++this.latestReadNumber;
+    const answer = await this.readLedger();
+    const isSupersededByANewerRead = readNumber !== this.latestReadNumber;
+    if (isSupersededByANewerRead) return;
+    const wouldHideShownFigures = answer.status === 'failed' && this.load().status === 'loaded';
+    if (!wouldHideShownFigures) this.load.set(answer);
+  }
+
+  private async readLedger(): Promise<LedgerLoad> {
     try {
       const requestedAt = new Date();
       const rows = await this.api.getDailyUsage(usageRangeOf('last7Days', requestedAt));
-      this.load.set({ status: 'loaded', rows, requestedAt });
+      return { status: 'loaded', rows, requestedAt };
     } catch {
-      this.load.set({ status: 'failed' });
+      return { status: 'failed' };
     }
+  }
+
+  private reloadWhenTheDaemonConnectionComesBack(): void {
+    const reconnectCountAtOpening = this.events.reconnectCount();
+    effect(() => {
+      const hasReconnected = this.events.reconnectCount() !== reconnectCountAtOpening;
+      if (hasReconnected) untracked(() => void this.reload());
+    });
+  }
+
+  /** A session ends when it closes or leaves the fleet. */
+  private reloadWhenASessionEnds(): void {
+    let previousLiveIds: readonly string[] = [];
+    effect(() => {
+      const liveIds = new Set(this.events.sessions().filter((session) => session.state !== 'closed').map((session) => session.id));
+      const hasASessionEnded = previousLiveIds.some((id) => !liveIds.has(id));
+      previousLiveIds = [...liveIds];
+      if (hasASessionEnded) untracked(() => void this.reload());
+    });
   }
 }

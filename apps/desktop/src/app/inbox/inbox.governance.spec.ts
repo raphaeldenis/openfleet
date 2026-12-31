@@ -205,7 +205,7 @@ describe('InboxComponent governance proposals', () => {
   });
 
   describe('focus', () => {
-    it('moves the focus to the Governance filter when the last card leaves', async () => {
+    it('moves the focus to the Inbox heading when the last card leaves', async () => {
       const onlyLaw = proposal('p1');
       const { resolveOnDaemon } = await renderInbox([onlyLaw]);
       await userEvent.click(screen.getByTestId('inbox-filter-governance'));
@@ -213,7 +213,7 @@ describe('InboxComponent governance proposals', () => {
       await approveLaw('p1');
       resolveOnDaemon(onlyLaw);
 
-      await waitFor(() => expect(screen.getByTestId('inbox-filter-governance')).toHaveFocus());
+      await waitFor(() => expect(screen.getByRole('heading', { name: /^Inbox/ })).toHaveFocus());
     });
 
     it('gives the focus back to the Deny button of the only card when its denial is cancelled', async () => {

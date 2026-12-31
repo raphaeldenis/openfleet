@@ -1,5 +1,5 @@
 import type { DiagnosticsDocument } from '@openfleet/shared';
-import { render, screen } from '@testing-library/angular/zoneless';
+import { fireEvent, render, screen } from '@testing-library/angular/zoneless';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DiagnosticsExport, type ProjectedDaemonRecord, type SaveBundleOutcome } from '../core/diagnostics-export';
@@ -56,14 +56,29 @@ describe('Settings → Diagnostics → export bundle', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
-  it('shows Exporting… and a busy, disabled button while the dialog is open', async () => {
+  it('keeps the focus on a busy Exporting… button while the dialog is open, and exports once', async () => {
     const exporter = fakeExport({ saveBundle: vi.fn(() => new Promise<SaveBundleOutcome>(() => {})) });
     await renderDiagnostics(exporter);
 
     await userEvent.click(exportButton());
 
-    expect(await screen.findByRole('button', { name: 'Exporting…' })).toBeDisabled();
-    expect(exportButton()).toHaveAttribute('aria-busy', 'true');
+    const busyButton = await screen.findByRole('button', { name: 'Exporting…' });
+    expect(busyButton).toBeEnabled();
+    expect(busyButton).toHaveAttribute('aria-disabled', 'true');
+    expect(busyButton).toHaveAttribute('aria-busy', 'true');
+    expect(busyButton).toHaveFocus();
+    await userEvent.keyboard('{Enter}');
+    expect(exporter.readDesktopLog).toHaveBeenCalledOnce();
+  });
+
+  it('cancels the click a held Enter repeats, so it never goes on to Reveal or Try again', async () => {
+    await renderDiagnostics(fakeExport());
+
+    const isRepeatLetThrough = fireEvent.keyDown(exportButton(), { key: 'Enter', repeat: true });
+    const isFirstPressLetThrough = fireEvent.keyDown(exportButton(), { key: 'Enter' });
+
+    expect(isRepeatLetThrough).toBe(false);
+    expect(isFirstPressLetThrough).toBe(true);
   });
 
   it('saves a zip holding the daemon document and the desktop log, then says what was saved and offers Reveal', async () => {

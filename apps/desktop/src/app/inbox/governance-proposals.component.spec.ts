@@ -687,15 +687,109 @@ describe('GovernanceProposalsComponent', () => {
       await waitFor(() => expect(liveRegion).toHaveTextContent('1 governance proposal needs you'));
     });
 
-    it('moves the focus to the action button of the next card when the card in use leaves', async () => {
+    it('moves the focus to the next card itself when the card in use leaves, so a second Enter decides nothing', async () => {
       const lawA = lawProposal({ id: 'a', payload: { text: 'Law A' }, createdAt: '2026-10-14T10:00:00.000Z' });
       const lawB = lawProposal({ id: 'b', payload: { text: 'Law B' }, createdAt: '2026-10-14T10:01:00.000Z' });
-      const { resolveOnDaemon } = await setup([lawA, lawB]);
+      const { resolveOnDaemon, api } = await setup([lawA, lawB]);
 
       await userEvent.click(screen.getByRole('button', { name: lawName('Approve', 'Law A') }));
       resolveOnDaemon(lawA);
 
-      await waitFor(() => expect(screen.getByRole('button', { name: lawName('Approve', 'Law B') })).toHaveFocus());
+      await waitFor(() => expect(screen.getByRole('article', { name: /Law B/ })).toHaveFocus());
+      await userEvent.keyboard('{Enter}');
+      expect(api.decideProposal).toHaveBeenCalledOnce();
+    });
+
+    it('leaves the focus in the field the person moved to while their decision was on its way', async () => {
+      const lawA = lawProposal({ id: 'a', payload: { text: 'Law A' }, createdAt: '2026-10-14T10:00:00.000Z' });
+      const lawB = lawProposal({ id: 'b', payload: { text: 'Law B' }, createdAt: '2026-10-14T10:01:00.000Z' });
+      const { resolveOnDaemon, fixture } = await setup([lawA, lawB]);
+      await userEvent.click(screen.getByRole('button', { name: lawName('Approve', 'Law A') }));
+      await userEvent.click(screen.getByRole('button', { name: lawName('Deny', 'Law B') }));
+      const reason = screen.getByRole('textbox', { name: 'Reason for denying' });
+      await waitFor(() => expect(reason).toHaveFocus());
+
+      resolveOnDaemon(lawA);
+
+      await waitFor(() => expect(screen.getAllByTestId('governance-card')).toHaveLength(1));
+      await fixture.whenStable();
+      expect(reason).toHaveFocus();
+    });
+
+    it('leaves the focus on the page when the person pressed blank space while their decision was on its way', async () => {
+      const lawA = lawProposal({ id: 'a', payload: { text: 'Law A' }, createdAt: '2026-10-14T10:00:00.000Z' });
+      const lawB = lawProposal({ id: 'b', payload: { text: 'Law B' }, createdAt: '2026-10-14T10:01:00.000Z' });
+      const { resolveOnDaemon, fixture } = await setup([lawA, lawB]);
+      await userEvent.click(screen.getByRole('button', { name: lawName('Approve', 'Law A') }));
+      (document.activeElement as HTMLElement).blur();
+      await userEvent.click(document.body);
+
+      resolveOnDaemon(lawA);
+
+      await waitFor(() => expect(screen.getAllByTestId('governance-card')).toHaveLength(1));
+      await fixture.whenStable();
+      expect(document.body).toHaveFocus();
+    });
+
+    it('hands the focus on when the person came back into the card after pressing elsewhere and another client decides it', async () => {
+      const lawA = lawProposal({ id: 'a', payload: { text: 'Law A' }, createdAt: '2026-10-14T10:00:00.000Z' });
+      const lawB = lawProposal({ id: 'b', payload: { text: 'Law B' }, createdAt: '2026-10-14T10:01:00.000Z' });
+      const decideProposal = vi.fn().mockRejectedValue(new Error('boom'));
+      const { resolveOnDaemon } = await setup([lawA, lawB], { apiPatch: { decideProposal } });
+      await userEvent.click(screen.getByRole('button', { name: lawName('Approve', 'Law A') }));
+      await screen.findByTestId('governance-error');
+      await userEvent.click(document.body);
+      screen.getByRole('button', { name: lawName('Approve', 'Law A') }).focus();
+
+      resolveOnDaemon(lawA);
+
+      await waitFor(() => expect(screen.getByRole('article', { name: /Law B/ })).toHaveFocus());
+    });
+
+    it('keeps the focus on the card when the person came back into it before their decision is refused as already taken', async () => {
+      const lawA = lawProposal({ id: 'a', payload: { text: 'Law A' } });
+      let refuseDecision: (error: unknown) => void = () => {};
+      const decideProposal = vi.fn(() => new Promise((_, reject) => { refuseDecision = reject; }));
+      await setup([lawA], { apiPatch: { decideProposal } });
+      await userEvent.click(screen.getByRole('button', { name: lawName('Approve', 'Law A') }));
+      (document.activeElement as HTMLElement).blur();
+      await userEvent.click(document.body);
+      screen.getByRole('button', { name: lawName('Approve', 'Law A') }).focus();
+
+      refuseDecision(new ApiError(409, 'POST → 409', 'already_resolved'));
+
+      await waitFor(() => expect(screen.getByRole('article', { name: /Law A/ })).toHaveFocus());
+    });
+
+    it('hands the focus on when the person pressed inside the card while their decision was on its way', async () => {
+      const lawA = lawProposal({ id: 'a', payload: { text: 'Law A' }, createdAt: '2026-10-14T10:00:00.000Z' });
+      const lawB = lawProposal({ id: 'b', payload: { text: 'Law B' }, createdAt: '2026-10-14T10:01:00.000Z' });
+      const { resolveOnDaemon } = await setup([lawA, lawB]);
+      await userEvent.click(screen.getByRole('button', { name: lawName('Approve', 'Law A') }));
+      (document.activeElement as HTMLElement).blur();
+      screen.getByText('Law A').dispatchEvent(new Event('pointerdown', { bubbles: true }));
+
+      resolveOnDaemon(lawA);
+
+      await waitFor(() => expect(screen.getByRole('article', { name: /Law B/ })).toHaveFocus());
+    });
+
+    it('leaves the focus in the field the person moved to when their decision was already taken elsewhere', async () => {
+      const lawA = lawProposal({ id: 'a', payload: { text: 'Law A' }, createdAt: '2026-10-14T10:00:00.000Z' });
+      const lawB = lawProposal({ id: 'b', payload: { text: 'Law B' }, createdAt: '2026-10-14T10:01:00.000Z' });
+      let refuseDecision: (error: unknown) => void = () => {};
+      const decideProposal = vi.fn(() => new Promise((_, reject) => { refuseDecision = reject; }));
+      const { fixture } = await setup([lawA, lawB], { apiPatch: { decideProposal } });
+      await userEvent.click(screen.getByRole('button', { name: lawName('Approve', 'Law A') }));
+      await userEvent.click(screen.getByRole('button', { name: lawName('Deny', 'Law B') }));
+      const reason = screen.getByRole('textbox', { name: 'Reason for denying' });
+      await waitFor(() => expect(reason).toHaveFocus());
+
+      refuseDecision(new ApiError(409, 'POST → 409', 'already_resolved'));
+
+      await waitFor(() => expect(liveRegion()).toHaveTextContent('Already decided elsewhere'));
+      await fixture.whenStable();
+      expect(reason).toHaveFocus();
     });
 
     describe('cancelling a denial', () => {
