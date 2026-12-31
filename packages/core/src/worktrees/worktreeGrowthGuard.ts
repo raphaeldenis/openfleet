@@ -95,6 +95,6 @@ export class WorktreeGrowthGuard {
 
   private refusalOf(warning: WorktreeGrowthWarning): OpenFleetError {
     const message = `Too many merged worktrees wait for removal in ${warning.repo}: ${warning.removableCount} removable, the limit is ${warning.limit}.`;
-    return new OpenFleetError('worktree_growth_limit', message, { hint: 'tell your manager or your human that merged worktrees wait for removal, then retry', detail: warning });
+    return new OpenFleetError('worktree_growth_limit', message, { hint: 'tell your manager or your human that merged worktrees wait for removal, and retry once it is fixed', detail: warning });
   }
 }

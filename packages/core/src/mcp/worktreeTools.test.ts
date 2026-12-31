@@ -358,7 +358,7 @@ describe('what a refused create_worktree tells its caller', () => {
     {
       code: 'disk_space_low',
       arrange: () => { disk.freeGiB = 5; },
-      line: 'error disk_space_low: Disk space low: 5 GiB free, the threshold is 20 GiB. tell your manager or your human that the disk is almost full, then retry (retry: later)',
+      line: 'error disk_space_low: Disk space low: 5 GiB free, the threshold is 20 GiB. tell your manager or your human that the disk is almost full, and retry once it is fixed (retry: later)',
     },
     {
       code: 'worktree_growth_limit',
@@ -366,7 +366,7 @@ describe('what a refused create_worktree tells its caller', () => {
         removableWorktreeCount = 2;
         projects.update(projectId, { worktreeAutoRemoval: true });
       },
-      line: () => `error worktree_growth_limit: Too many merged worktrees wait for removal in ${basename(repoPath)}: 2 removable, the limit is 2. tell your manager or your human that merged worktrees wait for removal, then retry (retry: later)`,
+      line: () => `error worktree_growth_limit: Too many merged worktrees wait for removal in ${basename(repoPath)}: 2 removable, the limit is 2. tell your manager or your human that merged worktrees wait for removal, and retry once it is fixed (retry: later)`,
     },
   ];
 
