@@ -33,7 +33,7 @@ test('an agent that exits with an error closes the session with the error strip,
   await expect(lifecycleStrip(page)).toHaveAttribute('data-variant', 'error');
   await expect(lifecycleStrip(page)).toHaveAttribute('role', 'alert');
   await expect(page.getByTestId('lifecycle-title')).toContainText('Agent process exited');
-  await expect(page.getByTestId('lifecycle-message')).toHaveText('The agent process ended unexpectedly — reopen the session to resume the conversation.');
+  await expect(page.getByTestId('lifecycle-message')).toHaveText('The agent process ended unexpectedly — reopen the session to resume, with prior context if the conversation still exists.');
   await expect(page.getByTestId('lifecycle-copy-details')).toHaveText('Copy details');
   await expect(page.getByTestId('session-closed-title')).toContainText('Closed · exit 1');
   await expect(closedCard(page)).toHaveAttribute('data-variant', 'error');

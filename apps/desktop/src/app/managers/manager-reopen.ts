@@ -1,35 +1,47 @@
-import { signal } from '@angular/core';
+import { computed, signal, type Signal } from '@angular/core';
 import type { ReopenMode } from '@openfleet/shared';
 import { copyFor } from '../core/error-copy';
 import { FleetApiService } from '../core/fleet-api.service';
+import { SessionRequestsService } from '../core/session-requests';
 
-/** Reopens a closed manager, fresh from its mission or back into its previous conversation, and keeps the refusal to show. */
+interface ManagerReopenSources {
+  api: FleetApiService;
+  requests: SessionRequestsService;
+  managerId: Signal<string>;
+}
+
+/**
+ * Reopens a closed manager, fresh from its mission or resumed, and keeps the refusal to show. The request is the manager
+ * session's resume request, so it is pending, and not sent twice, wherever else that session is resumed from.
+ */
 export class ManagerReopenAction {
-  readonly pending = signal(false);
+  readonly pending = computed(() => this.sources.requests.isBusy(this.sources.managerId(), 'resume'));
   readonly errorText = signal<string | null>(null);
 
   private currentRequestToken = 0;
 
-  constructor(private readonly api: FleetApiService) {}
+  constructor(private readonly sources: ManagerReopenSources) {}
 
   reset(): void {
     this.currentRequestToken++;
-    this.pending.set(false);
     this.errorText.set(null);
   }
 
   async run(input: { sessionId: string; mode: ReopenMode }): Promise<void> {
-    if (this.pending()) return;
+    const { api, requests } = this.sources;
+    if (requests.isBusy(input.sessionId, 'resume')) return;
     const requestToken = ++this.currentRequestToken;
     const isStillCurrent = () => requestToken === this.currentRequestToken;
-    this.pending.set(true);
+    const refusalTextOf = (error: unknown) => copyFor(error, { action: 'reopen_manager' }).text;
+    const reopen = async () => {
+      try {
+        await api.reopenSession(input.sessionId, input.mode);
+      } catch (error) {
+        if (isStillCurrent()) this.errorText.set(refusalTextOf(error));
+        throw error;
+      }
+    };
     this.errorText.set(null);
-    try {
-      await this.api.reopenSession(input.sessionId, input.mode);
-    } catch (error) {
-      if (isStillCurrent()) this.errorText.set(copyFor(error, { action: 'reopen_manager' }).text);
-    } finally {
-      if (isStillCurrent()) this.pending.set(false);
-    }
+    await requests.run({ sessionId: input.sessionId, kind: 'resume', message: refusalTextOf, action: reopen });
   }
 }

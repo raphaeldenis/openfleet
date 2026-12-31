@@ -456,6 +456,23 @@ describe('the question of a fresh start, once other things happen', () => {
     await waitFor(() => expect(strip()).toHaveTextContent('Resume failed'));
     expect(screen.queryByTestId('reopen-fresh-confirm')).toBeNull();
   });
+
+  it('still says "Starting…" for a pending fresh start after another session is resumed', async () => {
+    // Arrange
+    const reopenSession = vi.fn().mockReturnValue(new Promise(() => undefined));
+    const { show } = await renderTwoClosedSessions(reopenSession);
+    await userEvent.click(await screen.findByRole('button', { name: /reopen fresh/i }));
+    await userEvent.click(screen.getByRole('button', { name: 'Start new conversation' }));
+    await show('s2');
+    await userEvent.click(screen.getByRole('button', { name: /resume in worktree/i }));
+    expect(screen.getByTestId('lifecycle-banner')).toHaveTextContent('Resuming…');
+
+    // Act
+    await show('s1');
+
+    // Assert
+    expect(screen.getByTestId('lifecycle-banner')).toHaveTextContent('Starting…');
+  });
 });
 
 describe('a closed session that has no worktree', () => {
@@ -473,7 +490,7 @@ describe('a closed session that has no worktree', () => {
   });
 
   it.each([
-    ['a resume', /resume/i, 'Reattaching to the same conversation in the same folder.'],
+    ['a resume', /resume/i, 'Reattaching in the same folder, with prior context if the conversation still exists.'],
     ['a new conversation', /reopen fresh/i, 'Starting a new conversation in the same folder.'],
   ])('says where %s happens without mentioning a worktree', async (_label, action, sentence) => {
     // Arrange
@@ -510,7 +527,7 @@ describe('the banner of a fresh start', () => {
     await daemon.send({ type: 'session.reopened', sessionId: 's1' });
 
     // Assert
-    expect(screen.getByTestId('lifecycle-banner')).toHaveTextContent('Reattaching to the same conversation');
+    expect(screen.getByTestId('lifecycle-banner')).toHaveTextContent('Reattaching in the same worktree, with prior context if the conversation still exists.');
     expect(screen.getByTestId('lifecycle-banner')).not.toHaveTextContent('new conversation');
   });
 });
