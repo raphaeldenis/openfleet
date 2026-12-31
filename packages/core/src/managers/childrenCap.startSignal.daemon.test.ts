@@ -9,8 +9,7 @@ import { loadConfig, type Config } from '../config.js';
 import { startDaemon, type Daemon } from '../daemon.js';
 import { createTempDirTracker } from '../tempDirTracker.js';
 
-// The manager session arms this timer too, so it outlasts a loaded setup, and it stays under the 30 s launch-output timeout that the fake clock would fire first.
-const START_SIGNAL_TIMEOUT_MS = 20_000;
+const START_SIGNAL_TIMEOUT_MS = 400;
 const tempDirs = createTempDirTracker();
 let config: Config;
 let daemon: Daemon;
@@ -35,10 +34,13 @@ const spawnChild = async () => {
 beforeAll(async () => {
   config = loadConfig({ OPENFLEET_HOME: tempDirs.make('of-start-signal-'), OPENFLEET_PORT: '0', [E2E_FLAG_ENV]: E2E_FLAG_ON });
   daemon = await startDaemon(config, { firstStartTimeoutMs: START_SIGNAL_TIMEOUT_MS });
+  // The manager session arms this timer too: on the fake clock, only its SessionStart ends it, however slow the setup.
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   const created = await api('/api/sessions', { method: 'POST', body: JSON.stringify({ directory: '/tmp', harness: 'fake', emoji: '🧭', name: 'Capped', manager: { pulseSeconds: 3600, childrenCap: 1, mission: 'Ship the fleet' } }) });
   managerId = ((await created.json()) as { id: string }).id;
   const { mcp_token, hook_token } = daemon.db.prepare('SELECT mcp_token, hook_token FROM sessions WHERE id = ?').get(managerId) as { mcp_token: string; hook_token: string };
   await fetch(`${daemon.server.url}/hooks/${hook_token}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ session_id: managerId, hook_event_name: 'SessionStart', source: 'startup' }) });
+  vi.useRealTimers();
   manager = new Client({ name: 'start-signal', version: '0.0.0' });
   await manager.connect(new StreamableHTTPClientTransport(new URL(`${daemon.server.url}/mcp`), { requestInit: { headers: { Authorization: `Bearer ${mcp_token}` } } }));
   await manager.callTool({ name: 'get_manager_base', arguments: {} });
