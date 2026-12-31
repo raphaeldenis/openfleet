@@ -4,22 +4,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FleetApiService } from '../core/fleet-api.service';
 import type { UsageDailyRow } from '../core/usage-daily-parser';
 import { UsageViewComponent } from './usage-view.component';
+import { usageRowOf } from '../../testing/usage-row.testing';
 
-const bucket = (overrides: Partial<UsageDailyRow> = {}): UsageDailyRow => ({
-  dayUtc: '2026-10-30',
-  model: 'opus',
-  sessionId: 's1',
-  billingCode: 'general',
-  biller: 'api',
-  costStatus: 'reported',
-  messageCount: 1,
-  inputTokens: 1_200,
-  outputTokens: 340,
-  cacheReadInputTokens: 9_000,
-  cacheCreationInputTokens: 500,
-  costUsd: 0.42,
-  ...overrides,
-});
+const bucket = (overrides: Partial<UsageDailyRow> = {}): UsageDailyRow =>
+  usageRowOf({ model: 'opus', inputTokens: 1_200, outputTokens: 340, cacheReadInputTokens: 9_000, cacheCreationInputTokens: 500, costUsd: 0.42, ...overrides });
 
 interface DayRange { fromDayUtc: string; toDayUtc: string }
 

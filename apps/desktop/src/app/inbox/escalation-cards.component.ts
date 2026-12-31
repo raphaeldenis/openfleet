@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, Injector, afterNextRender, computed, effect, inject, output, signal, untracked } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, computed, inject, output, signal } from '@angular/core';
 import type { EscalationQuestionView, EscalationView } from '@openfleet/shared';
 import { showBidiControlsAsEscapes, showInvisibleControlsAsEscapes } from '../core/bidi-escapes';
 import { copyFor } from '../core/error-copy';
@@ -15,8 +15,7 @@ const CLOSED_MANAGER_NAME = 'Closed manager';
 
 const draftKeyOf = (escalationId: string, questionId: string): string => `${escalationId}/${questionId}`;
 
-const idOfCardContaining = (element: Element | null): string | undefined =>
-  element?.closest<HTMLElement>('[data-escalation-id]')?.dataset['escalationId'];
+const CARD_SELECTOR = '[data-escalation-id]';
 
 const isAwaitingHuman = ({ status }: EscalationQuestionView): boolean => status === 'pending_human';
 
@@ -39,7 +38,7 @@ const classesLabelOf = ({ effectiveClasses, reason }: EscalationQuestionView): s
       <span class="sr-only">{{ announcement() }}</span>
     </div>
     @for (card of cards(); track card.id) {
-      <article class="card" data-testid="escalation-card" tabindex="-1" [attr.data-escalation-id]="card.id" [attr.aria-labelledby]="'escalation-manager-' + card.id + ' escalation-ticket-' + card.id">
+      <article class="card of-card-focus-ring" data-testid="escalation-card" tabindex="-1" [attr.data-escalation-id]="card.id" [attr.aria-labelledby]="'escalation-manager-' + card.id + ' escalation-ticket-' + card.id">
         <span class="avatar" aria-hidden="true">{{ card.managerEmoji }}</span>
         <div class="body">
           <div class="meta">
@@ -78,7 +77,7 @@ const classesLabelOf = ({ effectiveClasses, reason }: EscalationQuestionView): s
           @if (card.handoverRefusal; as refusal) {
             <p class="refusal" data-testid="escalation-handover-refusal">Not listed in the manager's questions ({{ refusal.reason }}): {{ refusal.refusal }}</p>
             <div class="actions">
-              <button type="button" class="of-btn" data-retry-handover [attr.aria-label]="'Retry hand-over for ' + card.ticket" [attr.aria-disabled]="card.isRetrying ? 'true' : null" (click)="retryHandover(card.id)">Retry hand-over</button>
+              <button type="button" class="of-btn" [attr.aria-label]="'Retry hand-over for ' + card.ticket" [attr.aria-disabled]="card.isRetrying ? 'true' : null" (click)="retryHandover(card.id, $event.currentTarget!)">Retry hand-over</button>
             </div>
           }
           <p class="hint" [id]="'escalation-hint-' + card.id">Answer every question to send.</p>
@@ -96,7 +95,6 @@ const classesLabelOf = ({ effectiveClasses, reason }: EscalationQuestionView): s
     :host { display: contents; }
     .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
     .card { display: flex; gap: .75rem; min-width: 0; padding: .875rem 1rem; border: 1px solid var(--line); border-radius: .625rem; background: var(--panel); }
-    .card:focus-visible { outline: .125rem solid var(--accent); outline-offset: .125rem; }
     .avatar { display: flex; align-items: center; justify-content: center; flex: none; width: 2rem; height: 2rem; border-radius: .5rem; border: 1px solid var(--line); background: var(--sunk); }
     .body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: .5rem; }
     .meta { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
@@ -124,39 +122,33 @@ export class EscalationCardsComponent {
   private readonly events = inject(FleetEventsService);
   private readonly api = inject(FleetApiService);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
-  private readonly injector = inject(Injector);
   private readonly now = tickingNow();
   private readonly drafts = signal<Readonly<Record<string, string>>>({});
   private readonly pendingIds = signal<ReadonlySet<string>>(new Set());
   private readonly retryingIds = signal<ReadonlySet<string>>(new Set());
+  /** The buttons themselves: a later refusal draws a new one, which nobody has pressed. */
+  private readonly pressedRetryButtons = new WeakSet<EventTarget>();
   private readonly errorsById = signal<Readonly<Record<string, string>>>({});
-  private cardIdsBeforeRender: readonly string[] = [];
-  private cardLastHoldingFocusId: string | undefined;
 
   constructor() {
-    passFocusOnWhenControlLeaves((control) => {
-      if (!control.hasAttribute('data-retry-handover')) return undefined;
-      const card = control.closest('[data-escalation-id]');
-      return () => card?.querySelector('textarea');
-    });
-    const document = this.host.nativeElement.ownerDocument;
-    const rememberCardWhereFocusLands = (event: FocusEvent): void => {
-      this.cardLastHoldingFocusId = idOfCardContaining(event.target as Element | null);
+    passFocusOnWhenControlLeaves((control) => this.focusTargetAfter(control));
+  }
+
+  /**
+   * A card that stays takes the focus itself and one that left hands it to a following card.
+   * An answer field takes it only from a Retry hand-over the person pressed: otherwise they did not aim at that card's fields.
+   */
+  private focusTargetAfter(control: HTMLElement): (() => HTMLElement | null | undefined) | undefined {
+    const card = control.closest<HTMLElement>(CARD_SELECTOR);
+    if (!card) return undefined;
+    const cards = [...this.host.nativeElement.querySelectorAll<HTMLElement>(CARD_SELECTOR)];
+    const followingCards = cards.slice(cards.indexOf(card) + 1);
+    return () => {
+      if (card.isConnected) return this.pressedRetryButtons.has(control) ? card.querySelector('textarea') : card;
+      const nextCard = followingCards.find((following) => following.isConnected);
+      if (!nextCard) this.noCardLeft.emit();
+      return nextCard;
     };
-    const forgetCardOnPressOutsideIt = (event: Event): void => {
-      const isPressOutsideTheHeldCard = idOfCardContaining(event.target as Element) !== this.cardLastHoldingFocusId;
-      if (isPressOutsideTheHeldCard) this.cardLastHoldingFocusId = undefined;
-    };
-    document.addEventListener('focusin', rememberCardWhereFocusLands);
-    document.addEventListener('pointerdown', forgetCardOnPressOutsideIt, true);
-    inject(DestroyRef).onDestroy(() => {
-      document.removeEventListener('focusin', rememberCardWhereFocusLands);
-      document.removeEventListener('pointerdown', forgetCardOnPressOutsideIt, true);
-    });
-    effect(() => {
-      const cardIds = this.cards().map((card) => card.id);
-      untracked(() => this.passFocusOnWhenItsCardLeft(cardIds));
-    });
   }
 
   private readonly sessionsById = computed(() => new Map(this.events.sessions().map((session) => [session.id, session])));
@@ -227,43 +219,19 @@ export class EscalationCardsComponent {
     }
   }
 
-  protected async retryHandover(escalationId: string): Promise<void> {
+  protected async retryHandover(escalationId: string, button: EventTarget): Promise<void> {
     if (this.retryingIds().has(escalationId)) return;
     this.retryingIds.update((ids) => new Set(ids).add(escalationId));
+    this.pressedRetryButtons.add(button);
     this.errorsById.update((errors) => Object.fromEntries(Object.entries(errors).filter(([id]) => id !== escalationId)));
     try {
       await this.api.retryEscalationHandover(escalationId);
     } catch (error) {
+      this.pressedRetryButtons.delete(button);
       this.errorsById.update((errors) => ({ ...errors, [escalationId]: copyFor(error, { action: 'retry_escalation_handover' }).text }));
     } finally {
       this.retryingIds.update((ids) => new Set([...ids].filter((id) => id !== escalationId)));
     }
-  }
-
-  private idOfCardHoldingFocus(): string | undefined {
-    const { activeElement, body } = this.host.nativeElement.ownerDocument;
-    const hasFocusFallenToBody = activeElement === null || activeElement === body;
-    return hasFocusFallenToBody ? this.cardLastHoldingFocusId : idOfCardContaining(activeElement);
-  }
-
-  private passFocusOnWhenItsCardLeft(cardIds: readonly string[]): void {
-    const idsBefore = this.cardIdsBeforeRender;
-    this.cardIdsBeforeRender = cardIds;
-    const focusedId = this.idOfCardHoldingFocus();
-    const hasFocusedCardLeft = focusedId !== undefined && idsBefore.includes(focusedId) && !cardIds.includes(focusedId);
-    if (!hasFocusedCardLeft) return;
-    this.cardLastHoldingFocusId = undefined;
-    const idsFollowing = idsBefore.slice(idsBefore.indexOf(focusedId) + 1);
-    const nextCardId = idsFollowing.find((id) => cardIds.includes(id));
-    afterNextRender(
-      () => {
-        // The card itself, never its answer field: what the person is typing must reach no other escalation.
-        const nextCard = this.host.nativeElement.querySelector<HTMLElement>(`[data-escalation-id="${nextCardId}"]`);
-        if (nextCard) nextCard.focus();
-        else this.noCardLeft.emit();
-      },
-      { injector: this.injector },
-    );
   }
 
   private setPending(escalationId: string, isPending: boolean): void {

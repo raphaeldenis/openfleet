@@ -266,7 +266,7 @@ export function registerTools(server: McpServer, deps: RegisterToolsDeps): void 
     allow_duplicate: z.boolean().optional(), effort: z.string().optional(), config_dir: z.string().optional(),
     manager: z.object({ pulse_seconds: ManagerSpecSchema.shape.pulseSeconds, children_cap: ManagerSpecSchema.shape.childrenCap, mission: z.string().min(1) }).optional(),
   } }, async (input) => {
-    // A parentless caller is a human-launched root session (Raphaël's own Lead/Capitaine), always trusted to
+    // A parentless caller is a human-launched root session (a lead or a manager), always trusted to
     // bootstrap a manager; an MCP-spawned child needs the manager role itself — see Task 7 report deviation.
     const isRootSession = caller.parentId === undefined;
     // The same trust boundary gates both spawning a manager and overriding the gated default permission

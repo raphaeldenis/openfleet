@@ -27,7 +27,6 @@ const FILES_ALLOWED_TO_NAME_A_DAEMON_PREFIX: Record<string, DaemonPrefixAllowanc
   'process/leftoverProcesses/leftoverProcessesReporter.ts': { expectedUses: 2, reason: 'the line comes from a whitelist of process names, built before the notice' },
   'escalation/escalationService.ts': { expectedUses: 3, reason: 'built from ids, enums and constant reasons; the ticket is not yet a field' },
   'mcp/shipVerdictTools.ts': { expectedUses: 2, reason: 'sent with the sender id, so it is wrapped in the untrusted agent envelope, and its claims are sanitised' },
-  'workingState/handoverLedger.ts': { expectedUses: 1, reason: 'recognises a pulse prompt, sends nothing' },
   'harness/geminiCli/geminiCliHarness.ts': { expectedUses: 7, reason: 'a stop message for the session itself, not a notice to a manager' },
 };
 

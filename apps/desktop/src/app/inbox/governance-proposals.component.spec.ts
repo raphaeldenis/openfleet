@@ -839,6 +839,81 @@ describe('GovernanceProposalsComponent', () => {
       });
     });
 
+    describe('when the manager or another client takes the card away', () => {
+      const lawAt = (id: string, minute: number) =>
+        lawProposal({ id, payload: { text: `Law ${id}` }, createdAt: `2026-10-14T10:0${minute}:00.000Z` });
+      const lawCard = (id: string) => screen.getByRole('article', { name: new RegExp(`Law ${id}`) });
+      const fourLaws = [lawAt('A', 0), lawAt('B', 1), lawAt('C', 2), lawAt('D', 3)] as const;
+
+      it.each(['withdrawn', 'approved'] as const)('hands the focus to the next card when the focused one is %s', async (status) => {
+        const { resolveOnDaemon } = await setup([...fourLaws]);
+        screen.getByRole('button', { name: lawName('Approve', 'Law A') }).focus();
+
+        resolveOnDaemon(fourLaws[0], status);
+
+        await waitFor(() => expect(lawCard('B')).toHaveFocus());
+      });
+
+      it('hands the focus to the card that follows when the focused one leaves with an earlier one', async () => {
+        const { resolveOnDaemon } = await setup([...fourLaws]);
+        screen.getByRole('button', { name: lawName('Approve', 'Law B') }).focus();
+
+        resolveOnDaemon(fourLaws[0], 'withdrawn');
+        resolveOnDaemon(fourLaws[1], 'withdrawn');
+
+        await waitFor(() => expect(lawCard('C')).toHaveFocus());
+      });
+
+      it('hands the focus to the card that follows a middle one, not to the first card', async () => {
+        const { resolveOnDaemon } = await setup([...fourLaws]);
+        screen.getByRole('button', { name: lawName('Approve', 'Law B') }).focus();
+
+        resolveOnDaemon(fourLaws[1], 'withdrawn');
+
+        await waitFor(() => expect(lawCard('C')).toHaveFocus());
+      });
+
+      it('hands the focus past the next card when it leaves together with the focused one', async () => {
+        const { resolveOnDaemon } = await setup([...fourLaws]);
+        screen.getByRole('button', { name: lawName('Approve', 'Law B') }).focus();
+
+        resolveOnDaemon(fourLaws[1], 'withdrawn');
+        resolveOnDaemon(fourLaws[2], 'withdrawn');
+
+        await waitFor(() => expect(lawCard('D')).toHaveFocus());
+      });
+
+      it('tells its host when the last of several cards leaves with the focus', async () => {
+        const onNoCardLeft = vi.fn();
+        const { resolveOnDaemon } = await setup([...fourLaws], { onNoCardLeft });
+        screen.getByRole('button', { name: lawName('Approve', 'Law D') }).focus();
+
+        resolveOnDaemon(fourLaws[3], 'withdrawn');
+
+        await waitFor(() => expect(onNoCardLeft).toHaveBeenCalledTimes(1));
+      });
+
+      it('hands the focus on when the denial reason holding it leaves', async () => {
+        const { resolveOnDaemon } = await setup([...fourLaws]);
+        await userEvent.click(screen.getByRole('button', { name: lawName('Deny', 'Law A') }));
+        await waitFor(() => expect(screen.getByRole('textbox', { name: 'Reason for denying' })).toHaveFocus());
+
+        resolveOnDaemon(fourLaws[0], 'withdrawn');
+
+        await waitFor(() => expect(lawCard('B')).toHaveFocus());
+      });
+
+      it('tells its host when the only card leaves with the focus', async () => {
+        const onNoCardLeft = vi.fn();
+        const { resolveOnDaemon } = await setup([fourLaws[0]], { onNoCardLeft });
+        screen.getByRole('button', { name: lawName('Approve', 'Law A') }).focus();
+
+        resolveOnDaemon(fourLaws[0], 'withdrawn');
+
+        await waitFor(() => expect(onNoCardLeft).toHaveBeenCalledTimes(1));
+      });
+    });
+
     it('leaves the focus alone when the card that leaves is not the one in use', async () => {
       const lawA = lawProposal({ id: 'a', payload: { text: 'Law A' }, createdAt: '2026-10-14T10:00:00.000Z' });
       const lawB = lawProposal({ id: 'b', payload: { text: 'Law B' }, createdAt: '2026-10-14T10:01:00.000Z' });

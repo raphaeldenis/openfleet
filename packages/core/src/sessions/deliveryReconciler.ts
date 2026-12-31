@@ -1,11 +1,12 @@
 import { createHash } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
+import { textOfPastedContent } from '../harness/textOfPastedContent.js';
 import { textTypedByPaste } from '../harness/textTypedByPaste.js';
 
 export type SubmissionVerdict = 'confirmed' | 'redeliver' | 'settled';
 
 export function digestOfPrompt(prompt: string): string {
-  return createHash('sha256').update(textTypedByPaste(prompt).trim()).digest('hex');
+  return createHash('sha256').update(textTypedByPaste(textOfPastedContent(prompt)).trim()).digest('hex');
 }
 
 // A local slash command (/compact, /model...) starts no turn: no hook, no transcript line, so its silence is no evidence.

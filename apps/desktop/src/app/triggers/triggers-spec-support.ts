@@ -9,7 +9,7 @@ import type { TriggerView } from '../core/playbook-trigger-views';
 import { TriggersViewComponent } from './triggers-view.component';
 
 export const PROJECT = { id: 'p1', name: 'Alpha' } as Project;
-export const FIRST = 'Réveiller Capitaine';
+export const FIRST = 'Réveiller Zorbulax';
 
 export const trigger = (overrides: Partial<TriggerView> = {}): TriggerView => ({
   id: 't1', projectId: 'p1', ownerManagerId: 'm1', title: FIRST, when: { source: 'session_state', state: 'idle', minutes: 10 }, conditions: [],
@@ -38,7 +38,7 @@ export async function letPendingAnswersLand(fixture: ComponentFixture<unknown>):
   await fixture.whenStable();
 }
 
-export async function renderTriggers({ api: overrides = {}, triggers = [trigger()], sessions = [managerOf('m1', 'Capitaine')] }: { api?: FakeApi; triggers?: TriggerView[]; sessions?: Session[] } = {}) {
+export async function renderTriggers({ api: overrides = {}, triggers = [trigger()], sessions = [managerOf('m1', 'Zorbulax')] }: { api?: FakeApi; triggers?: TriggerView[]; sessions?: Session[] } = {}) {
   const api = {
     listProjects: vi.fn(() => Promise.resolve({ items: [PROJECT], total: 1, limit: 200, offset: 0 })),
     listPlaybooks: vi.fn(() => Promise.resolve([])),
