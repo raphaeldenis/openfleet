@@ -18,7 +18,7 @@ import { OpenTabs } from './open-tabs';
 import { SessionTabBarComponent } from './session-tab-bar.component';
 
 const ALREADY_RESOLVED_NOTICE_MS = 8_000;
-const FRESH_CONFIRM_QUESTION ='Start a new conversation? The previous one is not resumed.';
+const FRESH_CONFIRM_QUESTION = 'Start a new conversation? The previous one is not resumed.';
 const FRESH_REPLAYS_MISSION = 'Its mission is sent again as the first prompt.';
 const FRESH_REPLAYS_BRIEF = 'Its original brief is sent again as the first prompt when one is stored, otherwise it starts with no prompt.';
 

@@ -680,4 +680,56 @@ describe('SessionViewComponent with several permission requests', () => {
     expect(screen.getByRole('status', { name: 'Permission request' })).toHaveTextContent('Already resolved — no action taken.');
     expect(api.decide).toHaveBeenCalledTimes(1);
   });
+
+  it('keeps the next request of the session when the one decided is already resolved, disarmed and then decidable', async () => {
+    const { api, fixture } = await renderGate([first, second]);
+    api.decide.mockRejectedValueOnce(new ApiError(409, 'POST → 409', 'already_resolved'));
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+
+    approve().click();
+    await vi.advanceTimersByTimeAsync(0);
+    fixture.detectChanges();
+
+    expect(card()).toHaveTextContent('second-command');
+    approve().click();
+    expect(api.decide.mock.calls).toEqual([['a1', 'allow']]);
+    await vi.advanceTimersByTimeAsync(500);
+    fixture.detectChanges();
+    approve().click();
+    expect(api.decide.mock.calls).toEqual([['a1', 'allow'], ['a2', 'allow']]);
+  });
+
+  async function renderOneOfTwoSessions(approvals: Approval[]) {
+    const api = fakeApi();
+    const shownSessionId = signal('s1');
+    const events = fakeEvents([session({ id: 's1' }), session({ id: 's2' })], approvals);
+    const { fixture } = await render(SessionViewComponent, {
+      bindings: [inputBinding('sessionId', shownSessionId)],
+      providers: [{ provide: FleetApiService, useValue: api }, { provide: FleetEventsService, useValue: events }],
+    });
+    const show = (sessionId: string) => {
+      shownSessionId.set(sessionId);
+      fixture.detectChanges();
+    };
+    return { api, show };
+  }
+  const requestOfOtherSession = approval({ id: 'b1', sessionId: 's2', toolInput: { command: 'other-session-command' } });
+
+  it('shows no card for a request pending on another session', async () => {
+    await renderOneOfTwoSessions([requestOfOtherSession]);
+
+    expect(card()).toBeNull();
+  });
+
+  it('disarms the card when the session shown changes', async () => {
+    const { api, show } = await renderOneOfTwoSessions([first, requestOfOtherSession]);
+    expect(card()).toHaveTextContent('first-command');
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+
+    show('s2');
+
+    expect(card()).toHaveTextContent('other-session-command');
+    approve().click();
+    expect(api.decide).not.toHaveBeenCalled();
+  });
 });
