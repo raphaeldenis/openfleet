@@ -13,6 +13,7 @@ import { ManagerGovernanceComponent } from './manager-governance.component';
 const MANAGER_ID = 'm1';
 const CONFLICT_COPY = 'This law changed since you opened it. Reload it.';
 const EDIT_CONFLICT_COPY = 'This law changed since you opened it. Change your draft to save over it.';
+const UNSAVED_CONFLICT_COPY = 'This law changed since you opened it. Your change was not saved.';
 
 const law = (patch: Partial<LawView> = {}): LawView => ({
   id: 'law-1', managerId: MANAGER_ID, text: 'Never force-push', status: 'active', revision: 1,
@@ -214,7 +215,7 @@ describe('the laws of a manager', () => {
       await screen.findByText('Never force-push to main');
 
       expectActionable(screen.getByRole('button', { name: 'Save law' }));
-      expect(screen.getByText(CONFLICT_COPY)).toBeVisible();
+      expect(screen.getByText(UNSAVED_CONFLICT_COPY)).toBeVisible();
       await userEvent.click(screen.getByRole('button', { name: 'Save law' }));
 
       expect(editLaw).toHaveBeenLastCalledWith({ lawId: 'law-2', text: 'Close idle sessions', expectedRevision: 1 });
@@ -280,6 +281,23 @@ describe('the laws of a manager', () => {
       await screen.findByText(EDIT_CONFLICT_COPY);
 
       await userEvent.type(screen.getByRole('textbox', { name: 'Law text' }), typed);
+      await userEvent.click(screen.getByRole('button', { name: 'Save law' }));
+
+      expect(screen.getByRole('button', { name: 'Save law' })).toHaveAttribute('aria-disabled', 'true');
+      expect(editLaw).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps Save unavailable for what was typed while the refused save was pending', async () => {
+      const firstSave = pendingSave();
+      const editLaw = vi.fn().mockReturnValueOnce(firstSave.answer).mockResolvedValue({});
+      await renderSection([law()], { editLaw });
+      await lawsSection();
+      await userEvent.click(editButton('Never force-push'));
+      await userEvent.click(screen.getByRole('button', { name: 'Save law' }));
+      await userEvent.type(screen.getByRole('textbox', { name: 'Law text' }), ' anywhere');
+      firstSave.refuse(lawConflict());
+      await screen.findByText(EDIT_CONFLICT_COPY);
+
       await userEvent.click(screen.getByRole('button', { name: 'Save law' }));
 
       expect(screen.getByRole('button', { name: 'Save law' })).toHaveAttribute('aria-disabled', 'true');

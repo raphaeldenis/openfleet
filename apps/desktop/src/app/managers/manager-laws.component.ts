@@ -9,6 +9,7 @@ import { tickingNow } from '../design/shared-clock';
 
 const LAW_CHANGED_COPY = 'This law changed since you opened it. Reload it.';
 const EDITED_LAW_CHANGED_COPY = 'This law changed since you opened it. Change your draft to save over it.';
+const UNSAVED_LAW_CHANGED_COPY = 'This law changed since you opened it. Your change was not saved.';
 const LAW_REVISION_CONFLICT_CODE = 'law_revision_conflict';
 const EXCERPT_CHARS = 60;
 const PROVENANCE_LABELS: Record<LawSourceKind, string> = { proposal: 'Approved proposal', legacy: 'Earlier approval', import: 'Imported' };
@@ -24,8 +25,8 @@ interface Editing {
   readonly openedRevision: number;
   /** The revision the save is checked against: the opened one, until a reload after a conflict shows the human the current text. */
   readonly basisRevision: number;
-  /** The text of the save refused for a newer revision: sending it again takes a different draft. */
-  readonly refusedText?: string;
+  /** The texts Save refuses after a conflict: the one sent and the draft on screen when the refusal arrived. */
+  readonly refusedTexts?: readonly string[];
   readonly isAwaitingReload: boolean;
 }
 
@@ -144,7 +145,7 @@ export class ManagerLawsComponent {
   protected readonly isDraftBlank = computed(() => (this.editing()?.draft ?? '').trim().length === 0);
   protected readonly isDraftRefused = computed(() => {
     const edit = this.editing();
-    return edit !== undefined && edit.draft.trim() === edit.refusedText;
+    return edit?.refusedTexts?.includes(edit.draft.trim()) ?? false;
   });
 
   private lawEntryOf(law: LawView) {
@@ -208,7 +209,7 @@ export class ManagerLawsComponent {
 
   private markSaveRefused(sent: Editing): void {
     if (!this.isStillOpen(sent)) return;
-    this.editing.update((edit) => ({ ...edit!, refusedText: sent.draft.trim(), isAwaitingReload: true }));
+    this.editing.update((edit) => ({ ...edit!, refusedTexts: [sent.draft.trim(), edit!.draft.trim()], isAwaitingReload: true }));
   }
 
   protected startWithdrawal(lawId: string): void {
@@ -227,7 +228,7 @@ export class ManagerLawsComponent {
       lawId: law.id,
       send: () => this.api.editLaw({ lawId: law.id, text: edit.draft.trim(), expectedRevision: edit.basisRevision }),
       onSuccess: () => this.closeEditorThatSent(edit),
-      conflictCopy: () => (this.isStillOpen(edit) ? EDITED_LAW_CHANGED_COPY : LAW_CHANGED_COPY),
+      conflictCopy: () => (this.isStillOpen(edit) ? EDITED_LAW_CHANGED_COPY : UNSAVED_LAW_CHANGED_COPY),
       onConflict: () => this.markSaveRefused(edit),
     });
   }
