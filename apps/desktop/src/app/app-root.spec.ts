@@ -88,8 +88,13 @@ describe('AppRoot', () => {
 
     const firstButtonOf = (screenElement: HTMLElement) => screenElement.querySelector('button')!;
 
-    it.each(['/onboarding', '/components', '/manager/m1'])('leaves the first Enter to the browser and cancels its auto-repeat on %s', async (url) => {
-      const button = firstButtonOf(await showScreen(url));
+    it.each([
+      ['/onboarding', 'button'],
+      ['/components', 'button'],
+      ['/manager/m1', 'button'],
+      ['/settings?tab=diagnostics', '[data-testid="diagnostics-export"]'],
+    ])('leaves the first Enter to the browser and cancels its auto-repeat on %s', async (url, buttonSelector) => {
+      const button = (await showScreen(url)).querySelector(buttonSelector)!;
 
       expect(isKeydownLeftToTheBrowser(button, { key: 'Enter' })).toBe(true);
       expect(isKeydownLeftToTheBrowser(button, { key: 'Enter', repeat: true })).toBe(false);
