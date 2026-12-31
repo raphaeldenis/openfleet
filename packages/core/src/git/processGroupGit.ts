@@ -9,6 +9,14 @@ export interface GitFailure {
   message: string;
 }
 
+// ponytail: one list per process, which is one daemon; hand each daemon its own if two ever share a process.
+const liveGroupLeaders = new Set<number>();
+
+/** Sends SIGTERM to every group whose git is running: a detached group gets no signal of the daemon's own. */
+export function terminateRunningGitGroups(): void {
+  liveGroupLeaders.forEach((pid) => killProcessGroup(pid, 'SIGTERM'));
+}
+
 /**
  * Runs git as the leader of its own process group, so that the time limit also stops the hooks and checkout helpers git started.
  * A process that opens a session of its own leaves the group and is not stopped.
@@ -22,6 +30,9 @@ export function runGitInProcessGroup(args: string[], options: { cwd: string; env
     // stdout stays a drained pipe: a git that outlives the daemon then dies writing to it and removes its unfinished worktree.
     child.stdout?.resume();
     child.stderr?.on('data', (chunk: Buffer) => stderrChunks.push(chunk));
+    if (child.pid !== undefined) liveGroupLeaders.add(child.pid);
+    // Listed only while git runs: what a hook leaves behind after that is not stopped.
+    child.on('exit', () => liveGroupLeaders.delete(child.pid!));
 
     const timer = setTimeout(() => {
       const isGitStillRunning = child.exitCode === null && child.signalCode === null;

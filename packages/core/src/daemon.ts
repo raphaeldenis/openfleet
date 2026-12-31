@@ -74,6 +74,7 @@ import { loadCargoTargetSettings } from './harness/claudeCli/cargoTargetSettings
 import type { Harness } from './harness/harness.js';
 import { newId } from './ids.js';
 import { createNodeGitPort } from './git/nodeGitPort.js';
+import { terminateRunningGitGroups } from './git/processGroupGit.js';
 import { log } from './logger.js';
 import { createPtyUsageWarning, probeSystemPtyUsage } from './process/ptyUsageWarning.js';
 import { CaffeinatePowerApi } from './power/caffeinatePowerApi.js';
@@ -660,6 +661,8 @@ export async function startDaemon(config: Config, options: DaemonOptions = {}): 
   const close = async () => {
     const leftoverListingEnded = leftoverProcesses.stop();
     server.beginShutdown();
+    // Now, in case the close never reaches its end, and again there for a `git worktree add` started meanwhile.
+    terminateRunningGitGroups();
     clearInterval(expirySweep);
     unwatchDatabase();
     // Before the bounded stops, which leave them time to act: a restart or an arbiter launched then is closed at once by
@@ -695,6 +698,7 @@ export async function startDaemon(config: Config, options: DaemonOptions = {}): 
     todos.stop();
     await leftoverListingEnded;
     await server.close();
+    terminateRunningGitGroups();
   };
   try {
     // A launch dir a crashed or killed daemon never cleaned up would otherwise sit on disk carrying a live

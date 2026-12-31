@@ -1,10 +1,10 @@
 import { execFileSync, type ChildProcess } from 'node:child_process';
-import { chmodSync, existsSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { childEnvironmentForGit } from '../process/childEnvironment.js';
-import { runGitInProcessGroup } from './processGroupGit.js';
+import { runGitInProcessGroup, terminateRunningGitGroups } from './processGroupGit.js';
 import { makeRepo } from './testRepo.js';
 import { createWorktree } from './worktrees.js';
 
@@ -62,6 +62,25 @@ describe('a git worktree add whose daemon stops reading', () => {
 
     expect(await creation).toMatchObject({ code: 'git_failed' });
     expect(existsSync(join(worktreesRoot, 'task-orphaned'))).toBe(false);
+  }, TEST_TIMEOUT_MS);
+});
+
+describe('stopping the running git groups', () => {
+  it('leaves alone a process a hook left behind once git has exited', async () => {
+    const repoPath = makeRepo();
+    const pidFile = join(temporaryDirectory('of-hook-pid-'), 'pid');
+    const hookPath = join(repoPath, '.git', 'hooks', 'post-checkout');
+    writeFileSync(hookPath, `#!/bin/sh\nsleep 30 &\necho $! > "${pidFile}"\n`);
+    chmodSync(hookPath, 0o755);
+    const addition = runGitInProcessGroup(['worktree', 'add', '-b', 'task/lingering', '--', join(temporaryDirectory('of-wt-'), 'lingering')], { cwd: repoPath, env: childEnvironmentForGit(process.env), timeoutMs: 45_000 });
+    await vi.waitFor(() => expect(startedChildren.at(-1)!.exitCode).toBe(0), { timeout: 20_000 });
+    const leftBehind = Number(readFileSync(pidFile, 'utf8'));
+    releases.push(() => process.kill(leftBehind, 'SIGKILL'));
+
+    terminateRunningGitGroups();
+    const stoppedWithin = await Promise.race([addition.then(() => true), new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 500))]);
+
+    expect(stoppedWithin).toBe(false);
   }, TEST_TIMEOUT_MS);
 });
 
