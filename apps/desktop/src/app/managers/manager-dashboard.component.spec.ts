@@ -108,7 +108,7 @@ describe('ManagerDashboardComponent pause control', () => {
 
     await userEvent.click(screen.getByTestId(`manager-dashboard-${busyAction}`));
 
-    expect(screen.getByTestId('manager-dashboard-pulse-message')).toHaveTextContent(failure!.trim());
+    expect(screen.getByTestId('manager-dashboard-pulse-message')).toHaveProperty('textContent', failure);
   });
 
   it('shows the error of a failing pause and lets the user pause again', async () => {

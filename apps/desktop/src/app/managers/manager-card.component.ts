@@ -5,6 +5,7 @@ import { showInvisibleControlsAsEscapes } from '../core/bidi-escapes';
 import { FleetApiService } from '../core/fleet-api.service';
 import { FleetEventsService } from '../core/fleet-events.service';
 import { liveChildrenCountOf } from './live-children-count';
+import { ErrorLineComponent } from '../design/error-line.component';
 import { PulseRingComponent } from '../design/pulse-ring.component';
 import { OverdueChipComponent } from '../working-state/overdue-chip.component';
 import { countdownLabel, countdownSecondsUntil } from './manager-countdown';
@@ -15,7 +16,7 @@ import { PAUSED_COUNTDOWN_PLACEHOLDER, PULSES_PAUSED_HEADER, PulsePauseAction, p
 @Component({
   selector: 'of-manager-card',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [PulseRingComponent, OverdueChipComponent, ManagerLinksComponent],
+  imports: [PulseRingComponent, OverdueChipComponent, ManagerLinksComponent, ErrorLineComponent],
   template: `
     <div class="card" [attr.data-testid]="'manager-' + manager().sessionId + '-card'">
       <span [attr.data-testid]="'manager-' + manager().sessionId + '-children'">{{ liveChildrenCount() }}/{{ manager().childrenCap }}</span>
@@ -49,10 +50,9 @@ import { PAUSED_COUNTDOWN_PLACEHOLDER, PULSES_PAUSED_HEADER, PulsePauseAction, p
       <of-manager-links [manager]="manager()" [projectId]="session()?.projectId" [managerName]="session()?.name" />
       @if (displayedMessage(); as message) {
         <span
-          class="pulse-message"
           [attr.data-testid]="'manager-' + manager().sessionId + '-pulse-message'"
           [attr.role]="message.kind === 'error' ? 'alert' : 'status'"
-        >{{ message.text }}</span>
+        >@if (message.kind === 'error') {<of-error-line>{{ message.text }}</of-error-line>} @else {{{ message.text }}}</span>
       }
     </div>
   `,
@@ -61,7 +61,6 @@ import { PAUSED_COUNTDOWN_PLACEHOLDER, PULSES_PAUSED_HEADER, PulsePauseAction, p
       display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .5rem;
       padding: .125rem .5rem .5rem 1.6rem; font-size: .6875rem; color: var(--mut);
     }
-    .pulse-message[role='alert'] { color: var(--state-error-fill) }
   `,
 })
 export class ManagerCardComponent {

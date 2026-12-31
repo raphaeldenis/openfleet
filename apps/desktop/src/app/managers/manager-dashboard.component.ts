@@ -178,10 +178,9 @@ const STATES_NEEDING_ATTENTION: readonly Session['state'][] = ['waiting_permissi
             <ng-container [ngTemplateOutlet]="handoffToggle" />
             @if (pulse.message() ?? pauseAction.message(); as message) {
               <span
-                class="pulse-message"
                 data-testid="manager-dashboard-pulse-message"
                 [attr.role]="message.kind === 'error' ? 'alert' : 'status'"
-              >{{ message.text }}</span>
+              >@if (message.kind === 'error') {<of-error-line>{{ message.text }}</of-error-line>} @else {{{ message.text }}}</span>
             }
           </div>
         }
@@ -325,7 +324,6 @@ const STATES_NEEDING_ATTENTION: readonly Session['state'][] = ['waiting_permissi
     .pulse-header { color: var(--mut) }
     .paused-glyph { color: var(--state-waiting-permission) }
     .paused-wake { color: var(--fg) }
-    .pulse-message[role='alert'] { color: var(--state-error-fill) }
     .mono { font-family: var(--mono) }
     .children { border: 1px solid var(--line); border-radius: .625rem; background: var(--panel) }
     .section-head { display: flex; align-items: center; padding: .625rem .875rem; border-bottom: 1px solid var(--line) }
