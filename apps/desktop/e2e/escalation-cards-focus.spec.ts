@@ -111,6 +111,18 @@ test('the only card resolved elsewhere while it holds the focus leaves the focus
   await expect(page.getByTestId('inbox-title')).toBeFocused();
 });
 
+test('a new question that turns off the focused send button passes the focus to its card', async ({ page }) => {
+  const socket = await openInboxWithCards(page, [OLDEST]);
+  await fillAnswerOf(page, OLDEST);
+  await sendButtonOf(page, OLDEST).focus();
+  await expect(sendButtonOf(page, OLDEST)).toBeFocused();
+
+  await socket.pushToPage({ type: 'escalation.raised', escalation: { ...OLDEST, questions: [...OLDEST.questions, questionOf('esc-a-q2')] } });
+
+  await expect(sendButtonOf(page, OLDEST)).toBeDisabled();
+  await expect(cardOf(page, OLDEST)).toBeFocused();
+});
+
 test('a card whose answer is still being sent keeps the focus in the other card when it disappears', async ({ page }) => {
   const socket = await openInboxWithCards(page, [OLDEST, NEWEST]);
   let releaseAnswer: () => void = () => {};

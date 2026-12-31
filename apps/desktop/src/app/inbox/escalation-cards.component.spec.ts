@@ -405,6 +405,21 @@ describe('EscalationCardsComponent', () => {
       await waitFor(() => expect(onNoCardLeft).toHaveBeenCalledTimes(1));
     });
 
+    it('hands the focus to the card itself when a new question turns off the send button that held it', async () => {
+      const escalation = escalationOf({ questions: [questionOf('q1')] });
+      const { raiseEscalationOnDaemon, api } = await setup([escalation]);
+      await userEvent.type(answerField('Question q1?'), 'Yes');
+      await userEvent.tab();
+      expect(submitButton()).toHaveFocus();
+
+      raiseEscalationOnDaemon({ ...escalation, questions: [questionOf('q1'), questionOf('q2')] });
+
+      await waitFor(() => expect(card('CCM-1')).toHaveFocus());
+      expect(submitButton()).toBeDisabled();
+      await userEvent.keyboard('{Enter}');
+      expect(api.answerEscalation).not.toHaveBeenCalled();
+    });
+
     it('tells its host when no card is left to take the focus', async () => {
       const onNoCardLeft = vi.fn();
       const { resolveEscalationOnDaemon } = await setup([escalationOf({ questions: [questionOf('q1')] })], { onNoCardLeft });
