@@ -62,6 +62,7 @@ async function connect(token: string) {
 }
 type ToolResult = { content: { text: string }[]; isError?: boolean };
 const textOf = (result: unknown): string => (result as ToolResult).content[0]!.text;
+const DESTRUCTIVE_ADVICE = /delete|unlock|chmod|force|writable|git worktree remove/i;
 const jsonOf = <T = Record<string, unknown>>(result: unknown): T => JSON.parse(textOf(result)) as T;
 const isError = (result: unknown): boolean => (result as ToolResult).isError === true;
 
@@ -352,6 +353,33 @@ describe('the disk guard on the worktree tools', () => {
   });
 });
 
+describe('what a refused create_worktree tells its caller', () => {
+  const refusals = [
+    {
+      code: 'disk_space_low',
+      arrange: () => { disk.freeGiB = 5; },
+      line: 'error disk_space_low: Disk space low: 5 GiB free, the threshold is 20 GiB. tell your manager or your human that the disk is almost full, then retry (retry: later)',
+    },
+    {
+      code: 'worktree_growth_limit',
+      arrange: () => {
+        removableWorktreeCount = 2;
+        projects.update(projectId, { worktreeAutoRemoval: true });
+      },
+      line: () => `error worktree_growth_limit: Too many merged worktrees wait for removal in ${basename(repoPath)}: 2 removable, the limit is 2. tell your manager or your human that merged worktrees wait for removal, then retry (retry: later)`,
+    },
+  ];
+
+  it.each(refusals)('sends a $code refusal up to a manager or a human', async ({ arrange, line }) => {
+    arrange();
+
+    const result = await (await connect(leadToken)).callTool({ name: 'create_worktree', arguments: { repo_path: repoPath, branch_name: 'task/zorbulax-refused' } });
+
+    expect(textOf(result)).toBe(typeof line === 'function' ? line() : line);
+    expect(textOf(result)).not.toMatch(DESTRUCTIVE_ADVICE);
+  });
+});
+
 describe('list_worktrees', () => {
   it('lists the worktrees of the caller repository by default', async () => {
     const linked = await aWorktree('task/listed');
@@ -513,7 +541,6 @@ describe('remove_worktree', () => {
 
 describe('what a refused remove_worktree tells an agent', () => {
   const LEAVE_IT = 'Do not commit, remove or change anything there. Leave it and tell a human.';
-  const DESTRUCTIVE_ADVICE = /delete|unlock|chmod|force|writable|git worktree remove/i;
   const refusalTextFor = async (path: string) => textOf(await (await connect(leadToken)).callTool({ name: 'remove_worktree', arguments: { repo_path: repoPath, path } }));
 
   const readOnlyFolders: string[] = [];
