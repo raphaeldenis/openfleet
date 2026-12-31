@@ -180,19 +180,24 @@ describe('PermissionGateCardComponent when another request replaces the one show
   async function renderSwappableCard() {
     const shown = signal<Approval>(approval({ id: 'a1' }));
     const api = { decide: vi.fn().mockResolvedValue({}) };
+    const isDisconnected = signal(false);
     const { fixture } = await render(PermissionGateCardComponent, {
-      bindings: [inputBinding('approval', shown)],
+      bindings: [inputBinding('approval', shown), inputBinding('isDisconnected', isDisconnected)],
       providers: [{ provide: FleetApiService, useValue: api }],
     });
     const show = (patch: Partial<Approval>) => {
       shown.set(approval(patch));
       fixture.detectChanges();
     };
+    const setConnected = (isConnected: boolean) => {
+      isDisconnected.set(!isConnected);
+      fixture.detectChanges();
+    };
     const wait = (ms: number) => {
       vi.advanceTimersByTime(ms);
       fixture.detectChanges();
     };
-    return { api, show, wait };
+    return { api, show, setConnected, wait };
   }
   const approveButton = () => screen.getByRole('button', { name: 'Approve' });
   const denyButton = () => screen.getByRole('button', { name: 'Deny' });
@@ -271,6 +276,70 @@ describe('PermissionGateCardComponent when another request replaces the one show
     wait(0);
 
     expect(api.decide).toHaveBeenNthCalledWith(2, 'a2', 'allow');
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('ignores a click on the new request while the previous decision is still in flight', async () => {
+    const { api, show } = await renderSwappableCard();
+    api.decide.mockReturnValue(new Promise(() => undefined));
+    approveButton().click();
+
+    show({ id: 'a2' });
+    approveButton().click();
+
+    expect(api.decide).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps Approve disabled when the request changes during an outage and the connection returns at once', async () => {
+    const { show, setConnected } = await renderSwappableCard();
+    setConnected(false);
+
+    show({ id: 'a2' });
+    expect(approveButton()).toBeDisabled();
+    setConnected(true);
+
+    expect(approveButton()).toBeDisabled();
+  });
+
+  it('keeps Approve disabled once the half second has passed if the connection dropped meanwhile', async () => {
+    const { show, setConnected, wait } = await renderSwappableCard();
+
+    show({ id: 'a2' });
+    setConnected(false);
+    wait(500);
+
+    expect(approveButton()).toBeDisabled();
+  });
+
+  it('keeps the new request busy when the previous decision settles after the new one was sent', async () => {
+    const { api, show, wait } = await renderSwappableCard();
+    let settlePreviousDecision: (value: unknown) => void = () => {};
+    api.decide
+      .mockImplementationOnce(() => new Promise((resolve) => { settlePreviousDecision = resolve; }))
+      .mockReturnValue(new Promise(() => undefined));
+    approveButton().click();
+    show({ id: 'a2' });
+    wait(500);
+    approveButton().click();
+
+    settlePreviousDecision({});
+    await vi.advanceTimersByTimeAsync(0);
+    wait(0);
+    approveButton().click();
+
+    expect(api.decide).toHaveBeenCalledTimes(2);
+  });
+
+  it('removes the error of the previous request when another one arrives', async () => {
+    const { api, show, wait } = await renderSwappableCard();
+    api.decide.mockRejectedValueOnce(new Error('boom'));
+    approveButton().click();
+    await vi.advanceTimersByTimeAsync(0);
+    wait(0);
+    expect(screen.getByRole('alert')).toBeInTheDocument();
+
+    show({ id: 'a2' });
+
     expect(screen.queryByRole('alert')).toBeNull();
   });
 });

@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, type ElementRef, computed, effect, inject, input, signal, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, type ElementRef, computed, effect, inject, input, linkedSignal, untracked, viewChild } from '@angular/core';
 import { passFocusOnWhenControlLeaves } from '../design/pass-focus-on';
 import { tickingNow } from '../design/shared-clock';
 import { waitingTimeLabel } from './waiting-time';
@@ -18,7 +18,7 @@ const DISARM_AFTER_REPLACEMENT_MS = 500;
   // Keeps its natural height as a flex sibling of the terminal instead of being shrunk with it.
   host: { style: 'display: block; flex: none;' },
   template: `
-    <div #card class="gate-card of-focus-ring"data-testid="permission-gate-card" tabindex="-1" role="group" aria-label="Permission needed">
+    <div #card class="gate-card of-focus-ring" data-testid="permission-gate-card" tabindex="-1" role="group" aria-label="Permission needed">
       <div class="gate-header">
         <span class="gate-warning" data-testid="gate-warning"><span class="gate-glyph" aria-hidden="true">!</span> Permission needed</span>
         <span class="gate-tool" data-testid="gate-tool-name">{{ approval().toolName }}</span>
@@ -67,29 +67,22 @@ export class PermissionGateCardComponent {
   private readonly api = inject(FleetApiService);
   protected readonly alwaysAllowTooltip = ALWAYS_ALLOW_TOOLTIP;
   protected readonly formattedInput = computed(() => JSON.stringify(this.approval().toolInput, null, 2));
-  protected readonly pending = signal(false);
-  protected readonly error = signal<string | null>(null);
-  private readonly isJustReplaced = signal(false);
-  protected readonly isUndecidable = computed(() => this.isDisconnected() || this.isJustReplaced());
   private readonly approvalId = computed(() => this.approval().id);
-  private hasShownARequest = false;
+  // The card goes straight from one pending request to the next without being destroyed: what belongs to a request starts over with its id.
+  protected readonly pending = linkedSignal({ source: this.approvalId, computation: () => false });
+  protected readonly error = linkedSignal<string, string | null>({ source: this.approvalId, computation: () => null });
+  private readonly isJustReplaced = linkedSignal<string, boolean>({ source: this.approvalId, computation: (_id, previous) => previous !== undefined });
+  protected readonly isUndecidable = computed(() => this.isDisconnected() || this.isJustReplaced());
 
   private readonly card = viewChild<ElementRef<HTMLElement>>('card');
 
   constructor() {
     // Approve and Deny are disabled by a lost connection or a replaced request: the card takes their focus, and Enter does nothing on it.
     passFocusOnWhenControlLeaves(() => () => this.card()?.nativeElement);
-    // The gate card can go straight from one pending approval to the next without ever being
-    // destroyed (the session stays `waiting_permission` the whole time), so a decision still in
-    // flight for the previous approval must not leave the new one disabled or errored.
     effect((onCleanup) => {
+      // Reading on every id, the first included, is what tells a replacement from the first request shown.
       this.approvalId();
-      this.pending.set(false);
-      this.error.set(null);
-      const isFirstRequest = !this.hasShownARequest;
-      this.hasShownARequest = true;
-      if (isFirstRequest) return;
-      this.isJustReplaced.set(true);
+      if (!untracked(this.isJustReplaced)) return;
       const rearm = setTimeout(() => this.isJustReplaced.set(false), DISARM_AFTER_REPLACEMENT_MS);
       onCleanup(() => clearTimeout(rearm));
     });

@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { inputBinding, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { SessionRequestsService } from '../core/session-requests';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { closeReasonOfExitCode, type Approval, type Session } from '@openfleet/shared';
 import { SessionViewComponent } from './session-view.component';
 import { ApiError, FleetApiService } from '../core/fleet-api.service';
@@ -529,8 +529,15 @@ describe('SessionViewComponent permission gate while the connection is down', ()
       events.connected.set(isConnected);
       await fixture.whenStable();
     };
-    return { api, events, setConnected };
+    // The clock is faked from the arrival on, so the card stays disarmed for as long as the test looks at it.
+    const receive = (approvals: Approval[]) => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      events.approvals.set(approvals);
+      fixture.detectChanges();
+    };
+    return { api, events, setConnected, receive };
   }
+  afterEach(() => void vi.useRealTimers());
   const terminalInput = () => screen.getByRole('textbox', { name: 'Terminal input' });
   const approve = () => screen.getByRole('button', { name: 'Approve' });
 
@@ -560,6 +567,24 @@ describe('SessionViewComponent permission gate while the connection is down', ()
     await setConnected(false);
 
     expect(screen.getByRole('group', { name: 'Permission needed' })).toHaveFocus();
+  });
+
+  it('ignores a click on Approve that lands just after the next request arrives', async () => {
+    const { api, receive } = await renderGate();
+
+    receive([approval({ id: 'a2' })]);
+    approve().click();
+
+    expect(api.decide).not.toHaveBeenCalled();
+  });
+
+  it('leaves the focus in the terminal when another request arrives', async () => {
+    const { receive } = await renderGate();
+    terminalInput().focus();
+
+    receive([approval({ id: 'a2' })]);
+
+    expect(terminalInput()).toHaveFocus();
   });
 
   it('leaves the focus in the terminal when the connection drops', async () => {
