@@ -17,7 +17,10 @@ const closedManager = {
   state: 'closed', stateSince: 't', permissionMode: 'manual', createdAt: 't', closedAt: 't', exitCode: 0,
 } as Session;
 
+const managerWithLostConversation = { ...closedManager, exitCode: 1, closeReason: 'conversation_not_found' } as Session;
+
 const neverAnswers = () => new Promise<never>(() => undefined);
+const refusedWith = (code: string) => vi.fn().mockRejectedValue(new ApiError(409, 'boom', code));
 
 /** The three places one closed manager is resumed from, each of which the user can leave and come back to. */
 @Component({
@@ -34,7 +37,7 @@ class ResumeSurfaces {
   readonly session = computed(() => this.events.sessions().find(({ id }) => id === 's1'));
 }
 
-async function renderResumeSurfaces(reopenSession = vi.fn().mockImplementation(neverAnswers)) {
+async function renderResumeSurfaces(reopenSession = vi.fn().mockImplementation(neverAnswers), shownManager: Session = closedManager) {
   const api = {
     reopenSession,
     listProjects: () => Promise.resolve({ items: [] }),
@@ -51,7 +54,7 @@ async function renderResumeSurfaces(reopenSession = vi.fn().mockImplementation(n
   });
   const daemon = await connectFakeDaemon(fixture);
   const otherSession = { ...closedManager, id: 's2', name: 'Quenthira', role: undefined, state: 'idle', closedAt: undefined } as Session;
-  await daemon.send({ type: 'snapshot', sessions: [closedManager, otherSession], approvals: [], managers: [] });
+  await daemon.send({ type: 'snapshot', sessions: [shownManager, otherSession], approvals: [], managers: [] });
   const showSessionView = async (isShown: boolean) => {
     fixture.componentInstance.isSessionViewShown.set(isShown);
     await fixture.whenStable();
@@ -69,12 +72,63 @@ async function startFreshFromTheSessionView() {
 }
 
 describe('one closed manager resumed from several places', () => {
-  it.each(['reopen', 'resume'] as const)('shows "Resume failed" on the session view when the dashboard %s is refused', async (mode) => {
-    await renderResumeSurfaces(vi.fn().mockRejectedValue(new ApiError(409, 'boom', 'directory_missing')));
+  it.each([
+    { mode: 'reopen' as const, title: 'Reopen failed', message: 'This manager\'s directory no longer exists — there is nothing to reopen into.' },
+    { mode: 'resume' as const, title: 'Resume failed', message: 'This manager\'s directory no longer exists — nothing to resume into.' },
+  ])('shows "$title" on the session view when the dashboard $mode is refused', async ({ mode, title, message }) => {
+    await renderResumeSurfaces(refusedWith('directory_missing'));
 
     await userEvent.click(dashboardButton(mode));
 
-    await waitFor(() => expect(banner()).toHaveTextContent('Resume failed'));
+    await waitFor(() => expect(screen.getByTestId('lifecycle-title')).toHaveTextContent(title));
+    expect(screen.getByTestId('lifecycle-message')).toHaveTextContent(message);
+  });
+
+  it('titles a refused resume "Resume failed" after a refused reopen', async () => {
+    await renderResumeSurfaces(refusedWith('directory_missing'));
+    await userEvent.click(dashboardButton('reopen'));
+    await waitFor(() => expect(screen.getByTestId('lifecycle-title')).toHaveTextContent('Reopen failed'));
+
+    await userEvent.click(dashboardButton('resume'));
+
+    await waitFor(() => expect(screen.getByTestId('lifecycle-title')).toHaveTextContent('Resume failed'));
+  });
+
+  it('shows on the dashboard the refusal of a resume asked from the panel', async () => {
+    await renderResumeSurfaces(refusedWith('directory_missing'));
+
+    await userEvent.click(panelResume());
+
+    await waitFor(() => expect(screen.getByTestId('manager-dashboard-reopen-error')).toHaveTextContent('directory no longer exists'));
+  });
+
+  it('still says "Conversation not found", and offers no resume, after the dashboard resume of a lost conversation is refused', async () => {
+    await renderResumeSurfaces(refusedWith('directory_missing'), managerWithLostConversation);
+
+    await userEvent.click(dashboardButton('resume'));
+
+    await waitFor(() => expect(screen.getByTestId('manager-dashboard-reopen-error')).toBeInTheDocument());
+    expect(banner()).toHaveTextContent('Conversation not found');
+    expect(screen.queryByTestId('session-details-resume')).toBeNull();
+  });
+
+  it('answers a refused reopen of a lost conversation with "Reopen failed", and still offers no resume', async () => {
+    await renderResumeSurfaces(refusedWith('directory_missing'), managerWithLostConversation);
+
+    await userEvent.click(dashboardButton('reopen'));
+
+    await waitFor(() => expect(banner()).toHaveTextContent('Reopen failed'));
+    expect(screen.queryByTestId('resume-session')).toBeNull();
+    expect(screen.queryByTestId('session-details-resume')).toBeNull();
+  });
+
+  it('keeps the verb of the Resume button when the daemon gives no reason for refusing it', async () => {
+    await renderResumeSurfaces(vi.fn().mockRejectedValue(new ApiError(500, 'boom')));
+
+    await userEvent.click(dashboardButton('resume'));
+
+    await waitFor(() => expect(screen.getByTestId('lifecycle-message')).toHaveTextContent('Could not resume the manager — try again.'));
+    expect(screen.getByTestId('lifecycle-title')).toHaveTextContent('Resume failed');
   });
 
   it('sends one request when the manager is resumed from the dashboard and then from its panel', async () => {

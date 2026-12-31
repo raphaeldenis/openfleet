@@ -44,6 +44,7 @@ export class SessionRequestsService {
   private readonly keysInFlight = signal<ReadonlySet<string>>(new Set());
   private readonly errorsByKey = signal<ReadonlyMap<string, string>>(new Map());
   private readonly freshStarts = signal<ReadonlyMap<string, FreshStart>>(new Map());
+  private readonly lastResumeFreshSessionIds = signal<ReadonlySet<string>>(new Set());
   private readonly lastSeenBySession = new Map<string, LastSeen>();
 
   constructor() {
@@ -59,6 +60,11 @@ export class SessionRequestsService {
 
   isFreshStart(sessionId: string): boolean {
     return this.freshStarts().has(sessionId);
+  }
+
+  /** Whether the last resume sent for the session asked for a new conversation, which names the failure it may have left. */
+  isLastResumeFresh(sessionId: string): boolean {
+    return this.lastResumeFreshSessionIds().has(sessionId);
   }
 
   isBusy(sessionId: string, kind: RequestKind): boolean {
@@ -78,7 +84,10 @@ export class SessionRequestsService {
     const request = { sessionId, kind };
     if (this.isBusy(sessionId, kind)) return;
     const isResume = kind === 'resume';
-    if (isResume) this.setFreshStart(sessionId, isFreshStart ? { hasBeenStarting: false } : undefined);
+    if (isResume) {
+      this.setFreshStart(sessionId, isFreshStart ? { hasBeenStarting: false } : undefined);
+      this.setLastResumeFresh(sessionId, isFreshStart);
+    }
     this.setInFlight(request, true);
     this.setError(request, null);
     try {
@@ -116,6 +125,15 @@ export class SessionRequestsService {
     if (state === 'starting') return this.setFreshStart(sessionId, { hasBeenStarting: true });
     const isLive = state !== 'closed';
     if (isLive || freshStart.hasBeenStarting) this.setFreshStart(sessionId, undefined);
+  }
+
+  private setLastResumeFresh(sessionId: string, isFresh: boolean): void {
+    this.lastResumeFreshSessionIds.update((current) => {
+      const next = new Set(current);
+      if (isFresh) next.add(sessionId);
+      else next.delete(sessionId);
+      return next;
+    });
   }
 
   private setFreshStart(sessionId: string, freshStart: FreshStart | undefined): void {

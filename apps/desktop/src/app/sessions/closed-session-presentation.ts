@@ -28,6 +28,8 @@ export interface ClosedSessionFacts {
   reason?: SessionCloseReason | undefined;
   /** The readable error of a reopen request the daemon refused. */
   resumeRequestError?: string | undefined;
+  /** True when that refused request asked for a new conversation ("Reopen"). */
+  isFreshStartRequest?: boolean | undefined;
   /** The session's git worktree; a session in a plain folder has none, so its copy names none. */
   worktree?: string | undefined;
 }
@@ -38,6 +40,7 @@ const WORKTREE_KEPT_CARD_BODY = 'Worktree kept · transcript is read-only.';
 const READ_ONLY_CARD_BODY = 'Transcript is read-only.';
 
 const RESUME_REQUEST_FAILED_TITLE = 'Resume failed';
+const REOPEN_REQUEST_FAILED_TITLE = 'Reopen failed';
 const RESUME_TIMED_OUT_STRIP = {
   variant: 'error', icon: '■', title: 'Resume timed out', message: 'The session did not come back in time — try again.', isResumeFailure: true,
   copyableCode: 'resume_timeout',
@@ -62,14 +65,18 @@ const AGENT_EXITED_STRIP = {
 } satisfies LifecycleStrip;
 
 /** Maps what is known about a closed session to the strip that explains it and the card that offers the actions. */
-export function closedSessionPresentationFor({ exitCode, reason, resumeRequestError, worktree }: ClosedSessionFacts): ClosedSessionPresentation {
-  if (resumeRequestError !== undefined) {
-    const strip: LifecycleStrip = { variant: 'error', icon: '✕', title: RESUME_REQUEST_FAILED_TITLE, message: resumeRequestError, isResumeFailure: true };
-    return { strip, isResumeOffered: true, cardTitle: NOT_RUNNING_CARD_TITLE, cardTone: 'error' };
+export function closedSessionPresentationFor({ exitCode, reason, resumeRequestError, isFreshStartRequest = false, worktree }: ClosedSessionFacts): ClosedSessionPresentation {
+  const isConversationGone = reason === 'conversation_not_found';
+  // A refused resume of a lost conversation says less than the loss itself; a refused reopen answers what the user asked for.
+  const isRefusalShown = resumeRequestError !== undefined && (!isConversationGone || isFreshStartRequest);
+  if (isRefusalShown) {
+    const title = isFreshStartRequest ? REOPEN_REQUEST_FAILED_TITLE : RESUME_REQUEST_FAILED_TITLE;
+    const strip: LifecycleStrip = { variant: 'error', icon: '✕', title, message: resumeRequestError, isResumeFailure: true };
+    return { strip, isResumeOffered: !isConversationGone, cardTitle: NOT_RUNNING_CARD_TITLE, cardTone: 'error' };
   }
   if (reason === 'resume_timeout') return { strip: RESUME_TIMED_OUT_STRIP, isResumeOffered: true, cardTitle: NOT_RUNNING_CARD_TITLE, cardTone: 'error' };
   if (reason === 'launch_failed') return { strip: LAUNCH_FAILED_STRIP, isResumeOffered: true, cardTitle: NOT_RUNNING_CARD_TITLE, cardTone: 'error' };
-  if (reason === 'conversation_not_found') return { strip: CONVERSATION_NOT_FOUND_STRIP, isResumeOffered: false, cardTitle: NOT_RUNNING_CARD_TITLE, cardTone: 'error' };
+  if (isConversationGone) return { strip: CONVERSATION_NOT_FOUND_STRIP, isResumeOffered: false, cardTitle: NOT_RUNNING_CARD_TITLE, cardTone: 'error' };
   if (reason === 'daemon_shutdown') return { strip: DAEMON_STOPPED_STRIP, isResumeOffered: true, cardTitle: CLOSED_CARD_TITLE, cardTone: 'neutral' };
 
   const status = closeStatusFor(exitCode);
