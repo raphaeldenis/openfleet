@@ -253,7 +253,7 @@ export function renderImportReport(report: ImportReport): string {
     ...bulletList(unconvertedNodeTypes),
     '',
     '## Note versions with unconverted lexical content',
-    'Each version below keeps its text; a node without a markdown form is replaced by a "[non converti: type]" marker followed by its text or children. `text-format:N` is a text run carrying a style bit with no markdown form (8 underline, 32 subscript, 64 superscript, 128 highlight); the text stays, the style is lost. No marker is written for `text-style` (color, background, font), `indent`, `merged-table-cell` (the cell keeps its text, its span is lost) or `mention:note-not-imported` (the mention becomes its label as plain text).',
+    'Each version below keeps its text; a node without a markdown form is replaced by a "[non converti: type]" marker followed by its text or children. `text-format:N` is a text run carrying a style bit with no markdown form (8 underline, 32 subscript, 64 superscript, 128 highlight); the text stays, the style is lost. No marker is written for `text-style` (color, background, font), `indent` or `merged-table-cell` (the cell keeps its text, its span is lost). `mention:note-not-imported` becomes its label as plain text; only a mention with a blank label is replaced by a marker.',
     ...bulletList(unconvertedNoteVersions),
     '',
     ...nativePlaybooksSection(report),

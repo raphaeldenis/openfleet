@@ -30,7 +30,15 @@ function setup() {
     }
   };
   const reportText = () => readFileSync(join(home, 'import-report.md'), 'utf8');
-  return { run, writeMissionNote, archiveNote, storedMissionBody, reportText };
+  const deleteNoteInOpenFleet = (noteId: string) => {
+    const db = new DatabaseSync(join(home, 'openfleet.db'));
+    try {
+      db.prepare('DELETE FROM notes WHERE id = ?').run(noteId);
+    } finally {
+      db.close();
+    }
+  };
+  return { run, writeMissionNote, archiveNote, deleteNoteInOpenFleet, storedMissionBody, reportText };
 }
 
 describe('a mention in an imported note', () => {
@@ -55,6 +63,18 @@ describe('a mention in an imported note', () => {
 
     expect(context.storedMissionBody()).toBe(`@note:${OPENFLEET_NOTE_ID}`);
     expect(report.unconvertedNodeTypes).toEqual({});
+  });
+
+  it('becomes its label and is counted when the target was deleted in OpenFleet', () => {
+    const context = setup();
+    context.writeMissionNote(mentionOf(MARKDOWN_NOTE_ID, 'House rules'));
+    context.run();
+    context.deleteNoteInOpenFleet(MARKDOWN_NOTE_ID);
+
+    const report = context.run();
+
+    expect(context.storedMissionBody()).toBe('House rules');
+    expect(report.unconvertedNodeTypes).toEqual({ 'mention:note-not-imported': 1 });
   });
 
   it('keeps pointing at a note the home holds after Scape archives it', () => {

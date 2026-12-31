@@ -8,7 +8,7 @@ import { latestShippedMigration } from '../../db/migrate.js';
 import { inTransaction } from '../../db/transaction.js';
 import type { RecordOutcome } from './importReport.js';
 import { ScapeImportError } from './scapeImportError.js';
-import { hashOfValues, withoutColumns, withoutEmptyColumns, type ImportLedger, type LedgerKind } from './scapeLedger.js';
+import { hashOfValues, ImportLedger, withoutColumns, withoutEmptyColumns, type LedgerKind } from './scapeLedger.js';
 import { snapshotSqliteDatabase } from './sqliteSnapshot.js';
 
 const DATABASE_FILE_NAME = 'openfleet.db';
@@ -123,15 +123,19 @@ export function storedPlaybookInputsIn(db: DatabaseSync, playbookIds: string[]):
 export interface StoredPlanInputs {
   storedPlaybookInputs: StoredPlaybookInputs;
   storedNoteIds: ReadonlySet<string>;
+  /** Notes the import wrote and OpenFleet has since deleted: never written again. */
+  deletedNoteIds: ReadonlySet<string>;
 }
 
 /** Reads from a snapshot of the home's database, so the home stays untouched; a home without a database stores none. */
 export function storedPlanInputsOf(input: { home: string; scratchRoot: string; playbookIds: string[] }): StoredPlanInputs {
-  if (!existsSync(join(input.home, DATABASE_FILE_NAME))) return { storedPlaybookInputs: new Map(), storedNoteIds: new Set() };
+  if (!existsSync(join(input.home, DATABASE_FILE_NAME))) return { storedPlaybookInputs: new Map(), storedNoteIds: new Set(), deletedNoteIds: new Set() };
   const snapshot = openDryRunTarget(input);
   try {
     const noteRows = snapshot.db.prepare('SELECT id FROM notes').all() as { id: string }[];
-    return { storedPlaybookInputs: storedPlaybookInputsIn(snapshot.db, input.playbookIds), storedNoteIds: new Set(noteRows.map((row) => row.id)) };
+    const storedNoteIds = new Set(noteRows.map((row) => row.id));
+    const deletedNoteIds = new Set(new ImportLedger(snapshot.db).idsOf('note').filter((id) => !storedNoteIds.has(id)));
+    return { storedPlaybookInputs: storedPlaybookInputsIn(snapshot.db, input.playbookIds), storedNoteIds, deletedNoteIds };
   } finally {
     snapshot.dispose();
   }
