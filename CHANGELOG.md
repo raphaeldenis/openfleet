@@ -4,7 +4,7 @@ The MCP tool contract of the OpenFleet server. One section per `contract_version
 
 ## Unreleased — no contract_version change
 
-- UI-FOCUS-DISABLED-INFLIGHT01 (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: a button or checkbox that waits for its own request keeps the keyboard focus, and activating it again does nothing, in the Inbox, the session permission card and Interrupt, Triggers and Playbooks, the project escalation policy, the diagnostics "Copy" button, the Toolkit activity list, the Audit log, the manager dashboard and card (Pause, Pulse now, Reopen, Resume) and the manager laws.
+- UI-FOCUS-DISABLED-INFLIGHT01 (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: a button or checkbox that waits for its own request keeps the keyboard focus, and activating it again does nothing, in the Inbox, the session permission card and Interrupt, Triggers and Playbooks, the project escalation policy, the diagnostics "Copy" button, the Toolkit activity list, the Audit log, the manager dashboard and card (Pause, Pulse now, Reopen, Resume), the manager laws and the profile's "Reload profile" button, which hands the focus to the expertise field when it leaves the screen.
 
 - CORE-WORKTREE-DELETE-NONCANONICAL-PATH01 (core only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: removing a worktree whose folder is deleted gets the same answer as the listed path (in use, or gone) instead of `not_found` when the path asked for goes through a symlink whose target still exists and holds no `..`.
 

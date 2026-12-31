@@ -20,6 +20,19 @@ async function openManager(page: Page, request: APIRequestContext) {
   return manager;
 }
 
+test('manager profile: Reload profile, then the focus lands on the expertise field', async ({ page, request }) => {
+  const manager = await openManager(page, request);
+  const expertise = page.getByRole('textbox', { name: 'Expertise' });
+  await expertise.fill('Typed by the user');
+  await request.patch(`${api}/api/managers/${manager.id}`, { headers: adminHeaders, data: { expertise: 'Written by the manager' } });
+  const reload = page.getByRole('button', { name: 'Reload profile' });
+
+  await expectFocusKeptWhileInFlight(page, reload, { method: 'GET', path: /^\/api\/managers\/[^/]+$/ });
+
+  await expect(reload).toHaveCount(0);
+  await expect(expertise).toBeFocused();
+});
+
 for (const [control, held] of [['pause', PAUSE_REQUEST], ['pulse', PULSE_REQUEST]] as const) {
   test(`manager dashboard: ${control}`, async ({ page, request }) => {
     await openManager(page, request);

@@ -90,8 +90,12 @@ export class ManagerPulseProfileFieldsComponent {
     return !this.hasInvalidFields();
   }
 
+  focusExpertise(): void {
+    this.expertiseInput()?.nativeElement.focus();
+  }
+
   focusFirstInvalidField(): void {
-    if (this.expertiseError()) return this.expertiseInput()?.nativeElement.focus();
+    if (this.expertiseError()) return this.focusExpertise();
     const firstInvalidIndex = this.actionErrors().findIndex((error) => error !== '');
     this.actionInputs()[firstInvalidIndex]?.nativeElement.focus();
   }
