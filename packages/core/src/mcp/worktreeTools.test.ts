@@ -547,7 +547,7 @@ describe('what a refused remove_worktree tells an agent', () => {
   };
   const afterChange = async (branchName: string, change: (linked: string) => unknown): Promise<string> => {
     const linked = await aWorktree(branchName);
-    change(linked);
+    await change(linked);
     return linked;
   };
 
