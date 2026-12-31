@@ -366,7 +366,11 @@ export class WorktreeGcService {
     return decideWorktreeRemoval({ worktree: { ...worktree, isInUse }, pullRequest: knowledge, pushState, commitsBeyondPullRequest });
   }
 
-  /** Removes the removable worktrees one at a time. A refused removal is written as the worktree's decision; turning the setting off, shutting down or an unreadable repository writes nothing, so the decision stays `removable`. */
+  /**
+   * Removes the removable worktrees one at a time. A refused removal is written as the worktree's decision. Turning the setting off,
+   * shutting down or an unreadable repository records no refusal before git is asked. Once git is asked, the decision already reads
+   * `to_triage` / `removal_refused`, and stays so unless the removal succeeds.
+   */
   private async removeDecided({ projectId, repoPath, decided }: { projectId: string; repoPath: string; decided: DecidedWorktree[] }): Promise<number> {
     let removed = 0;
     for (const entry of decided) {
