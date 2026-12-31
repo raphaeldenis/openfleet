@@ -44,7 +44,7 @@ const isRemovable = (escalatingClass: EscalatingClass): boolean => !(UNREMOVABLE
     .classes { display: flex; flex-direction: column; gap: .5rem; margin: 0; padding: .75rem .875rem; list-style: none; border-top: 1px solid var(--line); background: var(--sunk); }
     .class-row { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; }
     .class-row label { font-size: .8125rem; text-transform: capitalize; }
-    .of-checkbox:disabled, .of-checkbox[aria-disabled='true'] { opacity: .5; filter: grayscale(1); cursor: not-allowed; }
+    .of-checkbox:disabled, .of-checkbox[aria-disabled='true'] { opacity: .6; cursor: not-allowed; }
     .note { font-size: .75rem; color: var(--mut); }
     .failure { margin: 0; padding: .5rem .875rem .75rem; }
   `,
