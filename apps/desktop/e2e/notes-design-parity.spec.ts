@@ -1,14 +1,9 @@
-import { randomUUID } from 'node:crypto';
 import { expect, test, type APIRequestContext } from '@playwright/test';
 import { api, adminHeaders, signInAsAdmin } from './support/daemon';
+import { createProject } from './support/projects';
 
 const REVISIONS_THAT_OVERFLOW_THE_PANEL = 40;
 const THEMES = ['light', 'dark'] as const;
-
-async function createProject(request: APIRequestContext): Promise<string> {
-  const created = await request.post(`${api}/api/projects`, { headers: adminHeaders, data: { name: `Notes parity ${randomUUID().slice(0, 8)}` } });
-  return (await created.json()).id;
-}
 
 async function createNote(request: APIRequestContext, projectId: string, data: { title: string; bodyMd: string; folder?: string }): Promise<{ id: string; rev: number }> {
   const created = await request.post(`${api}/api/notes`, { headers: adminHeaders, data: { projectId, ...data } });
@@ -30,7 +25,7 @@ test.beforeEach(async ({ page }) => {
 
 for (const theme of THEMES) {
   test(`${theme} theme: the restore control stays visible at the bottom of a long history while the revisions scroll`, async ({ page, request }) => {
-    const projectId = await createProject(request);
+    const { id: projectId } = await createProject(request);
     const note = await createNote(request, projectId, { title: 'Long history', bodyMd: 'Start' });
     await rewriteBody(request, projectId, note, REVISIONS_THAT_OVERFLOW_THE_PANEL);
     await page.goto(`/notes?projectId=${projectId}&noteId=${note.id}`);
@@ -46,7 +41,7 @@ for (const theme of THEMES) {
   });
 
   test(`${theme} theme: notes sit under their folder heading and the open note shows its last change`, async ({ page, request }) => {
-    const projectId = await createProject(request);
+    const { id: projectId } = await createProject(request);
     const spec = await createNote(request, projectId, { title: 'Daemon protocol', bodyMd: 'Spec body', folder: 'specs' });
     await createNote(request, projectId, { title: 'Release checklist', bodyMd: 'Plan body', folder: 'plans' });
     await page.goto(`/notes?projectId=${projectId}&noteId=${spec.id}`);
