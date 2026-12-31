@@ -63,7 +63,7 @@ export async function startKnowledgeFixture() {
   await managerClient.callTool({ name: 'get_manager_base', arguments: {} });
   const childDirectory = join(config.worktreesRoot, 'reader');
   mkdirSync(childDirectory);
-  const spawned = await managerClient.callTool({ name: 'create_session', arguments: { directory: childDirectory, name: 'Child' } });
+  const spawned = await managerClient.callTool({ name: 'create_session', arguments: { model: 'sonnet', directory: childDirectory, name: 'Child' } });
   const child = JSON.parse((spawned.content as { text: string }[])[0]!.text) as Session;
   if (!child.id) throw new Error(`fixture child: ${JSON.stringify(spawned)}`);
   db.prepare("UPDATE sessions SET project_id = 'p' WHERE id = ?").run(child.id);

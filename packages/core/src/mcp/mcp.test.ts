@@ -592,7 +592,7 @@ describe('MCP', () => {
   it('close_session by a manager wakes it with no line about the child it just closed', async () => {
     new ManagerRepository(db).insert({ sessionId: parentId, pulseSeconds: 100, childrenCap: 3, missionText: 'x', createdAt: new Date().toISOString() });
     const parent = await connect(parentToken);
-    const created = text(await parent.callTool({ name: 'create_session', arguments: { directory: existingWorktreeDir('close-no-wake'), name: 'Gimli', emoji: '⚔️' } }));
+    const created = text(await parent.callTool({ name: 'create_session', arguments: { model: 'sonnet', directory: existingWorktreeDir('close-no-wake'), name: 'Gimli', emoji: '⚔️' } }));
 
     await parent.callTool({ name: 'close_session', arguments: { session_id: created.id } });
 
@@ -735,9 +735,9 @@ describe('create_session guardrails', () => {
     const forged = await sessions.create({ directory: '/tmp/of-wt/fake-manager-2', name: 'FakeManager', harness: 'fake', emoji: '🤖', role: MANAGER_ROLE });
     const forgedToken = harness.launches.find((l) => l.sessionId === forged.id)!.mcpToken;
     const forgedClient = await connect(forgedToken);
-    const kid1 = await forgedClient.callTool({ name: 'create_session', arguments: { directory: existingWorktreeDir('forged-kid-1'), name: 'Kid1' } });
-    const kid2 = await forgedClient.callTool({ name: 'create_session', arguments: { directory: existingWorktreeDir('forged-kid-2'), name: 'Kid2' } });
-    const kid3 = await forgedClient.callTool({ name: 'create_session', arguments: { directory: existingWorktreeDir('forged-kid-3'), name: 'Kid3' } });
+    const kid1 = await forgedClient.callTool({ name: 'create_session', arguments: { model: 'sonnet', directory: existingWorktreeDir('forged-kid-1'), name: 'Kid1' } });
+    const kid2 = await forgedClient.callTool({ name: 'create_session', arguments: { model: 'sonnet', directory: existingWorktreeDir('forged-kid-2'), name: 'Kid2' } });
+    const kid3 = await forgedClient.callTool({ name: 'create_session', arguments: { model: 'sonnet', directory: existingWorktreeDir('forged-kid-3'), name: 'Kid3' } });
     expect([kid1, kid2, kid3].every((r) => r.isError)).toBe(true);
     expect(sessions.list().filter((s) => s.parentId === forged.id)).toHaveLength(0);
   });
@@ -748,9 +748,9 @@ describe('create_session guardrails', () => {
     const lead = text(await managerClient.callTool({ name: 'create_session', arguments: { directory: existingWorktreeDir('lead'), name: 'Lead2', manager: { pulse_seconds: 3600, children_cap: 1, mission: 'x' } } }));
     const leadToken = harness.launches.find((l) => l.sessionId === lead.id)!.mcpToken;
     const leadClient = await connect(leadToken);
-    const first = await leadClient.callTool({ name: 'create_session', arguments: { directory: existingWorktreeDir('lead-child-1'), name: 'Child1' } });
+    const first = await leadClient.callTool({ name: 'create_session', arguments: { model: 'sonnet', directory: existingWorktreeDir('lead-child-1'), name: 'Child1' } });
     expect(first.isError).toBeFalsy();
-    const second = await leadClient.callTool({ name: 'create_session', arguments: { directory: existingWorktreeDir('lead-child-2'), name: 'Child2' } });
+    const second = await leadClient.callTool({ name: 'create_session', arguments: { model: 'sonnet', directory: existingWorktreeDir('lead-child-2'), name: 'Child2' } });
     expect(second.isError).toBe(true);
   });
 
@@ -791,15 +791,15 @@ describe('create_session guardrails', () => {
       const parentClient = await connect(parentToken);
       const lead = text(await parentClient.callTool({ name: 'create_session', arguments: { directory: existingWorktreeDir('cap-lowered'), name: 'CapLowered', manager: { pulse_seconds: 60, children_cap: 3, mission: 'x' } } }));
       const leadClient = await connect(harness.launches.find((launch) => launch.sessionId === lead.id)!.mcpToken);
-      const firstChild = text(await leadClient.callTool({ name: 'create_session', arguments: { directory: existingWorktreeDir('cap-lowered-1'), name: 'LoweredChild1' } }));
-      const secondChild = text(await leadClient.callTool({ name: 'create_session', arguments: { directory: existingWorktreeDir('cap-lowered-2'), name: 'LoweredChild2' } }));
+      const firstChild = text(await leadClient.callTool({ name: 'create_session', arguments: { model: 'sonnet', directory: existingWorktreeDir('cap-lowered-1'), name: 'LoweredChild1' } }));
+      const secondChild = text(await leadClient.callTool({ name: 'create_session', arguments: { model: 'sonnet', directory: existingWorktreeDir('cap-lowered-2'), name: 'LoweredChild2' } }));
       const liveChildren = () => sessions.list().filter((s) => s.parentId === lead.id && s.state !== 'closed');
 
       const lowering = await lowerCap(lead.id, 1);
-      const refusedSpawn = await leadClient.callTool({ name: 'create_session', arguments: { directory: existingWorktreeDir('cap-lowered-3'), name: 'LoweredChild3' } });
+      const refusedSpawn = await leadClient.callTool({ name: 'create_session', arguments: { model: 'sonnet', directory: existingWorktreeDir('cap-lowered-3'), name: 'LoweredChild3' } });
       const childrenAfterRefusal = liveChildren().length;
       await leadClient.callTool({ name: 'close_session', arguments: { session_id: firstChild.id } });
-      const spawnWhileStillAtCap = await leadClient.callTool({ name: 'create_session', arguments: { directory: existingWorktreeDir('cap-lowered-4'), name: 'LoweredChild4' } });
+      const spawnWhileStillAtCap = await leadClient.callTool({ name: 'create_session', arguments: { model: 'sonnet', directory: existingWorktreeDir('cap-lowered-4'), name: 'LoweredChild4' } });
 
       expect(lowering.ok).toBe(true);
       expect(refusedSpawn.isError).toBe(true);
@@ -809,7 +809,7 @@ describe('create_session guardrails', () => {
       expect(liveChildren()).toHaveLength(1);
 
       await leadClient.callTool({ name: 'close_session', arguments: { session_id: secondChild.id } });
-      const spawnUnderCap = await leadClient.callTool({ name: 'create_session', arguments: { directory: existingWorktreeDir('cap-lowered-5'), name: 'LoweredChild5' } });
+      const spawnUnderCap = await leadClient.callTool({ name: 'create_session', arguments: { model: 'sonnet', directory: existingWorktreeDir('cap-lowered-5'), name: 'LoweredChild5' } });
 
       expect(spawnUnderCap.isError).toBeFalsy();
     });
@@ -855,8 +855,8 @@ describe('create_session guardrails', () => {
     const leadToken = harness.launches.find((l) => l.sessionId === lead.id)!.mcpToken;
     const leadClient = await connect(leadToken);
     const [first, second] = await Promise.all([
-      leadClient.callTool({ name: 'create_session', arguments: { directory: existingWorktreeDir('race-1'), name: 'RaceA' } }),
-      leadClient.callTool({ name: 'create_session', arguments: { directory: existingWorktreeDir('race-2'), name: 'RaceB' } }),
+      leadClient.callTool({ name: 'create_session', arguments: { model: 'sonnet', directory: existingWorktreeDir('race-1'), name: 'RaceA' } }),
+      leadClient.callTool({ name: 'create_session', arguments: { model: 'sonnet', directory: existingWorktreeDir('race-2'), name: 'RaceB' } }),
     ]);
     const errors = [first, second].filter((r) => r.isError).length;
     expect(errors).toBe(1);
@@ -930,7 +930,7 @@ describe('create_session permission_mode restrictions', () => {
     const lead = text(await managerClient.callTool({ name: 'create_session', arguments: { directory: existingWorktreeDir('perm-lead'), name: 'LeadPerm', manager: { pulse_seconds: 3600, children_cap: 2, mission: 'x' } } }));
     const leadToken = harness.launches.find((l) => l.sessionId === lead.id)!.mcpToken;
     const leadClient = await connect(leadToken);
-    const created = text(await leadClient.callTool({ name: 'create_session', arguments: { directory: existingWorktreeDir('perm-lead-child'), name: 'Child', permission_mode: 'dontAsk' } }));
+    const created = text(await leadClient.callTool({ name: 'create_session', arguments: { model: 'sonnet', directory: existingWorktreeDir('perm-lead-child'), name: 'Child', permission_mode: 'dontAsk' } }));
     expect(sessions.get(created.id)?.permissionMode).toBe('dontAsk');
   });
 
@@ -945,7 +945,7 @@ describe('create_session permission_mode restrictions', () => {
     const lead = text(await managerClient.callTool({ name: 'create_session', arguments: { directory: existingWorktreeDir('perm-bypass-lead'), name: 'LeadBypass', manager: { pulse_seconds: 3600, children_cap: 2, mission: 'x' } } }));
     const leadToken = harness.launches.find((l) => l.sessionId === lead.id)!.mcpToken;
     const leadClient = await connect(leadToken);
-    const result = await leadClient.callTool({ name: 'create_session', arguments: { directory: existingWorktreeDir('perm-bypass-lead-child'), name: 'Child', permission_mode: 'bypassPermissions' } });
+    const result = await leadClient.callTool({ name: 'create_session', arguments: { model: 'sonnet', directory: existingWorktreeDir('perm-bypass-lead-child'), name: 'Child', permission_mode: 'bypassPermissions' } });
     expect(result.isError).toBe(true);
   });
 });
@@ -1139,7 +1139,7 @@ describe('get_argus_status, list_sessions, pulse_now', () => {
     const lead = text(await managerClient.callTool({ name: 'create_session', arguments: { directory: existingWorktreeDir('lead5'), name: 'Lead5', manager: { pulse_seconds: 3600, children_cap: 1, mission: 'x' } } }));
     const leadToken = harness.launches.find((l) => l.sessionId === lead.id)!.mcpToken;
     const leadClient = await connect(leadToken);
-    const childOfLead = text(await leadClient.callTool({ name: 'create_session', arguments: { directory: existingWorktreeDir('lead5-child'), name: 'Child' } }));
+    const childOfLead = text(await leadClient.callTool({ name: 'create_session', arguments: { model: 'sonnet', directory: existingWorktreeDir('lead5-child'), name: 'Child' } }));
     const childToken = harness.launches.find((l) => l.sessionId === childOfLead.id)!.mcpToken;
     const childClient = await connect(childToken);
     const result = await childClient.callTool({ name: 'pulse_now', arguments: { session_id: lead.id } });

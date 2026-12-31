@@ -45,7 +45,7 @@ const aDaemonWithAPendingRestart = async () => {
   await client.callTool({ name: 'get_manager_base', arguments: {} });
   const directory = join(config.worktreesRoot, 'heron-child');
   mkdirSync(directory, { recursive: true });
-  const spawned = await client.callTool({ name: 'create_session', arguments: { directory, name: 'heron-child' } });
+  const spawned = await client.callTool({ name: 'create_session', arguments: { model: 'sonnet', directory, name: 'heron-child' } });
   const { id: childId } = JSON.parse((spawned.content as { text: string }[])[0]!.text) as { id: string };
 
   const childHandle = fakeHarness.handles[fakeHarness.launches.findIndex((launch) => launch.sessionId === childId)]!;

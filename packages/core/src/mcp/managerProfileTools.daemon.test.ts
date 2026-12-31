@@ -60,7 +60,7 @@ async function aRootSession(): Promise<string> {
 async function spawn(parent: Client, extra: Json = {}): Promise<string> {
   const directory = join(config.worktreesRoot, `child-${randomUUID()}`);
   mkdirSync(directory, { recursive: true });
-  const result = await parent.callTool({ name: 'create_session', arguments: { directory, name: `Spawned ${++spawnCount}`, ...extra } });
+  const result = await parent.callTool({ name: 'create_session', arguments: { directory, name: `Spawned ${++spawnCount}`, model: 'sonnet', ...extra } });
   return JSON.parse(textOf(result)).id;
 }
 
