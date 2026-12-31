@@ -1,6 +1,7 @@
-import { Component, signal } from '@angular/core';
+import { ApplicationRef, Component, signal, type Signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
+import type { Session } from '@openfleet/shared';
 import { render, screen, waitFor } from '@testing-library/angular/zoneless';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
@@ -32,21 +33,41 @@ const bucket = (overrides: Partial<UsageDailyRow> = {}): UsageDailyRow => ({
 
 interface DayRange { fromDayUtc: string; toDayUtc: string }
 
+const session = (id: string, state: Session['state']) => ({ id, state }) as Session;
+
+const pendingRead = () => {
+  let resolve!: (rows: UsageDailyRow[]) => void;
+  let reject!: (error: Error) => void;
+  const promise = new Promise<UsageDailyRow[]>((onResolve, onReject) => {
+    resolve = onResolve;
+    reject = onReject;
+  });
+  return { promise, resolve, reject };
+};
+
+/** Answers the first read with the first rows, the next with the next, and repeats the last. */
+const answersInTurn = (...answers: UsageDailyRow[][]) => {
+  let reads = 0;
+  return () => Promise.resolve(answers[Math.min(reads++, answers.length - 1)]!);
+};
+
 interface RenderOptions {
   itemsNeedingYou?: number;
   connected?: boolean;
   snapshotReceived?: boolean;
+  sessions?: Signal<Session[]>;
+  reconnectCount?: Signal<number>;
   getDailyUsage?: (range: DayRange) => Promise<UsageDailyRow[]>;
 }
 
-async function renderUsageTab({ itemsNeedingYou = 0, connected = true, snapshotReceived = true, getDailyUsage = (_range: DayRange) => Promise.resolve([] as UsageDailyRow[]) }: RenderOptions = {}) {
+async function renderUsageTab({ itemsNeedingYou = 0, connected = true, snapshotReceived = true, sessions = signal<Session[]>([]), reconnectCount = signal(0), getDailyUsage =(_range: DayRange) => Promise.resolve([] as UsageDailyRow[]) }: RenderOptions = {}) {
   const api = { getDailyUsage: vi.fn(getDailyUsage) };
   await render(UsageTabComponent, {
     providers: [
       provideRouter([{ path: 'inbox', component: StubPageComponent }, { path: 'usage', component: StubPageComponent }]),
       { provide: FleetApiService, useValue: api },
       { provide: InboxNeedingYou, useValue: { count: signal(itemsNeedingYou) } },
-      { provide: FleetEventsService, useValue: fakeFleetEvents({ connected: signal(connected), snapshotReceived: signal(snapshotReceived) }) },
+      { provide: FleetEventsService, useValue: fakeFleetEvents({ connected: signal(connected), snapshotReceived: signal(snapshotReceived), sessions, reconnectCount }) },
     ],
   });
   return api;
@@ -129,6 +150,109 @@ describe('UsageTabComponent', () => {
 
       const { fromDayUtc, toDayUtc } = api.getDailyUsage.mock.calls[0]![0];
       expect((Date.parse(toDayUtc) - Date.parse(fromDayUtc)) / 86_400_000).toBe(6);
+    });
+  });
+
+  describe('while the tab stays shown', () => {
+    it('reads the ledger again when the user changes page', async () => {
+      const api = await renderUsageTab({ getDailyUsage: answersInTurn([bucket({ inputTokens: 100, outputTokens: 0 })], [bucket({ inputTokens: 700, outputTokens: 0 })]) });
+      expect(await screen.findByTestId('usage-tab-week-total')).toHaveTextContent('100');
+
+      await TestBed.inject(Router).navigateByUrl('/inbox');
+
+      await waitFor(() => expect(screen.getByTestId('usage-tab-week-total')).toHaveTextContent('700'));
+      expect(api.getDailyUsage).toHaveBeenCalledTimes(2);
+    });
+
+    it.each([
+      { ending: 'closes', sessionsAfterwards: [session('s1', 'closed'), session('s2', 'idle')] },
+      { ending: 'leaves the fleet', sessionsAfterwards: [session('s2', 'idle')] },
+    ])('reads the ledger again when a session $ending', async ({ sessionsAfterwards }) => {
+      const sessions = signal([session('s1', 'generating'), session('s2', 'idle')]);
+      await renderUsageTab({ sessions, getDailyUsage: answersInTurn([bucket({ inputTokens: 100, outputTokens: 0 })], [bucket({ inputTokens: 700, outputTokens: 0 })]) });
+      expect(await screen.findByTestId('usage-tab-week-total')).toHaveTextContent('100');
+
+      sessions.set(sessionsAfterwards);
+
+      await waitFor(() => expect(screen.getByTestId('usage-tab-week-total')).toHaveTextContent('700'));
+    });
+
+    it('does not read again when sessions only arrive or change state without ending', async () => {
+      const sessions = signal<Session[]>([]);
+      const api = await renderUsageTab({ sessions });
+      await screen.findByTestId('usage-tab-empty');
+
+      sessions.set([session('s1', 'generating'), session('s2', 'closed')]);
+      await TestBed.inject(ApplicationRef).whenStable();
+      sessions.set([session('s1', 'idle'), session('s2', 'closed')]);
+      await TestBed.inject(ApplicationRef).whenStable();
+
+      expect(api.getDailyUsage).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps the shown figures while it reads again', async () => {
+      let reads = 0;
+      await renderUsageTab({ getDailyUsage: () => (++reads === 1 ? Promise.resolve([bucket({ inputTokens: 100, outputTokens: 0 })]) : new Promise(() => undefined)) });
+      await screen.findByTestId('usage-tab-week-total');
+
+      await TestBed.inject(Router).navigateByUrl('/inbox');
+      await TestBed.inject(ApplicationRef).whenStable();
+
+      expect(screen.getByTestId('usage-tab-week-total')).toHaveTextContent('100');
+      expect(screen.queryByRole('status', { name: 'Loading usage' })).toBeNull();
+    });
+
+    it('ignores the late answer of an older read', async () => {
+      const older = pendingRead();
+      let reads = 0;
+      await renderUsageTab({ getDailyUsage: () => (++reads === 1 ? older.promise : Promise.resolve([bucket({ inputTokens: 700, outputTokens: 0 })])) });
+      await TestBed.inject(Router).navigateByUrl('/inbox');
+      expect(await screen.findByTestId('usage-tab-week-total')).toHaveTextContent('700');
+
+      older.resolve([bucket({ inputTokens: 100, outputTokens: 0 })]);
+      await older.promise;
+      await TestBed.inject(ApplicationRef).whenStable();
+
+      expect(screen.getByTestId('usage-tab-week-total')).toHaveTextContent('700');
+    });
+
+    it('ignores the late failure of an older read while the newer one is still awaited', async () => {
+      const older = pendingRead();
+      let reads = 0;
+      await renderUsageTab({ getDailyUsage: () => (++reads === 1 ? older.promise : pendingRead().promise) });
+      await TestBed.inject(Router).navigateByUrl('/inbox');
+
+      older.reject(new Error('boom'));
+      await older.promise.catch(() => undefined);
+      await TestBed.inject(ApplicationRef).whenStable();
+
+      expect(screen.getByRole('status', { name: 'Loading usage' })).toBeInTheDocument();
+      expect(screen.queryByRole('alert')).toBeNull();
+    });
+
+    it('keeps the shown figures when reading again fails', async () => {
+      const again = pendingRead();
+      let reads = 0;
+      await renderUsageTab({ getDailyUsage: () => (++reads === 1 ? Promise.resolve([bucket({ inputTokens: 100, outputTokens: 0 })]) : again.promise) });
+      await screen.findByTestId('usage-tab-week-total');
+      await TestBed.inject(Router).navigateByUrl('/inbox');
+
+      again.reject(new Error('boom'));
+      await again.promise.catch(() => undefined);
+      await TestBed.inject(ApplicationRef).whenStable();
+
+      expect(screen.getByTestId('usage-tab-week-total')).toHaveTextContent('100');
+      expect(screen.queryByRole('alert')).toBeNull();
+    });
+
+    it('reads the ledger again when the daemon connection comes back', async () => {
+      const reconnectCount = signal(0);
+      await renderUsageTab({ reconnectCount, getDailyUsage: answersInTurn([bucket({ inputTokens: 100, outputTokens: 0 })], [bucket({ inputTokens: 700, outputTokens: 0 })]) });
+      expect(await screen.findByTestId('usage-tab-week-total')).toHaveTextContent('100');
+
+      reconnectCount.set(1);
+
+      await waitFor(() => expect(screen.getByTestId('usage-tab-week-total')).toHaveTextContent('700'));
     });
   });
 
