@@ -414,6 +414,73 @@ describe('the laws of a manager', () => {
       expect(await screen.findByText('Never force-push to main')).toBeVisible();
     });
 
+    describe('where the keyboard focus goes', () => {
+      const FIRST_LAW = law();
+      const SECOND_LAW = law({ id: 'law-2', text: 'Always open a pull request' });
+      const withdrawnViewOf = (gone: LawView, kept: LawView[]) => viewWith([...kept, { ...gone, status: 'withdrawn', revision: 2 }]);
+
+      async function openConfirmation(laws: LawView[], apiPatch: Record<string, unknown> = {}) {
+        const section = await renderSection(laws, apiPatch);
+        await lawsSection();
+        withdrawButton('Never force-push').focus();
+        await userEvent.keyboard('{Enter}');
+        return section;
+      }
+
+      const confirmButton = () => screen.getByRole('button', { name: 'Confirm withdrawal' });
+      const cancelButton = () => screen.getByRole('button', { name: 'Cancel' });
+
+      it('goes to Cancel when the confirmation opens', async () => {
+        await openConfirmation([FIRST_LAW]);
+
+        await waitFor(() => expect(cancelButton()).toHaveFocus());
+      });
+
+      it.each([
+        ['Cancel is pressed', '{Enter}'],
+        ['Escape is pressed', '{Escape}'],
+      ])('returns to Withdraw when %s', async (_, key) => {
+        await openConfirmation([FIRST_LAW]);
+        await waitFor(() => expect(cancelButton()).toHaveFocus());
+
+        await userEvent.keyboard(key);
+
+        await waitFor(() => expect(withdrawButton('Never force-push')).toHaveFocus());
+      });
+
+      it('returns to Withdraw when the law changed under the confirmation', async () => {
+        await openConfirmation([FIRST_LAW], { withdrawLaw: vi.fn().mockRejectedValue(lawConflict()) });
+
+        confirmButton().focus();
+        await userEvent.keyboard('{Enter}');
+
+        await screen.findByText(CONFLICT_COPY);
+        await waitFor(() => expect(withdrawButton('Never force-push')).toHaveFocus());
+      });
+
+      it('goes to the Withdraw of the next law once the withdrawn one leaves', async () => {
+        const { api } = await openConfirmation([FIRST_LAW, SECOND_LAW]);
+        api.getManagerGovernance.mockResolvedValue(withdrawnViewOf(FIRST_LAW, [SECOND_LAW]));
+
+        confirmButton().focus();
+        await userEvent.keyboard('{Enter}');
+
+        await screen.findByTestId('manager-governance-withdrawn-laws');
+        await waitFor(() => expect(withdrawButton('Always open a pull request')).toHaveFocus());
+      });
+
+      it('goes to the Laws heading once the only law leaves', async () => {
+        const { api } = await openConfirmation([FIRST_LAW]);
+        api.getManagerGovernance.mockResolvedValue(withdrawnViewOf(FIRST_LAW, []));
+
+        confirmButton().focus();
+        await userEvent.keyboard('{Enter}');
+
+        await screen.findByTestId('manager-governance-withdrawn-laws');
+        await waitFor(() => expect(screen.getByRole('heading', { name: 'Laws' })).toHaveFocus());
+      });
+    });
+
     describe('answered late', () => {
       const otherLaw = law({ id: 'law-2', text: 'Always open a pull request' });
       const confirmationOf = (excerpt: string) => screen.queryByRole('group', { name: `Withdraw law: ${excerpt}` });

@@ -85,7 +85,29 @@ test('a human withdraws a law after a confirmation and it moves to the withdrawn
   await expect(laws.getByText('Never deploy on Friday')).toHaveCount(0);
 });
 
-test('a law changed through the API shows without a reload', async ({ page, request }) => {
+test('the keyboard focus stays on the laws when a withdrawal is left and when it is confirmed', async ({ page, request }) => {
+  const manager = await createManager(request, GOVERNOR);
+  await enactLaw(request, manager.id, 'Never deploy on Friday');
+  await enactLaw(request, manager.id, 'Always open a pull request');
+  const laws = await openLaws(page, manager.id);
+  const withdraw = laws.getByRole('button', { name: 'Withdraw law: Never deploy on Friday' });
+  const cancel = laws.getByRole('button', { name: 'Cancel' });
+  await withdraw.focus();
+
+  await page.keyboard.press('Enter');
+  await expect(cancel).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(withdraw).toBeFocused();
+
+  await page.keyboard.press('Enter');
+  await expect(cancel).toBeFocused();
+  await laws.getByRole('button', { name: 'Confirm withdrawal' }).focus();
+  await page.keyboard.press('Enter');
+
+  await expect(laws.getByRole('button', { name: 'Withdraw law: Always open a pull request' })).toBeFocused();
+});
+
+test('a law changed through the API shows without a reload',async ({ page, request }) => {
   const manager = await createManager(request, GOVERNOR);
   await enactLaw(request, manager.id, 'Never deploy on Friday');
   const laws = await openLaws(page, manager.id);
