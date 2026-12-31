@@ -93,6 +93,7 @@ const rulesOfCleaningStep = ([pattern, replacement]: CleaningStep): RangeFinder 
 /** The steps of a cleaning as rules of a chain; a string replacement is written as it is. */
 export const cleaningRules = (cleaning: Cleaning): readonly RangeFinder[] => cleaning.map(rulesOfCleaningStep);
 
-export function cleanedBy(text: string, cleaning: Cleaning): string {
-  return cleaningRules(cleaning).reduce((cleaned, rule) => applyRanges(cleaned, rule(cleaned)), text);
-}
+/** The text the rules leave when run one after the other, each reading what the previous ones wrote. */
+export const rewrittenByChain = (text: string, rules: readonly RangeFinder[]): string => rules.reduce((rewritten, rule) => applyRanges(rewritten, rule(rewritten)), text);
+
+export const cleanedBy = (text: string, cleaning: Cleaning): string => rewrittenByChain(text, cleaningRules(cleaning));

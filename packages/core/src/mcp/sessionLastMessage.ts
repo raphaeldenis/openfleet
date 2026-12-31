@@ -4,7 +4,7 @@ import { readTranscriptTail } from '../sessions/resolvedModel.js';
 const MAX_LAST_MESSAGE_BYTES = 8192;
 const UTF8_CONTINUATION_MASK = 0xc0;
 const UTF8_CONTINUATION_PREFIX = 0x80;
-export const MARKDOWN_CREDENTIAL_VALUE = /\b((?:[\w-]*(?:password|passwd|pwd|secret|token|apikey|authorization|bearer|credential)[\w-]*|api[ _-]+key|private[ _-]+key)[`"'*]*\s*[:=]\s*|bearer\s+)(?:(?:Bearer|Basic)\s+)?(?:`(?:\\[\s\S]|[^`\\])*(?:`|$)|"(?:\\[\s\S]|[^"\\])*(?:"|$)|'(?:\\[\s\S]|[^'\\])*(?:'|$)|[^\s;,`"']+)/gi;
+const MARKDOWN_CREDENTIAL_VALUE = /\b((?:[\w-]*(?:password|passwd|pwd|secret|token|apikey|authorization|bearer|credential)[\w-]*|api[ _-]+key|private[ _-]+key)[`"'*]*\s*[:=]\s*|bearer\s+)(?:(?:Bearer|Basic)\s+)?(?:`(?:\\[\s\S]|[^`\\])*(?:`|$)|"(?:\\[\s\S]|[^"\\])*(?:"|$)|'(?:\\[\s\S]|[^'\\])*(?:'|$)|[^\s;,`"']+)/gi;
 
 function maskedAssistantText(text: string): string {
   const withWhitespaceSeparators = text.replace(/[\n\r\t]+/g, ' ');

@@ -44,16 +44,16 @@ describe('masking: same output as the frozen rules', () => {
 });
 
 describe('masking: recorded outputs', () => {
-  it('keeps the recorded outputs of maskedSecrets', async () => {
-    await expect(digestsOf(recordedCorpus(), maskedSecrets)).toMatchFileSnapshot('__fixtures__/maskingVectors/maskedSecrets.txt');
+  it('keeps the recorded outputs of maskedSecrets and maskedCommandSecrets', async () => {
+    const lines = recordedCorpus().map((text) => `${digestOf(maskedSecrets(text))} ${digestOf(maskedCommandSecrets(text))}`);
+
+    await expect(lines.join('\n')).toMatchFileSnapshot('__fixtures__/maskingVectors/maskedSecretsAndCommandSecrets.txt');
   });
 
   it('keeps the recorded outputs of maskingCutCredential', async () => {
-    await expect(digestsOf(cutHeadsOf(recordedCorpus()), maskingCutCredential)).toMatchFileSnapshot('__fixtures__/maskingVectors/maskingCutCredential.txt');
-  });
+    const lines = recordedCorpus().map((text) => digestOf(cutHeadsOf([text]).map(maskingCutCredential).join('\u0000')));
 
-  it('keeps the recorded outputs of maskedCommandSecrets', async () => {
-    await expect(digestsOf(recordedCorpus(), maskedCommandSecrets)).toMatchFileSnapshot('__fixtures__/maskingVectors/maskedCommandSecrets.txt');
+    await expect(lines.join('\n')).toMatchFileSnapshot('__fixtures__/maskingVectors/maskingCutCredential.txt');
   });
 
   it('keeps the recorded log lines of fields whose keys and values span lines', async () => {

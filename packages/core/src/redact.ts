@@ -8,7 +8,7 @@
 // - A short, numeric or literal-looking unquoted value (`token: abc`, `token: 123456789`, `token: null`) and a backtick-quoted value stay readable: they cannot be told from a counter or prose.
 // - A collection is masked only under a key whose last noun is a credential (`token`, `accessToken`, `x-api-key`, `token_value`) and, under a plural one (`tokens`, `secrets`, `credentials`), only when it holds a string value: `tokens: [1,2]` and `maxTokens: {"in":12}` count things and stay readable, `maxTokens: {"model":"x"}` is masked. `tokenizer`, `password_policy` and `ticketCount` are diagnostics whatever they hold. A string under such a key (`tokenizer: cl100k_base`) is still masked: any key holding a secret word hides its string.
 
-import { applyRanges, composedRanges, rangesOfChain, type HistoricalReading, type MaskRange, type RangeFinder } from '@openfleet/shared';
+import { applyRanges, composedRanges, rangesOfChain, rewrittenByChain, type HistoricalReading, type MaskRange, type RangeFinder } from '@openfleet/shared';
 
 // Any key naming a credential, in any case and anywhere in the name: `token`, `authTokens`, `refreshTokenString`, `TOKENS`, …
 export const SECRET_KEY = /token|secret|authorization|password|cookie|ticket|api[_-]?key/i;
@@ -509,7 +509,7 @@ const rulesOfOnePass = (depth: number): readonly RangeFinder[] => [
 ];
 
 function maskedSecretsOnce(text: string, depth: number): string {
-  return rulesOfOnePass(depth).reduce((masked, rule) => applyRanges(masked, rule(masked)), text);
+  return rewrittenByChain(text, rulesOfOnePass(depth));
 }
 
 // A mask can leave text that reads as a new secret to an earlier rule (a hook segment, then `/token=`; `Authorization::=`): passes repeat until the text settles, so masking twice equals masking once.
@@ -585,7 +585,7 @@ const RULES_OF_A_CUT_HEAD: readonly RangeFinder[] = [
   cutWellKnownCredentialRanges,
 ];
 
-export const maskingCutCredential = (head: string): string => RULES_OF_A_CUT_HEAD.reduce((masked, rule) => applyRanges(masked, rule(masked)), head);
+export const maskingCutCredential = (head: string): string => rewrittenByChain(head, RULES_OF_A_CUT_HEAD);
 
 /** What `maskingCutCredential` replaces, as ranges of the received head. */
 export const cutCredentialRanges: RangeFinder = (head) => rangesOfChain(head, RULES_OF_A_CUT_HEAD);

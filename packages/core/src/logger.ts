@@ -23,8 +23,8 @@ const RESERVED_FIELD_KEYS = new Set(['ts', 'level', 'msg', 'id', 'sessionId', 'c
 
 // Control, format (bidi, zero-width, BOM) and line/paragraph separator characters: a line splitter or a terminal honours them.
 // The masking rules live in redact.ts, shared with describeError; strings are cut to MAX_STRING_CHARS before any of them runs.
-export const UNRENDERABLE = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu;
-export const UNRENDERABLE_EXCEPT_NEWLINE = /(?!\n)[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu;
+const UNRENDERABLE = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu;
+const UNRENDERABLE_EXCEPT_NEWLINE = /(?!\n)[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu;
 const PATH_CHARACTER = /[\w.-]/;
 
 const ringBuffer: string[] = [];
