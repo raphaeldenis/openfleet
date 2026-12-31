@@ -8,6 +8,7 @@ import { ManagerDashboardComponent } from './manager-dashboard.component';
 import { ApiError, FleetApiService } from '../core/fleet-api.service';
 import { FleetEventsService } from '../core/fleet-events.service';
 import { fakeFleetEvents } from '../testing/fleet-events.testing';
+import { expectActionable } from '../../testing/busy-control.testing';
 
 const emptyGovernance = { resourceGrants: [], pending: [], queued: [], denied: [], history: [], governanceEvictedDenials: 0 };
 const governanceApi = { getManagerGovernance: () => Promise.resolve(emptyGovernance) };
@@ -92,6 +93,24 @@ describe('ManagerDashboardComponent pause control', () => {
     expect(api.updateManager).toHaveBeenCalledTimes(1);
   });
 
+  it.each([
+    { busyAction: 'pulse', busyCall: 'pulseNow', failedAction: 'pause', failedCall: 'updateManager' },
+    { busyAction: 'pause', busyCall: 'updateManager', failedAction: 'pulse', failedCall: 'pulseNow' },
+  ])('keeps the $failedAction failure on screen when the busy $busyAction button is activated again', async ({ busyAction, busyCall, failedAction, failedCall }) => {
+    const api = {
+      [busyCall]: vi.fn(() => new Promise<never>(() => undefined)),
+      [failedCall]: vi.fn().mockRejectedValue(new ApiError(500, 'request → 500', 'internal_error')),
+    };
+    await renderDashboardOf(MANAGER_VIEW, api);
+    await userEvent.click(screen.getByTestId(`manager-dashboard-${busyAction}`));
+    await userEvent.click(screen.getByTestId(`manager-dashboard-${failedAction}`));
+    const failure = screen.getByTestId('manager-dashboard-pulse-message').textContent;
+
+    await userEvent.click(screen.getByTestId(`manager-dashboard-${busyAction}`));
+
+    expect(screen.getByTestId('manager-dashboard-pulse-message')).toHaveTextContent(failure!.trim());
+  });
+
   it('shows the error of a failing pause and lets the user pause again', async () => {
     const api = { updateManager: vi.fn().mockRejectedValue(new ApiError(500, 'PATCH /api/managers/m1 → 500', 'internal_error')) };
     await renderDashboardOf(MANAGER_VIEW, api);
@@ -99,7 +118,7 @@ describe('ManagerDashboardComponent pause control', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Pause pulses of Lead' }));
 
     expect(screen.getByTestId('manager-dashboard-pulse-message')).toHaveTextContent('The daemon hit an unexpected error');
-    expect(screen.getByRole('button', { name: 'Pause pulses of Lead' })).toBeEnabled();
+    expectActionable(screen.getByRole('button', { name: 'Pause pulses of Lead' }));
   });
 
   it('shows the pause error instead of the message left by an earlier pulse', async () => {

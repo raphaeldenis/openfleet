@@ -580,13 +580,14 @@ export class ManagerDashboardComponent {
   }
 
   pulseNow(): void {
+    if (this.pulse.pending()) return;
     this.pauseAction.message.set(null);
     void this.pulse.run(this.managerId());
   }
 
   protected togglePause(): void {
     const manager = this.manager();
-    if (!manager) return;
+    if (!manager || this.pauseAction.pending()) return;
     this.pulse.message.set(null);
     void this.pauseAction.toggle(manager);
   }

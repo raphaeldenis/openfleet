@@ -112,11 +112,13 @@ export class ManagerCardComponent {
   });
 
   pulseNow(): void {
+    if (this.pulse.pending()) return;
     this.pauseAction.message.set(null);
     void this.pulse.run(this.manager().sessionId);
   }
 
   togglePause(): void {
+    if (this.pauseAction.pending()) return;
     this.pulse.message.set(null);
     void this.pauseAction.toggle(this.manager());
   }
