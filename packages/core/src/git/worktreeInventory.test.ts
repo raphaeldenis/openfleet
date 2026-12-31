@@ -6,8 +6,9 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { describeError } from '../errors/describeError.js';
 import { childEnvironmentForGit } from '../process/childEnvironment.js';
 import { createTempDirTracker } from '../tempDirTracker.js';
+import { pathWithFailingCommand } from './failingListingGit.testkit.js';
 import { makeRepo } from './testRepo.js';
-import { listRepoWorktrees, notRemovableReasonOf, removeWorktree } from './worktreeInventory.js';
+import { listRepoWorktrees, notRemovableReasonOf, removeWorktree, upstreamStateOf } from './worktreeInventory.js';
 import { createWorktree } from './worktrees.js';
 
 const tempDirs = createTempDirTracker();
@@ -44,6 +45,40 @@ async function expectRefusal(removal: Promise<unknown>, reason: string): Promise
   expect(refusal).toBeInstanceOf(OpenFleetError);
   expect(refusal).toMatchObject({ code: 'constraint_violation', options: { detail: { reason } } });
 }
+
+describe('upstreamStateOf', () => {
+  /** A linked worktree whose branch is pushed to a bare remote. */
+  async function aPushedWorktree() {
+    const fixture = aFixture();
+    const remote = realpathSync(tempDirs.make('of-wt-remote-'));
+    git(remote, 'init', '--bare', '-b', 'main');
+    git(fixture.repoPath, 'remote', 'add', 'origin', remote);
+    const path = await aWorktree(fixture, 'task/pushed');
+    git(path, 'push', '-u', 'origin', 'task/pushed');
+    return { fixture, worktree: (await entryFor(fixture, path))! };
+  }
+
+  it('answers upstream_gone when the remote-tracking branch no longer exists', async () => {
+    const { fixture, worktree } = await aPushedWorktree();
+    git(fixture.repoPath, 'update-ref', '-d', 'refs/remotes/origin/task/pushed');
+
+    expect(await upstreamStateOf(worktree)).toBe('upstream_gone');
+  });
+
+  it('throws git_unavailable when the repository can no longer be read', async () => {
+    const { fixture, worktree } = await aPushedWorktree();
+    writeFileSync(join(fixture.repoPath, '.git', 'config'), '[core\n');
+
+    await expect(upstreamStateOf(worktree)).rejects.toMatchObject({ code: 'git_unavailable' });
+  });
+
+  it.each([['for-each-ref'], ['rev-parse'], ['rev-list']])('throws git_unavailable when git %s fails', async (command) => {
+    const { worktree } = await aPushedWorktree();
+    const path = pathWithFailingCommand({ binDirectory: tempDirs.make('of-failing-git-'), argumentsPattern: `"${command} "*`, inheritedPath: gitEnv['PATH'] });
+
+    await expect(upstreamStateOf(worktree, { ...gitEnv, PATH: path })).rejects.toMatchObject({ code: 'git_unavailable' });
+  });
+});
 
 describe('listRepoWorktrees', () => {
   it('lists the main worktree first, then the linked ones, with branch, head and the root they live under', async () => {

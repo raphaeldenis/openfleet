@@ -198,7 +198,17 @@ describe('the worktrees of a project', () => {
       expect(within((await screen.findByText('gone')).closest('li')!).getByText('Missing')).toBeInTheDocument();
     });
 
-    const leftover = (overrides: Partial<WorktreeEntry> = {}) => refused('removal_refused', { branch: 'half', path: '/w/half', isDirty: true, ...overrides });
+    it('user does not see a worktree a session works in as missing when git no longer finds it', async () => {
+      const api = fakeApi({ [FLEET_ID]: [refused('in_use', { branch: 'broken', isPrunable: true, path: '/w/broken', isInUse: true, inUseBySessionId: 's-gone' })] });
+      await renderWorktrees({ api });
+
+      const row = within((await screen.findByText('broken')).closest('li')!);
+
+      expect(row.getByText('Not found by git')).toBeInTheDocument();
+      expect(row.queryByText('Missing')).not.toBeInTheDocument();
+    });
+
+    const leftover = (overrides: Partial<WorktreeEntry> = {}) => refused('removal_refused',{ branch: 'half', path: '/w/half', isDirty: true, ...overrides });
     const rowOfLeftover = async () => (await screen.findByText('half')).closest('li')!;
 
     it('user sees the folder of an incomplete removal as leftover files, with what to do and no Remove button', async () => {

@@ -216,7 +216,8 @@ export class ProjectWorktreesComponent {
 
   protected stateLabelOf(entry: WorktreeEntry): string {
     if (isLeftover(entry)) return 'Leftover files';
-    if (entry.isPrunable) return 'Missing';
+    // git also lists a directory that lost its .git file as prunable: a session may still work in it.
+    if (entry.isPrunable) return entry.isInUse ? 'Not found by git' : 'Missing';
     return entry.isDirty ? 'Modified' : 'Clean';
   }
 

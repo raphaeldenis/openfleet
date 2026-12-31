@@ -1,7 +1,7 @@
 import { existsSync, realpathSync, statSync } from 'node:fs';
 import { basename, dirname, join, resolve, sep } from 'node:path';
 import { OpenFleetError, type RemovedWorktree, type WorktreeRefusalReason } from '@openfleet/shared';
-import { GitReadFailure, isMissingPathWithin, isOutsideAnyRepository, isPathWithin, run, WorktreeError } from './worktrees.js';
+import { GitReadFailure, isMissingPathWithin, isOutsideAnyRepository, isPathWithin, NO_SUCH_REVISION_STATUS, run, WorktreeError } from './worktrees.js';
 
 const STATUS_TIMEOUT_MS = 30_000;
 const LISTING_TIMEOUT_MS = 15_000;
@@ -146,34 +146,32 @@ const REMOTE_TRACKING_REF_PREFIX = 'refs/remotes/';
 
 export type UpstreamState = 'fully_pushed' | 'unpushed_commits' | 'no_upstream' | 'upstream_gone';
 
-/** Where the commits of the worktree branch stand against its remote upstream, judged on the remote-tracking ref as last fetched. A local upstream counts as none; a remote one that vanished is `upstream_gone`. */
+/** Rethrows a missing git as it is; any other failure of a read is a `GitReadFailure`. */
+const asReadFailure = (error: unknown): never => {
+  if (error instanceof WorktreeError) throw error;
+  throw new GitReadFailure();
+};
+
+/**
+ * Where the commits of the worktree branch stand against its remote upstream, judged on the remote-tracking ref as last fetched. A local
+ * upstream counts as none; a remote one that vanished is `upstream_gone`. Throws `git_unavailable` when git fails to answer.
+ */
 export async function upstreamStateOf(worktree: RepoWorktree, env?: NodeJS.ProcessEnv): Promise<UpstreamState> {
   if (worktree.branch === null) return 'no_upstream';
   const branchRef = `refs/heads/${worktree.branch}`;
   const gitOptions = { cwd: worktree.repoPath, env: gitEnvironment(env), timeoutMs: STATUS_TIMEOUT_MS };
-  let upstreamRef: string;
-  try {
-    const { stdout } = await run(['for-each-ref', '--format=%(upstream)', '--', branchRef], gitOptions);
-    upstreamRef = stdout.trim();
-  } catch (error) {
-    if ((error as { code?: unknown }).code === 'git_unavailable') throw error;
-    return 'no_upstream';
-  }
+  const { stdout } = await run(['for-each-ref', '--format=%(upstream)', '--', branchRef], gitOptions).catch(asReadFailure);
+  const upstreamRef = stdout.trim();
   const hasRemoteUpstream = upstreamRef.startsWith(REMOTE_TRACKING_REF_PREFIX);
   if (!hasRemoteUpstream) return 'no_upstream';
   try {
     await run(['rev-parse', '--verify', '--quiet', `${upstreamRef}^{commit}`], gitOptions);
   } catch (error) {
-    if ((error as { code?: unknown }).code === 'git_unavailable') throw error;
-    return 'upstream_gone';
+    const isMissingRef = (error as { code?: unknown }).code === NO_SUCH_REVISION_STATUS;
+    return isMissingRef ? 'upstream_gone' : asReadFailure(error);
   }
-  try {
-    const { stdout: unpushedCount } = await run(['rev-list', '--count', `${upstreamRef}..${branchRef}`], gitOptions);
-    return unpushedCount.trim() === '0' ? 'fully_pushed' : 'unpushed_commits';
-  } catch (error) {
-    if ((error as { code?: unknown }).code === 'git_unavailable') throw error;
-    return 'no_upstream';
-  }
+  const { stdout: unpushedCount } = await run(['rev-list', '--count', `${upstreamRef}..${branchRef}`], gitOptions).catch(asReadFailure);
+  return unpushedCount.trim() === '0' ? 'fully_pushed' : 'unpushed_commits';
 }
 
 /** Whether every commit of the worktree branch is on its remote upstream. A local, missing or vanished upstream counts as none. */

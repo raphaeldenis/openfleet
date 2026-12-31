@@ -6,7 +6,7 @@ import { recentLogLines } from '../logger.js';
 import { openDatabase } from '../db/database.js';
 import { createFakeGh, listedPullRequest, type FakeGh } from '../github/fakeGh.testkit.js';
 import { createGhRepositoryPullRequestsPort } from '../github/ghPullRequestPort.js';
-import { pathWithFailingListing } from '../git/failingListingGit.testkit.js';
+import { pathWithFailingCommand, pathWithFailingListing }from '../git/failingListingGit.testkit.js';
 import { makeRepo } from '../git/testRepo.js';
 import { createWorktree } from '../git/worktrees.js';
 import { childEnvironmentForGit } from '../process/childEnvironment.js';
@@ -918,6 +918,20 @@ describe('the sweep of every project', () => {
     expect(dailyLines).toHaveLength(1);
   });
 
+  it('leaves a worktree whose push state cannot be read to triage, and still removes the others', async () => {
+    const unreadable = await aWorktree('feat-a');
+    const readable = await aWorktree('feat-b');
+    ghListsPullRequests(mergedFor(unreadable, 7), mergedFor(readable, 8));
+    turnAutoRemovalOn();
+    gitEnv.PATH = pathWithFailingCommand({ binDirectory: tempDirs.make('of-gc-failing-ref-'), argumentsPattern: '"for-each-ref "*"refs/heads/feat-a"', inheritedPath: gitEnv.PATH });
+
+    await service.runAllProjects();
+
+    expect(state.get(unreadable.path)).toMatchObject({ decision: 'to_triage', reason: 'status_failed' });
+    expect([existsSync(unreadable.path), existsSync(readable.path)]).toEqual([true, false]);
+    expect(dailyLines).toHaveLength(1);
+  });
+
   it('keeps the decision of each worktree whose repository fails to list during the removals, and removes none', async () => {
     const first = await aWorktree('feat-a');
     const second = await aWorktree('feat-b');
@@ -1194,7 +1208,7 @@ describe('the daily system-activity line', () => {
       expect(dailyLines).toEqual([lineWithoutFree]);
     });
 
-    it.each([[Number.NaN], [-1], [Number.POSITIVE_INFINITY], [undefined]])('is omitted when the probe answers %s', async (answer) => {
+    it.each([[Number.NaN], [-1], [-Number.MIN_VALUE], [Number.POSITIVE_INFINITY], [undefined]])('is omitted when the probe answers %s', async (answer) => {
       service = buildService({ freeBytes: () => answer as number });
 
       await service.runAllProjects();

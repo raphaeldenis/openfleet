@@ -53,13 +53,24 @@ describe('DiskGuard', () => {
     expect((await refusalOf(() => guard.assertEnoughDiskSpace())).options.detail).toEqual({ freeGiB: 12, minGiB: 20 });
   });
 
+  it('warns of a failed measurement without naming a call when only the free space is asked', async () => {
+    const guard = new DiskGuard({ probe: () => { throw new Error('statfs exploded'); }, thresholds: THRESHOLDS, watchedPaths: ['/home'], onLow: () => {} });
+    const logLinesBefore = recentLogLines().length;
+
+    await guard.fullestFreeBytes();
+
+    const warning = recentLogLines().slice(logLinesBefore).join('\n');
+    expect(warning).toContain('disk guard: the free space could not be measured (reason: probe_threw)');
+    expect(warning).not.toContain('call');
+  });
+
   it('allows and logs a warning when the probe throws', async () => {
     const guard = new DiskGuard({ probe: () => { throw new Error('statfs exploded'); }, thresholds: THRESHOLDS, watchedPaths: ['/home'], onLow: () => {} });
     const logLinesBefore = recentLogLines().length;
 
     await expect(guard.assertEnoughDiskSpace()).resolves.toBeUndefined();
 
-    expect(recentLogLines().slice(logLinesBefore).join('\n')).toContain('disk guard: the free space could not be measured, the call is allowed');
+    expect(recentLogLines().slice(logLinesBefore).join('\n')).toContain('disk guard: the free space could not be measured (reason: probe_threw)');
   });
 
   it('never puts the text of the probe failure or a path in its warning', async () => {

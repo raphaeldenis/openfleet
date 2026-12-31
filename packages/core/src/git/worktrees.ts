@@ -172,7 +172,7 @@ export async function createWorktree(input: { repoPath: string; branchName: stri
 
 const NOT_A_REPOSITORY = /not a git repository/;
 // `rev-parse --verify --quiet` exits with this status when the revision names nothing.
-const NO_SUCH_REVISION_STATUS = 1;
+export const NO_SUCH_REVISION_STATUS = 1;
 /** git runs but cannot read this repository; other repositories may still answer. */
 export class GitReadFailure extends WorktreeError {
   constructor() {

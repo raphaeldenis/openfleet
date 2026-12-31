@@ -3,7 +3,7 @@ import { basename, sep } from 'node:path';
 import { OpenFleetError, type WorktreeDecision } from '@openfleet/shared';
 import type { GhRepositoryPullRequestsPort, ListedPullRequest } from '../github/ghPullRequestPort.js';
 import { commitsBeyondOf, upstreamStateOf, type RepoWorktree, type UpstreamState } from '../git/worktreeInventory.js';
-import { GitReadFailure, readFailureOrRethrow } from '../git/worktrees.js';
+import { GitReadFailure, readFailureOrRethrow, WorktreeError } from '../git/worktrees.js';
 import { log } from '../logger.js';
 import type { ProjectRepository } from '../projects/projectRepository.js';
 import { decideWorktreeRemoval, type KnownPullRequest, type PullRequestKnowledge, type WorktreeRemovalDecision } from './worktreeRemovalDecision.js';
@@ -78,6 +78,7 @@ type GhListing = { kind: 'listed'; pullRequests: ListedPullRequest[] } | { kind:
 interface PullRequestOfWorktree { knowledge: PullRequestKnowledge; recorded: RecordedPullRequest | undefined }
 interface DecidedWorktree { worktree: RepoWorktree; record: WorktreeGcRecord }
 type ProcessCwds = () => Promise<string[] | undefined>;
+interface JudgedWorktree { worktree: RepoWorktree; knowledge: PullRequestKnowledge; cwds: ProcessCwds }
 
 const realPathOrSelf = (path: string): string => {
   try {
@@ -182,10 +183,10 @@ export class WorktreeGcService {
   private async freeGiBOrNone(): Promise<number | undefined> {
     try {
       const freeBytes = await this.deps.freeBytes?.();
-      if (typeof freeBytes !== 'number') return undefined;
+      // A negative value close to zero divides into -0, which reads as zero bytes free.
+      if (typeof freeBytes !== 'number' || freeBytes < 0) return undefined;
       const freeGiB = Math.floor(freeBytes / BYTES_PER_GIB);
-      const isPlainDecimalInteger = Number.isSafeInteger(freeGiB) && freeGiB >= 0;
-      return isPlainDecimalInteger ? freeGiB : undefined;
+      return Number.isSafeInteger(freeGiB) ? freeGiB : undefined;
     } catch {
       return undefined;
     }
@@ -358,7 +359,18 @@ export class WorktreeGcService {
     return processDirectories.some((directory) => isSameOrInside(realPathOrSelf(directory), worktreeRealPath));
   }
 
-  private async decisionOf({ worktree, knowledge, cwds }: { worktree: RepoWorktree; knowledge: PullRequestKnowledge; cwds: ProcessCwds }): Promise<WorktreeRemovalDecision> {
+  /** A worktree git cannot read is left to triage, so the others of its repository are still judged. */
+  private async decisionOf(judged: JudgedWorktree): Promise<WorktreeRemovalDecision> {
+    try {
+      return await this.decisionFromGit(judged);
+    } catch (error) {
+      const isGitUnavailable = error instanceof WorktreeError && error.code === 'git_unavailable';
+      if (!isGitUnavailable) throw error;
+      return { decision: 'to_triage', reason: 'status_failed' };
+    }
+  }
+
+  private async decisionFromGit({ worktree, knowledge, cwds }: JudgedWorktree): Promise<WorktreeRemovalDecision> {
     const mergedPullRequest = knowledge.kind === 'known' && knowledge.pullRequest.state === 'MERGED' ? knowledge.pullRequest : undefined;
     const pushState: UpstreamState = mergedPullRequest ? await upstreamStateOf(worktree, this.deps.env) : 'fully_pushed';
     const commitsBeyondPullRequest = mergedPullRequest ? await commitsBeyondOf(worktree, mergedPullRequest.headSha, this.deps.env) : 0;

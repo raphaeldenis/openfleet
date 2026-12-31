@@ -7,7 +7,7 @@ import { openDatabase } from '../db/database.js';
 import { EventBus } from '../events/eventBus.js';
 import { ApprovalService } from '../governance/approvalService.js';
 import { createWorktree } from '../git/worktrees.js';
-import { pathWithFailingListing } from '../git/failingListingGit.testkit.js';
+import { pathWithFailingCommand, pathWithFailingListing }from '../git/failingListingGit.testkit.js';
 import { makeRepo } from '../git/testRepo.js';
 import { FakeHarness } from '../harness/fakeHarness.js';
 import { newId } from '../ids.js';
@@ -190,6 +190,16 @@ describe('POST /api/projects/:id/worktrees/stale-cleanup', () => {
     const result = await cleanup(project.projectId, '?apply=true');
 
     expect(itemOf(result, worktree)).toMatchObject({ reason: 'no_upstream', eligible: false });
+    expect(existsSync(worktree)).toBe(true);
+  });
+
+  it('flags a worktree whose push state cannot be read as status_failed, and never removes it', async () => {
+    const worktree = await aPushedWorktree('task/unreadable');
+    gitEnv.PATH = pathWithFailingCommand({ binDirectory: tempDirs.make('of-failing-git-'), argumentsPattern: '"for-each-ref "*', inheritedPath: gitEnv.PATH });
+
+    const result = await cleanup(project.projectId, '?apply=true');
+
+    expect(itemOf(result, worktree)).toMatchObject({ reason: 'status_failed', eligible: false, outcome: 'kept' });
     expect(existsSync(worktree)).toBe(true);
   });
 
