@@ -342,7 +342,7 @@ describe('EscalationCardsComponent', () => {
     });
 
     it('hands the focus to the answer field of the card when the retry succeeds and its button leaves', async () => {
-      const escalation = escalationOf({ questions: [questionOf('q1')], handoverRefusal: refusedByArbiter });
+      const escalation = escalationOf({ questions: [questionOf('q1')], handoverRefusal: refused() });
       const { raiseEscalationOnDaemon } = await setup([escalation]);
       await userEvent.click(screen.getByRole('button', { name: /^Retry hand-over/ }));
 
@@ -352,7 +352,7 @@ describe('EscalationCardsComponent', () => {
     });
 
     it('does not take the focus back when the user pressed elsewhere before the retry button left', async () => {
-      const escalation = escalationOf({ questions: [questionOf('q1')], handoverRefusal: refusedByArbiter });
+      const escalation = escalationOf({ questions: [questionOf('q1')], handoverRefusal: refused() });
       const { raiseEscalationOnDaemon, fixture } = await setup([escalation]);
       await userEvent.click(screen.getByRole('button', { name: /^Retry hand-over/ }));
       (document.activeElement as HTMLElement).blur();
