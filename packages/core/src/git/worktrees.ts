@@ -156,7 +156,7 @@ export class GitReadFailure extends WorktreeError {
 export class KnownRepositoryReadFailure extends GitReadFailure {}
 
 /** A `catch` handler that answers the read failure as a value and lets every other error through. */
-export const readFailureOrRethrow =(error: unknown): GitReadFailure => {
+export const readFailureOrRethrow = (error: unknown): GitReadFailure => {
   if (error instanceof GitReadFailure) return error;
   throw error;
 };

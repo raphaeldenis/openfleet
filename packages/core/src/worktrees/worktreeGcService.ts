@@ -3,7 +3,7 @@ import { basename, sep } from 'node:path';
 import { OpenFleetError, type WorktreeDecision } from '@openfleet/shared';
 import type { GhRepositoryPullRequestsPort, ListedPullRequest } from '../github/ghPullRequestPort.js';
 import { commitsBeyondOf, upstreamStateOf, type RepoWorktree, type UpstreamState } from '../git/worktreeInventory.js';
-import { readFailureOrRethrow,GitReadFailure } from '../git/worktrees.js';
+import { GitReadFailure, readFailureOrRethrow } from '../git/worktrees.js';
 import { log } from '../logger.js';
 import type { ProjectRepository } from '../projects/projectRepository.js';
 import { decideWorktreeRemoval, type KnownPullRequest, type PullRequestKnowledge, type WorktreeRemovalDecision } from './worktreeRemovalDecision.js';
@@ -372,8 +372,8 @@ export class WorktreeGcService {
       if (entry.record.decision !== 'removable') continue;
       this.deps.beforeRemoval?.(entry.worktree.path);
       if (!this.isRemovalOn(projectId)) continue;
-      const wasRemoved = await this.removeIfStillRemovable({ projectId, repoPath, entry });
-      if (wasRemoved) removed += 1;
+      const outcome = await this.removeIfStillRemovable({ projectId, repoPath, entry }).catch(readFailureOrRethrow);
+      if (outcome === true) removed += 1;
     }
     return removed;
   }
@@ -381,10 +381,7 @@ export class WorktreeGcService {
   private async removeIfStillRemovable({ projectId, repoPath, entry }: { projectId: string; repoPath: string; entry: DecidedWorktree }): Promise<boolean> {
     const { record } = entry;
     const worktreePath = entry.worktree.path;
-    const candidates = await this.candidatesOf(repoPath).catch(readFailureOrRethrow);
-    // An unreadable repository says nothing about the worktree: its decision stands.
-    if (candidates instanceof GitReadFailure) return false;
-    const current = candidates.find(({ path }) => path === worktreePath);
+    const current = (await this.candidatesOf(repoPath)).find(({ path }) => path === worktreePath);
     if (!current || !record.pullRequest) return this.recordStopped(entry, { decision: 'kept', reason: 'missing' });
     const judgedAgain = await this.decisionOf({ worktree: current, knowledge: { kind: 'known', pullRequest: knownOf(record.pullRequest) }, cwds: this.memoizedProcessCwds() });
     if (judgedAgain.decision !== 'removable') return this.recordStopped(entry, judgedAgain);
@@ -394,7 +391,6 @@ export class WorktreeGcService {
         isStillAllowed: () => this.isRemovalOn(projectId),
       });
     } catch (error) {
-      if (error instanceof GitReadFailure) return false;
       if (!(error instanceof OpenFleetError)) throw error;
       const wasTurnedOff = !this.isRemovalOn(projectId);
       return wasTurnedOff ? false : this.recordStopped(entry, { decision: 'to_triage', reason: 'removal_refused' });

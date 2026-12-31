@@ -218,7 +218,7 @@ function stoppedRemovalError(): OpenFleetError {
 }
 
 /** git dropped the worktree from its list, so no git command reads what remains in the directory. */
-function unfinishedRemovalError(): OpenFleetError {
+function unregisteredLeftoverError(): OpenFleetError {
   return new OpenFleetError('constraint_violation', 'do not commit what is left: git did not delete the whole worktree, files remain, and git no longer lists it as a worktree.', {
     hint: 'First save any files to keep. Then run chmod -R u+w on the directory and delete the directory. The branch is kept.',
     detail: { reason: 'removal_refused' },
@@ -235,8 +235,8 @@ async function isLeftUnregistered(worktree: RepoWorktree, env: NodeJS.ProcessEnv
 async function failedRemovalError(error: unknown, worktree: RepoWorktree, env: NodeJS.ProcessEnv | undefined): Promise<OpenFleetError> {
   const wasGitStopped = Boolean((error as { signal?: unknown }).signal);
   if (wasGitStopped) return stoppedRemovalError();
-  const isHalfRemoved = await isLeftUnregistered(worktree, env);
-  return isHalfRemoved ? unfinishedRemovalError() : refusalFor('removal_refused', undefined);
+  const isDirectoryLeftUnregistered = await isLeftUnregistered(worktree, env);
+  return isDirectoryLeftUnregistered ? unregisteredLeftoverError() : refusalFor('removal_refused', undefined);
 }
 
 async function countIgnoredFiles(worktreePath: string, env: NodeJS.ProcessEnv | undefined): Promise<number | undefined> {
