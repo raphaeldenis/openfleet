@@ -143,9 +143,9 @@ export class ProjectWorktreesComponent {
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly cancelButton = viewChild<ElementRef<HTMLButtonElement>>('cancelButton');
   private loadSequence = 0;
-  private answeredSequence = 0;
-  /** Stays true until a listing answers, so that a newer listing reports the failure a superseded one had to report. */
+  /** Both stay true until the latest listing answers. */
   private mustReportLoadFailure = false;
+  private mustRestoreFocus = false;
 
   readonly projectId = input.required<string>();
 
@@ -259,10 +259,8 @@ export class ProjectWorktreesComponent {
       const resultText = this.resultTextOf(entry, removed.ignoredFileCount);
       this.addAnswer({ isFailure: false, text: resultText, worktreePath: entry.path });
       this.dropFromList(entry.path);
-      const isLeftBehind = this.awaitedRemoval() !== removal;
-      const isListingUnanswered = this.answeredSequence !== this.loadSequence;
-      if (isLeftBehind || isListingUnanswered) void this.loadWorktrees({ projectId, isQuiet: true });
-      if (isLeftBehind) return;
+      void this.loadWorktrees({ projectId, isQuiet: true });
+      if (this.awaitedRemoval() !== removal) return;
       this.confirming.set(undefined);
       this.focusAnswerAbout(entry.path);
     } catch (error) {
@@ -290,14 +288,19 @@ export class ProjectWorktreesComponent {
     if (items) this.showList(items.filter((entry) => entry.path !== removedPath));
   }
 
-  /** A row that leaves the list takes its confirmation with it, and hands its focus to the answer about it. */
+  /**
+   * A row that leaves the list takes its confirmation with it, and hands its focus to the answer about it, or to the first landing point
+   * when no answer names it. Retry and the empty state hand theirs to the first landing point.
+   */
   private showList(items: readonly WorktreeEntry[]): void {
     const focusedPath = this.focusedRowPath();
+    const wasPlaceholderFocused = this.isPlaceholderFocused();
     const isListed = (path: string): boolean => items.some((entry) => entry.path === path);
     this.load.set({ status: 'ready', items });
     const confirmedPath = this.confirming();
     if (confirmedPath && !isListed(confirmedPath)) this.confirming.set(undefined);
     if (focusedPath && !isListed(focusedPath)) this.focusAnswerAbout(focusedPath);
+    if (wasPlaceholderFocused) this.focusFirstLandingPoint();
   }
 
   private focusedRowPath(): string | undefined {
@@ -310,7 +313,7 @@ export class ProjectWorktreesComponent {
   }
 
   private focusAnswerAbout(worktreePath: string): void {
-    afterNextRender(() => this.answerAbout(worktreePath)?.focus(), { injector: this.injector });
+    afterNextRender(() => (this.answerAbout(worktreePath) ?? this.firstLandingPoint())?.focus(), { injector: this.injector });
   }
 
   private answerAbout(worktreePath: string): HTMLElement | undefined {
@@ -322,6 +325,7 @@ export class ProjectWorktreesComponent {
     this.confirming.set(undefined);
     this.awaitedRemoval.set(undefined);
     this.removalAnswers.set([]);
+    this.mustRestoreFocus = false;
   }
 
   private removeButtonOf(path: string | undefined): HTMLElement | undefined {
@@ -330,29 +334,43 @@ export class ProjectWorktreesComponent {
   }
 
   /**
-   * Only the answer of the latest request for the project on screen is kept. A quiet reload keeps the list while it runs, and on a failure
-   * too, unless the list is still loading or the failure must be reported: Retry then replaces the list, and takes the focus a row held.
+   * Only the latest listing is applied, and it takes over what the listings it supersedes owe: reporting a failure, restoring the focus.
+   * A quiet listing keeps the list while it runs.
    */
   private async loadWorktrees({ projectId, isQuiet, restoresFocus = false, reportsFailure = false }: { projectId: string; isQuiet: boolean; restoresFocus?: boolean; reportsFailure?: boolean }): Promise<void> {
     const sequence = ++this.loadSequence;
     this.mustReportLoadFailure ||= reportsFailure;
+    this.mustRestoreFocus ||= restoresFocus;
     if (!isQuiet) this.load.set({ status: 'loading' });
-    try {
-      const list = await this.api.listWorktrees(projectId);
-      if (sequence === this.loadSequence) this.showList(list.items);
-    } catch (error) {
-      const isListStillLoading = this.load().status === 'loading';
-      const isStillWanted = sequence === this.loadSequence && (isListStillLoading || this.mustReportLoadFailure);
-      const takesAFocusedRow = isStillWanted && this.focusedRowPath() !== undefined;
-      if (isStillWanted) this.load.set({ status: 'failed', text: copyFor(error, { action: 'load_worktrees' }).text });
-      if (takesAFocusedRow) afterNextRender(() => this.firstLandingPoint()?.focus(), { injector: this.injector });
-    }
-    if (sequence === this.loadSequence) {
-      this.answeredSequence = sequence;
-      this.mustReportLoadFailure = false;
-    }
-    const isLatestAnswer = sequence === this.loadSequence;
-    if (restoresFocus && isLatestAnswer) afterNextRender(() => this.firstLandingPoint()?.focus(), { injector: this.injector });
+    const listing = await this.api.listWorktrees(projectId).then(
+      ({ items }) => ({ items }),
+      (error: unknown) => ({ error }),
+    );
+    if (sequence !== this.loadSequence) return;
+    if ('error' in listing) this.showListingFailure(listing.error);
+    else this.showList(listing.items);
+    if (this.mustRestoreFocus) this.focusFirstLandingPoint();
+    this.mustReportLoadFailure = false;
+    this.mustRestoreFocus = false;
+  }
+
+  /** A list already on screen stays, unless the failure must be reported. */
+  private showListingFailure(error: unknown): void {
+    const isListStillLoading = this.load().status === 'loading';
+    if (!isListStillLoading && !this.mustReportLoadFailure) return;
+    const takesTheFocusedElement = this.focusedRowPath() !== undefined || this.isPlaceholderFocused();
+    this.load.set({ status: 'failed', text: copyFor(error, { action: 'load_worktrees' }).text });
+    if (takesTheFocusedElement) this.focusFirstLandingPoint();
+  }
+
+  private focusFirstLandingPoint(): void {
+    afterNextRender(() => this.firstLandingPoint()?.focus(), { injector: this.injector });
+  }
+
+  /** Retry and the empty state stand where the list does. */
+  private isPlaceholderFocused(): boolean {
+    const placeholder = document.activeElement?.closest('[data-retry], [data-empty]');
+    return !!placeholder && this.host.nativeElement.contains(placeholder);
   }
 
   private firstLandingPoint(): HTMLElement | undefined {
