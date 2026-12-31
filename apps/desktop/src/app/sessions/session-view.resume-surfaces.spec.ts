@@ -50,7 +50,8 @@ async function renderResumeSurfaces(reopenSession = vi.fn().mockImplementation(n
     ...withoutRealTerminal,
   });
   const daemon = await connectFakeDaemon(fixture);
-  await daemon.send({ type: 'snapshot', sessions: [closedManager], approvals: [], managers: [] });
+  const otherSession = { ...closedManager, id: 's2', name: 'Quenthira', role: undefined, state: 'idle', closedAt: undefined } as Session;
+  await daemon.send({ type: 'snapshot', sessions: [closedManager, otherSession], approvals: [], managers: [] });
   const showSessionView = async (isShown: boolean) => {
     fixture.componentInstance.isSessionViewShown.set(isShown);
     await fixture.whenStable();
@@ -94,6 +95,24 @@ describe('one closed manager resumed from several places', () => {
     await daemon.send({ type: 'session.reopened', sessionId: 's1' });
 
     expect(banner()).toHaveTextContent('Starting…');
+  });
+
+  it('still says "Starting…" when another session changes before the fresh start is under way', async () => {
+    const { daemon } = await renderResumeSurfaces();
+    await startFreshFromTheSessionView();
+
+    await daemon.send({ type: 'session.state', sessionId: 's2', state: 'generating', stateSince: 't2' });
+    await daemon.send({ type: 'session.reopened', sessionId: 's1' });
+
+    expect(banner()).toHaveTextContent('Starting…');
+  });
+
+  it('says "Resuming…" on the session view for a plain resume asked from the dashboard', async () => {
+    await renderResumeSurfaces();
+
+    await userEvent.click(dashboardButton('resume'));
+
+    expect(banner()).toHaveTextContent('Resuming…');
   });
 
   it('still says "Starting…" when the user leaves the session view and comes back during the fresh start', async () => {
