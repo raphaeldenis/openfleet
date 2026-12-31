@@ -19,14 +19,14 @@ const rightPanelToggle = (page: Page) => page.getByTestId('right-panel-session-t
 const firstRowText = async (page: Page) => (await terminalRows(page).first().innerText()).trim();
 const rowWidth = async (page: Page) => (await terminalRows(page).first().boundingBox())!.width;
 
-async function openScrollbackSession(page: Page, request: APIRequestContext, { rightPanel }: { rightPanel: 'open' | 'closed' }) {
+async function openScrollbackSession(page: Page, request: APIRequestContext, { rightPanel, output = numberedLines }: { rightPanel: 'open' | 'closed'; output?: string }) {
   await page.setViewportSize({ width: 1280, height: 720 });
   const session = await fakeSessions.create(request, { name: uniqueName('Stale scroll') });
   await signInAsAdmin(page, { rightPanel });
   await session.hooks.announceIdle();
   await page.goto(`/session/${session.id}`);
   await expect(page.getByRole('textbox', { name: 'Terminal input' })).toBeAttached();
-  await writeOutput(request, session.id, numberedLines);
+  await writeOutput(request, session.id, output);
   await expect(terminalScreen(page)).toContainText(lastLine);
   return session;
 }
@@ -126,7 +126,31 @@ test('a terminal read from the middle of a wrapped line stays on that line when 
   await expect.poll(() => firstRowText(page)).toContain(`line ${readingLine} `);
 });
 
-test('a terminal read from the middle of a wrapped line shows the same row when the window shrinks', async ({ page, request }) => {
+test('a terminal read deep inside a line longer than the screen keeps that text on screen as the right panel closes and opens', async ({ page, request }) => {
+  const longLine = Array.from({ length: 2000 }, (_, index) => `s${String(index).padStart(4, '0')} `).join('');
+  const session = await openScrollbackSession(page, request, { rightPanel: 'open', output: `${longLine}\r\n${numberedLines}` });
+  const liveRowCount = await terminalRows(page).count();
+  await exitFakeCli(request, session.id, { code: 0 });
+  await waitForShrunkTerminal(page, liveRowCount);
+  await page.getByRole('textbox', { name: 'Terminal input' }).focus();
+  await expect.poll(async () => {
+    await page.keyboard.press('PageUp');
+    return terminalScreen(page).innerText();
+  }, { intervals: [50] }).toContain('s0000');
+  for (const key of ['PageDown', 'PageDown', 'PageDown']) await page.keyboard.press(key);
+  const textBeingRead = async () => (await firstRowText(page)).match(/s\d{4} /)![0].trim();
+  await expect.poll(async () => Number((await textBeingRead()).slice(1))).toBeGreaterThan(1000);
+
+  for (const action of ['close', 'open']) {
+    const readingText = await textBeingRead();
+    const previousWidth = await rowWidth(page);
+    await rightPanelToggle(page).click();
+    await waitForRewrappedTerminal(page, previousWidth);
+    await expect(terminalScreen(page), `after the panel ${action}s`).toContainText(readingText);
+  }
+});
+
+test('a terminal read from the middle of a wrapped line shows the same row when the window shrinks',async ({ page, request }) => {
   await openClosedSessionScrolledUp(page, request, { rightPanel: 'open' });
   await scrollToAContinuationRow(page);
   const readingAt = await firstRowText(page);

@@ -38,8 +38,8 @@ function lineToShowAfterResize(terminal: Terminal, readingPosition: ReadingPosit
   const { viewportY, baseY } = terminal.buffer.active;
   if (!readingPosition) return baseY;
   const { marker, rowsIntoLine, cols } = readingPosition;
-  const isRewrapped = terminal.cols !== cols;
-  const readLine = marker.line + (isRewrapped ? 0 : rowsIntoLine);
+  // The same text sits as many characters into the line, so on fewer rows when they are wider.
+  const readLine = marker.line + Math.floor((rowsIntoLine * cols) / terminal.cols);
   const isLineTrimmed = marker.line < 0;
   const wantedLine = isLineTrimmed ? viewportY : readLine;
   // One row above the end at most: showing the end would make a terminal scrolled up follow new output again.

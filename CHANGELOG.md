@@ -4,7 +4,7 @@ The MCP tool contract of the OpenFleet server. One section per `contract_version
 
 ## Unreleased — no contract_version change
 
-- UI-XTERM-SCROLL-AFTER-RESIZE01 (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: after a terminal is resized (the window, the right panel or a session closing), PageDown reaches the last line again, and a terminal scrolled up stays on the line being read.
+- UI-XTERM-SCROLL-AFTER-RESIZE01 (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: after a terminal is resized (the window, the right panel or a session closing), PageDown reaches the last line again, and a terminal scrolled up stays on the text being read.
 
 - PARITY-NOTE-IMPORT-LOSSES02 (core only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: the Scape note import also reports the alignment, table cell background colors, header cells below the first row and code token styles it drops. A mention of a table or a playbook that is not imported becomes its label as plain text and is reported, like a note mention.
 
