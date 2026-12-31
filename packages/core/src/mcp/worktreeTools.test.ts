@@ -10,6 +10,7 @@ import { openDatabase } from '../db/database.js';
 import { EventBus } from '../events/eventBus.js';
 import { ApprovalService } from '../governance/approvalService.js';
 import { DiskGuard, GIB } from '../diskGuard/diskGuard.js';
+import { creatingProjectOf } from '../git/worktreeProjectMarker.js';
 import { createWorktree } from '../git/worktrees.js';
 import { makeRepo } from '../git/testRepo.js';
 import { FakeHarness } from '../harness/fakeHarness.js';
@@ -92,7 +93,7 @@ beforeEach(async () => {
     state: { listOfRepository: () => Array.from({ length: removableWorktreeCount }, (_, index) => ({ decision: 'removable', worktreePath: `/worktree-${index}` }) as WorktreeGcRecord) },
     listedWorktreePathsOf: async () => Array.from({ length: removableWorktreeCount }, (_, index) => `/worktree-${index}`),
     projects: { get: (id) => projects.get(id) }, heal: async () => {}, repositoryRootOf: async (directory) => directory, limit: 2,
-    announce: (warning) => growthAnnouncements.push(warning),
+    announce: (warning) => growthAnnouncements.push(warning), creatingProjectOf: async () => projectId,
   });
   sessions = new SessionService({ db, bus, harnesses: [harness], baseUrl: 'http://127.0.0.1:0', worktreesRoot, submitKeystrokeDelayMs: 0, diskGuard, worktreeGrowth });
   const managerRepo = new ManagerRepository(db);
@@ -123,6 +124,20 @@ afterEach(async () => {
   await sessions.closeAll();
   await server.close();
   tempDirs.removeAll();
+});
+
+describe('the project marker of the worktrees the daemon creates', () => {
+  it('names the project of the caller of create_worktree', async () => {
+    const created = await (await connect(leadToken)).callTool({ name: 'create_worktree', arguments: { repo_path: repoPath, branch_name: 'task/marked' } });
+
+    expect(await creatingProjectOf({ worktreePath: jsonOf<{ path: string }>(created).path })).toBe(projectId);
+  });
+
+  it('names the project of a session created in a new worktree', async () => {
+    const session = await sessions.createInWorktree({ repoPath, branchName: 'task/session-marked', directory: repoPath, name: 'Marked', harness: 'fake', emoji: '🤖', projectId });
+
+    expect(await creatingProjectOf({ worktreePath: session.directory })).toBe(projectId);
+  });
 });
 
 describe('create_worktree and the project post-create hook', () => {

@@ -7,6 +7,7 @@ import { openDatabase } from '../db/database.js';
 import { createFakeGh, listedPullRequest, type FakeGh } from '../github/fakeGh.testkit.js';
 import { createGhRepositoryPullRequestsPort } from '../github/ghPullRequestPort.js';
 import { makeRepo } from '../git/testRepo.js';
+import { creatingProjectOf, writeProjectMarker } from '../git/worktreeProjectMarker.js';
 import { createWorktree } from '../git/worktrees.js';
 import { childEnvironmentForGit } from '../process/childEnvironment.js';
 import { ProjectRepository } from '../projects/projectRepository.js';
@@ -42,6 +43,7 @@ const git = (cwd: string, ...args: string[]): string =>
 
 async function aMergedWorktree(branch: string): Promise<LinkedWorktree> {
   const path = realpathSync((await createWorktree({ repoPath, branchName: branch, worktreesRoot })).path);
+  await writeProjectMarker({ projectId: PROJECT_WITH_REMOVAL, worktreePath: path });
   writeFileSync(join(path, `${branch}.txt`), branch);
   git(path, 'add', '.');
   git(path, 'commit', '-m', `work on ${branch}`);
@@ -81,7 +83,7 @@ beforeEach(() => {
     gh: createGhRepositoryPullRequestsPort({ ghExecutable: gh.executable }), githubRepositoryOf: async () => 'acme/widgets', processCwds: async () => [],
   });
   guard = new WorktreeGrowthGuard({
-    state, projects, limit: LIMIT, repositoryRootOf: async (directory) => directory, listedWorktreePathsOf: async (repository) => (await worktrees.listWorktreesOf(repository)).map(({ path }) => path), announce: (warning) => announced.push(warning),
+    state, projects, limit: LIMIT, creatingProjectOf: (worktreePath) => creatingProjectOf({ worktreePath }),repositoryRootOf: async (directory) => directory, listedWorktreePathsOf: async (repository) => (await worktrees.listWorktreesOf(repository)).map(({ path }) => path), announce: (warning) => announced.push(warning),
     heal: (target) => (isHealingBroken ? Promise.reject(new Error('the pass cannot run')) : gc.passOfRepository(target)),
   });
 });

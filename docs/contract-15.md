@@ -33,6 +33,7 @@
 10. BREAKING vs 14 (a call that succeeded now fails): a spawn, a worktree creation or a reopen is refused with `disk_space_low` under 20 GiB free; `contract_version` stays 15.
 11. BREAKING vs 14 (a call that succeeded now fails): a worktree creation is refused with `worktree_growth_limit` on a project whose automatic removal is on and whose repository keeps 5 removable worktrees; additive output field `growthWarning`; `contract_version` stays 15.
 12. No release, no tag: switching means publishing 15 for the first time.
+13. Additive output value `reason: project_unverified` on a worktree entry (`list_worktrees`, `GET /api/projects/:id/worktrees`): "The daemon cannot confirm that this project created the worktree, so it never removes it automatically." Automatic removal takes only worktrees created since this version (CHANGELOG entry CORE-WORKTREE-REMOVAL-REPO-GUARD01).
 
 ## A. BREAKING vs 14
 
