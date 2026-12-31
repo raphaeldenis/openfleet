@@ -7,6 +7,7 @@ import { of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 import { ApiError, FleetApiService } from '../core/fleet-api.service';
 import { FleetEventsService } from '../core/fleet-events.service';
+import { ERROR_LINE_PAINT, errorLinePaintOf } from '../design/painted-colours.spec-support';
 import { SessionListComponent } from '../sessions/session-list.component';
 import { fakeFleetEvents } from '../testing/fleet-events.testing';
 import { ManagerCardComponent } from './manager-card.component';
@@ -109,6 +110,7 @@ describe('manager card buttons and failure message', () => {
     const failure = await screen.findByTestId(/pulse-message$/);
     expect(failure).toHaveAttribute('role', 'alert');
     expect(failure).toHaveTextContent(/✕\s*The pulses were not changed/);
+    expect(errorLinePaintOf(failure)).toEqual(ERROR_LINE_PAINT);
   });
 
   it('shows the closed-session notice without the failure cross', async () => {
