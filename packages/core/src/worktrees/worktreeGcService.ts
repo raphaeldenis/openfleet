@@ -9,7 +9,7 @@ import type { ProjectRepository } from '../projects/projectRepository.js';
 import { decideWorktreeRemoval, type KnownPullRequest, type PullRequestKnowledge, type WorktreeRemovalDecision } from './worktreeRemovalDecision.js';
 import type { WorktreeGcDailyRepository } from './worktreeGcDailyRepository.js';
 import type { RecordedPullRequest, WorktreeGcRecord, WorktreeGcStateRepository } from './worktreeGcStateRepository.js';
-import { leftoversOf, type WorktreeService } from './worktreeService.js';
+import { refusedRemovalsOf, type WorktreeService } from './worktreeService.js';
 
 export const DEFAULT_WORKTREE_GC_INTERVAL_MS = 10 * 60 * 1000;
 
@@ -259,14 +259,15 @@ export class WorktreeGcService {
     const candidates = await this.candidatesOf(repoPath);
     const githubRepository = (await this.deps.githubRepositoryOf(repoPath)) ?? '';
     const recordedBefore = this.deps.state.listOfRepository(repoPath);
-    const leftovers = leftoversOf(recordedBefore, candidates);
-    this.forgetVanished(recordedBefore, [...candidates.map(({ path }) => path), ...leftovers.map(({ worktreePath }) => worktreePath)]);
+    const { leftovers, unreachable } = refusedRemovalsOf(recordedBefore, candidates);
+    const unlistedRecords = [...leftovers, ...unreachable];
+    this.forgetVanished(recordedBefore, [...candidates.map(({ path }) => path), ...unlistedRecords.map(({ worktreePath }) => worktreePath)]);
 
     const pullRequestOf = await this.pullRequestsOf({ repoPath, githubRepository, candidates, recordedBefore });
     const decided = await this.decideAll({ repoPath, githubRepository, candidates, pullRequestOf });
     const removed = mode === 'remove' ? await this.removeDecided({ projectId, repoPath, decided }) : 0;
 
-    const counts = countsOf([...decided.map(({ record }) => record), ...leftovers]);
+    const counts = countsOf([...decided.map(({ record }) => record), ...unlistedRecords]);
     this.deps.onRepositoryCounted?.({ repoPath, removableCount: counts.removable - removed });
     const previousCounts = countsOf(recordedBefore);
     const hasCountChanged = (Object.keys(counts) as WorktreeDecision[]).some((decision) => counts[decision] !== previousCounts[decision]);

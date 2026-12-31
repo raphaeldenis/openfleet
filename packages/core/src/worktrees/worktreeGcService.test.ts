@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it, onTestFailed } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFailed, vi } from 'vitest';
 import { recentLogLines } from '../logger.js';
 import { openDatabase } from '../db/database.js';
 import { createFakeGh, listedPullRequest, type FakeGh } from '../github/fakeGh.testkit.js';
@@ -58,7 +58,24 @@ function installRecordingGit(): NodeJS.ProcessEnv {
   return { ...process.env, PATH: `${binDirectory}:${process.env.PATH}` };
 }
 
-const buildService = (overrides: Partial<WorktreeGcDeps> = {}): WorktreeGcService => {
+/** A git on the PATH that holds `git worktree remove` back until it is released, and runs the inherited one. */
+function stallingWorktreeRemoval(inheritedPath: string): { path: string; untilGitIsAsked: () => Promise<void>; release: () => void } {
+  const realGit = execFileSync('which', ['git'], { encoding: 'utf8', env: { ...process.env, PATH: inheritedPath } }).trim();
+  const binDirectory = tempDirs.make('of-gc-stalling-git-');
+  const asked = join(binDirectory, 'asked');
+  const gate = join(binDirectory, 'gate');
+  execFileSync('mkfifo', [gate]);
+  const wrapper = join(binDirectory, 'git');
+  writeFileSync(wrapper, `#!/bin/sh\ncase "$*" in\n  "worktree remove "*) : > '${asked}'; cat '${gate}' > /dev/null ;;\nesac\nexec '${realGit}' "$@"\n`);
+  chmodSync(wrapper, 0o755);
+  return {
+    path: `${binDirectory}:${inheritedPath}`,
+    untilGitIsAsked: () => vi.waitFor(() => expect(existsSync(asked)).toBe(true), { timeout: 30_000 }),
+    release: () => writeFileSync(gate, 'go'),
+  };
+}
+
+const buildService =(overrides: Partial<WorktreeGcDeps> = {}): WorktreeGcService => {
   worktrees = new WorktreeService({
     projects, worktreesRoot, env: gitEnv, gcState: state,
     sessions: { list: () => sessionList as never, directoryRealpathOf: () => undefined },
@@ -375,26 +392,19 @@ describe('a removal that leaves files behind, once git no longer lists the workt
 
   it('has the refusal recorded by the time git is asked, for a removal the daemon does not outlive', async () => {
     const worktree = await aWorktreeGitCannotEmpty();
-    let recordedWhenGitIsAsked: ReturnType<typeof state.get>;
-    const gc = buildService({
-      worktrees: {
-        repositoriesOf: (projectId) => worktrees.repositoriesOf(projectId),
-        listWorktreesOf: (path) => worktrees.listWorktreesOf(path),
-        liveSessionIn: (path) => worktrees.liveSessionIn(path),
-        removeFromRepository: (repository, path, guards) => worktrees.removeFromRepository(repository, path, {
-          ...guards,
-          isStillAllowed: () => {
-            const isAllowed = guards?.isStillAllowed?.() ?? true;
-            recordedWhenGitIsAsked = state.get(path);
-            return isAllowed;
-          },
-        }),
-      },
-    });
+    const stall = stallingWorktreeRemoval(gitEnv.PATH!);
+    gitEnv.PATH = stall.path;
 
-    await gc.runAllProjects();
+    const pass = service.runAllProjects();
+    try {
+      await stall.untilGitIsAsked();
 
-    expect(recordedWhenGitIsAsked).toMatchObject({ decision: 'to_triage', reason: 'removal_refused' });
+      expect(await decisionOf(worktree)).toEqual({ decision: 'to_triage', reason: 'removal_refused' });
+      expect(existsSync(join(worktree.path, 'feat-a.txt'))).toBe(true);
+    } finally {
+      stall.release();
+      await pass;
+    }
   });
 
   it('does not list the folder once it is the worktree of another repository', async () => {
@@ -458,6 +468,52 @@ describe('a removal that leaves files behind, once git no longer lists the workt
 
     expect(state.get(worktree.path)).toBeUndefined();
   });
+
+  /** The leftover folder is gone and something of someone else stands at its path. */
+  async function aPathReusedAfterALeftover(reuse: (path: string) => void): Promise<LinkedWorktree> {
+    const worktree = await aPartlyRemovedWorktree();
+    chmodSync(join(worktree.path, 'cache'), 0o755);
+    rmSync(worktree.path, { recursive: true });
+    reuse(worktree.path);
+    return worktree;
+  }
+
+  it.each([
+    ['a plain file', (path: string) => writeFileSync(path, 'notes')],
+    ['a standalone clone', (path: string) => { git(tempDirs.make('of-gc-clone-from-'), 'clone', repoPath, path); }],
+  ])('does not list %s at its path as leftover files', async (_kind, reuse) => {
+    const worktree = await aPathReusedAfterALeftover(reuse);
+
+    expect(await inventoryOf(worktree.path)).toBeUndefined();
+  });
+
+  it('keeps its record while the folder cannot be reached, and lists it again after', async () => {
+    const worktree = await aPartlyRemovedWorktree();
+    announced = [];
+
+    chmodSync(worktreesRoot, 0o000);
+    try {
+      await service.runAllProjects();
+    } finally {
+      chmodSync(worktreesRoot, 0o755);
+    }
+
+    expect(await inventoryOf(worktree.path)).toMatchObject({ decision: 'to_triage', reason: 'removal_refused' });
+    expect(announced).toEqual([]);
+  });
+
+  it('keeps its record while the whole worktrees root is away, as on an unmounted volume', async () => {
+    const worktree = await aPartlyRemovedWorktree();
+
+    renameSync(worktreesRoot, `${worktreesRoot}-away`);
+    try {
+      await service.runAllProjects();
+    } finally {
+      renameSync(`${worktreesRoot}-away`, worktreesRoot);
+    }
+
+    expect(await inventoryOf(worktree.path)).toMatchObject({ decision: 'to_triage', reason: 'removal_refused' });
+  });
 });
 
 describe('a session directory that another repository reuses', () => {
@@ -507,7 +563,7 @@ describe('a session of another project on a reused worktree path', () => {
 
     await service.runAllProjects();
 
-    expect(existsSync(kept.path)).toBe(true);
+    expect([existsSync(kept.path), existsSync(reusing.path)]).toEqual([true, false]);
   });
 });
 

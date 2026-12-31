@@ -314,11 +314,19 @@ export class ProjectWorktreesComponent {
       const entry = entryAt(path);
       return entry !== undefined && this.offersRemoval(entry);
     };
-    const keepsFocusedElement = (path: string): boolean => (isSessionLinkFocused ? entryAt(path) !== undefined : keepsRemoval(path));
+    const keepsSessionLink = (path: string): boolean => {
+      const entry = entryAt(path);
+      return entry !== undefined && this.workingSessionOf(entry) !== undefined;
+    };
+    const keepsFocusedElement = isSessionLinkFocused ? keepsSessionLink : keepsRemoval;
     this.load.set({ status: 'ready', items });
     const confirmedPath = this.confirming();
     if (confirmedPath && !keepsRemoval(confirmedPath)) this.confirming.set(undefined);
-    if (focusedPath && !keepsFocusedElement(focusedPath)) this.focusAnswerAbout(focusedPath);
+    if (focusedPath && !keepsFocusedElement(focusedPath)) {
+      // A row that only loses its session link still has its Remove button.
+      if (isSessionLinkFocused) this.handBackFocusTo(() => this.removeButtonOf(focusedPath) ?? this.firstLandingPoint());
+      else this.focusAnswerAbout(focusedPath);
+    }
     if (wasPlaceholderFocused) this.focusFirstLandingPoint();
   }
 
