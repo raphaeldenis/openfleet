@@ -83,7 +83,7 @@ const classesLabelOf = ({ effectiveClasses, reason }: EscalationQuestionView): s
           }
           <p class="hint" [id]="'escalation-hint-' + card.id">Answer every question to send.</p>
           <div class="actions">
-            <button type="button" class="of-btn of-btn--primary" data-testid="escalation-submit" data-send-answers [attr.aria-label]="'Send answers for ' + card.ticket" [attr.aria-describedby]="'escalation-hint-' + card.id" [disabled]="!card.canSubmit" [attr.aria-disabled]="card.isPending ? 'true' : null" (click)="submit(card.id)">Send answers</button>
+            <button type="button" class="of-btn of-btn--primary" data-testid="escalation-submit" [attr.aria-label]="'Send answers for ' + card.ticket" [attr.aria-describedby]="'escalation-hint-' + card.id" [disabled]="!card.canSubmit" [attr.aria-disabled]="card.isPending ? 'true' : null" (click)="submit(card.id)">Send answers</button>
           </div>
           @if (card.error; as error) {
             <p><of-error-line data-testid="escalation-error" [glyph]="false">{{ error }}</of-error-line></p>
@@ -137,9 +137,8 @@ export class EscalationCardsComponent {
     passFocusOnWhenControlLeaves((control) => {
       const card = control.closest<HTMLElement>('[data-escalation-id]');
       if (control.hasAttribute('data-retry-handover')) return () => card?.querySelector('textarea');
-      // A new question turns the send button off: the card takes the focus, never the field the person did not aim at.
-      if (control.hasAttribute('data-send-answers')) return () => card;
-      return undefined;
+      // A control that leaves or turns off hands the focus to its card, never to a field the person did not aim at.
+      return () => card;
     });
     const document = this.host.nativeElement.ownerDocument;
     const rememberCardWhereFocusLands = (event: FocusEvent): void => {

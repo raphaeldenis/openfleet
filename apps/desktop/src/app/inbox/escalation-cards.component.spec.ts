@@ -420,6 +420,28 @@ describe('EscalationCardsComponent', () => {
       expect(api.answerEscalation).not.toHaveBeenCalled();
     });
 
+    it('hands the focus on after a press inside the card that left the focus where it was', async () => {
+      const second = escalationOf({ id: 'e2', ticket: 'CCM-2', createdAt: createdMinutesAgo(5), questions: [questionOf('q1', { text: 'Other question?' })] });
+      const first = escalationOf({ createdAt: createdMinutesAgo(10), questions: [questionOf('q1')] });
+      const { resolveEscalationOnDaemon } = await setup([first, second]);
+      answerField('Question q1?').focus();
+      screen.getByRole('button', { name: 'Send answers for CCM-1' }).dispatchEvent(new Event('pointerdown', { bubbles: true }));
+
+      resolveEscalationOnDaemon(first);
+
+      await waitFor(() => expect(card('CCM-2')).toHaveFocus());
+    });
+
+    it('hands the focus to the card itself when the question whose field held it is answered elsewhere', async () => {
+      const escalation = escalationOf({ questions: [questionOf('q1'), questionOf('q2')] });
+      const { raiseEscalationOnDaemon } = await setup([escalation]);
+      answerField('Question q1?').focus();
+
+      raiseEscalationOnDaemon({ ...escalation, questions: [questionOf('q1', { status: 'answered', humanAnswer: 'Done' }), questionOf('q2')] });
+
+      await waitFor(() => expect(card('CCM-1')).toHaveFocus());
+    });
+
     it('tells its host when no card is left to take the focus', async () => {
       const onNoCardLeft = vi.fn();
       const { resolveEscalationOnDaemon } = await setup([escalationOf({ questions: [questionOf('q1')] })], { onNoCardLeft });
