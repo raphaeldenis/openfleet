@@ -6,7 +6,7 @@ import { recentLogLines } from '../logger.js';
 import { openDatabase } from '../db/database.js';
 import { createFakeGh, listedPullRequest, type FakeGh } from '../github/fakeGh.testkit.js';
 import { createGhRepositoryPullRequestsPort } from '../github/ghPullRequestPort.js';
-import { pathWithFailingCommand, pathWithFailingListing }from '../git/failingListingGit.testkit.js';
+import { pathWithFailingCommand, pathWithFailingListing } from '../git/failingListingGit.testkit.js';
 import { makeRepo } from '../git/testRepo.js';
 import { createWorktree } from '../git/worktrees.js';
 import { childEnvironmentForGit } from '../process/childEnvironment.js';
@@ -75,7 +75,17 @@ function stallingWorktreeRemoval(inheritedPath: string): { path: string; untilGi
   };
 }
 
-const buildService =(overrides: Partial<WorktreeGcDeps> = {}): WorktreeGcService => {
+/** A PATH holding one git only, which is gone once it has run the given command: the next call finds no git. */
+function pathWithGitGoneAfter(command: string, inheritedPath: string): string {
+  const realGit = execFileSync('which', ['git'], { encoding: 'utf8', env: { ...process.env, PATH: inheritedPath } }).trim();
+  const binDirectory = tempDirs.make('of-gc-vanishing-git-');
+  const wrapper = join(binDirectory, 'git');
+  writeFileSync(wrapper, `#!/bin/sh\ncase "$1" in\n  ${command}) /bin/rm "$0" ;;\nesac\nexec '${realGit}' "$@"\n`);
+  chmodSync(wrapper, 0o755);
+  return binDirectory;
+}
+
+const buildService = (overrides: Partial<WorktreeGcDeps> = {}): WorktreeGcService => {
   worktrees = new WorktreeService({
     projects, worktreesRoot, env: gitEnv, gcState: state,
     sessions: { list: () => sessionList as never, directoryRealpathOf: () => undefined },
@@ -986,6 +996,49 @@ describe('the sweep of every project', () => {
     expect(state.get(unreadable.path)).toMatchObject({ decision: 'to_triage', reason: 'status_failed' });
     expect([existsSync(unreadable.path), existsSync(readable.path)]).toEqual([true, false]);
     expect(dailyLines).toHaveLength(1);
+  });
+
+  it('keeps the worktree and its branch when the remote-tracking ref cannot be read', async () => {
+    const worktree = await aWorktree('feat-a');
+    ghListsPullRequests(mergedFor(worktree));
+    turnAutoRemovalOn();
+    gitEnv.PATH = pathWithFailingCommand({ binDirectory: tempDirs.make('of-gc-failing-rev-parse-'), argumentsPattern: '"rev-parse --verify --quiet refs/remotes/origin/feat-a"*', inheritedPath: gitEnv.PATH });
+
+    await service.runAllProjects();
+
+    expect(state.get(worktree.path)).toMatchObject({ decision: 'to_triage', reason: 'status_failed' });
+    expect(existsSync(worktree.path)).toBe(true);
+    expect(registeredBranches()).toContain('feat-a');
+  });
+
+  it.each([
+    ['locked', (path: string) => { git(repoPath, 'worktree', 'lock', path); }],
+    ['missing', (path: string) => rmSync(join(path, '.git'))],
+  ])('keeps a %s worktree for that reason when its push state cannot be read', async (reason, alter) => {
+    const worktree = await aWorktree('feat-a');
+    ghListsPullRequests(mergedFor(worktree));
+    alter(worktree.path);
+    gitEnv.PATH = pathWithFailingCommand({ binDirectory: tempDirs.make('of-gc-failing-ref-'), argumentsPattern: '"for-each-ref "*', inheritedPath: gitEnv.PATH });
+
+    await service.runAllProjects();
+
+    expect(state.get(worktree.path)).toMatchObject({ decision: 'kept', reason });
+  });
+
+  it('fails the pass, and writes no daily line, when git is not found while a worktree is judged', async () => {
+    reportPassFailuresIfTestFails();
+    const startedAt = new Date().toISOString();
+    const worktree = await aWorktree('feat-a');
+    ghListsPullRequests(mergedFor(worktree));
+    turnAutoRemovalOn();
+    gitEnv.PATH = pathWithGitGoneAfter('for-each-ref', gitEnv.PATH!);
+
+    await service.runAllProjects();
+
+    expect(passFailureLinesSince(startedAt)).toHaveLength(1);
+    expect(state.get(worktree.path)).toBeUndefined();
+    expect(dailyLines).toEqual([]);
+    expect(existsSync(worktree.path)).toBe(true);
   });
 
   it('keeps the decision of each worktree whose repository fails to list during the removals, and removes none', async () => {

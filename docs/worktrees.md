@@ -95,7 +95,7 @@ It refuses when the worktree is in one of these states. Every refusal leaves eve
 | `locked` | `git worktree lock` is set | `constraint_violation` |
 | `detached` | HEAD is detached: its commits would be lost | `constraint_violation` |
 | `dirty` | uncommitted, staged or untracked files | `constraint_violation` |
-| `status_failed` | `git status` failed or timed out: not provably clean | `constraint_violation` |
+| `status_failed` | `git status` failed or timed out: not provably clean. The stale cleanup and the automatic removal also report it when git fails while reading the push state | `constraint_violation` |
 | `submodules` | it holds initialized submodules | `constraint_violation` |
 | `removal_refused` | git did not complete the removal after the checks passed | `constraint_violation` |
 
@@ -141,7 +141,7 @@ Le répertoire est créé à la demande (mode `0700`) avant le démarrage de l'e
 
 The Project home page shows two cards for the open project:
 
-- **Repositories & worktrees** lists every worktree per repository with its branch, full path, state (clean, modified, missing) and the session that uses it. A worktree that cannot be removed shows the reason in words and its Remove button is unavailable. Remove opens a confirmation that names the loss of ignored files and says the branch is kept; the entry disappears when the daemon confirms. A refusal from the daemon is shown in words and the list reloads.
+- **Repositories & worktrees** lists every worktree per repository with its branch, full path, state (clean, modified, missing, or "Not found by git" when a session works in a worktree git no longer finds) and the session that uses it. A worktree that cannot be removed shows the reason in words and its Remove button is unavailable. Remove opens a confirmation that names the loss of ignored files and says the branch is kept; the entry disappears when the daemon confirms. A refusal from the daemon is shown in words and the list reloads.
 - **Post-create hook** sets, changes or removes the script and its timeout, with a warning that the script runs as the daemon's user, with no shell, in every new worktree of the project.
 
 ## Garde disque

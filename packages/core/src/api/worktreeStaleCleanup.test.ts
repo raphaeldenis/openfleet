@@ -7,7 +7,7 @@ import { openDatabase } from '../db/database.js';
 import { EventBus } from '../events/eventBus.js';
 import { ApprovalService } from '../governance/approvalService.js';
 import { createWorktree } from '../git/worktrees.js';
-import { pathWithFailingCommand, pathWithFailingListing }from '../git/failingListingGit.testkit.js';
+import { pathWithFailingCommand, pathWithFailingListing } from '../git/failingListingGit.testkit.js';
 import { makeRepo } from '../git/testRepo.js';
 import { FakeHarness } from '../harness/fakeHarness.js';
 import { newId } from '../ids.js';

@@ -65,6 +65,13 @@ describe('upstreamStateOf', () => {
     expect(await upstreamStateOf(worktree)).toBe('upstream_gone');
   });
 
+  it('answers upstream_gone for a broken remote-tracking ref file, which git reports like a missing one', async () => {
+    const { fixture, worktree } = await aPushedWorktree();
+    writeFileSync(join(fixture.repoPath, '.git', 'refs', 'remotes', 'origin', 'task', 'pushed'), 'not a sha\n');
+
+    expect(await upstreamStateOf(worktree)).toBe('upstream_gone');
+  });
+
   it('throws git_unavailable when the repository can no longer be read', async () => {
     const { fixture, worktree } = await aPushedWorktree();
     writeFileSync(join(fixture.repoPath, '.git', 'config'), '[core\n');

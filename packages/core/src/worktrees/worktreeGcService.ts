@@ -3,7 +3,7 @@ import { basename, sep } from 'node:path';
 import { OpenFleetError, type WorktreeDecision } from '@openfleet/shared';
 import type { GhRepositoryPullRequestsPort, ListedPullRequest } from '../github/ghPullRequestPort.js';
 import { commitsBeyondOf, upstreamStateOf, type RepoWorktree, type UpstreamState } from '../git/worktreeInventory.js';
-import { GitReadFailure, readFailureOrRethrow, WorktreeError } from '../git/worktrees.js';
+import { GitReadFailure, readFailureOrRethrow } from '../git/worktrees.js';
 import { log } from '../logger.js';
 import type { ProjectRepository } from '../projects/projectRepository.js';
 import { decideWorktreeRemoval, type KnownPullRequest, type PullRequestKnowledge, type WorktreeRemovalDecision } from './worktreeRemovalDecision.js';
@@ -360,14 +360,17 @@ export class WorktreeGcService {
     return processDirectories.some((directory) => isSameOrInside(realPathOrSelf(directory), worktreeRealPath));
   }
 
-  /** A worktree git cannot read is left to triage, so the others of its repository are still judged. */
+  /**
+   * A worktree git cannot read is judged as one whose state is unknown, so the others of its repository are still judged; what keeps it
+   * whatever git reads (locked, missing) stays its reason. A git that is not found fails the pass.
+   */
   private async decisionOf(judged: JudgedWorktree): Promise<WorktreeRemovalDecision> {
     try {
       return await this.decisionFromGit(judged);
     } catch (error) {
-      const isGitUnavailable = error instanceof WorktreeError && error.code === 'git_unavailable';
-      if (!isGitUnavailable) throw error;
-      return { decision: 'to_triage', reason: 'status_failed' };
+      if (!(error instanceof GitReadFailure)) throw error;
+      const unreadWorktree = { ...judged.worktree, isStatusUnknown: true, isInUse: false };
+      return decideWorktreeRemoval({ worktree: unreadWorktree, pullRequest: judged.knowledge, pushState: 'no_upstream', commitsBeyondPullRequest: 'unknown' });
     }
   }
 
