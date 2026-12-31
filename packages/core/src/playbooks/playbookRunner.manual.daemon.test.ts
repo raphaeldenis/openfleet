@@ -773,15 +773,20 @@ describe('the tree budget journaled when the run parked is validated when the an
 
 describe('a manual step without an answer serves no output', () => {
   type Mcp = Awaited<ReturnType<GovernanceFixture['connect']>>;
-  type ServedStep = { output?: unknown; untrusted?: unknown };
   const mcpText = async (client: Mcp, name: string, args: Record<string, unknown>) => ((await client.callTool({ name, arguments: args })).content as { text: string }[])[0]!.text;
+  const readByEveryReader = async (f: GovernanceFixture, { runId, playbookId, lead }: { runId: string; playbookId: string; lead: Mcp }) => {
+    const fromTheTool = (JSON.parse(await mcpText(lead, 'get_playbook_run', { run_id: runId })) as { run: { steps: { untrusted?: unknown }[] } }).run.steps;
+    const fromOneRun = (await viewOfRun(f, runId)).steps;
+    const fromTheList = (await jsonOf<RunView[]>(await f.api(`/api/playbook-runs?playbookId=${playbookId}`)))[0]!.steps;
+    return { statuses: fromOneRun.map((step) => step.status), tool: fromTheTool[0]!.untrusted, oneRun: fromOneRun[0]!.output, list: fromTheList[0]!.output };
+  };
 
   const endings: [string, string, (f: GovernanceFixture, run: { runId: string; playbook: { id: string; contentRev: number }; lead: Mcp }) => Promise<unknown>][] = [
+    ['still waits for a human', 'waiting_manual', async () => undefined],
     ['cancelled by a cancellation of the run', 'failed', (_f, { runId, lead }) => mcpText(lead, 'cancel_playbook_run', { run_id: runId })],
-    ['expired', 'failed', async (f) => {
+    ['expired', 'failed', (f, { runId }) => {
       now += 61 * SECOND;
-      const other = await createApprovedPlaybook(f, [manualCell('gate')]);
-      return runUntilParked(f, other.id);
+      return answerWithProof(f, runId);
     }],
     ['cancelled because its playbook was edited', 'needs_review', async (f, { runId, playbook }) => {
       await f.api(`/api/playbooks/${playbook.id}`, { method: 'PUT', body: JSON.stringify({ expectedRev: playbook.contentRev, policy: { allowedHosts: ['example.test'] } }) });
@@ -789,37 +794,33 @@ describe('a manual step without an answer serves no output', () => {
     }],
   ];
 
-  it.each(endings)('to the agent tool and to every REST read, when its question is %s, and keeps the journal', async (_how, status, end) => {
+  it.each(endings)('to the start of the run, the agent tool and every REST read, when its question is %s, and keeps the journal', async (_how, status, end) => {
     const f = await boot();
     const playbook = await createApprovedPlaybook(f, [manualCell('gate', { timeoutSeconds: 60 })]);
-    const runId = await runUntilParked(f, playbook.id);
-    const lead = await f.connect(f.lead.id);
-    const journal = () => f.db.prepare('SELECT output_json_masked FROM playbook_run_steps WHERE run_id = ?').get(runId);
-    const journalWhileParked = journal();
-
-    await end(f, { runId, playbook, lead });
-
-    const fromTheTool = (JSON.parse(await mcpText(lead, 'get_playbook_run', { run_id: runId })) as { run: { steps: (ServedStep & { status: string })[] } }).run.steps;
-    const fromOneRun = (await viewOfRun(f, runId)).steps;
-    const fromTheList = (await jsonOf<RunView[]>(await f.api(`/api/playbook-runs?playbookId=${playbook.id}`)))[0]!.steps;
-    expect(fromOneRun.map((step) => step.status)).toEqual([status]);
-    expect({ tool: fromTheTool[0]!.untrusted, oneRun: fromOneRun[0]!.output, list: fromTheList[0]!.output }).toEqual({ tool: undefined, oneRun: null, list: null });
-    expect(journal()).toEqual(journalWhileParked);
-  });
-
-  it('to the start of the run, to the agent tool and to every REST read while it waits for a human', async () => {
-    const f = await boot();
-    const playbook = await createApprovedPlaybook(f, [manualCell('gate')]);
     const started = await startRun(f, playbook.id);
     const runId = started.body.id;
     await until(() => statusOfRun(f, runId) === 'waiting_manual');
     const lead = await f.connect(f.lead.id);
 
-    const fromTheTool = (JSON.parse(await mcpText(lead, 'get_playbook_run', { run_id: runId })) as { run: { steps: ServedStep[] } }).run.steps;
-    const fromOneRun = (await viewOfRun(f, runId)).steps;
-    const fromTheList = (await jsonOf<RunView[]>(await f.api(`/api/playbook-runs?playbookId=${playbook.id}`)))[0]!.steps;
+    await end(f, { runId, playbook, lead });
+    const served = await readByEveryReader(f, { runId, playbookId: playbook.id, lead });
 
-    expect({ start: started.body.steps[0]!.output, tool: fromTheTool[0]!.untrusted, oneRun: fromOneRun[0]!.output, list: fromTheList[0]!.output }).toEqual({ start: null, tool: undefined, oneRun: null, list: null });
+    expect({ ...served, start: started.body.steps[0]!.output }).toEqual({ statuses: [status], start: null, tool: undefined, oneRun: null, list: null });
+    const journal = f.db.prepare('SELECT output_json_masked FROM playbook_run_steps WHERE run_id = ?').get(runId) as { output_json_masked: string | null };
+    expect(JSON.parse(journal.output_json_masked ?? 'null')).toEqual({ treeBudget: { stepsExecuted: 1, childrenStarted: 0 } });
+  });
+
+  it('but still serves the decision of a manual step a human rejected', async () => {
+    const f = await boot();
+    const playbook = await createApprovedPlaybook(f, [manualCell('gate')]);
+    const runId = await runUntilParked(f, playbook.id);
+    const lead = await f.connect(f.lead.id);
+
+    await answerWithProof(f, runId, 1, 'reject');
+    const served = await readByEveryReader(f, { runId, playbookId: playbook.id, lead });
+
+    const rejected = { decision: 'rejected' };
+    expect(served).toEqual({ statuses: ['failed'], tool: { output: JSON.stringify(rejected) }, oneRun: rejected, list: rejected });
   });
 });
 
