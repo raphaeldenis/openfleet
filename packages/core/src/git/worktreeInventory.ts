@@ -9,6 +9,8 @@ const LISTING_TIMEOUT_MS = 15_000;
 const REMOVAL_TIMEOUT_MS = 10 * 60_000;
 const MAX_LISTING_BYTES = 64 * 1024 * 1024;
 const SHORT_HEAD_CHARS = 12;
+/** PATH_MAX of Linux, the largest among the supported systems. */
+const LONGEST_OS_PATH_CHARS = 4096;
 const NO_FSMONITOR = ['-c', 'core.fsmonitor=false'];
 const NUL = '\0';
 
@@ -35,14 +37,15 @@ const gitEnvironment = (env: NodeJS.ProcessEnv | undefined): NodeJS.ProcessEnv =
 const isDirectory = (path: string): boolean => existsSync(path) && statSync(path).isDirectory();
 /**
  * The path with every symlink of its existing part followed, so two spellings of one location compare equal even once its last
- * folders are gone. A missing path holding `..` is only resolved as written: after a missing folder, `..` names nothing on disk.
+ * folders are gone. A missing path is only resolved as written when it holds `..` (after a missing folder, `..` names nothing on
+ * disk) or is longer than any the OS accepts (the walk up its folders is as deep as the path is long).
  */
 const canonicalPathOf = (path: string): string => {
   try {
     return realpathSync.native(path);
   } catch {
     const parent = dirname(path);
-    const isUnresolvable = parent === path || path.split(sep).includes('..');
+    const isUnresolvable = parent === path || path.length > LONGEST_OS_PATH_CHARS || path.split(sep).includes('..');
     return isUnresolvable ? resolve(path) : join(canonicalPathOf(parent), basename(path));
   }
 };
