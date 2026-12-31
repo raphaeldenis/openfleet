@@ -58,7 +58,12 @@ async function scrollUpWithTheWheel(page: Page): Promise<void> {
 async function marginPoint(page: Page, side: 'left' | 'right' | 'bottom'): Promise<{ x: number; y: number }> {
   const box = (await terminalArea(page).boundingBox())!;
   const middle = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
-  if (side === 'bottom') return { x: middle.x, y: box.y + box.height - 1 };
+  if (side === 'bottom') {
+    const rows = (await page.locator('[data-testid="terminal"] .xterm-screen').boundingBox())!;
+    const point = { x: middle.x, y: box.y + box.height - 1 };
+    expect(point.y).toBeGreaterThan(rows.y + rows.height);
+    return point;
+  }
   return { x: side === 'left' ? box.x + 8 : box.x + box.width - 8, y: middle.y };
 }
 
@@ -123,6 +128,20 @@ test('a selection dragged from the left margin starts at the beginning of the ro
   });
 
   expect(copied).toMatch(/^line \d{3}/);
+});
+
+test('a click in the middle of the right panel toggle, coming from a scrolled terminal, toggles the panel', async ({ page, request }) => {
+  await openClosedSession(page, request);
+  await scrollUpWithTheWheel(page);
+  const box = (await panelToggle(page).boundingBox())!;
+
+  // The mouse itself, not a locator click: that one waits until nothing covers the button.
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 5 });
+  await page.mouse.down();
+  await page.mouse.up();
+
+  await expect(panelToggle(page)).toHaveAttribute('aria-pressed', 'false');
+  await expect(terminalScreen(page)).not.toContainText('line 200');
 });
 
 for (const theme of ['light', 'dark'] as const) {

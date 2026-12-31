@@ -136,8 +136,9 @@ type LifecycleBanner = { kind: 'resuming'; isFresh: boolean } | { kind: 'strip';
     .terminal-group:focus-visible::after, .terminal-group--closed:not(.terminal-group--pointer-used):focus-within::after {
       content: ''; position: absolute; inset: 0; z-index: 1; pointer-events: none; border: .125rem solid var(--accent); border-radius: inherit;
     }
+    /* Above xterm's scrollbar (z-index 11), which runs under the controls. */
     .terminal-overlay-controls {
-      position: absolute; top: .5rem; right: 1rem; z-index: 2; display: flex; align-items: center; gap: .5rem;
+      position: absolute; top: .5rem; right: 1rem; z-index: 12; display: flex; align-items: center; gap: .5rem;
       color: var(--term-fg); opacity: .35; pointer-events: none;
     }
     .terminal-overlay-controls:hover, .terminal-overlay-controls:focus-within { opacity: 1; }
