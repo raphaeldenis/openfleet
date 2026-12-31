@@ -87,7 +87,7 @@ export class DiskGuard {
     const measurement = ++this.startedMeasurements;
     const measurements = await this.measurementsOrFailureCode();
     if (typeof measurements === 'string') {
-      log('warn', `disk guard: the free space could not be measured, the call is allowed (reason: ${measurements})`);
+      log('warn', `disk guard: the free space could not be measured (reason: ${measurements})`);
       return undefined;
     }
     const isOutdated = this.newestApplied !== undefined && this.newestApplied.measurement > measurement;

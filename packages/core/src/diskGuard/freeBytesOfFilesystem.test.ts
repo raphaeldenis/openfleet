@@ -59,7 +59,7 @@ describe('the default free-space probe on a mount that never answers', () => {
     await vi.advanceTimersByTimeAsync(10);
 
     await expect(verdict).resolves.toBeUndefined();
-    expect(recentLogLines().slice(logLinesBefore).join('\n')).toContain('the free space could not be measured, the call is allowed (reason: probe_threw)');
+    expect(recentLogLines().slice(logLinesBefore).join('\n')).toContain('the free space could not be measured (reason: probe_threw)');
   });
 
   it('measures again once a measurement is settled', async () => {

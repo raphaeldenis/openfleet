@@ -157,7 +157,13 @@ export function keptIdentifier(text: string): string {
   return isSafeToken(text) || isUuid(text) ? keptOrSecretMark(text) : textMark(text);
 }
 
-const WORKTREE_GC_DAILY_LINE = /^worktree-gc daily seen=\d{1,9} removable=\d{1,9} to_triage=\d{1,9} kept=\d{1,9} removed=\d{1,9}(?: free=\d{1,16})?$/;
+const WORKTREE_GC_DAILY_LINE = /^worktree-gc daily seen=\d{1,9} removable=\d{1,9} to_triage=\d{1,9} kept=\d{1,9} removed=\d{1,9}(?: free=(?<free>\d{1,16}))?$/;
+
+/** The daily line as the sweep writes it: its free value, when there is one, is a safe integer. */
+const isWorktreeGcDailyLine = (text: string): boolean => {
+  const line = WORKTREE_GC_DAILY_LINE.exec(text);
+  return line !== null && Number.isSafeInteger(Number(line.groups?.['free'] ?? 0));
+};
 
 const WORKTREE_GC_GROWTH_LINE = /^worktree-gc growth removable=\d{1,9} limit=\d{1,9}$/;
 
@@ -170,7 +176,7 @@ export function keptDetail(text: string): string {
   const isErrorCode = ERROR_CODE_NAMES.has(text) || text === UNKNOWN_FAILURE;
   const isErrorClassName = text.length <= MAX_KEPT_SCALAR_CHARS && ERROR_CLASS_NAME.test(text);
   const isDaemonVersion = text === DAEMON_VERSION;
-  const isWorktreeGcLine = WORKTREE_GC_DAILY_LINE.test(text) || WORKTREE_GC_GROWTH_LINE.test(text);
+  const isWorktreeGcLine = isWorktreeGcDailyLine(text) || WORKTREE_GC_GROWTH_LINE.test(text);
   const isLeftoverProcessesLine = LEFTOVER_PROCESSES_LINE.test(text);
   if (isErrorCode || isDaemonVersion || isWorktreeGcLine || isLeftoverProcessesLine) return text;
   return isErrorClassName ? keptOrSecretMark(text) : textMark(text);

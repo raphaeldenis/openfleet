@@ -198,7 +198,17 @@ describe('the worktrees of a project', () => {
       expect(within((await screen.findByText('gone')).closest('li')!).getByText('Missing')).toBeInTheDocument();
     });
 
-    const leftover = (overrides: Partial<WorktreeEntry> = {}) => refused('removal_refused', { branch: 'half', path: '/w/half', isDirty: true, ...overrides });
+    it('user does not see a worktree a session works in as missing when git no longer finds it', async () => {
+      const api = fakeApi({ [FLEET_ID]: [refused('in_use', { branch: 'broken', isPrunable: true, path: '/w/broken', isInUse: true, inUseBySessionId: 's-gone' })] });
+      await renderWorktrees({ api });
+
+      const row = within((await screen.findByText('broken')).closest('li')!);
+
+      expect(row.getByText('Not found by git')).toBeInTheDocument();
+      expect(row.queryByText('Missing')).not.toBeInTheDocument();
+    });
+
+    const leftover = (overrides: Partial<WorktreeEntry> = {}) => refused('removal_refused',{ branch: 'half', path: '/w/half', isDirty: true, ...overrides });
     const rowOfLeftover = async () => (await screen.findByText('half')).closest('li')!;
 
     it('user sees the folder of an incomplete removal as leftover files, with what to do and no Remove button', async () => {
@@ -850,6 +860,51 @@ describe('the worktrees of a project', () => {
       firstRemoval.fail(partialRemoval());
 
       expect(await screen.findByRole('button', { name: 'Retry' })).toBeInTheDocument();
+    });
+
+    it('closes an open confirmation when its row stays listed and turns into leftover files', async () => {
+      const { api, firstRemoval, fixture } = await userLeavesTheProjectDuringARemovalAndComesBack();
+      await userEvent.click(removeButtonOf('t2/web'));
+      api.listWorktrees.mockResolvedValue(listOf([refused('removal_refused', { branch: 't2/web', path: '/w/t2', isDirty: true })]));
+
+      firstRemoval.succeed();
+      await screen.findByText('Leftover files');
+      await fixture.whenStable();
+
+      expect(screen.queryByRole('group', { name: /^Confirm removing/ })).not.toBeInTheDocument();
+    });
+
+    describe('a focused session link when the worktrees are listed again', () => {
+      const usedByGimli = () => refused('in_use', { branch: 't2/web', path: '/w/t2', isInUse: true, inUseBySessionId: 's-gimli' });
+      async function userHoldsTheSessionLinkWhileTheListIsOnItsWay() {
+        const listAfterRemoval = pendingList();
+        const api = fakeApi({ [FLEET_ID]: [worktree(), usedByGimli()] });
+        const { fixture } = await renderWorktrees({ api, sessions: [{ id: 's-gimli', name: 'Gimli' }] });
+        await userEvent.click(await screen.findByRole('button', { name: 'Remove worktree t1/api' }));
+        api.listWorktrees.mockReturnValue(listAfterRemoval.promise);
+        await userEvent.click(confirmButton());
+        await fixture.whenStable();
+        screen.getByRole('link', { name: 'In use by Gimli' }).focus();
+        return { listAfterRemoval, fixture };
+      }
+
+      it('keeps the focus on the link while its row still has the session', async () => {
+        const { listAfterRemoval, fixture } = await userHoldsTheSessionLinkWhileTheListIsOnItsWay();
+
+        listAfterRemoval.arrive([usedByGimli()]);
+        await fixture.whenStable();
+
+        expect(screen.getByRole('link', { name: 'In use by Gimli' })).toHaveFocus();
+      });
+
+      it('moves the focus to the Remove button of its row when the row has lost its session', async () => {
+        const { listAfterRemoval, fixture } = await userHoldsTheSessionLinkWhileTheListIsOnItsWay();
+
+        listAfterRemoval.arrive([worktree({ branch: 't3/cli', path: '/w/t3' }), worktree({ branch: 't2/web', path: '/w/t2' })]);
+        await fixture.whenStable();
+
+        await waitFor(() => expect(removeButtonOf('t2/web')).toHaveFocus());
+      });
     });
 
     it('lists again when an earlier removal succeeds, so its row does not come back under the result', async () => {
