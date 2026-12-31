@@ -73,8 +73,11 @@ export const playbookIdsOf = (source: ScapeSource): string[] =>
 
 const emptyPlan = (): ImportPlan => ({ sourceLosses: emptySourceLosses(), playbookArchives: [], nativePlaybooks: [], scapePlaybookIds: [], playbookImport: emptyPlaybookImportTally(), projects: [], notes: [], noteVersions: [], dataStores: [], columns: [], views: [], skippedViewCount: 0, rows: [], history: [], skippedHistoryCount: 0, managers: [], skippedManagerCount: 0, workingStates: [], laws: [], lawsReport: emptyLawsReport(), memories: undefined });
 
-const convertibleTablesOf = (source: ScapeSource, projectId: string): ImportedTables =>
-  new Map(source.storesOf(projectId).map((store) => [store.id, new Set(source.columnsOf(store.id).filter(hasConvertibleColumnType).map((column) => column.id))]));
+/** The tables of one project a playbook can reach, with their columns: a table refused for its name is never written, so it is none of them. */
+function convertibleTablesOf(source: ScapeSource, input: { projectId: string; refusedTableIds: ReadonlySet<string> }): ImportedTables {
+  const writtenStores = source.storesOf(input.projectId).filter((store) => !input.refusedTableIds.has(store.id));
+  return new Map(writtenStores.map((store) => [store.id, new Set(source.columnsOf(store.id).filter(hasConvertibleColumnType).map((column) => column.id))]));
+}
 
 /** A table name is taken per project; like the NOCASE index, only ASCII letters ignore case. */
 const tableNameKey = (projectId: string, name: string): string => `${projectId}/${name.replace(/[A-Z]/g, (letter) => letter.toLowerCase())}`;
@@ -104,13 +107,12 @@ function tableIdsRefusedForTheirName(source: ScapeSource, options: PlanOptions):
 }
 
 /** The items a run over every project brings over, by mention kind. */
-function carriedTargetIdsOf(source: ScapeSource, options: PlanOptions): MentionTargetIds {
-  const { storedPlaybookInputs } = options;
+function carriedTargetIdsOf(source: ScapeSource, input: { storedPlaybookInputs: StoredPlaybookInputs; refusedTableIds: ReadonlySet<string> }): MentionTargetIds {
+  const { storedPlaybookInputs, refusedTableIds } = input;
   const projects = source.projects();
-  const refusedTableIds = tableIdsRefusedForTheirName(source, options);
   const tableIds = projects.flatMap((project) => source.storesOf(project.id).map((store) => store.id));
   const convertiblePlaybooks = projects.flatMap((project) =>
-    convertiblePlaybooksOf({ playbooks: source.playbooksOf(project.id), tables: convertibleTablesOf(source, project.id), storedInputs: storedPlaybookInputs, tally: emptyPlaybookImportTally() }));
+    convertiblePlaybooksOf({ playbooks: source.playbooksOf(project.id), tables: convertibleTablesOf(source, { projectId: project.id, refusedTableIds }), storedInputs: storedPlaybookInputs, tally: emptyPlaybookImportTally() }));
   return {
     note: new Set(projects.flatMap((project) => source.notesOf(project.id).map((note) => note.id))),
     table: new Set(tableIds.filter((id) => !refusedTableIds.has(id))),
@@ -122,7 +124,7 @@ function carriedTargetIdsOf(source: ScapeSource, options: PlanOptions): MentionT
  * A mention can point at an item the home holds or a full import carries, so a run limited to one project writes the same bodies as a full one.
  * An item deleted in OpenFleet is never written again, so nothing can point at it.
  */
-function importedTargetLookup(source: ScapeSource, options: PlanOptions): (target: MentionTarget) => boolean {
+function importedTargetLookup(source: ScapeSource, options: PlanOptions & { refusedTableIds: ReadonlySet<string> }): (target: MentionTarget) => boolean {
   const carriedTargetIds = carriedTargetIdsOf(source, options);
   const { storedTargetIds, deletedTargetIds } = options;
   return ({ kind, id }) => !deletedTargetIds[kind].has(id) && (carriedTargetIds[kind].has(id) || storedTargetIds[kind].has(id));
@@ -208,10 +210,10 @@ function planStores(plan: ImportPlan, source: ScapeSource, project: ScapeProject
   }
 }
 
-function planPlaybooks(input: { plan: ImportPlan; source: ScapeSource; project: ScapeProject; storedInputs: StoredPlaybookInputs }): void {
-  const { plan, source, project, storedInputs } = input;
+function planPlaybooks(input: { plan: ImportPlan; source: ScapeSource; project: ScapeProject; storedInputs: StoredPlaybookInputs; refusedTableIds: ReadonlySet<string> }): void {
+  const { plan, source, project, storedInputs, refusedTableIds } = input;
   const playbooks = source.playbooksOf(project.id);
-  const native = planNativePlaybooks({ project, playbooks, tables: convertibleTablesOf(source, project.id), storedInputs, tally: plan.playbookImport });
+  const native = planNativePlaybooks({ project, playbooks, tables: convertibleTablesOf(source, { projectId: project.id, refusedTableIds }), storedInputs, tally: plan.playbookImport });
   plan.nativePlaybooks.push(...native);
   plan.scapePlaybookIds.push(...playbooks.map((playbook) => playbook.id));
   plan.playbookImport.triggersNotImported += source.triggerCountOf(project.id);
@@ -222,7 +224,8 @@ function planPlaybooks(input: { plan: ImportPlan; source: ScapeSource; project: 
 export function buildImportPlan(source: ScapeSource, options: PlanOptions): ImportPlan {
   const plan = emptyPlan();
   plan.sourceLosses.orphanDatastoreFiles = source.orphanDatastoreFiles();
-  const isImportedTarget = importedTargetLookup(source, options);
+  const refusedTableIds = tableIdsRefusedForTheirName(source, options);
+  const isImportedTarget = importedTargetLookup(source, { ...options, refusedTableIds });
   for (const project of selectProjects(source, options.projectName)) {
     const docsFolder = resolveDocsFolder({ superpowersRoot: options.superpowersRoot, projectName: project.name });
     plan.projects.push({
@@ -232,9 +235,10 @@ export function buildImportPlan(source: ScapeSource, options: PlanOptions): Impo
     });
     planNotes({ plan, source, project, isImportedTarget });
     planStores(plan, source, project);
-    planPlaybooks({ plan, source, project, storedInputs: options.storedPlaybookInputs });
+    planPlaybooks({ plan, source, project, storedInputs: options.storedPlaybookInputs, refusedTableIds });
   }
-  const availableResources = { noteIds: new Set(plan.notes.map((note) => note.id)), tableIds: new Set(plan.dataStores.map((store) => store.id)) };
+  const writtenTableIds = plan.dataStores.map((store) => store.id).filter((id) => !refusedTableIds.has(id));
+  const availableResources = { noteIds: new Set(plan.notes.map((note) => note.id)), tableIds: new Set(writtenTableIds) };
   const arguses = source.arguses();
   const archivedProjectIds = new Set(options.isArchivingPlaybooks ? plan.playbookArchives.map((archive) => String(archive.record.project_id)) : []);
   const managersPlan = planManagers({ arguses, notes: plan.notes, availableResources, managersRoot: options.managersRoot, archivedProjectIds });
