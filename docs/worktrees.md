@@ -76,7 +76,7 @@ Each entry: `repoPath`, `path`, `branch` (`null` when detached), `head`, `isMain
 
 The MCP tool `list_worktrees` lists the worktrees of the caller's own repository.
 
-**Leftover files.** When a removal the daemon records makes git drop a worktree but leaves files in its folder, the entry stays in both lists while the folder exists, with `removable: false`, `notRemovableReason: removal_refused`, `isDirty: true` and an empty `head`. After a restart of the daemon, it leaves the project list and the daily line when no other session of the project reaches its repository. git no longer tracks the folder: **do not commit what is left**. Save any files to keep, then run `chmod -R u+w` on the folder and delete it. The branch is kept. The project page shows the row as "Leftover files", without a Remove button.
+**Leftover files.** When a removal the daemon records makes git drop a worktree but leaves files in its folder, the entry stays in both lists while the folder exists, with `removable: false`, `notRemovableReason: removal_refused`, `isDirty: true` and an empty `head`. After a restart of the daemon, it leaves the project list when no other session of that project reaches its repository, and the daily line when no session of any project does. git no longer tracks the folder: **do not commit what is left**. Save any files to keep, then run `chmod -R u+w` on the folder and delete it. The branch is kept. The project page shows the row as "Leftover files", without a Remove button.
 
 ## Removal
 
