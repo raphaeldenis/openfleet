@@ -290,9 +290,9 @@ describe('SessionViewComponent', () => {
     await waitFor(() => expect(screen.getByTestId('lifecycle-message')).toHaveTextContent(message));
   });
 
-  it('shows a generic error for a reopen failure with no recognized code', async () => {
+  it('asks to check the connection when the daemon cannot be reached on resume', async () => {
     const api = fakeApi();
-    api.reopenSession = vi.fn().mockRejectedValue(new Error('network down'));
+    api.reopenSession = vi.fn().mockRejectedValue(new TypeError('Failed to fetch'));
     await render(SessionViewComponent, {
       bindings: [inputBinding('sessionId', () => 's1')],
       providers: [{ provide: FleetApiService, useValue: api }, { provide: FleetEventsService, useValue: fakeEvents([session({ state: 'closed', exitCode: 0 })]) }],
@@ -300,7 +300,7 @@ describe('SessionViewComponent', () => {
 
     await userEvent.click(screen.getByTestId('resume-session'));
 
-    await waitFor(() => expect(screen.getByTestId('lifecycle-message')).toHaveTextContent('Could not resume the session — try again.'));
+    await waitFor(() => expect(screen.getByTestId('lifecycle-message')).toHaveTextContent('Could not resume the session — check your connection, then try again.'));
   });
 
   it('shows an error banner when the session closed with a non-zero exit code', async () => {
