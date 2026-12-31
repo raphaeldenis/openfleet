@@ -98,10 +98,9 @@ export interface RegisterToolsDeps {
   denialJournal?: Pick<DenialJournal, 'record'>;
 }
 
-const HARNESSES_WITH_MODEL_TIERS: readonly string[] = ['claude-cli', 'fake'];
 const MODEL_REQUIRED_MESSAGE = 'a manager must name the model of its child: haiku, sonnet, opus or fable.';
 
-const BASE_NOT_READ_MESSAGE ='You have not read the current manager base (get_manager_base, whole), so no child is spawned.';
+const BASE_NOT_READ_MESSAGE = 'You have not read the current manager base (get_manager_base, whole), so no child is spawned.';
 const BASE_NOT_READ_HINT = 'Call get_manager_base without section, then spawn again.';
 
 const baseNotReadWarning = { code: 'base_not_read', message: `${BASE_NOT_READ_MESSAGE} ${BASE_NOT_READ_HINT}` } as const;
@@ -291,7 +290,7 @@ export function registerTools(server: McpServer, deps: RegisterToolsDeps): void 
 
     // A manager without a model would leave the choice to the CLI, whose default may be the most expensive tier.
     const isManagerNamingNoModel = caller.role === MANAGER_ROLE && input.model === undefined;
-    const doesChildHarnessHaveTiers = HARNESSES_WITH_MODEL_TIERS.includes(caller.harness);
+    const doesChildHarnessHaveTiers = caller.harness !== 'gemini-cli';
     if (isManagerNamingNoModel && doesChildHarnessHaveTiers) return refuse('invalid_body', MODEL_REQUIRED_MESSAGE);
 
     // The account profile is chosen by the caller alone: nothing detects or picks one, and the refusal never repeats the requested path.

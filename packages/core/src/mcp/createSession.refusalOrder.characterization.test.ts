@@ -76,11 +76,12 @@ async function bootWorld({ noteNotReadEnforcement = 'refuse', baseNotReadEnforce
   const bus = new EventBus();
   const harness = new ConfigurableHarness();
   const otherHarness = Object.defineProperty(new ConfigurableHarness(), 'id', { value: 'gemini-cli' });
+  const claudeHarness = Object.defineProperty(new ConfigurableHarness(), 'id', { value: 'claude-cli' });
   const clock = { now: 0 };
   const binary = { exitCode: 0 };
   const versionProbe: { run: () => Promise<VersionProbeResult> } = { run: async () => ({ exitCode: binary.exitCode, stdout: '1.0.0', stderr: 'broken' }) };
   const binaryHealth = new BinaryHealthCheck({ now: () => clock.now, run: () => versionProbe.run() });
-  const sessions = new SessionService({ db, bus, harnesses: [harness, otherHarness], baseUrl: 'http://127.0.0.1:0', worktreesRoot, submitKeystrokeDelayMs: 0, binaryHealth });
+  const sessions = new SessionService({ db, bus, harnesses: [harness, otherHarness, claudeHarness], baseUrl: 'http://127.0.0.1:0', worktreesRoot, submitKeystrokeDelayMs: 0, binaryHealth });
   const managerRepo = new ManagerRepository(db);
   const pulseScheduler = new PulseScheduler({ managers: managerRepo, sessions, bus });
   const managers = new ManagerService({ managers: managerRepo, sessions, bus, scheduler: pulseScheduler });
@@ -112,7 +113,7 @@ async function bootWorld({ noteNotReadEnforcement = 'refuse', baseNotReadEnforce
   };
   const createSession = (name: string, fields: { parentId?: string; projectId?: string; harness?: 'fake' | 'gemini-cli' } = {}) =>
     sessions.create({ directory: worktree(`${name}-${newId()}`), name, emoji: '🤖', harness: 'fake', ...fields });
-  const createManager = async ({ projectId, hasReadBase = true, hasUnreadMissionNote = false, harness: managerHarness = 'fake' }: { projectId?: string; hasReadBase?: boolean; hasUnreadMissionNote?: boolean; harness?: 'fake' | 'gemini-cli' } = {}) => {
+  const createManager = async ({ projectId, hasReadBase = true, hasUnreadMissionNote = false, harness: managerHarness = 'fake' }: { projectId?: string; hasReadBase?: boolean; hasUnreadMissionNote?: boolean; harness?: 'fake' | 'gemini-cli' | 'claude-cli' } = {}) => {
     const manager = await managers.createManagerSession({ directory: worktree(`manager-${newId()}`), name: 'Lead', emoji: '🧭', harness: managerHarness, projectId, manager: { mission: MANAGER_SPEC.mission, childrenCap: MANAGER_SPEC.children_cap } });
     if (hasReadBase) managerRepo.recordBaseRead(manager.id, { ...BASE, readAt: new Date().toISOString() });
     if (hasUnreadMissionNote) {
@@ -124,7 +125,7 @@ async function bootWorld({ noteNotReadEnforcement = 'refuse', baseNotReadEnforce
     return manager;
   };
   const clientOf = async (caller: Session) => {
-    const launch = [...harness.launches, ...otherHarness.launches].find((candidate) => candidate.sessionId === caller.id)!;
+    const launch = [...harness.launches, ...otherHarness.launches, ...claudeHarness.launches].find((candidate) => candidate.sessionId === caller.id)!;
     const client = new Client({ name: 'test', version: '0.0.0' });
     await client.connect(new StreamableHTTPClientTransport(new URL(`${server.url}/mcp`), { requestInit: { headers: { Authorization: `Bearer ${launch.mcpToken}` } } }));
     return client;
@@ -134,7 +135,7 @@ async function bootWorld({ noteNotReadEnforcement = 'refuse', baseNotReadEnforce
     return { isError: result.isError === true, text: result.content[0]!.text };
   };
   const spawn = async (caller: Session, args: Record<string, unknown> = {}) => spawnAs(await clientOf(caller), args);
-  const launchCount = () => harness.launches.length + otherHarness.launches.length;
+  const launchCount = () => harness.launches.length + otherHarness.launches.length + claudeHarness.launches.length;
   const liveChildrenOf = (caller: Session) => sessions.list().filter((session) => session.parentId === caller.id && session.state !== 'closed');
 
   return { denialJournal, root, worktreesRoot,sessions, harness, otherHarness, binary, versionProbe, clock,makeDirectory, worktree, createProject, createSession, createManager, clientOf, spawn, spawnAs, launchCount, liveChildrenOf };
@@ -202,6 +203,14 @@ const pairs: Pair[] = [
   {
     first: 'error invalid_body: effort "extreme" is not valid', second: 'config_dir must be an absolute path',
     call: async (world, { hasFirst }) => world.spawn(await world.createSession('Root'), { ...(hasFirst && { effort: 'extreme' }), config_dir: 'relative/profile' }),
+  },
+  {
+    first: 'error invalid_body: effort "extreme" is not valid', second: 'error invalid_body: a manager must name the model of its child',
+    call: async (world, { hasFirst }) => world.spawn(await world.createManager(), { model: undefined, ...(hasFirst && { effort: 'extreme' }) }),
+  },
+  {
+    first: 'error invalid_body: a manager must name the model of its child', second: 'error directory_missing',
+    call: async (world, { hasFirst }) => world.spawn(await world.createManager(), { directory: join(world.worktreesRoot, 'missing'), ...(hasFirst && { model: undefined }) }),
   },
   {
     first: 'error invalid_body: harness gemini-cli does not support config_dir', second: 'config_dir must be an absolute path',
@@ -332,6 +341,21 @@ describe('create_session: order of the refusals', () => {
     const result = await world.spawn(manager, { model: undefined });
 
     expect(result.isError).toBe(false);
+    expect(world.liveChildrenOf(manager)).toHaveLength(1);
+  });
+
+  it('refuses a claude-cli manager that names no model, leaving its single child slot free', async () => {
+    const world = await bootWorld();
+    const manager = await world.createManager({ harness: 'claude-cli' });
+    const launchesBefore = world.launchCount();
+
+    const refusal = await world.spawn(manager, { model: undefined });
+
+    expect(refusal.text).toContain('error invalid_body: a manager must name the model of its child');
+    expect(world.liveChildrenOf(manager)).toHaveLength(0);
+    expect(world.launchCount()).toBe(launchesBefore);
+    const retry = await world.spawn(manager);
+    expect(retry.isError).toBe(false);
     expect(world.liveChildrenOf(manager)).toHaveLength(1);
   });
 
