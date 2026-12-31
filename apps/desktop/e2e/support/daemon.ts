@@ -16,6 +16,8 @@ export const adminHeaders = { 'content-type': 'application/json', authorization:
 /** The daemon outlives a spec file and refuses the name of an open session of the same project, so a parallel worker needs its own name. */
 export const uniqueName = (prefix: string) => `${prefix} ${randomUUID().slice(0, 8)}`;
 
+const HAS_UNIQUE_SUFFIX = / [0-9a-f]{8}$/;
+
 /** The daemon holds one command policy for all specs: a spec that writes it declares this lock. */
 export const COMMAND_POLICY_LOCK = 'command-policy';
 
@@ -50,7 +52,8 @@ export interface SessionHooks {
   requestPermission(toolInput: { command: string }): Promise<string>;
 }
 
-export interface FakeSession { id: string; hooks: SessionHooks }
+/** `name` is the one the daemon holds: the requested name, made unique unless it already is. */
+export interface FakeSession { id: string; name: string; hooks: SessionHooks }
 
 /** A hung daemon (the db_stuck case) must not hold every failed test for Playwright's default request timeout. */
 const DIAGNOSTICS_TIMEOUT_MS = 2_000;
@@ -80,7 +83,10 @@ export function useFakeSessions() {
 
   return {
     async create(request: APIRequestContext, { name, emoji = '🧪', directory = '/tmp', model, permissionMode, projectId, manager, parentId }: FakeSessionSpec): Promise<FakeSession> {
-      const created = await request.post(`${api}/api/sessions`, { headers: adminHeaders, data: { directory, name, emoji, harness: 'fake', ...(parentId ? { parentId, role: 'DEV' } : {}), ...(model ? { model } : {}), ...(permissionMode ? { permissionMode } : {}), ...(projectId ? { projectId } : {}), ...(manager ? { manager } : {}) } });
+      // A creation whose answer is lost leaves its session open, and the daemon refuses its name to the next test.
+      const sessionName = HAS_UNIQUE_SUFFIX.test(name) ? name : uniqueName(name);
+      const created = await request.post(`${api}/api/sessions`, { headers: adminHeaders, data: { directory, name: sessionName, emoji, harness: 'fake', ...(parentId ? { parentId, role: 'DEV' } : {}), ...(model ? { model } : {}), ...(permissionMode ? { permissionMode } : {}), ...(projectId ? { projectId } : {}), ...(manager ? { manager } : {}) } });
+      await expect(created, `the daemon creates the session "${sessionName}"`).toBeOK();
       const { id } = await created.json();
       createdIds.push(id);
       const { hookToken } = await (await request.get(`${api}/api/sessions/${id}/tokens`, { headers: adminHeaders })).json();
@@ -92,7 +98,7 @@ export function useFakeSessions() {
         endTurn: async () => { await postHook({ hook_event_name: 'SessionStart' }); },
         requestPermission: async (toolInput) => (await (await postHook({ hook_event_name: 'PermissionRequest', tool_name: 'Bash', tool_input: toolInput })).json()).hookSpecificOutput.decision.behavior,
       };
-      return { id, hooks };
+      return { id, name: sessionName, hooks };
     },
   };
 }
