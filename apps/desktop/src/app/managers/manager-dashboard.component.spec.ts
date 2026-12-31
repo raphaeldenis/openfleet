@@ -80,6 +80,18 @@ describe('ManagerDashboardComponent pause control', () => {
     expect(screen.queryByTestId('manager-dashboard-pause')).toBeNull();
   });
 
+  it('user cannot trigger the pause twice while it is in progress', async () => {
+    const api = { updateManager: vi.fn(() => new Promise<void>(() => undefined)) };
+    await renderDashboardOf(MANAGER_VIEW, api);
+    const pauseButton = screen.getByTestId('manager-dashboard-pause');
+
+    await userEvent.click(pauseButton);
+    expect(pauseButton).toHaveAttribute('aria-disabled', 'true');
+    await userEvent.click(pauseButton);
+
+    expect(api.updateManager).toHaveBeenCalledTimes(1);
+  });
+
   it('shows the error of a failing pause and lets the user pause again', async () => {
     const api = { updateManager: vi.fn().mockRejectedValue(new ApiError(500, 'PATCH /api/managers/m1 → 500', 'internal_error')) };
     await renderDashboardOf(MANAGER_VIEW, api);
@@ -527,8 +539,8 @@ describe('ManagerDashboardComponent', () => {
 
       await settleReopen('m1');
 
-      expect(screen.getByTestId('manager-dashboard-reopen')).toBeDisabled();
-      expect(screen.getByTestId('manager-dashboard-resume')).toBeDisabled();
+      expect(screen.getByTestId('manager-dashboard-reopen')).toHaveAttribute('aria-disabled', 'true');
+      expect(screen.getByTestId('manager-dashboard-resume')).toHaveAttribute('aria-disabled', 'true');
     });
 
     it('user never reads the refusal of the first manager reopen on the second manager', async () => {
@@ -590,8 +602,10 @@ describe('ManagerDashboardComponent', () => {
     });
 
     await userEvent.click(screen.getByTestId('manager-dashboard-pulse'));
-    expect(screen.getByTestId('manager-dashboard-pulse')).toBeDisabled();
+    expect(screen.getByTestId('manager-dashboard-pulse')).toHaveAttribute('aria-disabled', 'true');
+    await userEvent.click(screen.getByTestId('manager-dashboard-pulse'));
 
+    expect(api.pulseNow).toHaveBeenCalledTimes(1);
     resolvePulse();
   });
 

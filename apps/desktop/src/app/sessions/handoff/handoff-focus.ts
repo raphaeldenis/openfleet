@@ -5,7 +5,9 @@ export function restoreFocusWhenFree({ target, injector }: { target: () => HTMLE
   if (injector.get(DestroyRef).destroyed) return;
   afterNextRender(
     () => {
-      const isFocusFree = document.activeElement === null || document.activeElement === document.body;
+      const holder = document.activeElement;
+      const isHeldByDisabledControl = holder?.matches(':disabled') ?? false;
+      const isFocusFree = holder === null || holder === document.body || isHeldByDisabledControl;
       if (isFocusFree) target()?.focus();
     },
     { injector },
