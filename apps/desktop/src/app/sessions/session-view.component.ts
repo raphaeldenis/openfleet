@@ -21,7 +21,7 @@ const FRESH_CONFIRM_QUESTION = 'Start a new conversation? The previous one is no
 const FRESH_REPLAYS_MISSION = 'Its mission is sent again as the first prompt.';
 const FRESH_REPLAYS_BRIEF = 'Its original brief is sent again as the first prompt when one is stored, otherwise it starts with no prompt.';
 
-type LifecycleBanner ={ kind: 'resuming'; isFresh: boolean } | { kind: 'strip'; strip: LifecycleStrip; role: 'alert' | null };
+type LifecycleBanner = { kind: 'resuming'; isFresh: boolean } | { kind: 'strip'; strip: LifecycleStrip; role: 'alert' | null };
 
 @Component({
   selector: 'of-session-view',
@@ -70,7 +70,7 @@ type LifecycleBanner ={ kind: 'resuming'; isFresh: boolean } | { kind: 'strip'; 
             <of-terminal [sessionId]="s.id" [isSessionClosed]="s.state === 'closed'" />
           </div>
           @if (pendingApproval(); as approval) {
-            <of-permission-gate-card [approval]="approval" [directory]="s.directory" />
+            <of-permission-gate-card [approval]="approval" [directory]="s.directory" [isDisconnected]="!isConnected()" />
           }
         </div>
         @if (closedPresentation(); as closed) {
@@ -182,6 +182,7 @@ export class SessionViewComponent {
   protected readonly resumeError = computed(() => this.requests.errorOf(this.sessionId(), 'resume'));
 
   protected readonly session = computed(() => this.events.sessions().find((s) => s.id === this.sessionId()));
+  protected readonly isConnected = this.events.connected;
 
   private readonly hasWorktree = computed(() => this.session()?.worktree !== undefined);
   protected readonly workplace = computed(() => (this.hasWorktree() ? 'worktree' : 'folder'));

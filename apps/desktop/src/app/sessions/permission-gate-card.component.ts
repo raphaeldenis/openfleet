@@ -1,4 +1,5 @@
-import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, type ElementRef, computed, effect, inject, input, signal, viewChild } from '@angular/core';
+import { passFocusOnWhenControlLeaves } from '../design/pass-focus-on';
 import { tickingNow } from '../design/shared-clock';
 import { waitingTimeLabel } from './waiting-time';
 import type { Approval } from '@openfleet/shared';
@@ -15,7 +16,7 @@ const ALWAYS_ALLOW_TOOLTIP = 'Always-allow lists for a session are a later phase
   // Keeps its natural height as a flex sibling of the terminal instead of being shrunk with it.
   host: { style: 'display: block; flex: none;' },
   template: `
-    <div class="gate-card" data-testid="permission-gate-card">
+    <div #card class="gate-card" data-testid="permission-gate-card" tabindex="-1" role="group" aria-label="Permission needed">
       <div class="gate-header">
         <span class="gate-warning" data-testid="gate-warning"><span class="gate-glyph" aria-hidden="true">!</span> Permission needed</span>
         <span class="gate-tool" data-testid="gate-tool-name">{{ approval().toolName }}</span>
@@ -28,8 +29,8 @@ const ALWAYS_ALLOW_TOOLTIP = 'Always-allow lists for a session are a later phase
         <div class="gate-context">cwd {{ directory() }}</div>
       }
       <div class="gate-actions">
-        <button type="button" class="of-btn of-btn--primary" data-testid="gate-approve" [attr.aria-disabled]="pending() ? 'true' : null" (click)="approve()">Approve</button>
-        <button type="button" class="of-btn of-btn--secondary" data-testid="gate-deny" [attr.aria-disabled]="pending() ? 'true' : null" (click)="deny()">Deny</button>
+        <button type="button" class="of-btn of-btn--primary" data-testid="gate-approve" [disabled]="isDisconnected()" [attr.aria-disabled]="pending() ? 'true' : null" (click)="approve()">Approve</button>
+        <button type="button" class="of-btn of-btn--secondary" data-testid="gate-deny" [disabled]="isDisconnected()" [attr.aria-disabled]="pending() ? 'true' : null" (click)="deny()">Deny</button>
         <button type="button" class="of-btn of-btn--secondary" data-testid="gate-always-allow" disabled [title]="alwaysAllowTooltip">
           Always allow for this session
         </button>
@@ -45,6 +46,7 @@ const ALWAYS_ALLOW_TOOLTIP = 'Always-allow lists for a session are a later phase
       border: 1px solid color-mix(in oklch, var(--state-waiting-permission) 55%, transparent);
       border-radius: .5rem; background: color-mix(in oklch, var(--state-waiting-permission) 8%, var(--panel));
     }
+    .gate-card:focus-visible { outline: .125rem solid var(--accent); outline-offset: .125rem; }
     .gate-header { display: flex; align-items: center; gap: .5rem; }
     .gate-warning { color: var(--fg); font-weight: 600; }
     .gate-glyph { color: var(--state-waiting-permission); }
@@ -58,6 +60,8 @@ const ALWAYS_ALLOW_TOOLTIP = 'Always-allow lists for a session are a later phase
 export class PermissionGateCardComponent {
   readonly approval = input.required<Approval>();
   readonly directory = input('');
+  /** While the connection is down the request cannot be decided, and Tab does not stop on Approve or Deny. */
+  readonly isDisconnected = input(false);
   private readonly now = tickingNow();
   protected readonly waitingTime = computed(() => waitingTimeLabel({ since: this.approval().createdAt, nowMs: this.now() }));
   private readonly api = inject(FleetApiService);
@@ -67,7 +71,11 @@ export class PermissionGateCardComponent {
   protected readonly error = signal<string | null>(null);
   private shownApprovalId: string | null = null;
 
+  private readonly card = viewChild<ElementRef<HTMLElement>>('card');
+
   constructor() {
+    // Approve and Deny are disabled by a lost connection: the card takes their focus, and Enter does nothing on it.
+    passFocusOnWhenControlLeaves(() => () => this.card()?.nativeElement);
     // The gate card can go straight from one pending approval to the next without ever being
     // destroyed (the session stays `waiting_permission` the whole time), so a decision still in
     // flight for the previous approval must not leave the new one disabled or errored.
