@@ -35,15 +35,18 @@ function markReadingPosition(terminal: Terminal): ReadingPosition | undefined {
   return { marker, rowsIntoLine: viewportY - firstRowOfLine, cols: terminal.cols };
 }
 
-/** The line a resized terminal shows first: the end of the output when it was following it, else the line being read. */
+/**
+ * The line a resized terminal shows first: the end of the output when it was following it, else the line being read, or
+ * the oldest kept one when the start of that line has left the scrollback.
+ */
 function lineToShowAfterResize(terminal: Terminal, readingPosition: ReadingPosition | undefined): number {
-  const { viewportY, baseY } = terminal.buffer.active;
+  const { baseY } = terminal.buffer.active;
   if (!readingPosition) return baseY;
   const { marker, rowsIntoLine, cols } = readingPosition;
   // The same text sits as many characters into the line, so on fewer rows when they are wider.
   const readLine = marker.line + Math.floor((rowsIntoLine * cols) / terminal.cols);
   const isLineTrimmed = marker.line < 0;
-  const wantedLine = isLineTrimmed ? viewportY : readLine;
+  const wantedLine = isLineTrimmed ? 0 : readLine;
   // One row above the end at most: showing the end would make a terminal scrolled up follow new output again.
   return Math.max(Math.min(wantedLine, baseY - 1), 0);
 }
@@ -187,10 +190,16 @@ export class TerminalComponent implements OnDestroy {
 
   /**
    * A re-wrap that overflows the scrollback leaves xterm's markers above their text. Markers stay on it when rows are
-   * trimmed by lowering the scrollback, so the fit has room for every row it adds and the excess is trimmed after it.
+   * trimmed by lowering the scrollback, so a narrowing fit has room for every row it adds and the excess is trimmed after
+   * it. Any other fit leaves the scrollback alone: changing it resets the program's scroll region and pending wrap.
    */
   private fitKeepingMarkersOnTheirText(terminal: Terminal): void {
     const fittedCols = this.fit.proposeDimensions()?.cols || terminal.cols;
+    const isNarrowing = fittedCols < terminal.cols;
+    if (!isNarrowing) {
+      this.fit.fit();
+      return;
+    }
     const mostRowsPerRewrappedRow = Math.ceil(terminal.cols / fittedCols) + 1;
     terminal.options.scrollback = SCROLLBACK_ROWS * mostRowsPerRewrappedRow;
     this.fit.fit();

@@ -178,7 +178,9 @@ test('a terminal scrolled up stays on the same line when the window shrinks, and
 });
 
 // More one-row lines than the 5000 rows of scrollback hold: with the panel open, each one takes two rows.
-const fullScrollbackLines = Array.from({ length: 6000 }, (_, index) => `${`line ${String(index + 1).padStart(4, '0')} `.padEnd(102, '.')} end\r\n`).join('');
+const fullScrollbackLines = Array.from({ length: 6000 }, (_, index) => String(index + 1).padStart(4, '0'))
+  .map((number) => `${`line ${number} `.padEnd(102, '.')} end ${number}\r\n`)
+  .join('');
 
 for (const { panel, action } of [
   { panel: 'closed', action: 'opens' },
@@ -190,10 +192,10 @@ for (const { panel, action } of [
     for (const key of ['Shift+PageUp', 'Shift+PageUp']) await page.keyboard.press(key);
     await expect(terminalScreen(page)).not.toContainText(lastLine);
     await waitForTwoFrames(page);
-    const lineBeingRead = async () => (await firstRowText(page)).match(/line \d{4}/)?.[0];
-    // From a row that starts a line, so the same number names it at both widths.
-    await expect.poll(lineBeingRead).toBeDefined();
+    // Every row of a line, first or wrapped, carries its number.
+    const lineBeingRead = async () => (await firstRowText(page)).match(/\d{4}/)?.[0];
     const readingAt = await lineBeingRead();
+    expect(readingAt).toBeDefined();
     const previousWidth = await rowWidth(page);
 
     await rightPanelToggle(page).click();
@@ -202,6 +204,78 @@ for (const { panel, action } of [
     await expect.poll(lineBeingRead).toBe(readingAt);
   });
 }
+
+/** The sizes the page reports to the daemon, one per refit, the latest last. Call it before opening the page. */
+function watchTerminalSizes(page: Page): { cols: number; rows: number }[] {
+  const sizes: { cols: number; rows: number }[] = [];
+  page.on('websocket', (socket) => socket.on('framesent', ({ payload }) => {
+    const { type, cols, rows } = JSON.parse(String(payload)) as { type: string; cols: number; rows: number };
+    if (type === 'resize') sizes.push({ cols, rows });
+  }));
+  return sizes;
+}
+
+test('a terminal whose line being read starts above the kept scrollback shows the oldest kept line', async ({ page, request }) => {
+  const sizes = watchTerminalSizes(page);
+  const session = await openScrollbackSession(page, request, { rightPanel: 'open' });
+  const narrow = sizes.at(-1)!;
+  const narrowWidth = await rowWidth(page);
+  await rightPanelToggle(page).click();
+  await waitForRewrappedTerminal(page, narrowWidth);
+  const wide = sizes.at(-1)!;
+
+  // A full scrollback whose oldest line takes 100 rows, and loses fewer of them than a page when the panel opens.
+  const longLineRows = 100;
+  const longLineLength = wide.cols * longLineRows;
+  const longLine = Array.from({ length: Math.ceil(longLineLength / 6) }, (_, index) => `s${String(index).padStart(4, '0')} `).join('').slice(0, longLineLength);
+  const rowsAddedByNarrowing = Math.ceil(longLineLength / narrow.cols) - longLineRows;
+  const trimmedRows = wide.rows - 10;
+  const freeRows = rowsAddedByNarrowing - trimmedRows;
+  expect(freeRows).toBeGreaterThanOrEqual(0);
+  const shortLineCount = 5000 + wide.rows - longLineRows - freeRows;
+  const shortLines = 'row\r\n'.repeat(shortLineCount - 1);
+  await writeOutput(request, session.id, `\x1bc${longLine}\r\n${shortLines}${lastLine}`);
+  await expect(terminalScreen(page)).toContainText(lastLine);
+
+  await page.getByRole('textbox', { name: 'Terminal input' }).focus();
+  const pageUpToTheTop = async () => {
+    for (let rowsAbove = 5000; rowsAbove > 0; rowsAbove -= wide.rows - 1) await page.keyboard.press('Shift+PageUp');
+    await waitForTwoFrames(page);
+  };
+  await pageUpToTheTop();
+  await expect(terminalScreen(page)).toContainText('s0000');
+  await page.keyboard.press('Shift+PageDown');
+  await expect(terminalScreen(page)).not.toContainText('s0000');
+  const readingText = (await firstRowText(page)).match(/s\d{4}/)![0];
+
+  const wideWidth = await rowWidth(page);
+  await rightPanelToggle(page).click();
+  await waitForRewrappedTerminal(page, wideWidth);
+  await expect(terminalScreen(page)).toContainText(readingText);
+  const shownFirst = await firstRowText(page);
+
+  await page.getByRole('textbox', { name: 'Terminal input' }).focus();
+  await pageUpToTheTop();
+  expect(await firstRowText(page), 'nothing older to scroll to').toBe(shownFirst);
+});
+
+test('a scroll region set by the program survives a refit that keeps the terminal size', async ({ page, request }) => {
+  const sizes = watchTerminalSizes(page);
+  const session = await openScrollbackSession(page, request, { rightPanel: 'closed' });
+  // A cleared screen with a footer on row 8, then rows 1 to 5 as the scroll region, the cursor on its last row.
+  await writeOutput(request, session.id, '\x1b[2J\x1b[8;1Hfooter\x1b[1;5r\x1b[5;1Hready');
+  await expect(terminalScreen(page)).toContainText('ready');
+  const size = sizes.at(-1)!;
+  const refitCount = sizes.length;
+
+  await page.setViewportSize({ width: 1281, height: 720 });
+  await expect.poll(() => sizes.length).toBeGreaterThan(refitCount);
+  expect(sizes.at(-1)).toEqual(size);
+  await writeOutput(request, session.id, '\r\na\r\nb\r\nc\r\nend of region');
+
+  await expect(terminalScreen(page)).toContainText('end of region');
+  await expect(terminalRows(page).nth(7)).toContainText('footer');
+});
 
 test('a terminal scrolled up does not follow new output after the window grows past the line being read', async ({ page, request }) => {
   const received: string[] = [];
