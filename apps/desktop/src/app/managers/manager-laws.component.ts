@@ -8,6 +8,7 @@ import { ErrorLineComponent } from '../design/error-line.component';
 import { tickingNow } from '../design/shared-clock';
 
 const LAW_CHANGED_COPY = 'This law changed since you opened it. Reload it.';
+const EDITED_LAW_CHANGED_COPY = 'This law changed since you opened it. Change your draft to save over it.';
 const LAW_REVISION_CONFLICT_CODE = 'law_revision_conflict';
 const EXCERPT_CHARS = 60;
 const PROVENANCE_LABELS: Record<LawSourceKind, string> = { proposal: 'Approved proposal', legacy: 'Earlier approval', import: 'Imported' };
@@ -21,6 +22,8 @@ interface Editing {
   readonly openedRevision: number;
   /** The revision the save is checked against: the opened one, until a reload after a conflict shows the human the current text. */
   readonly basisRevision: number;
+  /** A refused save locks Save until the draft changes, so that overwriting the newer revision takes a deliberate act. */
+  readonly isLockedByConflict: boolean;
 }
 
 /** The laws of one manager: the active ones a human edits or withdraws, and the withdrawn ones kept as history. */
@@ -59,7 +62,7 @@ interface Editing {
                     </p>
                   }
                   <div class="actions">
-                    <button type="button" class="of-btn of-btn--primary" [disabled]="isDraftBlank()" [attr.aria-disabled]="isSaving() ? 'true' : null" (click)="saveEdit(law)">Save law</button>
+                    <button type="button" class="of-btn of-btn--primary" [disabled]="isDraftBlank()" [attr.aria-disabled]="isSaving() || edit.isLockedByConflict ? 'true' : null" (click)="saveEdit(law)">Save law</button>
                     <button type="button" class="of-btn of-btn--secondary" (click)="cancelEdit()">Cancel</button>
                   </div>
                 </div>
@@ -175,15 +178,22 @@ export class ManagerLawsComponent {
     this.cancelWithdrawal();
     this.forgetErrorOf(law.id);
     const original = this.laws().find((candidate) => candidate.id === law.id)!;
-    this.editing.set({ lawId: original.id, draft: original.text, openedRevision: original.revision, basisRevision: original.revision });
+    this.editing.set({ lawId: original.id, draft: original.text, openedRevision: original.revision, basisRevision: original.revision, isLockedByConflict: false });
   }
 
   protected updateDraft(draft: string): void {
     const edit = this.editing();
-    if (edit) this.editing.set({ ...edit, draft });
+    if (edit) this.editing.set({ ...edit, draft, isLockedByConflict: false });
+  }
+
+  private lockSaveOf(lawId: string): void {
+    const edit = this.editing();
+    if (edit?.lawId === lawId) this.editing.set({ ...edit, isLockedByConflict: true });
   }
 
   protected cancelEdit(): void {
+    const cancelled = this.editing();
+    if (cancelled) this.forgetErrorOf(cancelled.lawId);
     this.editing.set(undefined);
     this.awaitingReloadOfLawId.set(undefined);
   }
@@ -199,12 +209,16 @@ export class ManagerLawsComponent {
 
   protected async saveEdit(law: LawView): Promise<void> {
     const edit = this.editing();
-    if (!edit || this.isSaving()) return;
+    if (!edit || this.isSaving() || edit.isLockedByConflict) return;
     await this.change({
       lawId: law.id,
       send: () => this.api.editLaw({ lawId: law.id, text: edit.draft.trim(), expectedRevision: edit.basisRevision }),
       onSuccess: () => this.editing.set(undefined),
-      onConflict: () => this.awaitingReloadOfLawId.set(law.id),
+      conflictCopy: EDITED_LAW_CHANGED_COPY,
+      onConflict: () => {
+        this.lockSaveOf(law.id);
+        this.awaitingReloadOfLawId.set(law.id);
+      },
     });
   }
 
@@ -214,11 +228,12 @@ export class ManagerLawsComponent {
       lawId: law.id,
       send: () => this.api.withdrawLaw({ lawId: law.id, expectedRevision: law.revision }),
       onSuccess: () => this.withdrawingId.set(undefined),
+      conflictCopy: LAW_CHANGED_COPY,
       onConflict: () => this.withdrawingId.set(undefined),
     });
   }
 
-  private async change({ lawId, send, onSuccess, onConflict }: { lawId: string; send: () => Promise<unknown>; onSuccess: () => void; onConflict: () => void }): Promise<void> {
+  private async change({ lawId, send, onSuccess, conflictCopy, onConflict }: { lawId: string; send: () => Promise<unknown>; onSuccess: () => void; conflictCopy: string; onConflict: () => void }): Promise<void> {
     this.isSaving.set(true);
     this.forgetErrorOf(lawId);
     try {
@@ -227,7 +242,7 @@ export class ManagerLawsComponent {
       this.reloadRequested.emit();
     } catch (error) {
       const isStale = error instanceof ApiError && error.code === LAW_REVISION_CONFLICT_CODE;
-      this.errorsById.update((errors) => ({ ...errors, [lawId]: isStale ? LAW_CHANGED_COPY : copyFor(error, { action: 'generic' }).text }));
+      this.errorsById.update((errors) => ({ ...errors, [lawId]: isStale ? conflictCopy :copyFor(error, { action: 'generic' }).text }));
       if (isStale) {
         onConflict();
         this.reloadRequested.emit();

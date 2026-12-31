@@ -7,10 +7,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiError, FleetApiService } from '../core/fleet-api.service';
 import { FleetEventsService } from '../core/fleet-events.service';
 import { connectToScriptedDaemon } from '../inbox/governance-events-harness';
+import { expectActionable } from '../../testing/busy-control.testing';
 import { ManagerGovernanceComponent } from './manager-governance.component';
 
 const MANAGER_ID = 'm1';
 const CONFLICT_COPY = 'This law changed since you opened it. Reload it.';
+const EDIT_CONFLICT_COPY = 'This law changed since you opened it. Change your draft to save over it.';
 
 const law = (patch: Partial<LawView> = {}): LawView => ({
   id: 'law-1', managerId: MANAGER_ID, text: 'Never force-push', status: 'active', revision: 1,
@@ -146,10 +148,59 @@ describe('the laws of a manager', () => {
 
       await userEvent.click(screen.getByRole('button', { name: 'Save law' }));
 
-      expect(await screen.findByText(CONFLICT_COPY)).toBeVisible();
+      expect(await screen.findByText(EDIT_CONFLICT_COPY)).toBeVisible();
       await waitFor(() => expect(api.getManagerGovernance).toHaveBeenCalledTimes(2));
       expect(screen.getByRole('textbox', { name: 'Law text' })).toHaveValue('My own wording');
       expect(await screen.findByText('Never force-push to main')).toBeVisible();
+    });
+
+    it('user cannot overwrite the newer revision with a second Enter on Save', async () => {
+      const editLaw = vi.fn().mockRejectedValueOnce(lawConflict()).mockResolvedValue({});
+      const { api } = await renderSection([law()], { editLaw });
+      await lawsSection();
+      api.getManagerGovernance.mockResolvedValue(viewWith([law({ text: 'Never force-push to main', revision: 2 })]));
+      await userEvent.click(editButton('Never force-push'));
+      await userEvent.type(screen.getByRole('textbox', { name: 'Law text' }), '!');
+      const saveButton = screen.getByRole('button', { name: 'Save law' });
+      saveButton.focus();
+      await userEvent.keyboard('{Enter}');
+      await screen.findByText('Never force-push to main');
+
+      await userEvent.keyboard('{Enter}');
+
+      expect(editLaw).toHaveBeenCalledTimes(1);
+      expect(saveButton).toHaveFocus();
+      expect(saveButton).toHaveAttribute('aria-disabled', 'true');
+    });
+
+    it('user can still cancel after a conflict, which drops the message about the draft', async () => {
+      const editLaw = vi.fn().mockRejectedValue(lawConflict());
+      await renderSection([law()], { editLaw });
+      await lawsSection();
+      await userEvent.click(editButton('Never force-push'));
+      await userEvent.click(screen.getByRole('button', { name: 'Save law' }));
+      await screen.findByText(EDIT_CONFLICT_COPY);
+
+      await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+
+      expect(screen.queryByRole('textbox', { name: 'Law text' })).toBeNull();
+      expect(screen.queryByText(EDIT_CONFLICT_COPY)).toBeNull();
+    });
+
+    it('keeps Save available on another law when the conflict of a cancelled edit arrives late', async () => {
+      let refuseSave: (reason: ApiError) => void = () => undefined;
+      const editLaw = vi.fn().mockReturnValue(new Promise((_, reject) => (refuseSave = reject)));
+      await renderSection([law(), law({ id: 'law-2', text: 'Close idle sessions' })], { editLaw });
+      await lawsSection();
+      await userEvent.click(editButton('Never force-push'));
+      await userEvent.click(screen.getByRole('button', { name: 'Save law' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      await userEvent.click(editButton('Close idle sessions'));
+
+      refuseSave(lawConflict());
+      await screen.findByText(EDIT_CONFLICT_COPY);
+
+      expectActionable(screen.getByRole('button', { name: 'Save law' }));
     });
 
     it('saves the kept draft against the reloaded revision', async () => {
@@ -164,9 +215,11 @@ describe('the laws of a manager', () => {
       await userEvent.click(screen.getByRole('button', { name: 'Save law' }));
       await screen.findByText('Never force-push to main');
 
+      await userEvent.type(field, ' for good');
+      expectActionable(screen.getByRole('button', { name: 'Save law' }));
       await userEvent.click(screen.getByRole('button', { name: 'Save law' }));
 
-      expect(editLaw).toHaveBeenLastCalledWith({ lawId: 'law-1', text: 'My own wording', expectedRevision: 2 });
+      expect(editLaw).toHaveBeenLastCalledWith({ lawId: 'law-1', text: 'My own wording for good', expectedRevision: 2 });
     });
 
     it('says the daemon cannot be reached after a network failure and keeps the draft', async () => {
