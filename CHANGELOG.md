@@ -4,6 +4,8 @@ The MCP tool contract of the OpenFleet server. One section per `contract_version
 
 ## Unreleased — no contract_version change
 
+- UI-WORKTREE-RETRY-FOCUS-STEAL01, UI-WORKTREE-DETACHED-RESULT-NAME01 (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: on a project page, the worktrees card no longer pulls the focus away from a control outside it when a Retry or a removal ends. A removal result names a detached worktree as its confirmation did, with its folder only when that told it apart from another one.
+
 - CORE-WORKTREE-HALF-REMOVED-SILENT01 (core only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: when the automatic removal drops a worktree from git but leaves files behind, the decision stays `to_triage` / `removal_refused` while the folder exists. The worktree list shows it as not removable, and the daily line counts it.
 
 - CORE-WORKTREE-LIST-EMPTY-AFTER-LAST-REMOVAL01 (core only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: a project's repository stays in the worktree list after its last session worktree is removed. The daemon keeps this in memory, so it lasts until the daemon restarts: after a restart such a project lists no worktree until a session works in the repository again.

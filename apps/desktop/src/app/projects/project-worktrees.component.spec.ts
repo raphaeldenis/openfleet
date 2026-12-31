@@ -4,7 +4,7 @@ import { provideRouter, Router } from '@angular/router';
 import { render, screen, waitFor, within } from '@testing-library/angular/zoneless';
 import userEvent from '@testing-library/user-event';
 import { ERROR_CODES, HTTP_STATUS_BY_KIND, WORKTREE_REFUSAL_REASONS, type ErrorCode, type RemovedWorktree, type WorktreeEntry, type WorktreeRefusalReason } from '@openfleet/shared';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiError, FleetApiService } from '../core/fleet-api.service';
 import { FleetEventsService } from '../core/fleet-events.service';
 import { fakeFleetEvents } from '../testing/fleet-events.testing';
@@ -469,6 +469,24 @@ describe('the worktrees of a project', () => {
       expect(document.activeElement).not.toBe(document.body);
     });
 
+    it('keeps the focus on the failure message when the answer is lost and the worktree leaves the list later', async () => {
+      const api = fakeApi();
+      api.removeWorktree.mockRejectedValue(new TypeError('Failed to fetch'));
+      const { fixture } = await renderWorktrees({ api });
+      await userEvent.click(await screen.findByRole('button', { name: 'Remove worktree t1/api' }));
+      let listWithoutTheWorktree: () => void = () => undefined;
+      api.listWorktrees.mockImplementationOnce(() => new Promise((resolve) => (listWithoutTheWorktree = () => resolve(listOf([mainWorktree()])))));
+      await userEvent.click(confirmButton());
+      await waitFor(() => expect(removeButtonOf('t1/api')).toHaveFocus());
+
+      listWithoutTheWorktree();
+      await waitFor(() => expect(screen.queryByText('t1/api', { selector: 'li *' })).not.toBeInTheDocument());
+      await fixture.whenStable();
+
+      await waitFor(() => expect(document.activeElement).toContainElement(screen.getByRole('alert')));
+      expect(document.activeElement).not.toBe(document.body);
+    });
+
     it('lets the user retry when the daemon cannot be reached', async () => {
       const api = fakeApi();
       api.removeWorktree.mockRejectedValueOnce(new TypeError('Failed to fetch'));
@@ -481,6 +499,98 @@ describe('the worktrees of a project', () => {
       await userEvent.click(screen.getByRole('button', { name: 'Remove worktree t1/api' }));
       await userEvent.click(confirmButton());
       await waitFor(() => expect(api.removeWorktree).toHaveBeenCalledTimes(2));
+    });
+  });
+
+  describe('focus held outside the card', () => {
+    const unreachable = () => new TypeError('Failed to fetch');
+    const settle = async (fixture: { whenStable: () => Promise<unknown>; detectChanges: () => void }) => {
+      await new Promise((resolve) => setTimeout(resolve));
+      fixture.detectChanges();
+      await fixture.whenStable();
+    };
+    const userTypesElsewhere = () => {
+      const field = document.body.appendChild(document.createElement('input'));
+      field.focus();
+      return field;
+    };
+    afterEach(() => document.querySelectorAll('body > input').forEach((field) => field.remove()));
+
+    it.each([
+      ['brings the list', () => Promise.resolve(listOf([mainWorktree(), worktree()]))],
+      ['fails again', () => Promise.reject(unreachable())],
+    ])('stays where the user types when Retry %s', async (_case, listingAnswer) => {
+      const api = fakeApi();
+      api.listWorktrees.mockRejectedValueOnce(unreachable());
+      const { fixture } = await renderWorktrees({ api });
+      let answerRetry: () => void = () => undefined;
+      api.listWorktrees.mockImplementationOnce(() => new Promise((resolve) => (answerRetry = () => resolve(listingAnswer()))));
+      await userEvent.click(await screen.findByRole('button', { name: 'Retry' }));
+      const field = userTypesElsewhere();
+
+      answerRetry();
+      await settle(fixture);
+
+      expect(field).toHaveFocus();
+    });
+
+    it.each(['succeeds', 'fails'] as const)('stays where the user types when a removal %s late', async (outcome) => {
+      const api = fakeApi();
+      let endRemoval: () => void = () => undefined;
+      api.removeWorktree.mockImplementation((_projectId, path) =>
+        new Promise((resolve, reject) => (endRemoval = () => (outcome === 'succeeds' ? resolve({ removed: path, branch: 't1/api' }) : reject(unreachable())))),
+      );
+      const { fixture } = await renderWorktrees({ api });
+      await userEvent.click(await screen.findByRole('button', { name: 'Remove worktree t1/api' }));
+      await userEvent.click(confirmButton());
+      const field = userTypesElsewhere();
+
+      endRemoval();
+      await settle(fixture);
+
+      expect(field).toHaveFocus();
+    });
+  });
+
+  describe('the name in a removal result', () => {
+    const detached = (path: string) => worktree({ branch: null, isDetached: true, head: 'abc1234def5678', path });
+    const userRemovesADetachedWorktree = async (items: WorktreeEntry[], name: string) => {
+      const api = fakeApi({ [FLEET_ID]: items });
+      let confirmRemoval: () => void = () => undefined;
+      api.removeWorktree.mockImplementation((_projectId, path) => new Promise((resolve) => (confirmRemoval = () => resolve({ removed: path, branch: '' }))));
+      const projectId = signal(FLEET_ID);
+      const { fixture } = await renderWorktrees({ api, projectId });
+      await userEvent.click(await screen.findByRole('button', { name: `Remove worktree ${name}` }));
+      await userEvent.click(confirmButton());
+      return { api, fixture, projectId, confirmRemoval: () => confirmRemoval() };
+    };
+
+    it('has no folder suffix for a lone detached worktree listed again meanwhile', async () => {
+      const { api, projectId, fixture, confirmRemoval } = await userRemovesADetachedWorktree([detached('/w/only')], 'detached · abc1234');
+      api.listWorktrees.mockImplementation(() => Promise.resolve(listOf([detached('/w/only')])));
+      projectId.set(ARMADA_ID);
+      await fixture.whenStable();
+      projectId.set(FLEET_ID);
+      await screen.findByRole('button', { name: 'Remove worktree detached · abc1234' });
+
+      confirmRemoval();
+
+      expect(await screen.findByRole('status', { name: 'Removal result' })).toHaveTextContent('Removed detached · abc1234. The branch is kept.');
+    });
+
+    it('keeps the folder suffix of a twin detached worktree while the list loads', async () => {
+      const twins = [detached('/w/first'), detached('/w/second')];
+      const { api, projectId, fixture, confirmRemoval } = await userRemovesADetachedWorktree(twins, 'detached · abc1234 (first)');
+      api.listWorktrees.mockImplementation(() => new Promise<never>(() => undefined));
+      projectId.set(ARMADA_ID);
+      await fixture.whenStable();
+      projectId.set(FLEET_ID);
+      await fixture.whenStable();
+      await screen.findByRole('status', { name: 'Loading worktrees' });
+
+      confirmRemoval();
+
+      expect(await screen.findByRole('status', { name: 'Removal result' })).toHaveTextContent('Removed detached · abc1234 (first). The branch is kept.');
     });
   });
 
@@ -582,6 +692,19 @@ describe('the worktrees of a project', () => {
 
       expect(screen.getByRole(role)).toHaveTextContent(words);
       expect(within(confirmation()).getByRole('button', { name: 'Removing…' })).toHaveAttribute('aria-disabled', 'true');
+    });
+
+    it.each(['succeeds', 'fails'] as const)('keeps a newer confirmation that is not confirmed yet open when an earlier removal %s', async (outcome) => {
+      const { firstRemoval, fixture } = await userLeavesTheProjectDuringARemovalAndComesBack();
+      await userEvent.click(removeButtonOf('t2/web'));
+      await waitFor(() => expect(within(confirmation()).getByRole('button', { name: 'Cancel' })).toHaveFocus());
+
+      if (outcome === 'succeeds') firstRemoval.succeed();
+      else firstRemoval.fail(partialRemoval());
+      await waitFor(() => expect(screen.queryByText('t1/api', { selector: 'li *' })).not.toBeInTheDocument());
+      await fixture.whenStable();
+
+      expect(within(confirmation()).getByRole('button', { name: 'Cancel' })).toHaveFocus();
     });
 
     it.each([

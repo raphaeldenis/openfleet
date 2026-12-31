@@ -251,12 +251,13 @@ export class ProjectWorktreesComponent {
   protected async remove(entry: WorktreeEntry): Promise<void> {
     if (this.isRemoving()) return;
     const projectId = this.projectId();
+    const confirmedName = this.nameOf(entry);
     const removal = Symbol(entry.path);
     this.awaitedRemoval.set(removal);
     try {
       const removed = await this.api.removeWorktree(projectId, entry.path);
       if (this.projectId() !== projectId) return;
-      const resultText = this.resultTextOf(entry, removed.ignoredFileCount);
+      const resultText = this.resultTextOf(confirmedName, removed.ignoredFileCount);
       this.addAnswer({ isFailure: false, text: resultText, worktreePath: entry.path });
       this.dropFromList(entry.path);
       void this.loadWorktrees({ projectId, isQuiet: true });
@@ -268,7 +269,7 @@ export class ProjectWorktreesComponent {
       this.addAnswer({ isFailure: true, text: copyFor(error, { action: 'remove_worktree' }).text, worktreePath: entry.path });
       if (this.awaitedRemoval() === removal) {
         this.confirming.set(undefined);
-        afterNextRender(() => this.removeButtonOf(entry.path)?.focus(), { injector: this.injector });
+        this.handBackFocusTo(() => this.removeButtonOf(entry.path));
       }
       const isResultUnknown = !(error instanceof ApiError);
       void this.loadWorktrees({ projectId, isQuiet: true, reportsFailure: isResultUnknown });
@@ -278,9 +279,9 @@ export class ProjectWorktreesComponent {
     }
   }
 
-  private resultTextOf(entry: WorktreeEntry, ignoredFileCount: number | undefined): string {
+  private resultTextOf(removedName: string, ignoredFileCount: number | undefined): string {
     const deleted = ignoredFileCount ? ` — ${pluralFilesIgnored(ignoredFileCount)}` : '';
-    return `Removed ${this.nameOf(entry)}${deleted}. The branch is kept.`;
+    return `Removed ${removedName}${deleted}. The branch is kept.`;
   }
 
   private dropFromList(removedPath: string): void {
@@ -313,7 +314,19 @@ export class ProjectWorktreesComponent {
   }
 
   private focusAnswerAbout(worktreePath: string): void {
-    afterNextRender(() => (this.answerAbout(worktreePath) ?? this.firstLandingPoint())?.focus(), { injector: this.injector });
+    this.handBackFocusTo(() => this.answerAbout(worktreePath) ?? this.firstLandingPoint());
+  }
+
+  /** Focuses the target after the next render, unless the user holds the focus outside this card by then. */
+  private handBackFocusTo(findTarget: () => HTMLElement | undefined): void {
+    afterNextRender(
+      () => {
+        const focused = document.activeElement;
+        const isHeldOutsideCard = focused !== null && focused !== document.body && !this.host.nativeElement.contains(focused);
+        if (!isHeldOutsideCard) findTarget()?.focus();
+      },
+      { injector: this.injector },
+    );
   }
 
   private answerAbout(worktreePath: string): HTMLElement | undefined {
@@ -364,7 +377,7 @@ export class ProjectWorktreesComponent {
   }
 
   private focusFirstLandingPoint(): void {
-    afterNextRender(() => this.firstLandingPoint()?.focus(), { injector: this.injector });
+    this.handBackFocusTo(() => this.firstLandingPoint());
   }
 
   /** Retry and the empty state stand where the list does. */
