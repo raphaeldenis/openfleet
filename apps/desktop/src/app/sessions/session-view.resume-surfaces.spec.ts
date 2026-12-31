@@ -73,23 +73,25 @@ async function startFreshFromTheSessionView() {
 
 describe('one closed manager resumed from several places', () => {
   it.each([
-    { mode: 'reopen' as const, title: 'Reopen failed' },
-    { mode: 'resume' as const, title: 'Resume failed' },
-  ])('shows "$title" on the session view when the dashboard $mode is refused', async ({ mode, title }) => {
+    { mode: 'reopen' as const, title: 'Reopen failed', message: 'This manager\'s directory no longer exists — there is nothing to reopen into.' },
+    { mode: 'resume' as const, title: 'Resume failed', message: 'This manager\'s directory no longer exists — nothing to resume into.' },
+  ])('shows "$title" on the session view when the dashboard $mode is refused', async ({ mode, title, message }) => {
     await renderResumeSurfaces(refusedWith('directory_missing'));
 
     await userEvent.click(dashboardButton(mode));
 
-    await waitFor(() => expect(banner()).toHaveTextContent(title));
+    await waitFor(() => expect(screen.getByTestId('lifecycle-title')).toHaveTextContent(title));
+    expect(screen.getByTestId('lifecycle-message')).toHaveTextContent(message);
   });
 
-  it('words a refused "Reopen fresh" of the session view with the reopen verb', async () => {
+  it('titles a refused resume "Resume failed" after a refused reopen', async () => {
     await renderResumeSurfaces(refusedWith('directory_missing'));
+    await userEvent.click(dashboardButton('reopen'));
+    await waitFor(() => expect(screen.getByTestId('lifecycle-title')).toHaveTextContent('Reopen failed'));
 
-    await startFreshFromTheSessionView();
+    await userEvent.click(dashboardButton('resume'));
 
-    await waitFor(() => expect(screen.getByTestId('lifecycle-message')).toHaveTextContent('This session\'s directory no longer exists — there is nothing to reopen into.'));
-    expect(screen.getByTestId('lifecycle-title')).toHaveTextContent('Reopen failed');
+    await waitFor(() => expect(screen.getByTestId('lifecycle-title')).toHaveTextContent('Resume failed'));
   });
 
   it('shows on the dashboard the refusal of a resume asked from the panel', async () => {
@@ -116,6 +118,7 @@ describe('one closed manager resumed from several places', () => {
     await userEvent.click(dashboardButton('reopen'));
 
     await waitFor(() => expect(banner()).toHaveTextContent('Reopen failed'));
+    expect(screen.queryByTestId('resume-session')).toBeNull();
     expect(screen.queryByTestId('session-details-resume')).toBeNull();
   });
 

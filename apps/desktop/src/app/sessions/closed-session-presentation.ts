@@ -76,7 +76,7 @@ export function closedSessionPresentationFor({ exitCode, reason, resumeRequestEr
   }
   if (reason === 'resume_timeout') return { strip: RESUME_TIMED_OUT_STRIP, isResumeOffered: true, cardTitle: NOT_RUNNING_CARD_TITLE, cardTone: 'error' };
   if (reason === 'launch_failed') return { strip: LAUNCH_FAILED_STRIP, isResumeOffered: true, cardTitle: NOT_RUNNING_CARD_TITLE, cardTone: 'error' };
-  if (reason === 'conversation_not_found') return { strip: CONVERSATION_NOT_FOUND_STRIP, isResumeOffered: false, cardTitle: NOT_RUNNING_CARD_TITLE, cardTone: 'error' };
+  if (isConversationGone) return { strip: CONVERSATION_NOT_FOUND_STRIP, isResumeOffered: false, cardTitle: NOT_RUNNING_CARD_TITLE, cardTone: 'error' };
   if (reason === 'daemon_shutdown') return { strip: DAEMON_STOPPED_STRIP, isResumeOffered: true, cardTitle: CLOSED_CARD_TITLE, cardTone: 'neutral' };
 
   const status = closeStatusFor(exitCode);

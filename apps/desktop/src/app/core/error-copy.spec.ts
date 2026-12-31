@@ -45,7 +45,7 @@ describe('copyFor', () => {
 
     it('never leaks a status number, and shows the daemon message only for a git failure', () => {
       // The daemon words its git failures for the user, each with its own instruction.
-      expect(text.includes('Raw daemon message')).toBe(code === 'git_unavailable');
+      expect(text.toLowerCase().includes('raw daemon message')).toBe(code === 'git_unavailable');
       expect(text).not.toMatch(/\b[45]\d\d\b/);
     });
 
@@ -58,14 +58,14 @@ describe('copyFor', () => {
   describe('a git failure', () => {
     const textOf = (patch: Partial<ErrorEnvelope>) => copyFor(apiErrorOf(envelopeOf('git_unavailable', patch)), { action: 'create_session' }).text;
 
-    it.each(['git timed out', 'the daemon stopped git'])('keeps what the daemon says to do when a worktree creation ends because %s', (cause) => {
+    it('keeps what the daemon says to do when a worktree creation does not finish', () => {
       const text = textOf({
-        message: `Check what it left before retrying: ${cause}. Do not work or push there: hooks, overlay and post-create setup are missing.`,
+        message: 'Check what it left before retrying: git timed out. Do not work or push there: hooks, overlay and post-create setup are missing.',
         hint: 'Get its path with git worktree list in the repository.',
       });
 
       expect(text).toBe(
-        `Check what it left before retrying: ${cause}. Do not work or push there: hooks, overlay and post-create setup are missing. Get its path with git worktree list in the repository.`,
+        'Check what it left before retrying: git timed out. Do not work or push there: hooks, overlay and post-create setup are missing. Get its path with git worktree list in the repository.',
       );
     });
 

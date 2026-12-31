@@ -280,7 +280,7 @@ describe('reopening a closed session fresh', () => {
 
     // Assert
     await waitFor(() => expect(strip()).toHaveTextContent('Reopen failed'));
-    expect(screen.getByTestId('lifecycle-message')).toHaveTextContent('directory no longer exists');
+    expect(screen.getByTestId('lifecycle-message')).toHaveTextContent('This session\'s directory no longer exists — there is nothing to reopen into.');
     expectActionable(screen.getByRole('button', { name: /reopen fresh/i }));
   });
 
