@@ -56,7 +56,8 @@ const COPY_FAILURE_TEXT = {
             [attr.aria-disabled]="isExporting() ? 'true' : null"
             [attr.aria-busy]="isExporting() ? 'true' : null"
             [attr.title]="exporter.isAvailable ? null : unavailableTooltip"
-            (click)="onExportButton()"          >{{ exportButtonLabel() }}</button>
+            (click)="onExportButton()"
+          >{{ exportButtonLabel() }}</button>
         </div>
         <div class="row">
           <div class="label">

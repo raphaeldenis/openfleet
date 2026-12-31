@@ -4,6 +4,7 @@ import { signal } from '@angular/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppRoot } from './app-root';
 import { routes } from './app.routes';
+import { DiagnosticsExport } from './core/diagnostics-export';
 import { FleetEventsService } from './core/fleet-events.service';
 import { fakeFleetEvents } from './testing/fleet-events.testing';
 
@@ -76,6 +77,7 @@ describe('AppRoot', () => {
         providers: [
           provideRouter(routes),
           { provide: FleetEventsService, useValue: fakeFleetEvents({ connected: signal(true), snapshotReceived: signal(true) }) },
+          { provide: DiagnosticsExport, useValue: { isAvailable: true } },
         ],
       });
       const fixture = TestBed.createComponent(AppRoot);
@@ -86,8 +88,6 @@ describe('AppRoot', () => {
       return fixture.nativeElement;
     }
 
-    const firstButtonOf = (screenElement: HTMLElement) => screenElement.querySelector('button')!;
-
     it.each([
       ['/onboarding', 'button'],
       ['/components', 'button'],
@@ -95,6 +95,7 @@ describe('AppRoot', () => {
       ['/settings?tab=diagnostics', '[data-testid="diagnostics-export"]'],
     ])('leaves the first Enter to the browser and cancels its auto-repeat on %s', async (url, buttonSelector) => {
       const button = (await showScreen(url)).querySelector(buttonSelector)!;
+      expect(button).toBeEnabled();
 
       expect(isKeydownLeftToTheBrowser(button, { key: 'Enter' })).toBe(true);
       expect(isKeydownLeftToTheBrowser(button, { key: 'Enter', repeat: true })).toBe(false);
@@ -102,7 +103,7 @@ describe('AppRoot', () => {
     });
 
     it.each(['Tab', 'ArrowDown'])('leaves a held %s on a button to the browser', async (key) => {
-      const button = firstButtonOf(await showScreen('/components'));
+      const button = (await showScreen('/components')).querySelector('button')!;
 
       expect(isKeydownLeftToTheBrowser(button, { key, repeat: true })).toBe(true);
     });

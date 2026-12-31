@@ -23,19 +23,15 @@ interface ReadingPosition {
   charsIntoLine: number;
 }
 
-function markRow(terminal: Terminal, row: number): IMarker {
-  const { baseY, cursorY } = terminal.buffer.active;
-  return terminal.registerMarker(row - (baseY + cursorY));
-}
-
 // The marker goes on the first row of a wrapped line: re-wrapping it wider removes its other rows, and their markers.
 function markReadingPosition(terminal: Terminal, previous: ReadingPosition | undefined): ReadingPosition | undefined {
-  const { viewportY, baseY } = terminal.buffer.active;
+  const { viewportY, baseY, cursorY } = terminal.buffer.active;
   const isFollowingOutput = viewportY === baseY;
   if (isFollowingOutput) return undefined;
   let firstRowOfLine = viewportY;
   while (firstRowOfLine > 0 && terminal.buffer.active.getLine(firstRowOfLine)?.isWrapped) firstRowOfLine--;
-  const marker = markRow(terminal, firstRowOfLine);
+  // A marker is registered by its distance from the cursor's row.
+  const marker = terminal.registerMarker(firstRowOfLine - (baseY + cursorY));
   const rowsIntoLine = viewportY - firstRowOfLine;
   // A re-wrap rarely puts the character read at the start of a row: taking the row's start instead would move the
   // view up on each further resize, so the character stays the one read while it is still on the row first on screen.
@@ -104,7 +100,10 @@ export class TerminalComponent implements OnDestroy {
   private pendingFollowFrame?: number;
   /** A resize that leaves a scrolled-up terminal with no scrollback: it shows the end while xterm still holds it scrolled. */
   private isFollowLost = false;
-  /** Where the last resize read from. Its marker stays until the next resize, which compares it to the line read then. */
+  /**
+   * Where the last resize read from. Its marker stays until the next resize, which compares it to the line read then and
+   * releases it: the scroll restore of a resize must run before the next refit.
+   */
   private lastPositionRead?: ReadingPosition;
   // Resizing the terminal from inside the ResizeObserver callback that reported the resize is what
   // the browser's "ResizeObserver loop completed with undelivered notifications" warning is about:
