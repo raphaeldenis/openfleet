@@ -77,12 +77,12 @@ const classesLabelOf = ({ effectiveClasses, reason }: EscalationQuestionView): s
           @if (card.handoverRefusal; as refusal) {
             <p class="refusal" data-testid="escalation-handover-refusal">Not listed in the manager's questions ({{ refusal.reason }}): {{ refusal.refusal }}</p>
             <div class="actions">
-              <button type="button" class="of-btn" [attr.aria-label]="'Retry hand-over for ' + card.ticket" [attr.aria-disabled]="card.isRetrying ? 'true' : null" (click)="retryHandover(card.id, $event.currentTarget!)">Retry hand-over</button>
+              <button type="button" class="of-btn" [attr.aria-label]="'Retry hand-over for ' + card.ticket" [disabled]="!isConnected()"[attr.aria-disabled]="card.isRetrying ? 'true' : null" (click)="retryHandover(card.id, $event.currentTarget!)">Retry hand-over</button>
             </div>
           }
           <p class="hint" [id]="'escalation-hint-' + card.id">Answer every question to send.</p>
           <div class="actions">
-            <button type="button" class="of-btn of-btn--primary" data-testid="escalation-submit" [attr.aria-label]="'Send answers for ' + card.ticket" [attr.aria-describedby]="'escalation-hint-' + card.id" [disabled]="!card.canSubmit" [attr.aria-disabled]="card.isPending ? 'true' : null" (click)="submit(card.id)">Send answers</button>
+            <button type="button" class="of-btn of-btn--primary" data-testid="escalation-submit" [attr.aria-label]="'Send answers for ' + card.ticket" [attr.aria-describedby]="'escalation-hint-' + card.id" [disabled]="!card.canSubmit || !isConnected()"[attr.aria-disabled]="card.isPending ? 'true' : null" (click)="submit(card.id)">Send answers</button>
           </div>
           @if (card.error; as error) {
             <p><of-error-line data-testid="escalation-error" [glyph]="false">{{ error }}</of-error-line></p>
@@ -123,6 +123,7 @@ export class EscalationCardsComponent {
   private readonly api = inject(FleetApiService);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly now = tickingNow();
+  protected readonly isConnected = this.events.connected;
   private readonly drafts = signal<Readonly<Record<string, string>>>({});
   private readonly pendingIds = signal<ReadonlySet<string>>(new Set());
   private readonly retryingIds = signal<ReadonlySet<string>>(new Set());
@@ -144,7 +145,8 @@ export class EscalationCardsComponent {
     const cards = [...this.host.nativeElement.querySelectorAll<HTMLElement>(CARD_SELECTOR)];
     const followingCards = cards.slice(cards.indexOf(card) + 1);
     return () => {
-      if (card.isConnected) return this.pressedRetryButtons.has(control) ? card.querySelector('textarea') : card;
+      const hasRetryHandedOver = this.pressedRetryButtons.has(control) && !control.isConnected;
+      if (card.isConnected) return hasRetryHandedOver ? card.querySelector('textarea') : card;
       const nextCard = followingCards.find((following) => following.isConnected);
       if (!nextCard) this.noCardLeft.emit();
       return nextCard;

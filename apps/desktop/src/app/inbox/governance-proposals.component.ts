@@ -6,6 +6,7 @@ import { copyFor } from '../core/error-copy';
 import { ApiError, FleetApiService, type ProposalDecision } from '../core/fleet-api.service';
 import { FleetEventsService } from '../core/fleet-events.service';
 import { compactElapsedLabel, elapsedSecondsSince } from '../design/elapsed-time';
+import { passFocusOnWhenControlLeaves } from '../design/pass-focus-on';
 import { ErrorLineComponent } from '../design/error-line.component';
 import { KindBadgeComponent, type InboxKind } from '../design/kind-badge.component';
 import { tickingNow } from '../design/shared-clock';
@@ -84,14 +85,14 @@ function oldestFirstThenById(first: GovernanceProposalView, second: GovernancePr
               ></textarea>
               <p class="hint" [id]="'governance-reason-hint-' + card.id">${REASON_REQUIRED_HINT}</p>
               <div class="actions">
-                <button type="button" class="of-btn of-btn--primary" data-testid="governance-confirm-deny" [disabled]="isReasonBlank()" [attr.aria-disabled]="card.isPending ? 'true' : null" (click)="decide(card.id, { decision: 'deny', reason: reason().trim() })">Confirm denial</button>
+                <button type="button" class="of-btn of-btn--primary" data-testid="governance-confirm-deny" [disabled]="isReasonBlank() || !isConnected()"[attr.aria-disabled]="card.isPending ? 'true' : null" (click)="decide(card.id, { decision: 'deny', reason: reason().trim() })">Confirm denial</button>
                 <button type="button" class="of-btn of-btn--secondary" data-testid="governance-cancel-deny" (click)="cancelDenial(card.id)">Cancel</button>
               </div>
             </div>
           } @else if (!card.isDecidedElsewhere) {
             <div class="actions">
-              <button type="button" class="of-btn of-btn--primary" data-testid="governance-approve" [attr.aria-label]="card.approveName" [attr.aria-disabled]="card.isPending ? 'true' : null" (click)="decide(card.id, { decision: 'approve' })">Approve</button>
-              <button type="button" class="of-btn of-btn--secondary" data-testid="governance-deny" [attr.aria-label]="card.denyName" [attr.aria-disabled]="card.isPending ? 'true' : null" (click)="startDenial(card.id)">Deny</button>
+              <button type="button" class="of-btn of-btn--primary" data-testid="governance-approve" [attr.aria-label]="card.approveName" [disabled]="!isConnected()"[attr.aria-disabled]="card.isPending ? 'true' : null" (click)="decide(card.id, { decision: 'approve' })">Approve</button>
+              <button type="button" class="of-btn of-btn--secondary" data-testid="governance-deny" [attr.aria-label]="card.denyName" [disabled]="!isConnected()"[attr.aria-disabled]="card.isPending ? 'true' : null" (click)="startDenial(card.id)">Deny</button>
             </div>
           }
           @if (card.error; as error) {
@@ -169,8 +170,14 @@ export class GovernanceProposalsComponent {
   private readonly reasonField = viewChild<ElementRef<HTMLTextAreaElement>>('reasonField');
   private cardIdsBeforeRender: readonly string[] = [];
   private cardKeepingFocusId: string | undefined;
+  protected readonly isConnected = this.events.connected;
 
   constructor() {
+    // A lost connection disables the decision buttons: their card takes the focus, and Enter does nothing on it.
+    passFocusOnWhenControlLeaves((control) => {
+      const card = control.closest<HTMLElement>('[data-proposal-id]');
+      return card ? () => (this.isConnected() ? undefined : card) : undefined;
+    });
     inject(DestroyRef).onDestroy(() => clearTimeout(this.alreadyDecidedNoticeTimer));
     const document = this.host.nativeElement.ownerDocument;
     const forgetCardOnPressOutsideIt = (event: Event): void => {
