@@ -147,6 +147,12 @@ describe('InboxComponent focus when a card leaves', () => {
     await waitFor(() => expect(questionCard('Agent s2')).toHaveFocus());
   });
 
+  it('draws on the heading the focus ring of the cards', async () => {
+    await renderInbox({});
+
+    expect(inboxHeading()).toHaveClass('of-card-focus-ring');
+  });
+
   it('passes the focus to the Inbox heading, not to a filter, when the last escalation card leaves', async () => {
     const escalation: EscalationView = {
       id: 'e1', managerId: 's1', ticket: 'CCM-1', status: 'pending', body: 'Body', createdAt: new Date().toISOString(),

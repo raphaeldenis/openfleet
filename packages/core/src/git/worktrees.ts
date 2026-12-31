@@ -68,7 +68,7 @@ const unfinishedWorktreeAdd = ({ cause, worktreePath, createsBranch }: { cause: 
   return new WorktreeError(
     'git_unavailable',
     `Check what it left before retrying: ${cause}. Do not work or push there: hooks, overlay and post-create setup are missing. A hook may still be running. It may have left ${directoryInOpenFleetHome} in the OpenFleet home${leftoverBranch}.`,
-    'Get its path with git worktree list in the repository. Save files to keep, run git worktree remove -f -f <path> there, then create it again without base_ref.',
+    'Find its path with git worktree list. Save files to keep, run git worktree remove <path> with no option. If git refuses, never force: leave it, tell a human. Else recreate without base_ref.',
   );
 };
 

@@ -46,7 +46,7 @@ function oldestFirstThenById(first: GovernanceProposalView, second: GovernancePr
       }
     </div>
     @for (card of cards(); track card.id) {
-      <article class="card" data-testid="governance-card" tabindex="-1" [attr.data-proposal-id]="card.id"[attr.aria-labelledby]="'governance-manager-' + card.id + ' governance-content-' + card.id + ' governance-incident-' + card.id">
+      <article class="card of-card-focus-ring" data-testid="governance-card" tabindex="-1" [attr.data-proposal-id]="card.id"[attr.aria-labelledby]="'governance-manager-' + card.id + ' governance-content-' + card.id + ' governance-incident-' + card.id">
         <span class="avatar" aria-hidden="true">{{ card.managerEmoji }}</span>
         <div class="body">
           <div class="meta">
@@ -120,7 +120,6 @@ function oldestFirstThenById(first: GovernanceProposalView, second: GovernancePr
     :host { display: contents; }
     .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
     .card { display: flex; gap: .75rem; min-width: 0; padding: .875rem 1rem; border: 1px solid var(--line); border-radius: .625rem; background: var(--panel); }
-    .card:focus-visible { outline: .125rem solid var(--accent); outline-offset: .125rem; }
     .avatar { display: flex; align-items: center; justify-content: center; flex: none; width: 2rem; height: 2rem; border-radius: .5rem; border: 1px solid var(--line); background: var(--sunk); }
     .body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: .5rem; }
     .meta { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
@@ -349,9 +348,10 @@ export class GovernanceProposalsComponent {
     const hasFocusedCardLeft = focusedId !== undefined && idsBefore.includes(focusedId) && !cardIds.includes(focusedId);
     if (!hasFocusedCardLeft) return;
     this.cardKeepingFocusId = undefined;
-    const indexOfLeftCard = idsBefore.indexOf(focusedId);
+    const idsFollowing = idsBefore.slice(idsBefore.indexOf(focusedId) + 1);
+    const nextCardId = idsFollowing.find((id) => cardIds.includes(id));
     // The next card itself, never its Approve: a second or held Enter must decide nothing unread.
-    this.focusWhenRendered(() => this.host.nativeElement.querySelectorAll<HTMLElement>('[data-proposal-id]')[indexOfLeftCard] ?? null, { onlyIfFocusIsFree: true });
+    this.focusWhenRendered(() => this.host.nativeElement.querySelector<HTMLElement>(`[data-proposal-id="${nextCardId}"]`), { onlyIfFocusIsFree: true });
   }
 
   private rememberApprovedText(proposal: GovernanceProposalView): void {

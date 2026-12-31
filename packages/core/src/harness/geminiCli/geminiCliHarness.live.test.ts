@@ -28,7 +28,7 @@ function readTheLiveSetup(environment: NodeJS.ProcessEnv): LiveSetup {
   return setup;
 }
 
-// Needs a Gemini login made by hand under the login root, and the decision of Raphaël to spend one real turn: see docs/gemini-live-test.md.
+// Needs a Gemini login made by hand under the login root, and the decision of the maintainer to spend one real turn: see docs/gemini-live-test.md.
 // Collected only with OPENFLEET_GEMINI_LIVE=1 (never by CI, the pre-push or OPENFLEET_LIVE=1). The guard runs before anything is started.
 describe.skipIf(!isGeminiLive)('GeminiCliHarness (live, needs a Gemini login made by hand, run by a person from a terminal)', () => {
   let setup: LiveSetup;

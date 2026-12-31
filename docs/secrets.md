@@ -1,6 +1,6 @@
 # Secrets
 
-**In brief.** The repository holds one named GitHub secret: `CLAUDE_CODE_OAUTH_TOKEN`, in the GitHub Environment `live`, read only by the manual `live` workflow (`.github/workflows/live.yml:8-10`, `live.yml:41`). The `ci` workflow reads no secret (`.github/workflows/ci.yml`, whole file). On a developer's machine the only secret OpenFleet creates is the daemon's `admin.token` file. This page names places and variables and never gives a value. It describes what the code and workflows do; what only GitHub knows is marked UNVERIFIED with a command, and what is not decided is marked "à décider par Raphaël".
+**In brief.** The repository holds one named GitHub secret: `CLAUDE_CODE_OAUTH_TOKEN`, in the GitHub Environment `live`, read only by the manual `live` workflow (`.github/workflows/live.yml:8-10`, `live.yml:41`). The `ci` workflow reads no secret (`.github/workflows/ci.yml`, whole file). On a developer's machine the only secret OpenFleet creates is the daemon's `admin.token` file. This page names places and variables and never gives a value. It describes what the code and workflows do; what only GitHub knows is marked UNVERIFIED with a command, and what is not decided is marked "à décider par le mainteneur".
 
 ## Where each secret lives
 
@@ -23,7 +23,7 @@ No other secret name appears in `.github/workflows/`. `ci.yml` declares `permiss
 
 ## Rotation
 
-No rotation policy, schedule or owner is written anywhere in the repository: **à décider par Raphaël.**
+No rotation policy, schedule or owner is written anywhere in the repository: **à décider par le mainteneur.**
 
 The mechanics the code supports:
 
@@ -32,10 +32,10 @@ The mechanics the code supports:
 
 ## Who merges, who publishes
 
-- **Merge.** The default policy is human: an agent opens a draft pull request, a person marks it ready and merges. A project may opt in to merging on green checks through a law or a written mandate; OpenFleet does so today through Capitaine's merge law (`docs/adr/0003-merge-policy-human-by-default.md:8`). That law lives in the Scape fleet, not in this repository.
+- **Merge.** The default policy is human: an agent opens a draft pull request, a person marks it ready and merges. A project may opt in to merging on green checks through a law or a written mandate; OpenFleet does so today through the fleet manager's merge law (`docs/adr/0003-merge-policy-human-by-default.md:8`). That law lives in the Scape fleet, not in this repository.
 - **Required checks and branch protection.** None is defined in the repository. UNVERIFIED. A human can read them with `gh api repos/{owner}/{repo}/branches/main/protection`.
 - **Who may merge or push to `main`.** UNVERIFIED. Check collaborators and roles with `gh api repos/{owner}/{repo}/collaborators --jq '.[] | {login, role_name}'`.
-- **Publish.** A release is two local, ad-hoc signed dmgs built on the maintainer's Mac. Nothing is uploaded, notarized or auto-updated (`RELEASING.md:3`). Tag and push of `main` are done by the maintainer with the commands `prepare.mjs` prints (`RELEASING.md:46-49`). Publication target, signing identity and notarization: open decision RELEASE01, **à décider par Raphaël** (`RELEASING.md:5`, `RELEASING.md:53`).
+- **Publish.** A release is two local, ad-hoc signed dmgs built on the maintainer's Mac. Nothing is uploaded, notarized or auto-updated (`RELEASING.md:3`). Tag and push of `main` are done by the maintainer with the commands `prepare.mjs` prints (`RELEASING.md:46-49`). Publication target, signing identity and notarization: open decision RELEASE01, **à décider par le mainteneur** (`RELEASING.md:5`, `RELEASING.md:53`).
 
 ## What never enters the repository
 
@@ -74,7 +74,7 @@ The daemon masks the tool input of an approval when it stores it and every time 
 | Who has which role? | `gh api repos/{owner}/{repo}/collaborators --jq '.[] | {login, role_name}'` |
 | Is private vulnerability reporting enabled? | `gh api repos/{owner}/{repo}/private-vulnerability-reporting` |
 
-Open decisions, all for Raphaël: rotation policy and owner of `CLAUDE_CODE_OAUTH_TOKEN`, security reporting channel (see [SECURITY.md](../SECURITY.md)), RELEASE01 (publication and signing).
+Open decisions, all for the maintainer: rotation policy and owner of `CLAUDE_CODE_OAUTH_TOKEN`, security reporting channel (see [SECURITY.md](../SECURITY.md)), RELEASE01 (publication and signing).
 
 ## Secrets of playbooks
 

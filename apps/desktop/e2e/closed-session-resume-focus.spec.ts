@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openClosedSession } from './support/closedSession';
 import { useFakeSessions } from './support/daemon';
+import { focusedElement } from './support/keyboard';
 
 const fakeSessions = useFakeSessions();
 
@@ -11,12 +12,6 @@ const RESUME_BUTTONS = {
   'closed card': (page: Page) => page.getByTestId('resume-session'),
   'details panel': (page: Page) => page.getByTestId('session-details-resume'),
 };
-
-const focusedElement = (page: Page) =>
-  page.evaluate(() => {
-    const element = document.activeElement;
-    return element?.getAttribute('data-testid') ?? element?.tagName ?? 'none';
-  });
 
 const CLOSED_SESSION = { fakeSessions, namePrefix: 'Resume by keyboard' };
 

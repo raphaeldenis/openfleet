@@ -260,7 +260,7 @@ Rules from the rehearsal:
   STATUS-NO-MISSION-BODY01 merged). Not exercised by the rehearsal.
 - MISSION-SIZE-IMPORT01 closed and the mission-size decision (call it
   "D4-size", not the plan's D4 "playbooks as shims") lifted: source is a message
-  from Forge of 2026-10-30 10:43Z, a decision of Forge and not a file.
+  from the tooling manager of 2026-10-30 10:43Z, a decision of that manager and not a file.
   **UNVERIFIED** in the repository. Long missions are imported as they are
   (REP2, OLD).
 - The rehearsal log of the child session is not shared (it sits outside the

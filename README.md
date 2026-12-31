@@ -23,7 +23,7 @@ Build, test and run commands are in [Dev](#dev). Before contributing, read [docs
 ### Project
 
 - [docs/architecture.md](docs/architecture.md): how the daemon, the desktop app and the shared package fit together, with each claim tied to a file and line.
-- [CONTRIBUTING.md](CONTRIBUTING.md): how to work on a branch, write commit subjects, push and open a pull request, and what is still left to Raphaël.
+- [CONTRIBUTING.md](CONTRIBUTING.md): how to work on a branch, write commit subjects, push and open a pull request, and what is still left to the maintainer.
 - [GLOSSARY.md](GLOSSARY.md): the project's domain terms.
 - [CHANGELOG.md](CHANGELOG.md): the changes per version.
 - [RELEASING.md](RELEASING.md): how a local dmg release is prepared, built, checked and rolled back.
@@ -45,7 +45,7 @@ Records in [docs/adr](docs/adr):
 - [0003 Merge policy](docs/adr/0003-merge-policy-human-by-default.md): the default merge policy is human.
 - [0004 Worker permission posture](docs/adr/0004-worker-permission-posture-by-default.md): new projects start on the worker permission profile.
 - [0005 Templates in English](docs/adr/0005-templates-in-english.md): team pack templates stay in English, only the preamble is translated.
-- [0006 No personal content in the default pack](docs/adr/0006-no-personal-content-in-default-pack.md): Raphaël-specific content stays out of the default pack.
+- [0006 Maintainer-specific content](docs/adr/0006-no-personal-content-in-default-pack.md): maintainer-specific content stays out of the default pack.
 
 ### Sessions, managers and worktrees
 

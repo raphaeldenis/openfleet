@@ -2,7 +2,7 @@
 
 `.claude/hooks/block-dangerous-git.py` is a PreToolUse(Bash) hook. It refuses git commands that rewrite history, discard work or force a push, and fails closed on a payload or a git command it cannot parse. Tests: `scripts/block-dangerous-git.test.ts`.
 
-The hook is a best-effort deterrent, not a complete shell filter. The real guarantee is GitHub branch protection on `main` (no force-push, pull request required) and the absence of delete rights, both set by Raphael.
+The hook is a best-effort deterrent, not a complete shell filter. The real guarantee is GitHub branch protection on `main` (no force-push, pull request required) and the absence of delete rights, both set by the maintainer.
 
 ## Merging
 

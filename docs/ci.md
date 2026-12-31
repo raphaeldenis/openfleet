@@ -37,7 +37,7 @@ What the code defines: five jobs, `rust`, `test`, `e2e`, `test-ubuntu` and `e2e-
 What the code does not define: which of them GitHub treats as required. No file in the repo configures this (searched in `.github/`, `README.md`, `RELEASING.md`, `docs/`).
 
 - Required check list on GitHub: **UNVERIFIED**. A human with repo access confirms it with `gh api repos/raphaeldenis/openfleet/branches/main/protection` (the `required_status_checks` field). The exact context names GitHub would list are not recorded either; `gh pr checks <number>` on any PR shows the names it reports.
-- Which checks should be required: **à décider par Raphaël**.
+- Which checks should be required: **à décider par le mainteneur**.
 
 ## Branch protection
 

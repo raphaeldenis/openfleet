@@ -13,7 +13,7 @@ import { showBidiControlsAsEscapes, showInvisibleControlsAsEscapes } from '../co
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [KindBadgeComponent, RouterLink, ComposerComponent],
   template: `
-    <article class="card" [class.card--blocking]="isBlocking()" data-testid="inbox-attention-card" tabindex="-1" [attr.aria-labelledby]="'attention-session-' + item().session.id" (keydown.escape)="returnFocusToSessionLink()">
+    <article class="card of-card-focus-ring" [class.card--blocking]="isBlocking()" data-testid="inbox-attention-card" tabindex="-1" [attr.aria-labelledby]="'attention-session-' + item().session.id" (keydown.escape)="returnFocusToSessionLink()">
       <span class="avatar" aria-hidden="true">{{ item().session.emoji }}</span>
       <div class="body">
         <div class="meta">
@@ -37,7 +37,6 @@ import { showBidiControlsAsEscapes, showInvisibleControlsAsEscapes } from '../co
   styles: `
     :host { display: block; min-width: 0; }
     .card { display: flex; gap: .75rem; min-width: 0; padding: .875rem 1rem; border: 1px solid var(--line); border-radius: .625rem; background: var(--panel); }
-    .card:focus-visible { outline: .125rem solid var(--accent); outline-offset: .125rem; }
     .avatar { display: flex; align-items: center; justify-content: center; flex: none; width: 2rem; height: 2rem; border-radius: .5rem; border: 1px solid var(--line); background: var(--sunk); }
     .body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: .5rem; }
     .meta { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; min-width: 0; }

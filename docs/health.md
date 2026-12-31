@@ -6,7 +6,7 @@
 - A `200` proves that the daemon process accepts HTTP requests and that its in-memory degraded registry is empty or not. It proves nothing else: the handler reads two values and nothing more (`server.ts:178-180`).
 - `status: "degraded"` still comes with `200` and `ok: true` (`server.ts:175-176`). A probe that only checks the HTTP code does not see it.
 - No page in this repo names Vigie or a CI/DevOps watcher as a consumer of `/health`. Supervision targets are listed in [Supervision targets](#supervision-targets).
-- Publication, signing and notarization of the app (RELEASE01) is an open decision of Raphaël. This page does not settle it.
+- Publication, signing and notarization of the app (RELEASE01) is an open decision of the maintainer. This page does not settle it.
 
 ## The endpoint
 
@@ -75,7 +75,7 @@ What the repository says about Vigie and the CI/DevOps watcher:
 - **Vigie.** The repository has no mention of Vigie (no file, script, doc or test). Any Vigie target for OpenFleet is UNVERIFIED here; it has to come from the Vigie side.
 - **CI/DevOps watcher.** No document in the repository describes a watcher that reads `/health`. `daemon.ts:376` wires a `CiWatchService` that watches pull requests through `gh`; the repository does not say it is the watcher meant here, so the link is UNVERIFIED.
 - **What a supervisor can use today, from the code above.** `GET http://127.0.0.1:<OPENFLEET_PORT>/health` on the machine that runs the daemon. Failure cases: no connection (daemon not running), `503` (shutting down), a `200` whose body lacks `ok: true`. Warning case: `status: "degraded"` or `issues > 0`. The loopback binding means a supervisor on another host cannot reach it (`config.ts:27`).
-- **Polling interval, alert thresholds, owner of the alert.** Not defined in the repository. To be decided by Raphaël.
+- **Polling interval, alert thresholds, owner of the alert.** Not defined in the repository. To be decided by the maintainer.
 
 ## Related checks outside `/health`
 
@@ -85,7 +85,7 @@ What the repository says about Vigie and the CI/DevOps watcher:
 
 ## Open decision: RELEASE01
 
-Publication, signing, notarization and the update server are not decided. `RELEASING.md:5` and `RELEASING.md:53` carry `TODO: decision pending (see RELEASE01)`. The released build today is a local, ad-hoc signed dmg (`RELEASING.md:3`). This is a decision for Raphaël; this page records it as open and does not choose.
+Publication, signing, notarization and the update server are not decided. `RELEASING.md:5` and `RELEASING.md:53` carry `TODO: decision pending (see RELEASE01)`. The released build today is a local, ad-hoc signed dmg (`RELEASING.md:3`). This is a decision for the maintainer; this page records it as open and does not choose.
 
 ## UNVERIFIED
 

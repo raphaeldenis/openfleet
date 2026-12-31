@@ -82,7 +82,7 @@ function formatInput(toolInput: unknown): FormattedInput {
   template: `
     <section class="inbox" data-testid="inbox">
       <header class="title-row" data-testid="inbox-title-row">
-        <h1 class="title" tabindex="-1" data-testid="inbox-title">Inbox @if (pendingCount(); as pending) {<span class="count" data-testid="inbox-count" role="img" [attr.aria-label]="pending.ariaLabel">{{ pending.text }}</span>}</h1>
+        <h1 class="title of-card-focus-ring" tabindex="-1" data-testid="inbox-title">Inbox @if (pendingCount(); as pending) {<span class="count" data-testid="inbox-count" role="img" [attr.aria-label]="pending.ariaLabel">{{ pending.text }}</span>}</h1>
         <div class="filters" data-testid="inbox-filters">
           @for (filter of filters; track filter.key) {
             <button
@@ -143,7 +143,7 @@ function formatInput(toolInput: unknown): FormattedInput {
       <div class="gate-list" data-testid="inbox-list">
           @if (activeFilter().showsGates) {
             @for (item of items(); track item.id) {
-              <article class="gate-card" data-testid="inbox-gate-card" tabindex="-1" [attr.aria-labelledby]="'gate-session-' + item.id + ' gate-sentence-' + item.id">
+              <article class="gate-card of-card-focus-ring"data-testid="inbox-gate-card" tabindex="-1" [attr.aria-labelledby]="'gate-session-' + item.id + ' gate-sentence-' + item.id">
                 <span class="avatar" data-testid="inbox-gate-avatar">{{ item.sessionEmoji }}</span>
                 <div class="gate-body">
                   <div class="gate-meta" data-testid="inbox-gate-meta">
@@ -243,7 +243,6 @@ function formatInput(toolInput: unknown): FormattedInput {
     .filter-count { color: var(--mut); }
     .gate-list { display: flex; flex-direction: column; gap: .5rem; min-width: 0; }
     .gate-card { display: flex; gap: .75rem; min-width: 0; padding: .875rem 1rem; border: 1px solid var(--line); border-radius: .625rem; background: var(--panel); }
-    .gate-card:focus-visible { outline: .125rem solid var(--accent); outline-offset: .125rem; }
     .avatar { display: flex; align-items: center; justify-content: center; flex: none; width: 2rem; height: 2rem; border-radius: .5rem; border: 1px solid var(--line); background: var(--sunk); }
     .gate-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: .5rem; }
     .gate-meta { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }

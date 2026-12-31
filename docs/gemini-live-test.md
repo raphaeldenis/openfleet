@@ -1,14 +1,14 @@
 # Live Gemini test
 
-**In brief.** One opt-in test drives the real `gemini` binary for one turn and says whether the login link of a session home works, whether the session starts, and whether the Gemini folder of the user stayed as it was. Only Raphaël runs it, from a terminal, on the account and the machine he chooses. No agent runs it, reads the login, or reads `~/.gemini`. CI and the pre-push never collect it.
+**In brief.** One opt-in test drives the real `gemini` binary for one turn and says whether the login link of a session home works, whether the session starts, and whether the Gemini folder of the user stayed as it was. Only the maintainer runs it, from a terminal, on the account and the machine of their choice. No agent runs it, reads the login, or reads `~/.gemini`. CI and the pre-push never collect it.
 
 Files: `packages/core/src/harness/geminiCli/geminiCliHarness.live.test.ts` (the test), `geminiLiveTurn.testkit.ts` and `geminiLiveHome.testkit.ts` (what it runs, tested on a fake binary in `geminiLiveTurn.testkit.test.ts` and `geminiLiveHome.testkit.test.ts`), `geminiCliHarness.live.collection.test.ts` (proves the file is collected only with its own variable).
 
 **Paste only the report: its six lines, in this order, the first starting with `issue: `; never the rest of the terminal.** The lines are `issue:`, `lien de connexion:`, `dossier Gemini de l'utilisateur:`, `dossier de connexion:`, `assertions du home de session:` and `lignes de journal masquées :`.
 
-## Decisions that stay with Raphaël
+## Decisions that stay with the maintainer
 
-- Lifting the guard "no real turn" and choosing which account the turn spends are his decision and his gesture. The review of the script by another agent does not lift it.
+- Lifting the guard "no real turn" and choosing which account the turn spends are the maintainer's decision and gesture. The review of the script by another agent does not lift it.
 - The test spends one real turn on the `pro` model. `flash` and `auto` are refused by `APPROVED_GEMINI_MODELS` (`geminiLaunchConfig.ts:10`), so `pro` is the cheapest model the harness accepts.
 
 ## Rules before running

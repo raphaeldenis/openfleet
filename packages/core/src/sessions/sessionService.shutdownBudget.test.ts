@@ -5,7 +5,7 @@ import { FakeHarness } from '../harness/fakeHarness.js';
 import { recentLogLines } from '../logger.js';
 import { RELEASE_GRACE_MS } from '../power/caffeinatePowerApi.js';
 import { STREAMS_CLOSE_GRACE_MS, TERMINATION_GRACE_MS } from '../playbooks/scriptStepProcess.js';
-import { AWAITED_STOPS_CEILING_MS } from '../process/boundedStops.js';
+import { AWAITED_STOPS_CEILING_MS, RELEASED_TRANSCRIPT_READS_CEILING_MS } from '../process/boundedStops.js';
 import { DEFAULT_GUARD_TIMEOUT_MS } from '../process/shutdownHandler.js';
 import { DEFAULT_CLEAR_FLUSH_GRACE_MS, SHUTDOWN_CLOSE_ESCALATE_MS, SHUTDOWN_FORCE_KILL_GRACE_MS, SessionService } from './sessionService.js';
 
@@ -46,7 +46,8 @@ describe('the daemon shutdown budget', () => {
     const closeAllWorstCaseMs = DEFAULT_CLEAR_FLUSH_GRACE_MS + SHUTDOWN_CLOSE_ESCALATE_MS + SHUTDOWN_FORCE_KILL_GRACE_MS;
     const powerReleaseWorstCaseMs = 2 * RELEASE_GRACE_MS;
 
-    const closeAllAndPowerMs = closeAllWorstCaseMs + powerReleaseWorstCaseMs;
+    const afterCloseAllMs = Math.max(powerReleaseWorstCaseMs, RELEASED_TRANSCRIPT_READS_CEILING_MS);
+    const closeAllAndPowerMs = closeAllWorstCaseMs + afterCloseAllMs;
     const boundedMs = AWAITED_STOPS_CEILING_MS + closeAllAndPowerMs;
 
     expect(closeAllAndPowerMs).toBe(7000);

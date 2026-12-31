@@ -32,7 +32,7 @@ describe('the temp directory of a test run', () => {
     expect(process.env.TMPDIR).toBe(tmpdir());
   });
 
-  it('is removed by teardown with everything in it, read-only subfolders included', () => {
+  it('is removed by teardown with everything in it, read-only subfolders included', async () => {
     const teardown = setupTempDirectory();
     const locked = join(tmpdir(), 'leftover', 'locked');
     mkdirSync(locked, { recursive: true });
@@ -40,43 +40,56 @@ describe('the temp directory of a test run', () => {
     chmodSync(locked, 0o500);
     chmodSync(dirname(locked), 0o500);
 
-    teardown();
+    await teardown();
 
     expect(readdirSync(sandbox)).toEqual([]);
   });
 
-  it('gives TMPDIR its former value back on teardown', () => {
+  it('leaves the event loop free while teardown removes it', async () => {
+    const teardown = setupTempDirectory();
+    mkdirSync(join(tmpdir(), 'leftover'));
+    let hasTheEventLoopTurned = false;
+    setImmediate(() => {
+      hasTheEventLoopTurned = true;
+    });
+
+    await teardown();
+
+    expect(hasTheEventLoopTurned).toBe(true);
+  });
+
+  it('gives TMPDIR its former value back on teardown', async () => {
     const teardown = setupTempDirectory();
 
-    teardown();
+    await teardown();
 
     expect(process.env.TMPDIR).toBe(sandbox);
   });
 
-  it('leaves TMPDIR unset on teardown when it was unset', () => {
+  it('leaves TMPDIR unset on teardown when it was unset', async () => {
     delete process.env.TMPDIR;
     const teardown = setupTempDirectory();
 
-    teardown();
+    await teardown();
 
     expect('TMPDIR' in process.env).toBe(false);
   });
 
-  it('does not nest when set up a second time in the same run', () => {
+  it('does not nest when set up a second time in the same run', async () => {
     const outerTeardown = setupTempDirectory();
     const runDirectory = tmpdir();
 
     const innerTeardown = setupTempDirectory();
     const directoryAfterSecondSetup = tmpdir();
-    innerTeardown();
+    await innerTeardown();
 
     expect(directoryAfterSecondSetup).toBe(runDirectory);
     expect(existsSync(runDirectory)).toBe(true);
-    outerTeardown();
+    await outerTeardown();
     expect(existsSync(runDirectory)).toBe(false);
   });
 
-  it('is the only folder teardown removes, whatever TMPDIR and the links inside it point at', () => {
+  it('is the only folder teardown removes, whatever TMPDIR and the links inside it point at', async () => {
     const neighbour = join(sandbox, 'neighbour');
     mkdirSync(neighbour);
     writeFileSync(join(neighbour, 'kept.txt'), 'content');
@@ -86,7 +99,7 @@ describe('the temp directory of a test run', () => {
     symlinkSync(neighbour, join(runDirectory, 'link'));
     process.env.TMPDIR = neighbour;
 
-    teardown();
+    await teardown();
 
     expect(existsSync(runDirectory)).toBe(false);
     expect(readdirSync(neighbour)).toEqual(['kept.txt']);
@@ -94,13 +107,13 @@ describe('the temp directory of a test run', () => {
     chmodSync(neighbour, 0o700);
   });
 
-  it('that cannot be removed warns without failing the run', () => {
+  it('that cannot be removed warns without failing the run', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const teardown = setupTempDirectory();
     const runDirectory = tmpdir();
     chmodSync(sandbox, 0o500);
 
-    expect(() => teardown()).not.toThrow();
+    await expect(teardown()).resolves.toBeUndefined();
 
     chmodSync(sandbox, 0o700);
     expect(warn).toHaveBeenCalledWith(expect.stringContaining(runDirectory));

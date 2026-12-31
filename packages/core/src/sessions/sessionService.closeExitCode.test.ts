@@ -114,6 +114,20 @@ describe.each(closesWithoutAProcessExit)('a session closed with reason %s and no
   });
 });
 
+describe('a session that is closed', () => {
+  it('releases its transcript before the closure is announced, so a listener still reads under the live session', async () => {
+    const { service, events } = bootDaemon(openDatabase(':memory:'));
+    const { id } = await service.create(spec);
+    const announcedAtRelease: (ServerEvent | undefined)[] = [];
+    service.onTranscriptRelease(() => announcedAtRelease.push(lastClosedEventOf(events)));
+
+    await service.close(id);
+
+    expect(announcedAtRelease).toStrictEqual([undefined]);
+    expect(lastClosedEventOf(events)).toBeDefined();
+  });
+});
+
 describe('a session whose process exited', () => {
   it('keeps the real exit code next to the harness_exit reason, stored and announced', async () => {
     const { service, events, sessionId } = await closedByHarnessExit();
