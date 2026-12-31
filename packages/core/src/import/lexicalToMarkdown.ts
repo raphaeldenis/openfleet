@@ -45,6 +45,7 @@ const VISITOR_BY_NODE_TYPE: Record<string, NodeVisitor> = {
 const INLINE_NODE_TYPES = new Set(['text', 'tab', 'link', 'autolink', 'linebreak', 'mention', 'mission-law-bound']);
 const LEADING_LINE_BREAK = /^(?: {2})?\n+/;
 const MAX_NESTING_DEPTH = 100;
+const LIST_ITEM_NODE_TYPES = new Set(['listitem', 'collapsible-listitem']);
 const DROPPED_ALIGNMENTS = new Set(['center', 'right', 'justify', 'end']);
 const NESTING_TOO_DEEP_LABEL = 'nesting-too-deep';
 const NO_TYPE_LABEL = '(sans type)';
@@ -77,7 +78,7 @@ export function convertLexicalToMarkdown(input: string | object, { isImportedTar
 
   const reportDroppedLayout = (node: LexicalNode): void => {
     // A list item holds its depth in the nested list around it.
-    const isDroppingIndent = node.type !== 'listitem' && numberField(node, 'indent', 0) > 0;
+    const isDroppingIndent = !LIST_ITEM_NODE_TYPES.has(node.type) && numberField(node, 'indent', 0) > 0;
     if (isDroppingIndent) reportLoss('indent');
     const isDroppingAlignment = DROPPED_ALIGNMENTS.has(stringField(node, 'format'));
     if (isDroppingAlignment) reportLoss('alignment');

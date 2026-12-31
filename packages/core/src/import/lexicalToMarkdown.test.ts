@@ -707,11 +707,17 @@ describe('convertLexicalToMarkdown', () => {
       expect(convertLexicalToMarkdown(documentOf(node)).unconvertedTypes).toEqual(['indent']);
     });
 
-    it('reports no indentation for a nested list, which keeps its depth', () => {
-      const nested = { ...listItem(bulletList({ ...listItem(text('child')), indent: 1 })), indent: 0 };
-      const result = convertLexicalToMarkdown(documentOf(bulletList(listItem(text('parent')), nested)));
+    it.each([['list item', listItem], ['collapsible list item', collapsibleListItem]])('reports no indentation for a nested %s, which keeps its depth', (_type, itemOf) => {
+      const nested = { ...itemOf(bulletList({ ...itemOf(text('child')), indent: 1 })), indent: 0 };
+      const result = convertLexicalToMarkdown(documentOf(bulletList(itemOf(text('parent')), nested)));
 
       expect(result).toEqual({ markdown: '- parent\n  - child', unconvertedTypes: [] });
+    });
+
+    it('reports the alignment of a collapsible list item', () => {
+      const item = { ...collapsibleListItem(text('x')), format: 'center' };
+
+      expect(convertLexicalToMarkdown(documentOf(bulletList(item))).unconvertedTypes).toEqual(['alignment']);
     });
 
     it.each([['columns', { colSpan: 2 }], ['rows', { rowSpan: 2 }]])('reports a cell merged over several %s', (_axis, spans) => {
