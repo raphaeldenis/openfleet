@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { inputBinding, signal } from '@angular/core';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { Session } from '@openfleet/shared';
+import { expectActionable } from '../../testing/busy-control.testing';
 import { fakeClockElapser } from '../testing/session-view.testing';
 import { absoluteDateLabel } from '../design/age-label';
 import { SessionDetailsComponent } from './session-details.component';
@@ -416,6 +417,39 @@ describe('SessionDetailsComponent', () => {
     await render(SessionDetailsComponent, { bindings: [inputBinding('session', () => session)], providers: providersFor(session) });
 
     expect(screen.getByRole('button', { name: '↻ Resume' })).toHaveAttribute('title', title);
+  });
+
+  describe('a resume in flight', () => {
+    async function pressResumeFromTheKeyboard(reopenSession: ReturnType<typeof vi.fn>) {
+      const session = baseSession({ state: 'closed', exitCode: 0 });
+      const api = { ...fakeApi(), reopenSession };
+      await render(SessionDetailsComponent, { bindings: [inputBinding('session', () => session)], providers: providersFor(session, api) });
+      const button = screen.getByRole('button', { name: '↻ Resume' });
+      button.focus();
+      await userEvent.keyboard('{Enter}');
+      return button;
+    }
+
+    it('keeps the keyboard focus on Resume, shows it unavailable and sends one request however often it is activated', async () => {
+      const reopenSession = vi.fn(() => new Promise<never>(() => undefined));
+      const button = await pressResumeFromTheKeyboard(reopenSession);
+
+      await waitFor(() => expect(button).toHaveAttribute('aria-disabled', 'true'));
+      await userEvent.keyboard('{Enter}');
+
+      expect(button).toHaveFocus();
+      expect(reopenSession).toHaveBeenCalledTimes(1);
+    });
+
+    it('lets Resume be activated again once the request has failed', async () => {
+      const reopenSession = vi.fn().mockRejectedValue(new ApiError(500, 'boom'));
+      const button = await pressResumeFromTheKeyboard(reopenSession);
+
+      await waitFor(() => expectActionable(button));
+      await userEvent.keyboard('{Enter}');
+
+      expect(reopenSession).toHaveBeenCalledTimes(2);
+    });
   });
 
   it('writes no closing line when the closing time is unreadable', async () => {

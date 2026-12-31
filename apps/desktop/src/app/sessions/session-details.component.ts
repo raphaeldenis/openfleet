@@ -111,7 +111,7 @@ const SUPERVISED_TEXT = 'No - supervised: its questions go through the escalatio
           Write handoff
         </button>
         @if (isResumeOffered()) {
-          <button #resumeButton type="button" class="of-btn of-btn--primary" data-testid="session-details-resume" [attr.title]="resumeTitle()" [disabled]="isResuming()" (click)="resume($event)">
+          <button #resumeButton type="button" class="of-btn of-btn--primary" data-testid="session-details-resume" [attr.title]="resumeTitle()" [attr.aria-disabled]="isResuming() ? 'true' : null" (click)="resume($event)">
             ↻ Resume
           </button>
         }
@@ -218,6 +218,7 @@ export class SessionDetailsComponent {
   }
 
   protected async resume(clickEvent: MouseEvent): Promise<void> {
+    if (this.isResuming()) return;
     const sessionId = this.sessionId();
     this.keyboardResume.recordResumeClick({ sessionId, clickEvent });
     const resumeErrorFor = (error: unknown) => copyFor(error, { action: 'resume' }).text;
