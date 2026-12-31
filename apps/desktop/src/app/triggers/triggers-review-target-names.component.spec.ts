@@ -2,7 +2,7 @@ import { screen } from '@testing-library/angular/zoneless';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../core/fleet-api.service';
-import { FIRST, choose, deferred, managerOf, openEditor, renderTriggers, sessionOf, trigger } from './triggers-spec-support';
+import { FIRST, PROJECT, choose, deferred, letPendingAnswersLand, managerOf, openEditor, renderTriggers, sessionOf, trigger } from './triggers-spec-support';
 
 const reviewText = () => screen.getByTestId('review-fields');
 const sessions = [managerOf('m1', 'Capitaine'), managerOf('m2', 'Éclaireur'), sessionOf({ id: 's1', name: 'Worker A' })];
@@ -82,6 +82,76 @@ describe('Triggers: the detail names the session a trigger acts on', () => {
     listed.resolve(sessions);
 
     expect(await screen.findByText('Closes session Worker A')).toBeVisible();
+  });
+});
+
+describe('Triggers: the names follow what the daemon lists now', () => {
+  const nightlySweep = { id: 'pb-1', name: 'Nightly sweep', projectId: 'p1', contentRev: 1, flow: { cells: [] } };
+  const runsPlaybook = { kind: 'run_playbook', playbookId: 'pb-1', inputs: {} } as const;
+  const closesWorker = { kind: 'close_session', sessionId: 's1' } as const;
+  const chooseAgain = () => choose(FIRST);
+
+  it('reads the id of a playbook that a later list no longer has', async () => {
+    const listPlaybooks = vi.fn().mockResolvedValueOnce([nightlySweep]).mockResolvedValue([]);
+    await renderTriggers({ triggers: [trigger({ run: runsPlaybook })], api: { listPlaybooks } });
+    await choose(FIRST);
+    await screen.findByText('Runs playbook Nightly sweep');
+
+    await chooseAgain();
+
+    expect(await screen.findByText('Runs playbook pb-1')).toBeVisible();
+  });
+
+  it('reads the id of a session that a later list no longer has', async () => {
+    const listSessions = vi.fn().mockResolvedValueOnce(sessions).mockResolvedValue([]);
+    await renderTriggers({ triggers: [trigger({ run: closesWorker })], api: { listSessions } });
+    await choose(FIRST);
+    await screen.findByText('Closes session Worker A');
+
+    await chooseAgain();
+
+    expect(await screen.findByText('Closes session s1')).toBeVisible();
+  });
+
+  it('keeps the newer list when an older one answers after it', async () => {
+    const older = deferred<typeof sessions>();
+    const listSessions = vi.fn().mockReturnValueOnce(older.promise).mockResolvedValue([]);
+    const { fixture } = await renderTriggers({ triggers: [trigger({ run: closesWorker })], api: { listSessions } });
+    await choose(FIRST);
+    await chooseAgain();
+
+    older.resolve(sessions);
+    await letPendingAnswersLand(fixture);
+
+    expect(screen.getByText('Closes session s1')).toBeVisible();
+  });
+
+  it.each([
+    ['playbook', runsPlaybook, 'Runs playbook pb-1'],
+    ['session', closesWorker, 'Closes session s1'],
+  ] as const)('reads the id, not the %s name of the project just left', async (_, run, sentence) => {
+    const onlyFirstProject = <T>(value: T) => vi.fn().mockResolvedValueOnce(value).mockRejectedValue(new ApiError(500, 'boom'));
+    const listProjects = vi.fn(() => Promise.resolve({ items: [PROJECT, { id: 'p2', name: 'Beta' }], total: 2, limit: 200, offset: 0 }));
+    const listTriggers = vi.fn((projectId: string) => Promise.resolve([trigger({ projectId, run })]));
+    await renderTriggers({ api: { listProjects, listTriggers, listPlaybooks: onlyFirstProject([nightlySweep]), listSessions: onlyFirstProject(sessions) } });
+    await choose(FIRST);
+    await vi.waitFor(() => expect(screen.queryByText(sentence)).toBeNull());
+
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Project' }), 'p2');
+    await choose(FIRST);
+
+    expect(await screen.findByText(sentence)).toBeVisible();
+  });
+
+  it('names the playbook of a trigger that a refused arming turns into a playbook run', async () => {
+    const listTriggers = vi.fn().mockResolvedValueOnce([trigger()]).mockResolvedValue([trigger({ run: runsPlaybook, contentRev: 3 })]);
+    const armTrigger = vi.fn(() => Promise.reject(new ApiError(409, 'conflict', 'stale_revision')));
+    await renderTriggers({ api: { listTriggers, armTrigger, listPlaybooks: vi.fn(() => Promise.resolve([nightlySweep])) } });
+    await choose(FIRST);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Arm revision 2' }));
+
+    expect(await screen.findByText('Runs playbook Nightly sweep')).toBeVisible();
   });
 });
 
