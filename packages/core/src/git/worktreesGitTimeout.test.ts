@@ -146,7 +146,42 @@ async function stoppedAdd({ branchName, isExistingBranch = false }: { branchName
   return { repoPath, worktreePath: join(worktreesRoot, branchName.replaceAll('/', '-')), answer: describeError(failure) };
 }
 
+const STOPPED_ADD_HINT = 'Get its path with git worktree list in the repository. Save files to keep, run git worktree remove <path> with no option. If git refuses, leave it and tell a human. Else recreate without base_ref.';
+
+/** A repository whose checkout never ends, so a stopped `git worktree add` dies while git still holds its own lock on the worktree. */
+function makeRepoWithEndlessCheckout(): string {
+  const repoPath = makeRepo();
+  writeFileSync(join(repoPath, '.gitattributes'), '*.slow filter=endless\n');
+  writeFileSync(join(repoPath, 'file.slow'), 'content\n');
+  git(repoPath, 'add', '.');
+  git(repoPath, '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-m', 'slow file');
+  const pidFile = join(mkdtempSync(join(tmpdir(), 'of-filter-pid-')), 'pid');
+  git(repoPath, 'config', 'filter.endless.smudge', `echo $$ > "${pidFile}"; exec sleep 60`);
+  releases.push(() => {
+    if (!existsSync(pidFile)) return;
+    try {
+      process.kill(Number(readFileSync(pidFile, 'utf8')), 'SIGKILL');
+    } catch {
+      // stopped with git, or already over
+    }
+  });
+  return repoPath;
+}
+
 describe('createWorktree with a git that does not finish', () => {
+  it('leads to a human, not to a forced removal, when git was stopped during the checkout and keeps the worktree locked', async () => {
+    const repoPath = makeRepoWithEndlessCheckout();
+    const worktreesRoot = aWorktreesRoot();
+
+    const failure = await createWorktree({ repoPath, branchName: 'task/locked', worktreesRoot, timeouts: { worktreeAddMs: WORKTREE_ADD_BOUND_MS } }).catch((error: unknown) => error);
+
+    const worktreePath = join(worktreesRoot, 'task-locked');
+    expect(git(repoPath, 'worktree', 'list', '--porcelain')).toContain('locked initializing');
+    expect(() => git(repoPath, 'worktree', 'remove', worktreePath)).toThrow(/locked/);
+    expect(existsSync(worktreePath)).toBe(true);
+    expect(describeError(failure).hint).toBe(STOPPED_ADD_HINT);
+  }, TEST_TIMEOUT_MS);
+
   it('leaves the worktree of a new branch in place, and answers where it is, that it is not set up and how to remove it', async () => {
     const branchName = `task/${'stopped-add-'.repeat(4)}of-a-branch`;
     const directoryName = branchName.replaceAll('/', '-');
@@ -157,7 +192,7 @@ describe('createWorktree with a git that does not finish', () => {
     expect(answer.message).toContain('Do not work or push there: hooks, overlay and post-create setup are missing. A hook may still be running.');
     expect(answer.message).toContain(`It may have left worktrees/${directoryName} in the OpenFleet home and its new branch.`);
     expect(answer.message).not.toContain('~');
-    expect(answer.hint).toBe('Get its path with git worktree list in the repository. Save files to keep, run git worktree remove -f -f <path> there, then create it again without base_ref.');
+    expect(answer.hint).toBe(STOPPED_ADD_HINT);
     expect(existsSync(join(worktreePath, '.git'))).toBe(true);
     expect(git(repoPath, 'worktree', 'list', '--porcelain')).toContain(`refs/heads/${branchName}`);
   }, TEST_TIMEOUT_MS);
