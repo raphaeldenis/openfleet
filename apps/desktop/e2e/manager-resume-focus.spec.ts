@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { exitFakeCli, sessionStateLabel, signInAsAdmin, uniqueName, useFakeSessions } from './support/daemon';
+import { focusedElement } from './support/keyboard';
 
 const fakeSessions = useFakeSessions();
 
@@ -11,12 +12,6 @@ const CONTROLS = {
   'dashboard Resume': 'manager-dashboard-resume',
   'dashboard Reopen': 'manager-dashboard-reopen',
 };
-
-const focusedElement = (page: Page) =>
-  page.evaluate(() => {
-    const element = document.activeElement;
-    return element?.getAttribute('data-testid') ?? element?.tagName ?? 'none';
-  });
 
 async function openClosedManager(page: Page, request: APIRequestContext, directory: string): Promise<string> {
   const name = uniqueName('Lead');

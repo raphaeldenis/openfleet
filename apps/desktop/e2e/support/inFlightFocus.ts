@@ -20,6 +20,9 @@ export async function holdRequests(page: Page, { method, path }: HeldRequest) {
   return { count: () => held, release };
 }
 
+/** Waits for the page to render what a key press has just changed. */
+export const settleRendering = (page: Page) => page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve))));
+
 /** Activates the control from the keyboard twice while its request is held: it keeps the focus and sends one request. */
 export async function expectFocusKeptWhileInFlight(page: Page, control: Locator, request: HeldRequest, key: 'Enter' | 'Space' = 'Enter') {
   await control.focus();
@@ -31,7 +34,7 @@ export async function expectFocusKeptWhileInFlight(page: Page, control: Locator,
     await expect(control).toBeDisabled();
     await expect(control).toBeFocused();
     await page.keyboard.press(key);
-    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve))));
+    await settleRendering(page);
     expect(held.count()).toBe(1);
   } finally {
     held.release();

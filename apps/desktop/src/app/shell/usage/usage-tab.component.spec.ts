@@ -11,26 +11,14 @@ import type { UsageDailyRow } from '../../core/usage-daily-parser';
 import { InboxNeedingYou } from '../../inbox/inbox-needing-you';
 import { fakeFleetEvents } from '../../testing/fleet-events.testing';
 import { expectActionable } from '../../../testing/busy-control.testing';
+import { usageRowOf } from '../../../testing/usage-row.testing';
 import { UsageTabComponent } from './usage-tab.component';
 
 @Component({ selector: 'test-stub', template: '' })
 class StubPageComponent {}
 
-const bucket = (overrides: Partial<UsageDailyRow> = {}): UsageDailyRow => ({
-  dayUtc: new Date().toISOString().slice(0, 10),
-  model: 'claude-sonnet',
-  sessionId: 's1',
-  billingCode: 'general',
-  biller: 'api',
-  costStatus: 'reported',
-  messageCount: 1,
-  inputTokens: 1_200,
-  outputTokens: 300,
-  cacheReadInputTokens: 9_000,
-  cacheCreationInputTokens: 500,
-  costUsd: 0.42,
-  ...overrides,
-});
+const bucket = (overrides: Partial<UsageDailyRow> = {}): UsageDailyRow =>
+  usageRowOf({ dayUtc: new Date().toISOString().slice(0, 10), inputTokens: 1_200, outputTokens: 300, cacheReadInputTokens: 9_000, cacheCreationInputTokens: 500, costUsd: 0.42, ...overrides });
 
 interface DayRange { fromDayUtc: string; toDayUtc: string }
 

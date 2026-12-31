@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { exitFakeCli, sessionStateLabel, signInAsAdmin, uniqueName, useFakeSessions } from './support/daemon';
-import { holdRequests } from './support/inFlightFocus';
+import { holdRequests, settleRendering } from './support/inFlightFocus';
 
 const fakeSessions = useFakeSessions();
 const REOPEN_REQUEST = { method: 'POST', path: /^\/api\/sessions\/[^/]+\/reopen$/ } as const;
@@ -41,7 +41,7 @@ for (const place of Object.keys(PLACES) as (keyof typeof PLACES)[]) {
       await expect(resume).toBeDisabled();
       await expect(resume).toBeFocused();
       await page.keyboard.press('Enter');
-      await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve))));
+      await settleRendering(page);
       expect(held.count()).toBe(1);
 
       rmSync(directory, { recursive: true, force: true });
