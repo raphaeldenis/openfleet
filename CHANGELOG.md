@@ -4,6 +4,8 @@ The MCP tool contract of the OpenFleet server. One section per `contract_version
 
 ## Unreleased — no contract_version change
 
+- UI-FOCUS-DISABLED-INFLIGHT01 (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: a button or checkbox that waits for its own request keeps the keyboard focus, and activating it again does nothing, in the Inbox, the session permission card and Interrupt, Triggers and Playbooks, the project escalation policy, the diagnostics "Copy" button, the Toolkit activity list and the Audit log.
+
 - UI-MANAGER-PROFILE-LATE-SHIFT01 (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: on the manager screen, when the profile arrives late or changes, a focused element that is on screen at that moment stays on screen; the page scrolls just enough to show it.
 
 - CORE-GIT-WORKTREE-REMOVE-BOUND01 (core and desktop; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: removing a worktree gives git 10 minutes instead of 30 seconds, so a large worktree is less likely to be left half deleted. When git is stopped anyway, the refusal says first not to commit what is left, where it read "git refused to remove the worktree". The app shows the daemon's message and hint for a removal git did not complete, where it read "Git refused to remove it because it changed in the meantime.".
