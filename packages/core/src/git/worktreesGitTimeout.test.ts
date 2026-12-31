@@ -28,12 +28,8 @@ afterEach(() => {
 const aWorktreesRoot = () => mkdtempSync(join(tmpdir(), 'of-wt-'));
 const git = (repoPath: string, ...args: string[]) => execFileSync('git', args, { cwd: repoPath, env: childEnvironmentForGit(process.env), encoding: 'utf8' });
 
-/** Installs a post-checkout hook whose body records in `$PIDFILE` the process to kill once the test is over. */
-function installHook(repoPath: string, body: string): void {
-  const pidFile = join(mkdtempSync(join(tmpdir(), 'of-hook-pid-')), 'pid');
-  const hookPath = join(repoPath, '.git', 'hooks', 'post-checkout');
-  writeFileSync(hookPath, `#!/bin/sh\nPIDFILE="${pidFile}"\n${body}\n`);
-  chmodSync(hookPath, 0o755);
+/** Once the test is over, kills the process that recorded its id in `pidFile`, if any did. */
+function killRecordedProcessAfterTheTest(pidFile: string): void {
   releases.push(() => {
     if (!existsSync(pidFile)) return;
     try {
@@ -42,6 +38,15 @@ function installHook(repoPath: string, body: string): void {
       // stopped with git, or already over
     }
   });
+}
+
+/** Installs a post-checkout hook whose body records in `$PIDFILE` the process to kill once the test is over. */
+function installHook(repoPath: string, body: string): void {
+  const pidFile = join(mkdtempSync(join(tmpdir(), 'of-hook-pid-')), 'pid');
+  const hookPath = join(repoPath, '.git', 'hooks', 'post-checkout');
+  writeFileSync(hookPath, `#!/bin/sh\nPIDFILE="${pidFile}"\n${body}\n`);
+  chmodSync(hookPath, 0o755);
+  killRecordedProcessAfterTheTest(pidFile);
 }
 
 /** A config include that blocks every git reading it, on a FIFO that nothing writes to; the repository is readable again once the test is over. */
@@ -147,7 +152,8 @@ async function stoppedAdd({ branchName, isExistingBranch = false }: { branchName
 }
 
 const STOPPED_ADD_HINT = 'Find its path with git worktree list. Save files to keep, run git worktree remove <path> with no option. If git refuses, never force: leave it, tell a human. Else recreate without base_ref.';
-const FORCE_OPTION = /(^|\s)(-f|--force)\b/;
+/** A forcing option of git: `--force`, or a short option group holding `f`, such as `-f` or `-ff`. */
+const FORCE_OPTION = /(^|[^\w-])(-[a-zA-Z]*f[a-zA-Z]*|--force)(?!\w)/;
 
 /** A repository whose checkout never ends, so a stopped `git worktree add` dies while git still holds its own lock on the worktree. */
 function makeRepoWithEndlessCheckout(): string {
@@ -158,16 +164,19 @@ function makeRepoWithEndlessCheckout(): string {
   git(repoPath, '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-m', 'slow file');
   const pidFile = join(mkdtempSync(join(tmpdir(), 'of-filter-pid-')), 'pid');
   git(repoPath, 'config', 'filter.endless.smudge', `echo $$ > "${pidFile}"; exec sleep 60`);
-  releases.push(() => {
-    if (!existsSync(pidFile)) return;
-    try {
-      process.kill(Number(readFileSync(pidFile, 'utf8')), 'SIGKILL');
-    } catch {
-      // stopped with git, or already over
-    }
-  });
+  killRecordedProcessAfterTheTest(pidFile);
   return repoPath;
 }
+
+describe('the forcing options the advice must never name', () => {
+  it.each(['remove -f <path>', 'remove -ff <path>', 'remove -f -f <path>', 'remove --force <path>', 'remove (-ff)'])('are recognised in %s', (advice) => {
+    expect(advice).toMatch(FORCE_OPTION);
+  });
+
+  it.each(['run git worktree remove <path> with no option.', 'recreate without base_ref', 'a non-fatal error', 'a --no-force flag'])('are not seen in %s', (advice) => {
+    expect(advice).not.toMatch(FORCE_OPTION);
+  });
+});
 
 describe('createWorktree with a git that does not finish', () => {
   it('leads to a human, not to a forced removal, when git was stopped during the checkout and keeps the worktree locked', async () => {
@@ -178,7 +187,7 @@ describe('createWorktree with a git that does not finish', () => {
 
     const worktreePath = join(worktreesRoot, 'task-locked');
     expect(git(repoPath, 'worktree', 'list', '--porcelain')).toContain('locked initializing');
-    expect(() => git(repoPath, 'worktree', 'remove', worktreePath)).toThrow(/locked/);
+    expect(() => git(repoPath, 'worktree', 'remove', worktreePath)).toThrow(/lock reason: initializing/);
     expect(existsSync(worktreePath)).toBe(true);
     const { hint } = describeError(failure);
     expect(hint).toContain('never force');

@@ -77,7 +77,7 @@ const classesLabelOf = ({ effectiveClasses, reason }: EscalationQuestionView): s
           @if (card.handoverRefusal; as refusal) {
             <p class="refusal" data-testid="escalation-handover-refusal">Not listed in the manager's questions ({{ refusal.reason }}): {{ refusal.refusal }}</p>
             <div class="actions">
-              <button type="button" class="of-btn" data-retry-handover [attr.aria-label]="'Retry hand-over for ' + card.ticket" [attr.aria-disabled]="card.isRetrying ? 'true' : null" (click)="retryHandover(card.id)">Retry hand-over</button>
+              <button type="button" class="of-btn" data-retry-handover [attr.aria-label]="'Retry hand-over for ' + card.ticket" [attr.aria-disabled]="card.isRetrying ? 'true' : null" (click)="retryHandover(card.id, $event.currentTarget!)">Retry hand-over</button>
             </div>
           }
           <p class="hint" [id]="'escalation-hint-' + card.id">Answer every question to send.</p>
@@ -126,7 +126,8 @@ export class EscalationCardsComponent {
   private readonly drafts = signal<Readonly<Record<string, string>>>({});
   private readonly pendingIds = signal<ReadonlySet<string>>(new Set());
   private readonly retryingIds = signal<ReadonlySet<string>>(new Set());
-  private readonly pressedRetryIds = new Set<string>();
+  /** The buttons themselves: a later refusal draws a new one, which nobody has pressed. */
+  private readonly pressedRetryButtons = new WeakSet<EventTarget>();
   private readonly errorsById = signal<Readonly<Record<string, string>>>({});
 
   constructor() {
@@ -142,10 +143,8 @@ export class EscalationCardsComponent {
     if (!card) return undefined;
     const cards = [...this.host.nativeElement.querySelectorAll<HTMLElement>(CARD_SELECTOR)];
     const followingCards = cards.slice(cards.indexOf(card) + 1);
-    const isRetryButton = control.hasAttribute('data-retry-handover');
     return () => {
-      const wasRetryPressed = isRetryButton && this.pressedRetryIds.has(card.dataset['escalationId'] ?? '');
-      if (card.isConnected) return wasRetryPressed ? card.querySelector('textarea') : card;
+      if (card.isConnected) return this.pressedRetryButtons.has(control) ? card.querySelector('textarea') : card;
       const nextCard = followingCards.find((following) => following.isConnected);
       if (!nextCard) this.noCardLeft.emit();
       return nextCard;
@@ -220,15 +219,15 @@ export class EscalationCardsComponent {
     }
   }
 
-  protected async retryHandover(escalationId: string): Promise<void> {
+  protected async retryHandover(escalationId: string, button: EventTarget): Promise<void> {
     if (this.retryingIds().has(escalationId)) return;
     this.retryingIds.update((ids) => new Set(ids).add(escalationId));
-    this.pressedRetryIds.add(escalationId);
+    this.pressedRetryButtons.add(button);
     this.errorsById.update((errors) => Object.fromEntries(Object.entries(errors).filter(([id]) => id !== escalationId)));
     try {
       await this.api.retryEscalationHandover(escalationId);
     } catch (error) {
-      this.pressedRetryIds.delete(escalationId);
+      this.pressedRetryButtons.delete(button);
       this.errorsById.update((errors) => ({ ...errors, [escalationId]: copyFor(error, { action: 'retry_escalation_handover' }).text }));
     } finally {
       this.retryingIds.update((ids) => new Set([...ids].filter((id) => id !== escalationId)));

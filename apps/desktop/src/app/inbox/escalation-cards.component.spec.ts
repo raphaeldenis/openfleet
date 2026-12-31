@@ -365,6 +365,44 @@ describe('EscalationCardsComponent', () => {
       await waitFor(() => expect(answerField('Question q1?')).toHaveFocus());
     });
 
+    it('hands the focus to the card when a later refusal puts a retry button that was never pressed and it leaves', async () => {
+      const escalation = escalationOf({ questions: [questionOf('q1')], handoverRefusal: refused() });
+      const { raiseEscalationOnDaemon } = await setup([escalation]);
+      await userEvent.click(screen.getByRole('button', { name: /^Retry hand-over/ }));
+      raiseEscalationOnDaemon({ ...escalation, handoverRefusal: undefined });
+      await waitFor(() => expect(answerField('Question q1?')).toHaveFocus());
+      raiseEscalationOnDaemon(escalation);
+      (await screen.findByRole('button', { name: /^Retry hand-over/ })).focus();
+
+      raiseEscalationOnDaemon({ ...escalation, handoverRefusal: undefined });
+
+      await waitFor(() => expect(card('CCM-1')).toHaveFocus());
+    });
+
+    it('hands the focus to the card when the retry button leaves after its retry failed', async () => {
+      const retryEscalationHandover = vi.fn().mockRejectedValue(new ApiError(400, 'invalid_body', 'invalid_body'));
+      const escalation = escalationOf({ questions: [questionOf('q1')], handoverRefusal: refused() });
+      const { raiseEscalationOnDaemon } = await setup([escalation], { apiPatch: { retryEscalationHandover } });
+      await userEvent.click(screen.getByRole('button', { name: /^Retry hand-over/ }));
+      await screen.findByTestId('escalation-error');
+
+      raiseEscalationOnDaemon({ ...escalation, handoverRefusal: undefined });
+
+      await waitFor(() => expect(card('CCM-1')).toHaveFocus());
+    });
+
+    it('hands the focus past the next card when it leaves together with the focused one', async () => {
+      const [first, second, third] = [10, 7, 5].map((minutesAgo, index) =>
+        escalationOf({ id: `e${index + 1}`, ticket: `CCM-${index + 1}`, createdAt: createdMinutesAgo(minutesAgo), questions: [questionOf('q1', { text: `Question of CCM-${index + 1}?` })] }));
+      const { resolveEscalationOnDaemon } = await setup([first!, second!, third!]);
+      await userEvent.type(answerField('Question of CCM-1?'), 'Typing');
+
+      resolveEscalationOnDaemon(first!);
+      resolveEscalationOnDaemon(second!);
+
+      await waitFor(() => expect(card('CCM-3')).toHaveFocus());
+    });
+
     it('does not take the focus back when the user pressed elsewhere before the retry button left', async () => {
       const escalation = escalationOf({ questions: [questionOf('q1')], handoverRefusal: refused() });
       const { raiseEscalationOnDaemon, fixture } = await setup([escalation]);

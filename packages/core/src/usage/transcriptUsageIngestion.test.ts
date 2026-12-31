@@ -31,7 +31,9 @@ const everyStoredValue = (db: DatabaseSync): string => {
   return JSON.stringify(tables.map(({ name }) => db.prepare(`SELECT * FROM "${name}"`).all()));
 };
 
-const storedMessageCount = (db: DatabaseSync): number => (db.prepare('SELECT COUNT(*) AS total FROM usage_messages').get() as { total: number }).total;
+const storedIds = (db: DatabaseSync) => (db.prepare('SELECT message_id FROM usage_messages ORDER BY message_id').all() as { message_id: string }[]).map((row) => row.message_id);
+
+const storedMessageCount =(db: DatabaseSync): number => (db.prepare('SELECT COUNT(*) AS total FROM usage_messages').get() as { total: number }).total;
 
 const SESSION_CREATED_AT = '2026-10-29T00:00:00.000Z';
 const NOW_MS = Date.parse('2026-10-30T12:00:00.000Z');
@@ -228,8 +230,6 @@ describe('TranscriptUsageIngestion', () => {
   });
 
   describe('when the session closes', () => {
-    const storedIds = (db: DatabaseSync) => (db.prepare('SELECT message_id FROM usage_messages').all() as { message_id: string }[]).map((row) => row.message_id);
-
     const messageLines = (from: number, count: number) => Array.from({ length: count }, (_, index) => assistantLine(`m${from + index}`, 'x'.repeat(100)));
     const idsUpTo = (count: number) => Array.from({ length: count }, (_, index) => `m${index}`).sort();
 
@@ -369,6 +369,49 @@ describe('TranscriptUsageIngestion', () => {
       expect(storedIds(db)).not.toContain('m199');
     });
 
+    it('logs and does not throw when the session cannot be looked up', () => {
+      const sessionId = `s-unreadable-${randomUUID()}`;
+      const db = openDatabase(':memory:');
+      const createdAtOf = () => { throw new Error('the session table is unreadable'); };
+      const ingestion = new TranscriptUsageIngestion({ ledger: new UsageLedgerService(db), trustedTranscriptFileOf: () => '/trusted/transcript.jsonl', parentOf: () => undefined, createdAtOf });
+
+      const release = () => ingestion.ingestAtRelease(sessionId);
+
+      expect(release).not.toThrow();
+      expect(recentLogLines().filter((line) => line.includes('usage_ingestion_failed') && line.includes(sessionId))).toHaveLength(1);
+    });
+
+    it('records the lines of a transcript rewritten shorter than what the Stops had read', async () => {
+      const transcriptFile = writeTranscript(messageLines(0, 3));
+      const { db, ingestion } = newIngestion({ transcriptFile });
+      ingestion.ingestAtStop('s1');
+      writeFileSync(transcriptFile, linesText(messageLines(3, 1)));
+
+      ingestion.ingestAtRelease('s1');
+      await ingestion.releaseIngestionsSettled();
+
+      expect(storedIds(db)).toEqual(idsUpTo(4));
+    });
+
+    it.each([
+      { durationMs: 2001, warnings: 1 },
+      { durationMs: 2000, warnings: 0 },
+    ])('warns $warnings time(s) about a release read that lasts $durationMs ms', async ({ durationMs, warnings }) => {
+      const sessionId = `s-slow-${randomUUID()}`;
+      const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
+      const readChunkAtRelease: typeof readTranscriptChunkAsync = (path, request) => {
+        clock.mockReturnValue(durationMs);
+        return readTranscriptChunkAsync(path, request);
+      };
+      const { ingestion } = newIngestion({ transcriptFile: writeTranscript([assistantLine('m1', 'a')]), readChunkAtRelease });
+
+      ingestion.ingestAtRelease(sessionId);
+      await ingestion.releaseIngestionsSettled();
+      clock.mockRestore();
+
+      expect(recentLogLines().filter((line) => line.includes('usage_close_slow') && line.includes(sessionId))).toHaveLength(warnings);
+    });
+
     it('logs a read that fails, without the error text', async () => {
       const sessionId = `s-failing-${randomUUID()}`;
       const canary = `canary-${randomUUID()}`;
@@ -404,8 +447,6 @@ describe('TranscriptUsageIngestion', () => {
     const SHARED_LOG_MESSAGE_WHEN_FULL = 'usage ingestion: the session reached its message limit, ingesting nothing more for it';
 
     const lineAt = (id: string, timestamp: string) => assistantLine(id, 'x').replace('2026-10-30T10:00:00.000Z', timestamp);
-
-    const storedIds = (db: DatabaseSync) => (db.prepare('SELECT message_id FROM usage_messages ORDER BY message_id').all() as { message_id: string }[]).map((row) => row.message_id);
 
     it('rejects the messages dated before the session was created or in the future, and warns', () => {
       const lines = [

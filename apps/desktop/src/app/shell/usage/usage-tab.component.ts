@@ -49,7 +49,7 @@ function needsYouLabelOf(itemCount: number): string {
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [RouterLink],
   template: `
-    <div class="tab" role="region" aria-label="Usage" tabindex="-1" data-testid="usage-tab">
+    <div class="tab of-focus-ring" role="region" aria-label="Usage" tabindex="-1" data-testid="usage-tab">
       <a class="bridge" routerLink="/inbox" data-testid="usage-tab-bridge">
         <span class="bridge-glyph" aria-hidden="true">⌂</span>
         <span class="bridge-text"><span class="bridge-title">The Bridge</span><span class="bridge-sub">{{ bridgeLabel() }}</span></span>
@@ -110,7 +110,6 @@ function needsYouLabelOf(itemCount: number): string {
   styles: `
     :host { display: flex; flex-direction: column; flex: 1; min-height: 0; }
     .tab { display: flex; flex-direction: column; flex: 1; min-height: 0; gap: .625rem; padding: .625rem; overflow-y: auto; color: var(--fg); font-size: .8125rem; }
-    .tab:focus-visible { outline: .125rem solid var(--accent); outline-offset: -.125rem; }
     .bridge { display: flex; align-items: center; gap: .625rem; padding: .625rem .75rem; border: 1px solid var(--line); border-radius: .625rem; background: var(--panel); color: var(--fg); text-decoration: none; }
     .bridge:hover { background: var(--hover); }
     .bridge:focus-visible { outline: .125rem solid var(--accent); outline-offset: -.125rem; }

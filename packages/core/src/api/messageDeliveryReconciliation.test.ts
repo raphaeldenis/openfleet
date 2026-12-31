@@ -157,6 +157,9 @@ describe('delivery reconciliation of a message typed into a session', { timeout:
     await postJson(`/api/sessions/${sessionId}/messages`, { body: longBody });
 
     await waitUntil(isEverySubmissionConfirmed);
+    await pause(NOTHING_MORE_HAPPENS_AFTER_MS);
+
+    expect(submittedBodies()).toEqual([longBody]);
   });
 
   it('never types a long message again when the transcript holds it as pasted content', async () => {

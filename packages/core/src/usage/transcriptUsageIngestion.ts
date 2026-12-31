@@ -6,7 +6,7 @@ import type { UsageLedgerService } from './usageLedgerService.js';
 export const USAGE_INGESTION_CHUNK_BYTES = 1024 * 1024;
 
 /** The most chunks of a backlog read from the cursor when the session releases its transcript, before the read jumps to the last lines. */
-export const USAGE_INGESTION_RELEASE_MAX_CHUNKS = 8;
+const USAGE_INGESTION_RELEASE_MAX_CHUNKS = 8;
 
 /** A read of a released transcript that lasts longer than this is logged when it ends. */
 const SLOW_RELEASE_INGESTION_MS = 2000;

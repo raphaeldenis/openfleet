@@ -873,6 +873,16 @@ describe('GovernanceProposalsComponent', () => {
         await waitFor(() => expect(lawCard('C')).toHaveFocus());
       });
 
+      it('hands the focus past the next card when it leaves together with the focused one', async () => {
+        const { resolveOnDaemon } = await setup([...fourLaws]);
+        screen.getByRole('button', { name: lawName('Approve', 'Law B') }).focus();
+
+        resolveOnDaemon(fourLaws[1], 'withdrawn');
+        resolveOnDaemon(fourLaws[2], 'withdrawn');
+
+        await waitFor(() => expect(lawCard('D')).toHaveFocus());
+      });
+
       it('tells its host when the last of several cards leaves with the focus', async () => {
         const onNoCardLeft = vi.fn();
         const { resolveOnDaemon } = await setup([...fourLaws], { onNoCardLeft });

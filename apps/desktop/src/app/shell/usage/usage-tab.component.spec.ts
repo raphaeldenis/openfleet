@@ -184,6 +184,7 @@ describe('UsageTabComponent', () => {
 
       await screen.findByTestId('usage-tab-week-total');
       await waitFor(() => expect(screen.getByRole('region', { name: 'Usage' })).toHaveFocus());
+      expect(screen.getByRole('region', { name: 'Usage' })).toHaveClass('of-focus-ring');
     });
 
     it('asks the daemon for the last seven UTC days', async () => {
