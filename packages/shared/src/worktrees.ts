@@ -57,7 +57,7 @@ export interface WorktreeEntry {
   isMain: boolean;
   isDetached: boolean;
   isLocked: boolean;
-  /** The directory is gone but git still lists the worktree. */
+  /** git still lists the worktree but finds none in its directory: the directory is gone, or it has lost its `.git` file. */
   isPrunable: boolean;
   isDirty: boolean;
   isInUse: boolean;

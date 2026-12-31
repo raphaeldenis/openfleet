@@ -7,7 +7,7 @@ import { DataStoreRepository } from '../../stores/dataStoreRepository.js';
 import { DataStoreService } from '../../stores/dataStoreService.js';
 import { importScape } from './importScape.js';
 import {
-  BACKLOG_ROW_ID, BACKLOG_STORE_ID, buildScapeFixture, CCM_PROJECT_ID, DUE_COLUMN_ID, EMPTY_LEXICAL_VERSION_ID, KANBAN_VIEW_ID, LEXICAL_NOTE_ID, MARKDOWN_NOTE_ID, MISLABELED_VERSION_ID, OPENFLEET_NOTE_ID,
+  BACKLOG_ROW_ID, BACKLOG_STORE_ID, buildScapeFixture, CCM_PROJECT_ID, DUE_COLUMN_ID, editScapeNotes, EMPTY_LEXICAL_VERSION_ID, KANBAN_VIEW_ID, LEXICAL_NOTE_ID, MARKDOWN_NOTE_ID, MISLABELED_VERSION_ID, OPENFLEET_NOTE_ID,
   OPENFLEET_PROJECT_ID, PLAN_NOTE_ID, PRIORITY_COLUMN_ID, REPORT_NOTE_ID, STATUS_COLUMN_ID, STATUS_DONE_OPTION_ID, STATUS_TODO_OPTION_ID, TITLE_COLUMN_ID,
   SYSTEM_PROJECT_ID, UNCATEGORIZED_PROJECT_ID, type ScapeFixture,
 } from './scapeFixture.testkit.js';
@@ -102,6 +102,43 @@ describe('importScape', () => {
       expect(notes[REPORT_NOTE_ID]?.folder).toBe('reports');
       expect(notes[MARKDOWN_NOTE_ID]?.folder).toBeNull();
       expect([notes[MARKDOWN_NOTE_ID]?.shared, notes[PLAN_NOTE_ID]?.shared]).toEqual([1, 0]);
+    });
+
+    it.each([
+      {
+        format: 'markdown', noteId: MARKDOWN_NOTE_ID, title: 'House rules', body: '# Rules\n\nbe kind', shared: 1,
+        versions: [
+          { id: 'ver-a', body: '# Rules v1', summary: 'user' },
+          { id: 'ver-b', body: '# Rules v2', summary: 'mcp_append' },
+          { id: `${MARKDOWN_NOTE_ID}@rev3`, body: '# Rules\n\nbe kind', summary: 'current' },
+        ],
+      },
+      {
+        format: 'Lexical', noteId: LEXICAL_NOTE_ID, title: 'Mission', body: 'lexical hello', shared: 0,
+        versions: [
+          { id: 'ver-lex', body: 'lexical hello', summary: 'user' },
+          { id: `${LEXICAL_NOTE_ID}@rev2`, body: 'lexical hello', summary: 'current' },
+        ],
+      },
+    ])('leaves in Scape the collaborative editing state of a $format note, and takes its text, shared flag and versions', ({ noteId, title, body, shared, versions }) => {
+      editScapeNotes(fixture, (db) => {
+        db.exec('ALTER TABLE notes ADD COLUMN yjsState BLOB');
+        db.prepare('UPDATE notes SET yjsState = ? WHERE id = ?').run(Buffer.from('collaborative state'), noteId);
+      });
+
+      run();
+
+      const db = openTarget();
+      const note = db.prepare('SELECT * FROM notes WHERE id = ?').get(noteId);
+      const versionRows = db.prepare('SELECT * FROM note_versions WHERE note_id = ? ORDER BY rev').all(noteId);
+      const isoDate = expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/);
+      expect({ ...note }).toEqual({
+        id: noteId, project_id: CCM_PROJECT_ID, title, body_md: body, shared, rev: versions.length,
+        folder: null, file_path: null, source_hash: null, created_at: isoDate, updated_at: isoDate,
+      });
+      expect(versionRows.map((row) => ({ ...row }))).toEqual(versions.map((version, index) => ({
+        id: version.id, note_id: noteId, rev: index + 1, body_md: version.body, author: 'scape-import', change_summary: version.summary, created_at: isoDate,
+      })));
     });
 
     it('sets rev to the number of versions plus one and ISO dates from both Scape date formats', () => {

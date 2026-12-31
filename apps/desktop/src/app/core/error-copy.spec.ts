@@ -2,6 +2,7 @@ import { ERROR_CODES, HTTP_STATUS_BY_KIND, retryOf, type DaemonIssue, type Error
 import { describe, expect, it } from 'vitest';
 import { ApiError } from './fleet-api.service';
 import { copyFor, copyOfDaemonIssue, copyOfEnvelope, retryOfError } from './error-copy';
+import { refusalSentence } from './worktree-refusal';
 
 const ALL_CODES = Object.keys(ERROR_CODES) as ErrorCode[];
 
@@ -312,6 +313,16 @@ describe('copyFor', () => {
       expect(copyFor(refusal('directory_in_use', 'in_use'), { action: 'remove_worktree' }).text).toBe('A session is working in it — close that session first.');
     });
 
+    it('gives no cause for a removal git did not complete when only the reason is known', () => {
+      expect(refusalSentence('removal_refused')).toBe('Git did not remove it.');
+    });
+
+    it('advises for a missing worktree steps that hold whether its folder is gone or not', () => {
+      expect(refusalSentence('missing')).toBe(
+        'Git finds no worktree in its folder — save any files left there, delete the folder if it is still there, then run git worktree remove <path> in its repository.',
+      );
+    });
+
     it('says the worktree was not removed when the refusal names no known reason', () => {
       expect(copyFor(refusal('constraint_violation', 'something_new'), { action: 'remove_worktree' }).text).toBe('The worktree was not removed.');
     });
@@ -322,7 +333,7 @@ describe('copyFor', () => {
 
     it('says the worktree was not removed when the daemon gives no reason', () => {
       expect(copyFor(new ApiError(500, 'DELETE /x'), { action: 'remove_worktree' }).text).toBe('The worktree was not removed — try again.');
-      expect(copyFor(new TypeError('Failed to fetch'), { action: 'remove_worktree' }).text).toBe('The worktree was not removed — check your connection, then try again.');
+      expect(copyFor(new TypeError('Failed to fetch'), { action: 'remove_worktree' }).text).toBe('The daemon did not answer: the worktree may or may not be removed — check the list before trying again.');
     });
 
     it('says the worktrees cannot be listed when the daemon gives no reason', () => {

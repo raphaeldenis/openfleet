@@ -82,24 +82,28 @@ The MCP tool `list_worktrees` lists the worktrees of the caller's own repository
 
 Removal never forces, so git re-checks the working tree at the last moment, and it never deletes the branch: the commits stay on it, and `create_worktree` on the same branch name brings it back.
 
-It refuses, and leaves everything in place, when the worktree:
+It refuses when the worktree is in one of these states. Every refusal leaves everything in place, except a removal git starts and does not complete (`removal_refused`, see below), which may leave the worktree partly deleted:
 
 | Reason | Meaning | Error |
 | --- | --- | --- |
 | `in_use` | a session that is not closed works in it or in a subdirectory | `directory_in_use` (409) |
 | `main` | it is the main worktree of the repository | `constraint_violation` (400) |
 | `outside_root` | it is not under the daemon's worktrees root | `constraint_violation` |
-| `missing` | its directory is gone (prune it with git) | `constraint_violation` |
+| `missing` | git finds no worktree there: the directory is gone, or it lost its `.git` file (save any files left, delete the directory, then `git worktree remove <path>` in the repository drops that registration only) | `constraint_violation` |
 | `locked` | `git worktree lock` is set | `constraint_violation` |
 | `detached` | HEAD is detached: its commits would be lost | `constraint_violation` |
 | `dirty` | uncommitted, staged or untracked files | `constraint_violation` |
 | `status_failed` | `git status` failed or timed out: not provably clean | `constraint_violation` |
 | `submodules` | it holds initialized submodules | `constraint_violation` |
-| `removal_refused` | git refused after the checks passed (the worktree changed meanwhile) | `constraint_violation` |
+| `removal_refused` | git did not complete the removal after the checks passed | `constraint_violation` |
 
 `constraint_violation` answers carry `detail.reason`; the MCP error text names it as `(reason: dirty)`. A path that is not a worktree of the project's repositories answers `not_found` and nothing is deleted.
 
 **A stopped removal may leave part of the worktree.** Git has 10 minutes to delete the worktree. A git stopped before it ends, by that bound or by a signal, can leave the worktree half deleted: the answer carries `removal_refused` with a message that says not to commit what is left, and how to finish. Save the files to keep first: run `git status` in the worktree, and if it fails (its `.git` file may already be gone), look through the directory. Then delete the directory and run `git worktree remove <path>` in the repository: it drops that registration only, where `git worktree prune` would also drop the registration of every other worktree whose directory is missing. The branch is kept.
+
+**A removal git cannot finish leaves files behind.** When git fails to delete a file (a read-only folder, for instance), it still drops the worktree from its list: the answer carries `removal_refused` with a message that says not to commit what is left, and that files remain. Save the files to keep, run `chmod -R u+w` on the directory and delete it. The branch is kept.
+
+These messages about a partly deleted worktree are the answer of a single removal (REST, `remove_worktree`, the desktop app). The stale cleanup reports only the reason `removal_refused`, and the automatic removal records `to_triage` with that reason: neither says that files remain.
 
 **Ignored files are not protected.** Files git ignores (`node_modules`, `.env`, build output) do not make a worktree dirty and are deleted with it. `ignoredFileCount` in the result says how many went.
 

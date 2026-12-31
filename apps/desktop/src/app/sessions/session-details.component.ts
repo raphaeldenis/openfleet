@@ -195,7 +195,7 @@ export class SessionDetailsComponent {
     return closingDate === null ? undefined : { age: ageLabel(stateSince, this.now()), title: `State since ${closingDate}` };
   });
   protected readonly hasWorktree = computed(() => this.session().worktree !== undefined);
-  protected readonly resumeTitle = computed(() => `Resume in the same ${this.hasWorktree() ? 'worktree' : 'folder'} with prior context`);
+  protected readonly resumeTitle = computed(() => `Resume in the same ${this.hasWorktree() ? 'worktree' : 'folder'}, with prior context if the conversation still exists`);
   protected readonly isResuming = computed(() => this.requests.isBusy(this.sessionId(), 'resume'));
   protected readonly isResumeOffered = computed(() => {
     const { state, exitCode, closeReason } = this.session();

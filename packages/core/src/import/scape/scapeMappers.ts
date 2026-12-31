@@ -65,7 +65,12 @@ const bodyMarkdownOf = (input: { content: string; contentFormat: string }): { ma
   return convertLexical(input.content);
 };
 
-export const currentVersionIdOf = (noteId: string, rev: number) => `${noteId}@rev${rev}`;
+const CURRENT_VERSION_MARK = '@rev';
+export const currentVersionIdOf = (noteId: string, rev: number) => `${noteId}${CURRENT_VERSION_MARK}${rev}`;
+/** The SQL LIKE pattern of the ids a note's current-body row takes. */
+export const currentVersionIdPatternOf = (noteId: string) => `${noteId}${CURRENT_VERSION_MARK}%`;
+export const noteIdOfCurrentVersion = (versionId: string): string | undefined =>
+  versionId.includes(CURRENT_VERSION_MARK) ? versionId.slice(0, versionId.indexOf(CURRENT_VERSION_MARK)) : undefined;
 
 const folderOf = (title: string): 'plans' | 'reports' | null => {
   if (PLAN_NOTE_TITLE.test(title)) return 'plans';
@@ -73,7 +78,10 @@ const folderOf = (title: string): 'plans' | 'reports' | null => {
   return null;
 };
 
-/** The note at rev n+1 (n Scape versions) and the version row holding its current body, as OpenFleet keeps one version per rev. */
+/**
+ * The note and the version row holding its current body, as OpenFleet keeps one version per rev.
+ * Both take rev n+1 (n Scape versions) until the write renumbers them after the stored revisions.
+ */
 export function mapNote(note: ScapeNote, versionCount: number) {
   const body = bodyMarkdownOf(note);
   const rev = versionCount + 1;
@@ -95,9 +103,14 @@ export function mapNote(note: ScapeNote, versionCount: number) {
   return { record, currentVersion, unconvertedTypes: body.unconvertedTypes };
 }
 
-/** Versions ordered by creation date get the revs 1..n. */
+/**
+ * Orders versions by creation date, those of the same instant as they come in, and numbers them 1..n
+ * until the write renumbers them after the stored revisions.
+ */
 export function mapVersions(versions: ScapeNoteVersion[]) {
-  return versions.map((version, index) => {
+  const datedVersions = versions.map((version) => ({ ...version, createdAtIso: scapeNotesDateToIso(version.createdAt) }));
+  const versionsInTimeOrder = datedVersions.sort((a, b) => a.createdAtIso.localeCompare(b.createdAtIso));
+  return versionsInTimeOrder.map((version, index) => {
     const body = bodyMarkdownOf(version);
     return {
       id: version.id,
@@ -108,7 +121,7 @@ export function mapVersions(versions: ScapeNoteVersion[]) {
         body_md: body.markdown,
         author: IMPORT_AUTHOR,
         change_summary: version.source,
-        created_at: scapeNotesDateToIso(version.createdAt),
+        created_at: version.createdAtIso,
       },
     };
   });

@@ -122,7 +122,8 @@ export async function listRepoWorktrees(input: InventoryInput): Promise<RepoWork
 export function notRemovableReasonOf(worktree: RepoWorktree & { isInUse?: boolean }): WorktreeRefusalReason | undefined {
   if (worktree.isMain) return 'main';
   if (!worktree.isUnderWorktreesRoot) return 'outside_root';
-  if (worktree.isPrunable) return 'missing';
+  // The advice for a missing worktree is to delete its directory: a session still working there is named first.
+  if (worktree.isPrunable) return worktree.isInUse ? 'in_use' : 'missing';
   if (worktree.isLocked) return 'locked';
   if (worktree.isDetached) return 'detached';
   if (worktree.isInUse) return 'in_use';
@@ -190,13 +191,14 @@ export async function commitsBeyondOf(worktree: RepoWorktree, commit: string, en
 const REFUSAL_TEXT: Record<Exclude<WorktreeRefusalReason, 'in_use'>, { message: string; hint: string }> = {
   main: { message: 'the main worktree cannot be removed.', hint: 'Remove a linked worktree instead.' },
   outside_root: { message: 'only worktrees that OpenFleet created can be removed.', hint: 'Remove it with git, from its repository.' },
-  missing: { message: 'the worktree directory is gone, there is nothing to remove.', hint: 'Prune it with git, from its repository.' },
+  // git lists a worktree as prunable both when its directory is gone and when the directory has lost its .git file; it refuses to remove the latter.
+  missing: { message: 'git finds no worktree in this directory: it is gone or has lost its .git file.', hint: 'Save any files left in it, delete the directory if it is still there, then run git worktree remove <path> in its repository: it drops that registration only.' },
   locked: { message: 'the worktree is locked.', hint: 'Unlock it with git first.' },
   detached: { message: 'the worktree has a detached HEAD: its commits would be lost.', hint: 'Check out a branch in it first.' },
   status_failed: { message: 'the worktree state cannot be read.', hint: 'Retry; check the worktree with git status.' },
   dirty: { message: 'the worktree has uncommitted or untracked files.', hint: 'Commit, stash or delete them first.' },
   submodules: { message: 'the worktree has initialized submodules.', hint: 'Deinitialize them first.' },
-  removal_refused: { message: 'git refused to remove the worktree.', hint: 'It changed while it was being removed; check it with git status.' },
+  removal_refused: { message: 'git refused to remove the worktree.', hint: 'Check it with git status.' },
 };
 
 function refusalFor(reason: WorktreeRefusalReason, liveSessionId: string | undefined): OpenFleetError {
@@ -213,6 +215,28 @@ function stoppedRemovalError(): OpenFleetError {
     hint: 'First save files to keep (git status there; if it fails, look through the directory). Then delete the directory and run git worktree remove <path> in the repository. The branch is kept.',
     detail: { reason: 'removal_refused' },
   });
+}
+
+/** git dropped the worktree from its list, so no git command reads what remains in the directory. */
+function unregisteredLeftoverError(): OpenFleetError {
+  return new OpenFleetError('constraint_violation', 'do not commit what is left: git did not delete the whole worktree, files remain, and git no longer lists it as a worktree.', {
+    hint: 'First save any files to keep. Then run chmod -R u+w on the directory and delete the directory. The branch is kept.',
+    detail: { reason: 'removal_refused' },
+  });
+}
+
+/** True only when git answers its list and the worktree is not on it while its directory is still there. */
+async function isLeftUnregistered(worktree: RepoWorktree, env: NodeJS.ProcessEnv | undefined): Promise<boolean> {
+  if (!isDirectory(worktree.path)) return false;
+  const listing = await listedWorktreesOf(worktree.repoPath, env).catch(() => undefined);
+  return listing !== undefined && !listing.some((listed) => listed.path === worktree.path);
+}
+
+async function failedRemovalError(error: unknown, worktree: RepoWorktree, env: NodeJS.ProcessEnv | undefined): Promise<OpenFleetError> {
+  const wasGitStopped = Boolean((error as { signal?: unknown }).signal);
+  if (wasGitStopped) return stoppedRemovalError();
+  const isDirectoryLeftUnregistered = await isLeftUnregistered(worktree, env);
+  return isDirectoryLeftUnregistered ? unregisteredLeftoverError() : refusalFor('removal_refused', undefined);
 }
 
 async function countIgnoredFiles(worktreePath: string, env: NodeJS.ProcessEnv | undefined): Promise<number | undefined> {
@@ -258,8 +282,7 @@ export async function removeWorktree(input: RemoveWorktreeInput): Promise<Remove
     await run(['worktree', 'remove', '--', worktree.path], { cwd: worktree.repoPath, env: gitEnvironment(input.env), timeoutMs: input.removalTimeoutMs ?? REMOVAL_TIMEOUT_MS });
   } catch (error) {
     if ((error as { code?: unknown }).code === 'git_unavailable') throw error;
-    const wasGitStopped = Boolean((error as { signal?: unknown }).signal);
-    throw wasGitStopped ? stoppedRemovalError() : refusalFor('removal_refused', undefined);
+    throw await failedRemovalError(error, worktree, input.env);
   }
   return { removed: worktree.path, branch: worktree.branch, ...(ignoredFileCount !== undefined && { ignoredFileCount }) };
 }

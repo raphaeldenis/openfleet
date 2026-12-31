@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import { refuseBootOnFailure } from './bootFailure.js';
+import { DEFAULT_GUARD_TIMEOUT_MS } from './process/shutdownHandler.js';
 import { createTempDirTracker } from './tempDirTracker.js';
 
 const CORE_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -107,9 +108,11 @@ describe('probe: parent closing the stdin pipe', () => {
 
 describe('probe: signal while the sessions are still resuming', () => {
   const SESSION_SERVICE = pathToFileURL(join(CORE_ROOT, 'src', 'sessions', 'sessionService.ts')).href;
-  const SHUTDOWN_GUARD_MS = 10_000;
+  const SHUTDOWN_GUARD_MS = DEFAULT_GUARD_TIMEOUT_MS;
   const SLOW_MACHINE_MARGIN_MS = 10_000;
-  const slowSessionsPreload = ({ resumeMs, closeMs }: { resumeMs: number; closeMs: number }) => {
+  interface SlowSessions { resumeMs: number; closeMs: number; isResumeTimedFromSigterm?: boolean }
+  const slowSessionsPreload = ({ resumeMs, closeMs, isResumeTimedFromSigterm = false }: SlowSessions) => {
+    const awaitSigterm = isResumeTimedFromSigterm ? "await new Promise((resolve) => process.once('SIGTERM', resolve));" : '';
     const preload = join(tempDirs.make('of-preload-'), 'slowSessions.mjs');
     writeFileSync(preload, `
       import { SessionService } from ${JSON.stringify(SESSION_SERVICE)};
@@ -117,6 +120,7 @@ describe('probe: signal while the sessions are still resuming', () => {
       const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
       SessionService.prototype.resumeAll = async function (...args) {
         console.log('resumeAll started');
+        ${awaitSigterm}
         await pause(${resumeMs});
         const resumed = await resumeAll.apply(this, args);
         console.log('resumeAll finished');
@@ -187,16 +191,34 @@ describe('probe: signal while the sessions are still resuming', () => {
     expect((await daemon.exited).code).toBe(0);
   }, 40_000);
 
-  it('a resume that outlasts the shutdown guard exits 3 at the guard instead of hanging', async () => {
-    const { daemon } = await bootOnFreePort({ OPENFLEET_HOME: homeWith() }, slowSessionsPreload({ resumeMs: 60_000, closeMs: 0 }));
+  /** `resumeMs` counts from the moment the daemon receives the signal, so how late the signal arrives takes nothing from the margins. */
+  const terminateDuringResume = async (delays: { resumeMs: number; closeMs: number }) => {
+    const preload = slowSessionsPreload({ ...delays, isResumeTimedFromSigterm: true });
+    const { daemon } = await bootOnFreePort({ OPENFLEET_HOME: homeWith() }, preload);
     await waitFor(() => daemon.stdout().includes('resumeAll started'), 'the resume to start');
 
     const signalAt = Date.now();
     daemon.child.kill('SIGTERM');
     const { code } = await daemon.exited;
 
+    return { code, elapsedMs: Date.now() - signalAt };
+  };
+
+  it('a resume that ends late in the shutdown guard still leaves the close the time to finish', async () => {
+    const resumeEndingLateMs = SHUTDOWN_GUARD_MS - 1_250;
+    const closeOverrunningTheGuardMs = 1_300;
+
+    const { code, elapsedMs } = await terminateDuringResume({ resumeMs: resumeEndingLateMs, closeMs: closeOverrunningTheGuardMs });
+
+    expect(code).toBe(0);
+    expect(elapsedMs).toBeGreaterThan(SHUTDOWN_GUARD_MS);
+  }, 40_000);
+
+  it('a resume that outlasts the shutdown guard exits 3 at the guard instead of hanging', async () => {
+    const { code, elapsedMs } = await terminateDuringResume({ resumeMs: 60_000, closeMs: 0 });
+
     expect(code).toBe(3);
-    expect(Date.now() - signalAt).toBeLessThan(SHUTDOWN_GUARD_MS + SLOW_MACHINE_MARGIN_MS);
+    expect(elapsedMs).toBeLessThan(SHUTDOWN_GUARD_MS + SLOW_MACHINE_MARGIN_MS);
   }, 40_000);
 });
 

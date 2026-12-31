@@ -127,6 +127,36 @@ second run on `main`.
 "Manager missions"). They are imported as they are; the ceiling is not a refusal
 at import time. **VERIFIED** (REP2, OLD).
 
+### What the note import carries
+
+The import takes the notes of the projects it imports. It skips archived notes,
+and every note of an archived project, a system project or `Uncategorized`.
+
+| Scape note field | In OpenFleet |
+| --- | --- |
+| `id` | the note id |
+| `title` | the note title; a title starting with `Plan CCM-` files the note under `plans`, `Forge report` under `reports`, any other note is unfiled |
+| `content` (with `contentFormat`) | the Markdown body; a Lexical document is converted, and the report lists the node types it cannot convert |
+| `createdAt`, `updatedAt` | the note dates |
+| `isShared` | the note's shared flag |
+| `yjsState` | excluded |
+| `contentKind` | not imported, because OpenFleet has no column for it |
+
+The other fields of a Scape note are not imported.
+
+On a first import, a note with N Scape versions gets N + 1 OpenFleet versions.
+Revisions 1 to N are the Scape versions, ordered by creation date, whether Scape
+stores it as a number or as text, each with its `source` as change summary.
+Revision N + 1 holds the current body, with the change summary `current`. A
+re-import keeps the stored revision of each imported version, numbers new
+versions after the highest of them and puts the current body after those, so
+revisions may then differ from time order. An OpenFleet version has no title, so
+the title of a Scape version is not imported.
+
+`yjsState` is the state of Scape's collaborative editor. OpenFleet has no such
+editor and takes the text of a note from `content`, so the state stays in the
+Scape database.
+
 ## 2. Preconditions
 
 | # | Precondition | Label |

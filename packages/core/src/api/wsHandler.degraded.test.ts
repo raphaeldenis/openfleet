@@ -19,6 +19,8 @@ const FIVE_MINUTES_MS = 5 * 60_000;
 
 type SendCallback = (error?: Error) => void;
 
+const writeError = (code: string) => Object.assign(new Error(`write ${code}`), { code });
+
 function fakeClient() {
   const pendingCallbacks: SendCallback[] = [];
   const client = {
@@ -56,9 +58,33 @@ describe('ws_broadcast_failed recovery', () => {
     publish(probeEvent);
 
     client.readyState = CLOSED;
-    pendingCallbacks.shift()!(new Error('write EPIPE'));
+    pendingCallbacks.shift()!(writeError('ENOBUFS'));
 
     expect(issueCodes()).toEqual(['ws_broadcast_failed']);
+  });
+
+  it.each(['EPIPE', 'ECONNRESET', 'ERR_STREAM_DESTROYED', 'ECANCELED'])('reports no issue when a write fails with %s: the page has left', (code) => {
+    const { client, pendingCallbacks } = fakeClient();
+    connectedClients.add(client);
+    publish(probeEvent);
+
+    pendingCallbacks.shift()!(writeError(code));
+
+    expect(issueCodes()).toEqual([]);
+  });
+
+  it('keeps an earlier issue when a page has left, and clears it on the next clean broadcast', () => {
+    degraded.mark('ws_broadcast_failed', 'a client did not receive an event.');
+    const { client, pendingCallbacks } = fakeClient();
+    connectedClients.add(client);
+    publish(probeEvent);
+    pendingCallbacks.shift()!(writeError('EPIPE'));
+    expect(issueCodes()).toEqual(['ws_broadcast_failed']);
+
+    publish(probeEvent);
+    pendingCallbacks.shift()!();
+
+    expect(issueCodes()).toEqual([]);
   });
 
   it('clears the issue once a broadcast is written to a client without error', () => {
