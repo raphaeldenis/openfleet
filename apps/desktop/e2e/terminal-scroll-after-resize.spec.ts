@@ -177,6 +177,32 @@ test('a terminal scrolled up stays on the same line when the window shrinks, and
   await expect.poll(firstLine).toBe(readingAt + 1);
 });
 
+// More one-row lines than the 5000 rows of scrollback hold: with the panel open, each one takes two rows.
+const fullScrollbackLines = Array.from({ length: 6000 }, (_, index) => `${`line ${String(index + 1).padStart(4, '0')} `.padEnd(102, '.')} end\r\n`).join('');
+
+for (const { panel, action } of [
+  { panel: 'closed', action: 'opens' },
+  { panel: 'open', action: 'closes' },
+] as const) {
+  test(`a terminal with a full scrollback stays on the line being read when the right panel ${action}`, async ({ page, request }) => {
+    await openScrollbackSession(page, request, { rightPanel: panel, output: `${fullScrollbackLines}${lastLine}` });
+    await page.getByRole('textbox', { name: 'Terminal input' }).focus();
+    for (const key of ['Shift+PageUp', 'Shift+PageUp']) await page.keyboard.press(key);
+    await expect(terminalScreen(page)).not.toContainText(lastLine);
+    await waitForTwoFrames(page);
+    const lineBeingRead = async () => (await firstRowText(page)).match(/line \d{4}/)?.[0];
+    // From a row that starts a line, so the same number names it at both widths.
+    await expect.poll(lineBeingRead).toBeDefined();
+    const readingAt = await lineBeingRead();
+    const previousWidth = await rowWidth(page);
+
+    await rightPanelToggle(page).click();
+    await waitForRewrappedTerminal(page, previousWidth);
+
+    await expect.poll(lineBeingRead).toBe(readingAt);
+  });
+}
+
 test('a terminal scrolled up does not follow new output after the window grows past the line being read', async ({ page, request }) => {
   const received: string[] = [];
   page.on('websocket', (socket) => socket.on('framereceived', ({ payload }) => received.push(String(payload))));

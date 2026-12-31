@@ -8,6 +8,8 @@ import { terminalThemeFromTokens } from './terminal-theme';
 
 type Scroll = (terminal: Terminal) => void;
 
+const SCROLLBACK_ROWS = 5000;
+
 const SCROLLBACK_KEYS: Readonly<Record<string, Scroll>> = {
   PageUp: (terminal) => terminal.scrollPages(-1),
   PageDown: (terminal) => terminal.scrollPages(1),
@@ -128,7 +130,7 @@ export class TerminalComponent implements OnDestroy {
   private attach(sessionId: string): void {
     const isConnected = untracked(() => this.events.connected());
     const isClosed = untracked(() => this.isSessionClosed());
-    const terminal = new Terminal({ cursorBlink: true, fontFamily: 'Menlo, monospace', fontSize: 13, scrollback: 5000, disableStdin: !isConnected || isClosed, scrollOnUserInput: !isClosed, theme: terminalThemeFromTokens() });
+    const terminal = new Terminal({ cursorBlink: true, fontFamily: 'Menlo, monospace', fontSize: 13, scrollback: SCROLLBACK_ROWS, disableStdin: !isConnected || isClosed, scrollOnUserInput: !isClosed, theme: terminalThemeFromTokens() });
     terminal.loadAddon(this.fit);
     terminal.open(this.host().nativeElement);
     // Returning false makes xterm ignore the key, leaving the browser's default action.
@@ -176,11 +178,23 @@ export class TerminalComponent implements OnDestroy {
     if (!terminal) return;
     const { cols, rows } = terminal;
     const readingPosition = markReadingPosition(terminal);
-    this.fit.fit();
+    this.fitKeepingMarkersOnTheirText(terminal);
     const isResized = terminal.cols !== cols || terminal.rows !== rows;
     if (isResized) this.scheduleScrollRestore(terminal, readingPosition);
     else readingPosition?.marker.dispose();
     this.events.sendResize(this.sessionId(), terminal.cols, terminal.rows);
+  }
+
+  /**
+   * A re-wrap that overflows the scrollback leaves xterm's markers above their text. Markers stay on it when rows are
+   * trimmed by lowering the scrollback, so the fit has room for every row it adds and the excess is trimmed after it.
+   */
+  private fitKeepingMarkersOnTheirText(terminal: Terminal): void {
+    const fittedCols = this.fit.proposeDimensions()?.cols || terminal.cols;
+    const mostRowsPerRewrappedRow = Math.ceil(terminal.cols / fittedCols) + 1;
+    terminal.options.scrollback = SCROLLBACK_ROWS * mostRowsPerRewrappedRow;
+    this.fit.fit();
+    terminal.options.scrollback = SCROLLBACK_ROWS;
   }
 
   /**
