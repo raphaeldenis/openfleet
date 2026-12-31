@@ -2,6 +2,8 @@ import { expect, test, type Page } from '@playwright/test';
 import { signInAsAdmin, uniqueName, useFakeSessions } from './support/daemon';
 
 const ONE_TERMINAL_CELL_PLUS_SCROLLBAR_PX = 24;
+// The 1.25rem of room on both sides of the text.
+const TEXT_SIDE_ROOM_PX = 40;
 const PAGES_WITHOUT_SELECTION = ['/', '/inbox', '/notes', '/tables', '/project', '/settings', '/new'];
 const MANAGER_SPEC = { pulseSeconds: 3600, childrenCap: 2, mission: 'Watch the fleet' };
 const OPEN_STORAGE_KEY = 'openfleet.rightPanel.open';
@@ -128,7 +130,7 @@ test('the terminal keeps filling its host when the user goes to Notes and back t
   await signInAsAdmin(page, { rightPanel: 'open' });
   const session = await fakeSessions.create(request, { name: 'Refit on selection' });
   await session.hooks.announceIdle();
-  const isRenderedScreenFillingHost = async () => (await widthOf(page, 'terminal')) - (await renderedScreenWidthOf(page)) <= ONE_TERMINAL_CELL_PLUS_SCROLLBAR_PX;
+  const isRenderedScreenFillingHost = async () => (await widthOf(page, 'terminal')) - (await renderedScreenWidthOf(page)) - TEXT_SIDE_ROOM_PX <= ONE_TERMINAL_CELL_PLUS_SCROLLBAR_PX;
   await openAppAt(page, `/session/${session.id}`);
   await expect(page.locator('[data-testid="terminal"] .xterm-screen')).toBeVisible();
   await expect(rightPanel(page)).toBeVisible();

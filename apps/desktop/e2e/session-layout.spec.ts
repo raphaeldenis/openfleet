@@ -2,7 +2,10 @@ import { expect, test, type Page } from '@playwright/test';
 import { signInAsAdmin, useFakeSessions } from './support/daemon';
 
 const WIDTH_TOLERANCE_PX = 1;
-const TERMINAL_AREA_PADDING_PX = 16;
+// The .5rem gutter on both sides.
+const PANEL_GUTTERS_PX = 16;
+// The 1.25rem of room on both sides of the text.
+const TEXT_SIDE_ROOM_PX = 40;
 const ONE_TERMINAL_CELL_PLUS_SCROLLBAR_PX = 24;
 const RIGHT_PANEL_STORAGE_KEY = 'openfleet.rightPanel.open';
 
@@ -46,7 +49,7 @@ for (const viewport of viewports) {
 
         const outletWidth = await widthOf(page, 'app-outlet');
         expect(await sessionColumnWidthOf(page)).toBeGreaterThanOrEqual(outletWidth - WIDTH_TOLERANCE_PX);
-        expect(await terminalHostWidthOf(page)).toBeGreaterThanOrEqual(outletWidth - TERMINAL_AREA_PADDING_PX - WIDTH_TOLERANCE_PX);
+        expect(await terminalHostWidthOf(page)).toBeGreaterThanOrEqual(outletWidth - PANEL_GUTTERS_PX - WIDTH_TOLERANCE_PX);
         expect(await scrollOffsetsOf(page)).toEqual({ document: 0, shell: 0, body: 0, overflowsHorizontally: false });
       });
     }
@@ -129,7 +132,7 @@ test('the terminal refits to the width the right panel gives back when it collap
   const session = await fakeSessions.create(request, { name: 'Refit' });
   await session.hooks.announceIdle();
   await openSessionWithPanel(page, { sessionId: session.id, isPanelOpen: false });
-  const isRenderedScreenFillingHost = async () => (await terminalHostWidthOf(page)) - (await renderedScreenWidthOf(page)) <= ONE_TERMINAL_CELL_PLUS_SCROLLBAR_PX;
+  const isRenderedScreenFillingHost = async () => (await terminalHostWidthOf(page)) - (await renderedScreenWidthOf(page)) - TEXT_SIDE_ROOM_PX <= ONE_TERMINAL_CELL_PLUS_SCROLLBAR_PX;
   const collapsedHostWidth = await terminalHostWidthOf(page);
 
   await page.getByTestId('right-panel-session-toggle').click();

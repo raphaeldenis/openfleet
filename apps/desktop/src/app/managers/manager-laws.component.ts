@@ -69,7 +69,7 @@ interface Editing {
             } @else {
               <span class="summary">{{ law.text }}</span>
             }
-            <span class="meta">Revision {{ law.revision }} · {{ law.provenance }} · updated {{ law.ageLabel }} ago</span>
+            <span class="meta">Revision {{ law.revision }} · {{ law.provenance }}{{ law.updatedNote }}</span>
             @if (withdrawingId() === law.id) {
               <div class="actions" role="group" [attr.aria-label]="'Withdraw law: ' + law.excerpt" (keydown.escape)="cancelWithdrawal()">
                 <span class="confirm-question">Withdraw this law? The manager stops following it.</span>
@@ -96,7 +96,7 @@ interface Editing {
           @for (law of withdrawnLaws(); track law.id) {
             <li class="entry">
               <span class="summary">{{ law.text }}</span>
-              <span class="meta">Revision {{ law.revision }} · {{ law.provenance }} · withdrawn {{ law.withdrawnAgeLabel }} ago</span>
+              <span class="meta">Revision {{ law.revision }} · {{ law.provenance }} · {{ law.withdrawnNote }}</span>
             </li>
           }
         </ul>
@@ -140,13 +140,15 @@ export class ManagerLawsComponent {
 
   private lawEntryOf(law: LawView) {
     const nowMs = this.now();
+    const updatedAge = compactElapsedLabel(elapsedSecondsSince(law.updatedAt, nowMs));
+    const withdrawnAge = compactElapsedLabel(elapsedSecondsSince(law.withdrawnAt ?? law.updatedAt, nowMs));
     return {
       ...law,
       text: showBidiControlsAsEscapes(law.text),
       excerpt: showBidiControlsAsEscapes(excerptOf(law.text)),
       provenance: PROVENANCE_LABELS[law.source],
-      ageLabel: compactElapsedLabel(elapsedSecondsSince(law.updatedAt, nowMs)),
-      withdrawnAgeLabel: compactElapsedLabel(elapsedSecondsSince(law.withdrawnAt ?? law.updatedAt, nowMs)),
+      updatedNote: updatedAge === null ? '' : ` · updated ${updatedAge} ago`,
+      withdrawnNote: withdrawnAge === null ? 'withdrawn' : `withdrawn ${withdrawnAge} ago`,
     };
   }
 
