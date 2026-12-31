@@ -204,6 +204,24 @@ describe('user is protected from handovers the human never typed', () => {
     expect((await valuesOf(sessionId)).sort()).toEqual([DESIGN_LINK, SPEC_PATH].sort());
   });
 
+  it('records a link the human writes after a pasted daemon line', async () => {
+    await humanTypes(`${pastedByTheCli('[sleep] woke up')}read ${DESIGN_LINK}`);
+
+    expect(await valuesOf(sessionId)).toEqual([DESIGN_LINK]);
+  });
+
+  it('records a link of the second of two pasted blocks sharing an id, the first being a daemon line', async () => {
+    await humanTypes(`${pastedByTheCli('[sleep] woke up')}${pastedByTheCli(`read ${DESIGN_LINK}`)}`);
+
+    expect(await valuesOf(sessionId)).toEqual([DESIGN_LINK]);
+  });
+
+  it('reads a block closed under another id as typed text', async () => {
+    await humanTypes(`<pasted_content id="a1b2">\n[sleep] read ${DESIGN_LINK}\n</pasted_content id="c3d4">`);
+
+    expect(await valuesOf(sessionId)).toEqual([DESIGN_LINK]);
+  });
+
   it('records a link of a human prompt whose second line opens with a daemon prefix', async () => {
     await humanTypes(`this showed up:\n[sleep] ${SPEC_PATH}`);
 
@@ -292,6 +310,15 @@ describe('user is protected from prompts the daemon supplied to the session itse
     const child = await createChild(briefWithLinks);
 
     await humanTypes(`\n\n<pasted_content id="a1b2">\n${briefWithLinks}\n</pasted_content id="a1b2">\n`, hookTokenOf(child.id));
+
+    expect(await valuesOf(child.id)).toEqual([]);
+  });
+
+  it('records nothing for a seeded prompt that is itself one pasted content block', async () => {
+    const pastedBrief = `<pasted_content id="c3d4">\n${briefWithLinks}\n</pasted_content id="c3d4">`;
+    const child = await createChild(pastedBrief);
+
+    await humanTypes(pastedBrief, hookTokenOf(child.id));
 
     expect(await valuesOf(child.id)).toEqual([]);
   });

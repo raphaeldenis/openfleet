@@ -1871,7 +1871,10 @@ export class SessionService {
   /** Returns true when the prompt is the one the daemon launched the session with; the CLI may append to it. */
   isSeededPrompt(sessionId: string, prompt: string): boolean {
     const seededPrompt = this.seededPromptBySessionId.get(sessionId);
-    return seededPrompt !== undefined && textOfPastedContent(prompt).trim().startsWith(seededPrompt);
+    if (seededPrompt === undefined) return false;
+    const isSeedAsReported = prompt.trim().startsWith(seededPrompt);
+    const isSeedInPastedWrapper = textOfPastedContent(prompt).trim().startsWith(seededPrompt);
+    return isSeedAsReported || isSeedInPastedWrapper;
   }
 
   byHookToken(token: string): Session | undefined { return this.repo.byHookToken(token); }

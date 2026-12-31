@@ -96,11 +96,16 @@ const isEverySubmissionJudged = () => {
   return deliveries.length > 0 && deliveries.every(isJudged);
 };
 
+const isEverySubmissionConfirmed = () => {
+  const deliveries = db.prepare('SELECT confirmed_at FROM message_deliveries').all() as { confirmed_at: string | null }[];
+  return deliveries.length > 0 && deliveries.every((delivery) => delivery.confirmed_at !== null);
+};
+
 // A CLI that starts a turn: it posts the UserPromptSubmit hook of what it just took.
 // `reportedAs` is how the CLI words the prompt in that hook.
-const cliReportingItsTurns = (sessionId: string, { reportedAs = (body: string) => body }: { reportedAs?: (body: string) => string } = {}) => {
+const cliReportingItsTurns = (sessionId: string, { reportedAs = (body: string) => body, promptField = 'user_prompt' }: { reportedAs?: (body: string) => string; promptField?: 'prompt' | 'user_prompt' } = {}) => {
   sessionDeps.turnStartTimeoutMs = TURN_START_TIMEOUT_OF_A_REPORTING_CLI_MS;
-  harness.handles[0]!.onSubmit = (body) => { void sendHook(sessionId, { hook_event_name: 'UserPromptSubmit', user_prompt: reportedAs(body) }); };
+  harness.handles[0]!.onSubmit = (body) => { void sendHook(sessionId, { hook_event_name: 'UserPromptSubmit', [promptField]: reportedAs(body) }); };
 };
 const cliDroppingItsPrompts = () => {
   sessionDeps.turnStartTimeoutMs = TURN_START_TIMEOUT_OF_A_SILENT_CLI_MS;
@@ -145,15 +150,13 @@ describe('delivery reconciliation of a message typed into a session', { timeout:
   const longBody = Array.from({ length: 6 }, (_, line) => `synthetic line ${line} of a long message`).join('\n');
   const pastedByTheCli = (body: string) => `\n\n<pasted_content id="a1b2">\n${body}\n</pasted_content id="a1b2">\n`;
 
-  it('never types a long message again when the CLI reports its turn as pasted content', async () => {
+  it.each(['prompt', 'user_prompt'] as const)('confirms a long message whose turn the CLI reports as pasted content in %s', async (promptField) => {
     const sessionId = await idleSessionReportingHooks();
-    cliReportingItsTurns(sessionId, { reportedAs: pastedByTheCli });
+    cliReportingItsTurns(sessionId, { reportedAs: pastedByTheCli, promptField });
 
     await postJson(`/api/sessions/${sessionId}/messages`, { body: longBody });
-    await waitUntil(isEverySubmissionJudged);
-    await pause(NOTHING_MORE_HAPPENS_AFTER_MS);
 
-    expect(submittedBodies()).toEqual([longBody]);
+    await waitUntil(isEverySubmissionConfirmed);
   });
 
   it('never types a long message again when the transcript holds it as pasted content', async () => {
