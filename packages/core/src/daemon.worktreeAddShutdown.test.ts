@@ -1,6 +1,7 @@
 import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { LONG_WALL_CLOCK_WAIT_MS } from './__testing__/wallClockWait.js';
 import { loadConfig, type Config } from './config.js';
 import { startDaemon, type Daemon, type DaemonOptions } from './daemon.js';
 import { makeRepo } from './git/testRepo.js';
@@ -16,6 +17,8 @@ vi.mock('./process/boundedStops.js', async (importOriginal) => {
 });
 
 const TEST_TIMEOUT_MS = 60_000;
+// Far longer than any wait below, so a process that stops in time was signalled and did not finish on its own.
+const HOOK_SLEEP_SECONDS = 300;
 const tempDirs = createTempDirTracker();
 const pidFiles: string[] = [];
 const heldCloseReleases: Array<() => void> = [];
@@ -50,7 +53,7 @@ function repoWithSlowPostCheckoutHook() {
   pidFiles.push(pidFile);
   const hookPath = join(repoPath, '.git', 'hooks', 'post-checkout');
   // The trap records with a builtin: a command it started would be in the group and die of the close's second SIGTERM.
-  writeFileSync(hookPath, `#!/bin/sh\ntrap ': > "${terminationFile}"; exit 1' TERM\nsleep 30 &\necho "$$ $PPID $!" > "${pidFile}.partial"\nmv "${pidFile}.partial" "${pidFile}"\nwait\n`);
+  writeFileSync(hookPath, `#!/bin/sh\ntrap ': > "${terminationFile}"; exit 1' TERM\nsleep ${HOOK_SLEEP_SECONDS} &\necho "$$ $PPID $!" > "${pidFile}.partial"\nmv "${pidFile}.partial" "${pidFile}"\nwait\n`);
   chmodSync(hookPath, 0o755);
   const runningProcessIds = async (): Promise<number[]> => {
     await vi.waitFor(() => expect(existsSync(pidFile)).toBe(true), { timeout: 20_000 });
@@ -82,7 +85,7 @@ function holdTheCloseInItsAwaitedStops(): () => void {
   return release;
 }
 
-const expectAllStopped = (processIds: number[]) => vi.waitFor(() => expect(processIds.filter(isAlive)).toEqual([]), { timeout: 5_000, interval: 20 });
+const expectAllStopped = (processIds: number[]) => vi.waitFor(() => expect(processIds.filter(isAlive)).toEqual([]), { timeout: LONG_WALL_CLOCK_WAIT_MS, interval: 20 });
 
 describe('the daemon close while git worktree add is in its post-checkout hook', () => {
   it('sends SIGTERM to the hook and stops git', async () => {
