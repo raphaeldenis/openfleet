@@ -125,6 +125,25 @@ test('a terminal read from the middle of a wrapped line stays on that line when 
   await expect.poll(() => firstRowText(page)).toContain(`line ${readingLine} `);
 });
 
+test('a terminal scrolled to another line between two resizes keeps that line first on screen', async ({ page, request }) => {
+  await openClosedSessionScrolledUp(page, request, { rightPanel: 'open' });
+  await scrollToAContinuationRow(page);
+  const narrowWidth = await rowWidth(page);
+  await rightPanelToggle(page).click();
+  await waitForRewrappedTerminal(page, narrowWidth);
+  const lineBeforeScrolling = await firstRowText(page);
+  await terminalInput(page).focus();
+  await page.keyboard.press('ArrowUp');
+  await expect.poll(() => firstRowText(page)).not.toBe(lineBeforeScrolling);
+  const lineBeingRead = (await firstRowText(page)).slice(0, 'line 000'.length);
+
+  const wideWidth = await rowWidth(page);
+  await rightPanelToggle(page).click();
+  await waitForRewrappedTerminal(page, wideWidth);
+
+  await expect.poll(() => firstRowText(page)).toMatch(new RegExp(`^${lineBeingRead}`));
+});
+
 test('a terminal read deep inside a line longer than the screen keeps that text on screen as the right panel closes and opens', async ({ page, request }) => {
   const longLine = Array.from({ length: 2000 }, (_, index) => `s${String(index).padStart(4, '0')} `).join('');
   const session = await openScrollbackSession(page, request, { rightPanel: 'open', output: `${longLine}\r\n${numberedLines}` });
@@ -344,6 +363,10 @@ test('a terminal scrolled up follows new output again after the window grows unt
   await page.setViewportSize({ width: 1280, height: 1300 });
   await waitForGrownTerminal(page, shortRowCount);
   await expect(terminalScreen(page)).toContainText(lastLine);
+  // A further resize that still leaves nothing to scroll.
+  const grownRowCount = await terminalRows(page).count();
+  await page.setViewportSize({ width: 1280, height: 1400 });
+  await waitForGrownTerminal(page, grownRowCount);
 
   await writeOutput(request, session.id, `${'\r\nmore'.repeat(100)}\r\nfirst batch end`);
 

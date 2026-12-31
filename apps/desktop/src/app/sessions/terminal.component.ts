@@ -23,19 +23,26 @@ interface ReadingPosition {
   charsIntoLine: number;
 }
 
+function markRow(terminal: Terminal, row: number): IMarker {
+  const { baseY, cursorY } = terminal.buffer.active;
+  return terminal.registerMarker(row - (baseY + cursorY));
+}
+
 // The marker goes on the first row of a wrapped line: re-wrapping it wider removes its other rows, and their markers.
-function markReadingPosition(terminal: Terminal, previousCharsIntoLine: number): ReadingPosition | undefined {
-  const { viewportY, baseY, cursorY } = terminal.buffer.active;
+function markReadingPosition(terminal: Terminal, previous: ReadingPosition | undefined): ReadingPosition | undefined {
+  const { viewportY, baseY } = terminal.buffer.active;
   const isFollowingOutput = viewportY === baseY;
   if (isFollowingOutput) return undefined;
   let firstRowOfLine = viewportY;
   while (firstRowOfLine > 0 && terminal.buffer.active.getLine(firstRowOfLine)?.isWrapped) firstRowOfLine--;
-  const marker = terminal.registerMarker(firstRowOfLine - (baseY + cursorY));
+  const marker = markRow(terminal, firstRowOfLine);
   const rowsIntoLine = viewportY - firstRowOfLine;
   // A re-wrap rarely puts the character read at the start of a row: taking the row's start instead would move the
   // view up on each further resize, so the character stays the one read while it is still on the row first on screen.
-  const isStillOnTheRowShown = Math.floor(previousCharsIntoLine / terminal.cols) === rowsIntoLine;
-  const charsIntoLine = isStillOnTheRowShown ? previousCharsIntoLine : rowsIntoLine * terminal.cols;
+  // A marker trimmed or cleared away sits on line -1, so it matches no line.
+  const isSameLine = previous?.marker.line === firstRowOfLine;
+  const isStillOnTheRowShown = isSameLine && Math.floor(previous.charsIntoLine / terminal.cols) === rowsIntoLine;
+  const charsIntoLine = isStillOnTheRowShown ? previous.charsIntoLine : rowsIntoLine * terminal.cols;
   return { marker, charsIntoLine };
 }
 
@@ -97,7 +104,8 @@ export class TerminalComponent implements OnDestroy {
   private pendingFollowFrame?: number;
   /** A resize that leaves a scrolled-up terminal with no scrollback: it shows the end while xterm still holds it scrolled. */
   private isFollowLost = false;
-  private charsIntoLineRead = 0;
+  /** Where the last resize read from, on a marker of its own: the one a resize restores from is disposed with it. */
+  private lastPositionRead?: ReadingPosition;
   // Resizing the terminal from inside the ResizeObserver callback that reported the resize is what
   // the browser's "ResizeObserver loop completed with undelivered notifications" warning is about:
   // deferring the actual fit to the next frame, and coalescing bursts of notifications into the single
@@ -194,8 +202,9 @@ export class TerminalComponent implements OnDestroy {
     const terminal = this.terminal;
     if (!terminal) return;
     const { cols, rows } = terminal;
-    const readingPosition = markReadingPosition(terminal, this.charsIntoLineRead);
-    this.charsIntoLineRead = readingPosition?.charsIntoLine ?? 0;
+    const readingPosition = markReadingPosition(terminal, this.lastPositionRead);
+    this.lastPositionRead?.marker.dispose();
+    this.lastPositionRead = readingPosition && { ...readingPosition, marker: markRow(terminal, readingPosition.marker.line) };
     // A fit measures the cell on the columns the terminal has, so it can stop a column short: a second one settles it.
     // Two and no more, so that proposals which never agree cannot loop.
     this.fitKeepingMarkersOnTheirText(terminal);
@@ -261,7 +270,7 @@ export class TerminalComponent implements OnDestroy {
     if (this.pendingFollowFrame !== undefined) cancelAnimationFrame(this.pendingFollowFrame);
     this.pendingFollowFrame = undefined;
     this.isFollowLost = false;
-    this.charsIntoLineRead = 0;
+    this.lastPositionRead = undefined;
     this.outputSub?.unsubscribe();
     this.events.dropQueuedSendsFor(sessionId);
     this.terminal?.dispose();

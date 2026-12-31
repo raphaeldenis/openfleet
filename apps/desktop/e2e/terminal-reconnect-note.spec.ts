@@ -23,6 +23,7 @@ for (const keys of ['Tab', 'Shift+Tab']) {
     await expect(page.getByTestId('terminal-readonly')).toBeVisible();
 
     await terminalInput(page).focus();
+    await expect(terminalInput(page)).toBeFocused();
     await page.keyboard.press(keys);
 
     await expect(terminalInput(page)).not.toBeFocused();
