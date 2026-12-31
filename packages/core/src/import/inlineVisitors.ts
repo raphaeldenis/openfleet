@@ -123,13 +123,14 @@ const importableTargetOf = (node: LexicalNode): MentionTarget | undefined => {
   return fitsMentionSyntax(id) ? { kind, id } : undefined;
 };
 
-export const isMentionOfUnimportedItem = (node: LexicalNode, context: RenderContext): boolean => {
+export const unimportedTargetOf = (node: LexicalNode, context: RenderContext): MentionTarget | undefined => {
   const target = importableTargetOf(node);
-  return target !== undefined && !context.isImportedTarget(target);
+  const isUnimported = target !== undefined && !context.isImportedTarget(target);
+  return isUnimported ? target : undefined;
 };
 
-const renderMentionLabel = (node: LexicalNode, context: RenderContext): string => {
-  const loss = `mention:${importableTargetOf(node)!.kind}-not-imported`;
+const renderMentionLabel = (node: LexicalNode, context: RenderContext, target: MentionTarget): string => {
+  const loss = `mention:${target.kind}-not-imported`;
   const label = stringField(node, 'text');
   const hasNoLabel = label.trim() === '';
   if (hasNoLabel) return context.renderUnconverted(loss);
@@ -138,7 +139,8 @@ const renderMentionLabel = (node: LexicalNode, context: RenderContext): string =
 };
 
 export const visitMention: NodeVisitor = (node, context) => {
-  if (isMentionOfUnimportedItem(node, context)) return renderMentionLabel(node, context);
+  const unimportedTarget = unimportedTargetOf(node, context);
+  if (unimportedTarget !== undefined) return renderMentionLabel(node, context, unimportedTarget);
 
   const scapeKind = stringField(node, 'mentionKind');
   const openFleetKind = openFleetMentionKindOf(scapeKind);

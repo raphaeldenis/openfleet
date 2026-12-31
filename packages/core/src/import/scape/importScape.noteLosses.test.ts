@@ -2,20 +2,24 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { describe, expect, it } from 'vitest';
-import { importScape } from './importScape.js';
+import { importScape, type ImportScapeOptions } from './importScape.js';
 import { addPlaybook, aManualStep, aStep, buildPlaybookFixture, withTarget } from './nativePlaybooks.testkit.js';
-import { BACKLOG_STORE_ID, buildScapeFixture, editScapeNotes, LEXICAL_NOTE_ID,MARKDOWN_NOTE_ID, OPENFLEET_NOTE_ID } from './scapeFixture.testkit.js';
+import { BACKLOG_STORE_ID, buildScapeFixture, CCM_PROJECT_ID,editScapeNotes, LEXICAL_NOTE_ID,MARKDOWN_NOTE_ID, OPENFLEET_NOTE_ID, type ScapeFixture } from './scapeFixture.testkit.js';
 
 const UNKNOWN_NOTE_ID = 'N0000099-0000-0000-0000-000000000099';
 
 const mentionOf = (noteId: string, label: string) => ({ type: 'mention', mentionKind: 'note', mentionNoteID: noteId, text: label });
 const lexicalDocumentOf = (...inline: object[]) => JSON.stringify({ root: { type: 'root', children: [{ type: 'paragraph', children: inline }] } });
 
-function setup() {
+const plainImport = () => {
   const fixture = buildScapeFixture();
-  const home = join(fixture.workDir, 'target');
-  const run = (options: { projectName?: string; dryRun?: boolean } = {}) =>
-    importScape({ scapeDir: fixture.scapeDir, home, superpowersRoot: join(fixture.workDir, 'specs'), ...options });
+  const options = { scapeDir: fixture.scapeDir, home: join(fixture.workDir, 'target'), superpowersRoot: join(fixture.workDir, 'specs') };
+  return { fixture, options };
+};
+
+function setup({ fixture, options: importOptions }: { fixture: ScapeFixture; options: ImportScapeOptions } = plainImport()) {
+  const { home } = importOptions;
+  const run = (options: { projectName?: string; dryRun?: boolean } = {}) => importScape({ ...importOptions, ...options });
   const writeMissionNote = (...inline: object[]) => editScapeNotes(fixture, (db) => {
     db.prepare('UPDATE notes SET content = ? WHERE id = ?').run(lexicalDocumentOf(...inline), LEXICAL_NOTE_ID);
   });
@@ -102,16 +106,71 @@ describe('a mention of a table or a playbook in an imported note', () => {
     const { fixture, options } = buildPlaybookFixture();
     addPlaybook(fixture, { id: NATIVE_PLAYBOOK_ID, nodes: [aManualStep()] });
     addPlaybook(fixture, { id: UNCONVERTED_PLAYBOOK_ID, nodes: [aStep('bash', { command: 'ls' })] });
-    const writeMissionNote = (...inline: object[]) => editScapeNotes(fixture, (db) => {
-      db.prepare('UPDATE notes SET content = ? WHERE id = ?').run(lexicalDocumentOf(...inline), LEXICAL_NOTE_ID);
-    });
-    const run = (extra: { projectName?: string } = {}) => importScape({ ...options, ...extra });
-    const storedMissionBody = () => withTarget(options.home, (db) => (db.prepare('SELECT body_md AS body FROM notes WHERE id = ?').get(LEXICAL_NOTE_ID) as { body: string }).body);
     const deleteInOpenFleet = (table: 'data_stores' | 'playbooks', id: string) => withTarget(options.home, (db) => {
       db.prepare(`DELETE FROM ${table} WHERE id = ?`).run(id);
     });
-    return { writeMissionNote, run, storedMissionBody, deleteInOpenFleet };
+    const addScapeTable = (id: string, name: string) => editScapeNotes(fixture, (db) => {
+      db.prepare('INSERT INTO data_store_meta (id, projectID, displayName, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?)').run(id, CCM_PROJECT_ID, name, '2026-09-14 14:00:00.000', '2026-09-14 14:00:00.000');
+    });
+    const createTableInOpenFleet = (name: string) => withTarget(options.home, (db) => {
+      db.prepare('INSERT INTO data_stores (id, project_id, display_name, created_at, updated_at) VALUES (?, ?, ?, ?, ?)').run('made-in-openfleet', CCM_PROJECT_ID, name, '2026-09-15T00:00:00.000Z', '2026-09-15T00:00:00.000Z');
+    });
+    const setUnreadablePlaybookDate = (id: string, dateColumn: string) => editScapeNotes(fixture, (db) => {
+      db.prepare(`UPDATE playbooks SET ${dateColumn} = 'yesterday' WHERE id = ?`).run(id);
+    });
+    return { ...setup({ fixture, options }), deleteInOpenFleet, addScapeTable, createTableInOpenFleet, setUnreadablePlaybookDate };
   }
+
+  const SAME_NAME_STORE_ID = 'S0000009-0000-0000-0000-000000000009';
+
+  it('keeps the label of a table refused because another Scape table has its name', () => {
+    const context = setupWithPlaybooks();
+    context.addScapeTable(SAME_NAME_STORE_ID, 'BACKLOG');
+    // Tables are written in binary name order: BACKLOG takes the name before backlog asks for it.
+    context.writeMissionNote(tableMention(BACKLOG_STORE_ID));
+
+    const report = context.run();
+
+    expect(report.counts.dataStores.conflict).toBe(1);
+    expect(context.storedMissionBody()).toBe('@ledger');
+    expect(report.unconvertedNodeTypes).toEqual({ 'mention:table-not-imported': 1 });
+  });
+
+  it('points at a table whose name differs from another only by the case of an accented letter', () => {
+    const context = setupWithPlaybooks();
+    context.addScapeTable('S0000008-0000-0000-0000-000000000008', 'é');
+    context.addScapeTable(SAME_NAME_STORE_ID, 'É');
+    context.writeMissionNote(tableMention(SAME_NAME_STORE_ID));
+
+    const report = context.run();
+
+    expect(report.counts.dataStores.conflict).toBe(0);
+    expect(context.storedMissionBody()).toBe(`@table:${SAME_NAME_STORE_ID}`);
+  });
+
+  it('keeps the label of a table refused because a table made in OpenFleet has its name', () => {
+    const context = setupWithPlaybooks();
+    context.run();
+    context.createTableInOpenFleet('Ledger');
+    context.addScapeTable(SAME_NAME_STORE_ID, 'ledger');
+    context.writeMissionNote(tableMention(SAME_NAME_STORE_ID));
+
+    const report = context.run();
+
+    expect(report.counts.dataStores.conflict).toBe(1);
+    expect(context.storedMissionBody()).toBe('@ledger');
+    expect(report.unconvertedNodeTypes).toEqual({ 'mention:table-not-imported': 1 });
+  });
+
+  it.each(['createdAt', 'updatedAt'])('runs one project although a playbook of another has an unreadable %s', (dateColumn) => {
+    const context = setupWithPlaybooks();
+    context.setUnreadablePlaybookDate(NATIVE_PLAYBOOK_ID, dateColumn);
+    context.writeMissionNote(playbookMention(NATIVE_PLAYBOOK_ID));
+
+    context.run({ projectName: 'ccm-project' });
+
+    expect(context.storedMissionBody()).toBe(`@playbook:${NATIVE_PLAYBOOK_ID}`);
+  });
 
   it('points at a table and at a playbook of another project that the import carries', () => {
     const context = setupWithPlaybooks();

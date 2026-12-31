@@ -123,8 +123,11 @@ export function storedPlaybookInputsIn(db: DatabaseSync, playbookIds: string[]):
 /** The ids of the items a note can mention, per mention kind. */
 export type MentionTargetIds = Record<ImportableKind, ReadonlySet<string>>;
 
+export interface StoredTable { id: string; projectId: string; name: string }
+
 /** What the home already holds that the plan depends on. */
 export interface StoredPlanInputs {
+  storedTables: StoredTable[];
   storedPlaybookInputs: StoredPlaybookInputs;
   storedTargetIds: MentionTargetIds;
   /** Items the import wrote and OpenFleet has since deleted: never written again. */
@@ -153,10 +156,11 @@ function storedAndDeletedTargetsIn(db: DatabaseSync): Pick<StoredPlanInputs, 'st
 
 /** Reads from a snapshot of the home's database, so the home stays untouched; a home without a database stores none. */
 export function storedPlanInputsOf(input: { home: string; scratchRoot: string; playbookIds: string[] }): StoredPlanInputs {
-  if (!existsSync(join(input.home, DATABASE_FILE_NAME))) return { storedPlaybookInputs: new Map(), storedTargetIds: noTargetIds(), deletedTargetIds: noTargetIds() };
+  if (!existsSync(join(input.home, DATABASE_FILE_NAME))) return { storedPlaybookInputs: new Map(), storedTables: [], storedTargetIds: noTargetIds(), deletedTargetIds: noTargetIds() };
   const snapshot = openDryRunTarget(input);
   try {
-    return { storedPlaybookInputs: storedPlaybookInputsIn(snapshot.db, input.playbookIds), ...storedAndDeletedTargetsIn(snapshot.db) };
+    const storedTables = snapshot.db.prepare('SELECT id, project_id AS projectId, display_name AS name FROM data_stores').all() as unknown as StoredTable[];
+    return { storedPlaybookInputs: storedPlaybookInputsIn(snapshot.db, input.playbookIds), storedTables, ...storedAndDeletedTargetsIn(snapshot.db) };
   } finally {
     snapshot.dispose();
   }

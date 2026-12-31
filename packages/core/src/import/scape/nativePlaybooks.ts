@@ -45,9 +45,11 @@ function recordOf(input: { project: ScapeProject; playbook: ScapePlaybook; nativ
 const isSubPlaybookWithoutTarget = (native: NativePlaybook, convertedIds: ReadonlySet<string>): boolean =>
   native.flow.cells.some((cell) => cell.kind === 'subPlaybook' && !convertedIds.has(cell.playbookId));
 
+interface ConversionInput { playbooks: ScapePlaybook[]; tables: ImportedTables; storedInputs: StoredPlaybookInputs; tally: PlaybookImportTally }
+
 /** The playbooks of one project that have a native form; the tally counts their cells and names why the others have none. */
-export function planNativePlaybooks(input: { project: ScapeProject; playbooks: ScapePlaybook[]; tables: ImportedTables; storedInputs: StoredPlaybookInputs; tally: PlaybookImportTally }): PlannedNativePlaybook[] {
-  const { project, tables, storedInputs, tally } = input;
+export function convertiblePlaybooksOf(input: ConversionInput): { playbook: ScapePlaybook; native: NativePlaybook }[] {
+  const { tables, storedInputs, tally } = input;
   const conversions = input.playbooks.map((playbook) => ({ playbook, conversion: convertPlaybook({ playbook, tables, storedInputs: storedInputsOfPlaybook(storedInputs, playbook.id) }) }));
   for (const kind of conversions.flatMap(({ conversion }) => conversion.cellKinds)) oneMore(tally.cellKinds, kind);
   const tallyNotConverted = (playbook: ScapePlaybook, reason: string) => {
@@ -67,7 +69,13 @@ export function planNativePlaybooks(input: { project: ScapeProject; playbooks: S
     for (const { playbook } of droppedCallers) tallyNotConverted(playbook, 'sub-playbook not converted');
     candidates = callable;
   }
-  return candidates.map(({ playbook, native }) => {
+  return candidates;
+}
+
+/** The records the convertible playbooks of one project are written as. */
+export function planNativePlaybooks(input: ConversionInput & { project: ScapeProject }): PlannedNativePlaybook[] {
+  const { project, storedInputs } = input;
+  return convertiblePlaybooksOf(input).map(({ playbook, native }) => {
     // A candidate converted, so its stored declarations are readable.
     const storedInputNames = inputNamesOf(storedInputsOfPlaybook(storedInputs, playbook.id))!;
     return { id: playbook.id, record: recordOf({ project, playbook, native }), extra: { secretNames: native.secretNames, storedInputNames } };

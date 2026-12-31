@@ -12,7 +12,7 @@ import { planPlaybookArchive, type PlannedPlaybookArchive } from './playbookArch
 import { planMemories, type MemorySource, type PlannedMemory } from './scapeMemories.js';
 import { planWorkingStates, type PlannedWorkingState } from './scapeWorkingStates.js';
 import { emptyPlaybookImportTally, emptySourceLosses, type PlaybookImportTally, type SourceLosses } from './importReport.js';
-import { planNativePlaybooks, type PlannedNativePlaybook } from './nativePlaybooks.js';
+import { convertiblePlaybooksOf, planNativePlaybooks, type PlannedNativePlaybook } from './nativePlaybooks.js';
 import type { ImportedTables } from './playbookConversion.js';
 import { emptyLawsReport, planLaws, type LawsReport, type PlannedLaw } from './scapeLaws.js';
 
@@ -76,15 +76,39 @@ const emptyPlan = (): ImportPlan => ({ sourceLosses: emptySourceLosses(), playbo
 const convertibleTablesOf = (source: ScapeSource, projectId: string): ImportedTables =>
   new Map(source.storesOf(projectId).map((store) => [store.id, new Set(source.columnsOf(store.id).filter(hasConvertibleColumnType).map((column) => column.id))]));
 
+/** A table name is taken per project; like the NOCASE index, only ASCII letters ignore case. */
+const tableNameKey = (projectId: string, name: string): string => `${projectId}/${name.replace(/[A-Z]/g, (letter) => letter.toLowerCase())}`;
+
+/** The Scape tables whose insert the unique table name refuses: the name belongs to a stored table or to one written earlier. */
+// ponytail: a table renamed in the same run does not free its old name here; its successor is reported lost until the next run.
+function tableIdsRefusedForTheirName(source: ScapeSource, options: PlanOptions): Set<string> {
+  const { storedTables, deletedTargetIds } = options;
+  const storedIds = new Set(storedTables.map((table) => table.id));
+  const takenNames = new Set(storedTables.map((table) => tableNameKey(table.projectId, table.name)));
+  const refusedIds = new Set<string>();
+  const newStores = source.projects()
+    .flatMap((project) => source.storesOf(project.id))
+    .filter((store) => !storedIds.has(store.id) && !deletedTargetIds.table.has(store.id));
+  for (const store of newStores) {
+    const nameKey = tableNameKey(store.projectId, store.displayName);
+    if (takenNames.has(nameKey)) refusedIds.add(store.id);
+    takenNames.add(nameKey);
+  }
+  return refusedIds;
+}
+
 /** The items a run over every project brings over, by mention kind. */
-function carriedTargetIdsOf(source: ScapeSource, storedPlaybookInputs: StoredPlaybookInputs): MentionTargetIds {
+function carriedTargetIdsOf(source: ScapeSource, options: PlanOptions): MentionTargetIds {
+  const { storedPlaybookInputs } = options;
   const projects = source.projects();
-  const nativePlaybooks = projects.flatMap((project) =>
-    planNativePlaybooks({ project, playbooks: source.playbooksOf(project.id), tables: convertibleTablesOf(source, project.id), storedInputs: storedPlaybookInputs, tally: emptyPlaybookImportTally() }));
+  const refusedTableIds = tableIdsRefusedForTheirName(source, options);
+  const tableIds = projects.flatMap((project) => source.storesOf(project.id).map((store) => store.id));
+  const convertiblePlaybooks = projects.flatMap((project) =>
+    convertiblePlaybooksOf({ playbooks: source.playbooksOf(project.id), tables: convertibleTablesOf(source, project.id), storedInputs: storedPlaybookInputs, tally: emptyPlaybookImportTally() }));
   return {
     note: new Set(projects.flatMap((project) => source.notesOf(project.id).map((note) => note.id))),
-    table: new Set(projects.flatMap((project) => source.storesOf(project.id).map((store) => store.id))),
-    playbook: new Set(nativePlaybooks.map((playbook) => playbook.id)),
+    table: new Set(tableIds.filter((id) => !refusedTableIds.has(id))),
+    playbook: new Set(convertiblePlaybooks.map(({ playbook }) => playbook.id)),
   };
 }
 
@@ -93,7 +117,7 @@ function carriedTargetIdsOf(source: ScapeSource, storedPlaybookInputs: StoredPla
  * An item deleted in OpenFleet is never written again, so nothing can point at it.
  */
 function importedTargetLookup(source: ScapeSource, options: PlanOptions): (target: MentionTarget) => boolean {
-  const carriedTargetIds = carriedTargetIdsOf(source, options.storedPlaybookInputs);
+  const carriedTargetIds = carriedTargetIdsOf(source, options);
   const { storedTargetIds, deletedTargetIds } = options;
   return ({ kind, id }) => !deletedTargetIds[kind].has(id) && (carriedTargetIds[kind].has(id) || storedTargetIds[kind].has(id));
 }
@@ -178,15 +202,10 @@ function planStores(plan: ImportPlan, source: ScapeSource, project: ScapeProject
   }
 }
 
-function importedTablesOf(plan: ImportPlan, projectId: string): ImportedTables {
-  const storesOfProject = plan.dataStores.filter((store) => store.record.project_id === projectId);
-  return new Map(storesOfProject.map((store) => [store.id, new Set(plan.columns.filter((column) => column.record.store_id === store.id).map((column) => column.id))]));
-}
-
 function planPlaybooks(input: { plan: ImportPlan; source: ScapeSource; project: ScapeProject; storedInputs: StoredPlaybookInputs }): void {
   const { plan, source, project, storedInputs } = input;
   const playbooks = source.playbooksOf(project.id);
-  const native = planNativePlaybooks({ project, playbooks, tables: importedTablesOf(plan, project.id), storedInputs, tally: plan.playbookImport });
+  const native = planNativePlaybooks({ project, playbooks, tables: convertibleTablesOf(source, project.id), storedInputs, tally: plan.playbookImport });
   plan.nativePlaybooks.push(...native);
   plan.scapePlaybookIds.push(...playbooks.map((playbook) => playbook.id));
   plan.playbookImport.triggersNotImported += source.triggerCountOf(project.id);

@@ -714,12 +714,6 @@ describe('convertLexicalToMarkdown', () => {
       expect(result).toEqual({ markdown: '- parent\n  - child', unconvertedContent: [] });
     });
 
-    it('reports the alignment of a collapsible list item', () => {
-      const item = { ...collapsibleListItem(text('x')), format: 'center' };
-
-      expect(convertLexicalToMarkdown(documentOf(bulletList(item))).unconvertedContent).toEqual(['alignment']);
-    });
-
     it.each([['columns', { colSpan: 2 }], ['rows', { rowSpan: 2 }]])('reports a cell merged over several %s', (_axis, spans) => {
       expect(convertLexicalToMarkdown(documentOf(table(cell('wide', spans), cell('b')))).unconvertedContent).toEqual(['merged-table-cell']);
     });
@@ -729,6 +723,7 @@ describe('convertLexicalToMarkdown', () => {
       ['a heading', { ...heading('h2', text('x')), format: 'right' }],
       ['a quote', { type: 'quote', format: 'justify', children: [text('x')] }],
       ['a list item', bulletList({ ...listItem(text('x')), format: 'end' })],
+      ['a collapsible list item', bulletList({ ...collapsibleListItem(text('x')), format: 'center' })],
       ['a table cell', table({ ...cell('x'), format: 'center' })],
       ['a heading inside a table cell', table(tableCell({ ...heading('h2', text('x')), format: 'center' }))],
     ])('reports the alignment of %s', (_block, node) => {
