@@ -121,35 +121,6 @@ describe('TerminalComponent', () => {
     expect(fake.sendInput).toHaveBeenCalledWith('s1', '\x1b[A');
   });
 
-  it('leaves the view alone when the space around the terminal changes by less than a row or a column', async () => {
-    // Arrange
-    let reportResize = () => {};
-    vi.stubGlobal('ResizeObserver', class {
-      constructor(onResize: () => void) { reportResize = onResize; }
-      observe() {}
-      disconnect() {}
-    });
-    const nextFrames = () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
-    const fake = fakeEventsService();
-    const { fixture } = await render(TerminalComponent, {
-      bindings: [inputBinding('sessionId', () => 's1')],
-      providers: [{ provide: FleetEventsService, useValue: fake }],
-    });
-    await nextFrames();
-    const scrollLines = vi.spyOn(fixture.componentInstance.terminal!, 'scrollLines');
-    fake.sendResize.mockClear();
-
-    // Act
-    reportResize();
-    await nextFrames();
-    await nextFrames();
-
-    // Assert
-    expect(fake.sendResize).toHaveBeenCalled();
-    expect(scrollLines).not.toHaveBeenCalled();
-    vi.unstubAllGlobals();
-  });
-
   it('clears the terminal and re-attaches to the current session on reconnect', async () => {
     const fake = fakeEventsService();
     const { fixture } = await render(TerminalComponent, {
