@@ -173,7 +173,7 @@ function formatInput(toolInput: unknown): FormattedInput {
             <of-governance-proposals (noCardLeft)="focusHeading()" />
           }
           @if (activeFilter().showsEscalations) {
-            <of-escalation-cards (noCardLeft)="focusEscalationsFilter()" />
+            <of-escalation-cards (noCardLeft)="focusHeading()" />
           }
           @if (isListEmpty()) {
             <div class="empty" data-testid="inbox-empty">
@@ -477,10 +477,6 @@ export class InboxComponent {
     const waitingTotal = this.events.queuedTotal();
     return waitingTotal > 0 ? waitingCountLabelOf(waitingTotal) : '';
   });
-
-  protected focusEscalationsFilter(): void {
-    this.host.nativeElement.querySelector<HTMLElement>('[data-testid="inbox-filter-escalations"]')?.focus();
-  }
 
   protected focusHeading(): void {
     this.heading()?.focus();

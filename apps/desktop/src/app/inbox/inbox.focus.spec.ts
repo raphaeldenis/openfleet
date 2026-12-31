@@ -2,7 +2,7 @@ import { signal } from '@angular/core';
 import { provideRouter } from '@angular/router';
 import { render, screen, waitFor, within } from '@testing-library/angular/zoneless';
 import userEvent from '@testing-library/user-event';
-import type { Approval, WorkingState } from '@openfleet/shared';
+import type { Approval, EscalationView, WorkingState } from '@openfleet/shared';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { FleetApiService } from '../core/fleet-api.service';
 import { FleetEventsService } from '../core/fleet-events.service';
@@ -14,10 +14,10 @@ const approvalOf = (id: string, toolName: string) => ({ id, sessionId: 's1', too
 
 const statesById = (states: WorkingState[]) => new Map(states.map((state) => [state.sessionId, state]));
 
-async function renderInbox({ approvals = [], states = [] }: { approvals?: Approval[]; states?: WorkingState[] }) {
+async function renderInbox({ approvals = [], states = [], escalations = [] }: { approvals?: Approval[]; states?: WorkingState[]; escalations?: EscalationView[] }) {
   const sessions = ['s1', 's2', 's3'].map((id) => sessionOf({ id, name: `Agent ${id}` }));
   const approvalsSignal = signal(approvals);
-  const events = Object.assign(fakeWorkingStateEvents({ sessions, states }), { approvals: approvalsSignal });
+  const events = Object.assign(fakeWorkingStateEvents({ sessions, states, escalations }), { approvals: approvalsSignal });
   const api = { decide: vi.fn().mockResolvedValue({}), sendMessage: vi.fn().mockResolvedValue({ status: 'delivered', messageId: 'm1' }) };
   const view = await render(InboxComponent, {
     providers: [provideRouter([]), { provide: FleetApiService, useValue: api }, { provide: FleetEventsService, useValue: events }],
@@ -123,6 +123,41 @@ describe('InboxComponent focus when a card leaves', () => {
     events.workingStates.set(statesById(threeQuestions().slice(2)));
 
     await waitFor(() => expect(questionCard('Agent s3')).toHaveFocus());
+  });
+
+  it('passes the focus to the gate that arrived after the focused one took the focus', async () => {
+    const { approvals, fixture } = await renderInbox({ approvals: threeGates().slice(0, 1) });
+    approveOf(gateCards()[0]!).focus();
+    approvals.set(threeGates().slice(0, 2));
+    await fixture.whenStable();
+
+    approvals.set(threeGates().slice(1, 2));
+
+    await waitFor(() => expect(gateCard('Bash')).toHaveFocus());
+  });
+
+  it('passes the focus to the question card that arrived after the focused one took the focus', async () => {
+    const { events, fixture } = await renderInbox({ states: threeQuestions().slice(0, 1) });
+    messageFields()[0]!.focus();
+    events.workingStates.set(statesById(threeQuestions().slice(0, 2)));
+    await fixture.whenStable();
+
+    events.workingStates.set(statesById(threeQuestions().slice(1, 2)));
+
+    await waitFor(() => expect(questionCard('Agent s2')).toHaveFocus());
+  });
+
+  it('passes the focus to the Inbox heading, not to a filter, when the last escalation card leaves', async () => {
+    const escalation: EscalationView = {
+      id: 'e1', managerId: 's1', ticket: 'CCM-1', status: 'pending', body: 'Body', createdAt: new Date().toISOString(),
+      questions: [{ questionId: 'q1', text: 'Which port?', declaredClass: 'contract', effectiveClasses: ['contract'], status: 'pending_human' }],
+    };
+    const { events } = await renderInbox({ escalations: [escalation] });
+    screen.getByRole('textbox', { name: 'Which port?' }).focus();
+
+    events.escalations.set([]);
+
+    await waitFor(() => expect(inboxHeading()).toHaveFocus());
   });
 
   it('passes the focus to the Inbox heading when the last question card leaves', async () => {

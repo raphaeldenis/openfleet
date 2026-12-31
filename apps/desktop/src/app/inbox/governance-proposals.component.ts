@@ -326,7 +326,7 @@ export class GovernanceProposalsComponent {
     if (this.denyingId() === proposalId) this.denyingId.set(undefined);
     const isStillShown = this.events.proposals().some((candidate) => candidate.id === proposalId);
     const hadFocus = this.cardKeepingFocusId === proposalId;
-    if (isStillShown && hadFocus) this.focusWhenRendered(() => this.host.nativeElement.querySelector<HTMLElement>(`[data-proposal-id="${proposalId}"]`));
+    if (isStillShown && hadFocus) this.focusWhenRendered(() => this.host.nativeElement.querySelector<HTMLElement>(`[data-proposal-id="${proposalId}"]`), { onlyIfFocusIsFree: true });
   }
 
   private idOfCardHoldingFocus(): string | undefined {
