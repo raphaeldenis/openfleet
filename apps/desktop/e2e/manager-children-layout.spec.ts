@@ -84,6 +84,94 @@ test.describe('manager children layout', { lock: COMMAND_POLICY_LOCK }, () => {
     decision.catch(() => undefined);
   });
 
+  const LONG_QUESTION = 'Which of the two release channels do we publish the desktop build to, who signs it before it goes out, and does the older channel stay open for one more week?';
+
+  /** Whether the element is the one a user sees at its own centre, not something painted over it. */
+  const isOnTop = (locator: Locator) =>
+    locator.evaluate((element) => {
+      const box = element.getBoundingClientRect();
+      return element.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2));
+    });
+
+  /** How far a focus ring reaches outside the box it surrounds. */
+  const FOCUS_RING_REACH = 4;
+
+  const narrowPanelScreens = [{ width: 1440, height: 900 }, { width: 1200, height: 800 }].flatMap((viewport) => (['light', 'dark'] as const).map((theme) => ({ viewport, theme })));
+
+  for (const { viewport, theme } of narrowPanelScreens) {
+    test(`with the right panel open at ${viewport.width} in the ${theme} theme, the Name column stays in sight while the other columns are reached`, async ({ page, request }, testInfo) => {
+      await page.setViewportSize(viewport);
+      await signInAsAdmin(page, { rightPanel: 'open', theme });
+      const socket = await proxyDaemonSocket(page);
+      const manager = await fakeSessions.create(request, { name: uniqueName('Lead'), manager: { pulseSeconds: 3600, childrenCap: 3, mission: 'Ship the base' } });
+      const childName = uniqueName('Worker');
+      const child = await fakeSessions.create(request, { name: childName, parentId: manager.id });
+      await child.hooks.announceIdle();
+
+      await page.goto(`/manager/${manager.id}`);
+      await waitForManagerProfile(page);
+      const row = page.getByTestId(`manager-dashboard-child-${child.id}`);
+      await expect(row.getByTestId('state-chip')).toBeVisible();
+      await socket.pushToPage({ type: 'session.working_state', state: { sessionId: child.id, updatedAt: new Date().toISOString(), plan: [], todo: [], remaining: [], questionsForHuman: [LONG_QUESTION], internalQuestions: [], blockers: ['The signing key is missing'] } });
+      const blocked = row.getByRole('group', { name: /blocked:/ });
+      // The whole cell, empty part included: what hides a cell or a focus ring is the column, not the text in it.
+      const nameCell = row.locator(':scope > *').first();
+      await expect(nameCell).toContainText(childName);
+      const nameHeader = page.getByText('Name', { exact: true });
+      const cost = row.getByTitle('Cost tracking is not implemented yet');
+      const question = row.getByRole('group', { name: LONG_QUESTION });
+
+      const expectNameInSight = async (when: string) => {
+        for (const cell of [nameHeader, nameCell]) {
+          await expect(cell, when).toBeInViewport({ ratio: 1 });
+          expect(await isOnTop(cell), `${when}: nothing covers the name column`).toBe(true);
+        }
+      };
+
+      const expectRingClearOfName = async (focused: Locator, when: string) => {
+        await expect(focused).toBeFocused();
+        await expectNameInSight(when);
+        const nameBox = await boxOf(nameCell);
+        expect((await boxOf(focused)).x - FOCUS_RING_REACH, `${when}: the focus ring starts beside the name column`).toBeGreaterThanOrEqual(nameBox.x + nameBox.width - SUB_PIXEL);
+      };
+
+      /** The pixels of the Name column, from its header down to the child's cell. */
+      const paintedNameColumn = async () => {
+        // The table, not the name: scrolling a pinned cell into view would bring the table back to its start.
+        const scroller = row.locator('xpath=..');
+        await scroller.scrollIntoViewIfNeeded();
+        const table = await boxOf(scroller);
+        const header = await boxOf(nameHeader);
+        const cell = await boxOf(nameCell);
+        return page.screenshot({ clip: { x: table.x, y: header.y, width: cell.x + cell.width - table.x, height: cell.y + cell.height - header.y }, animations: 'disabled' });
+      };
+
+      const atRest = await paintedNameColumn();
+
+      await question.focus();
+      await page.keyboard.press('Shift+Tab');
+      await page.keyboard.press('Tab');
+      await expectRingClearOfName(question, 'with the long question focused');
+      await page.screenshot({ path: testInfo.outputPath(`question-focused-${viewport.width}-${theme}.png`) });
+      await question.blur();
+
+      await row.hover();
+      await page.mouse.wheel(10_000, 0);
+      await expect(cost).toBeInViewport({ ratio: 1 });
+      await expect(page.getByText('Cost', { exact: true })).toBeInViewport({ ratio: 1 });
+      await expectNameInSight('with the table scrolled to its end');
+      await page.mouse.move(0, 0);
+      expect((await paintedNameColumn()).equals(atRest), 'nothing shows through the name column').toBe(true);
+      await expect(cost, 'the table is still at its end').toBeInViewport({ ratio: 1 });
+      await page.screenshot({ path: testInfo.outputPath(`scrolled-to-cost-${viewport.width}-${theme}.png`) });
+
+      // Coming back by keyboard, from the far end of the table, to a cell that is scrolled out of sight.
+      await question.focus();
+      await page.keyboard.press('Shift+Tab');
+      await expectRingClearOfName(blocked, 'with the blocked chip focused after scrolling');
+    });
+  }
+
   test('with the right panel open at 1440, every permission mode stays inside its card', async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await signInAsAdmin(page, { rightPanel: 'open' });

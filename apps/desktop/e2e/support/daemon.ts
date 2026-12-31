@@ -119,17 +119,24 @@ export async function interceptDaemonPost(page: Page, pathname: string, respond:
 export const fulfillWithJson = (route: Route, status: number, body: unknown) =>
   route.fulfill({ status, headers: CORS_HEADERS, contentType: 'application/json', body: JSON.stringify(body) });
 
-/** Lets the real daemon serve the socket and gives the spec a way to push frames into the page once the daemon's snapshot has been delivered. */
-export async function proxyDaemonSocket(page: Page): Promise<{ pushToPage: (frame: Record<string, unknown>) => Promise<void> }> {
+/**
+ * Lets the real daemon serve the socket and gives the spec a way to push frames into the page once the daemon's snapshot has been delivered.
+ * A frame of a `withheldTypes` type never reaches the page, whether the daemon sends it or the spec pushes it.
+ */
+export async function proxyDaemonSocket(page: Page, { withheldTypes = [] }: { withheldTypes?: string[] } = {}): Promise<{ pushToPage: (frame: Record<string, unknown>) => Promise<void> }> {
   let currentSocket: { route: WebSocketRoute; snapshotDelivered: Promise<void> } | undefined;
+  const typeOf = (message: string | Buffer) => (typeof message === 'string' ? (JSON.parse(message) as { type?: string }).type : undefined);
+  const deliver = (route: WebSocketRoute, message: string | Buffer) => {
+    const isWithheld = withheldTypes.includes(typeOf(message) ?? '');
+    if (!isWithheld) route.send(message);
+  };
   await page.routeWebSocket(/\/ws\?ticket=/, (route) => {
     const daemonSocket = route.connectToServer();
     const snapshotDelivered = new Promise<void>((resolve, reject) => {
       route.onClose(() => reject(new Error('the page socket closed before the daemon snapshot was delivered')));
       daemonSocket.onMessage((message) => {
-        route.send(message);
-        const isSnapshot = typeof message === 'string' && (JSON.parse(message) as { type?: string }).type === 'snapshot';
-        if (isSnapshot) resolve();
+        deliver(route, message);
+        if (typeOf(message) === 'snapshot') resolve();
       });
     });
     snapshotDelivered.catch(() => {});
@@ -139,7 +146,7 @@ export async function proxyDaemonSocket(page: Page): Promise<{ pushToPage: (fram
     async pushToPage(frame) {
       await expect.poll(() => currentSocket, { message: 'the page opened its socket' }).toBeDefined();
       await currentSocket!.snapshotDelivered;
-      currentSocket!.route.send(JSON.stringify(frame));
+      deliver(currentSocket!.route, JSON.stringify(frame));
     },
   };
 }
