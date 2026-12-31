@@ -42,7 +42,7 @@ The MCP tool contract of the OpenFleet server. One section per `contract_version
 
 - UI-TERMINAL-CLOSED-KEYBOARD-TRAP01 (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: in a closed session, Tab and Shift+Tab move past the read-only terminal to the next or previous control instead of staying in it.
 
-- UI-SESSION-DETAILS-RESUME-LABEL01 (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: a closed session's details say how long ago it closed ("12 min ago", titled "State since" with the date and time) where they showed a bare clock time, and their "↻ Resume" button is titled "Resume in the same worktree with prior context", or "folder" for a session with no worktree.
+- UI-SESSION-DETAILS-RESUME-LABEL01 (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: a closed session's details say how long ago it closed ("12 min ago", titled "State since" with the date and time) where they showed a bare clock time, and their "↻ Resume" button is titled "Resume in the same worktree, with prior context if the conversation still exists", or "folder" for a session with no worktree.
 
 - UI-MANAGER-SIDEWAYS-SCROLL01 and UI-MANAGER-BLOCKER-COLUMN-NARROW01 (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: the manager screen no longer scrolls sideways when the Children table is wider than the page, and only the table scrolls. A "blocked" mark reached with the keyboard shows its reasons on a full-width line under the row's cells instead of inside the narrow "Last turn" column.
 
