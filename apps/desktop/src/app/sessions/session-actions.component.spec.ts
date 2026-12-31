@@ -253,7 +253,7 @@ describe('SessionActionsComponent', () => {
       await userEvent.click(screen.getByTestId('session-close'));
 
       expect(screen.getByTestId('close-confirm-dialog')).toHaveTextContent(
-        'The process stops. The worktree, branch and transcript are kept; you can reopen it later with its history.',
+        'The process stops. The worktree, branch and transcript are kept; you can reopen it later, with prior context if the conversation still exists.',
       );
     });
 

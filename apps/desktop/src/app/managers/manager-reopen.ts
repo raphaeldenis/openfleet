@@ -42,6 +42,6 @@ export class ManagerReopenAction {
       }
     };
     this.errorText.set(null);
-    await requests.run({ sessionId: input.sessionId, kind: 'resume', message: refusalTextOf, action: reopen });
+    await requests.run({ sessionId: input.sessionId, kind: 'resume', message: refusalTextOf, action: reopen, isFreshStart: input.mode === 'fresh' });
   }
 }

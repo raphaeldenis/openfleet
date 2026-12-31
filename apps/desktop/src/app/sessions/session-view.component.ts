@@ -21,10 +21,6 @@ const FRESH_CONFIRM_QUESTION = 'Start a new conversation? The previous one is no
 const FRESH_REPLAYS_MISSION = 'Its mission is sent again as the first prompt.';
 const FRESH_REPLAYS_BRIEF = 'Its original brief is sent again as the first prompt when one is stored, otherwise it starts with no prompt.';
 
-interface FreshStart {
-  hasBeenStarting: boolean;
-}
-
 type LifecycleBanner ={ kind: 'resuming'; isFresh: boolean } | { kind: 'strip'; strip: LifecycleStrip; role: 'alert' | null };
 
 @Component({
@@ -194,8 +190,6 @@ export class SessionViewComponent {
   // Changes with the session shown and with it opening or closing, never with a patch that leaves it as it was.
   private readonly sessionOfClosedState = computed(() => `${this.sessionId()}:${this.sessionState() === 'closed'}`);
   private readonly confirmingFreshOfSessionId = signal<string | undefined>(undefined);
-  // The fresh starts the user asked for, by session, each until its session has come up (or the launch was refused): only those launches start a new conversation.
-  private readonly freshStarts = signal<ReadonlyMap<string, FreshStart>>(new Map());
 
   private readonly injector = inject(Injector);
   private closedSessionId: string | undefined;
@@ -234,7 +228,7 @@ export class SessionViewComponent {
     if (!session) return undefined;
     const isReopenRequestInFlight = this.resuming();
     const isClosedSessionRelaunching = session.state === 'starting' && session.closedAt !== undefined;
-    const isFreshStart = this.freshStarts().has(session.id);
+    const isFreshStart = this.requests.isFreshStart(session.id);
     if (isReopenRequestInFlight || isClosedSessionRelaunching) return { kind: 'resuming', isFresh: isFreshStart };
     const strip = this.closedPresentation()?.strip;
     if (!strip) return undefined;
@@ -290,7 +284,6 @@ export class SessionViewComponent {
       this.sessionOfClosedState();
       untracked(() => this.confirmingFreshOfSessionId.set(undefined));
     });
-    effect(() => this.endFreshStartOnceTheSessionIsUp(this.sessionState()));
     // Focus enters the question on its safe answer.
     effect(() => this.cancelFreshButton()?.nativeElement.focus());
     effect(() => {
@@ -307,29 +300,10 @@ export class SessionViewComponent {
     if (hasReopened) restoreFocusWhenFree({ target: () => this.terminalArea()?.nativeElement, injector: this.injector });
   }
 
-  private endFreshStartOnceTheSessionIsUp(state: Session['state'] | undefined): void {
-    const sessionId = this.sessionId();
-    const pending = untracked(this.freshStarts).get(sessionId);
-    if (!pending) return;
-    if (state === 'starting') return this.setFreshStart(sessionId, { hasBeenStarting: true });
-    const isLive = state !== undefined && state !== 'closed';
-    if (isLive || pending.hasBeenStarting) this.setFreshStart(sessionId, undefined);
-  }
-
-  private setFreshStart(sessionId: string, freshStart: FreshStart | undefined): void {
-    this.freshStarts.update((current) => {
-      const next = new Map(current);
-      if (freshStart) next.set(sessionId, freshStart);
-      else next.delete(sessionId);
-      return next;
-    });
-  }
-
   async resume(sessionId: string, clickEvent: MouseEvent): Promise<void> {
     if (this.resuming()) return;
     this.keyboardResume.recordResumeClick({ sessionId, clickEvent });
     this.confirmingFreshOfSessionId.set(undefined);
-    this.setFreshStart(sessionId, undefined);
     const reopenErrorFor = (error: unknown) => copyFor(error, { action: 'resume' }).text;
     await this.requests.run({ sessionId, kind: 'resume', message: reopenErrorFor, action: () => this.api.reopenSession(sessionId) });
     const isRefusedOnScreen = sessionId === this.sessionId() && this.resumeError() !== null;
@@ -354,10 +328,7 @@ export class SessionViewComponent {
     if (this.resuming()) return this.cancelFresh();
     this.confirmingFreshOfSessionId.set(undefined);
     this.terminalArea()?.nativeElement.focus();
-    this.setFreshStart(sessionId, { hasBeenStarting: false });
     const reopenErrorFor = (error: unknown) => copyFor(error, { action: 'resume' }).text;
-    await this.requests.run({ sessionId, kind: 'resume', message: reopenErrorFor, action: () => this.api.reopenSession(sessionId, 'fresh') });
-    const isRefused = this.requests.errorOf(sessionId, 'resume') !== null;
-    if (isRefused) this.setFreshStart(sessionId, undefined);
+    await this.requests.run({ sessionId, kind: 'resume', message: reopenErrorFor, action: () => this.api.reopenSession(sessionId, 'fresh'), isFreshStart: true });
   }
 }

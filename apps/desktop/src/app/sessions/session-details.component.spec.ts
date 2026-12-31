@@ -520,7 +520,7 @@ describe('SessionDetailsComponent', () => {
     await userEvent.click(screen.getByTestId('session-close'));
 
     const dialog = screen.getByTestId('close-confirm-dialog');
-    expect(dialog).toHaveTextContent('The process stops. The transcript is kept; you can reopen it later with its history.');
+    expect(dialog).toHaveTextContent('The process stops. The transcript is kept; you can reopen it later, with prior context if the conversation still exists.');
     expect(dialog).not.toHaveTextContent(/worktree|branch/i);
   });
 
@@ -531,7 +531,7 @@ describe('SessionDetailsComponent', () => {
     await userEvent.click(screen.getByTestId('session-close'));
 
     expect(screen.getByTestId('close-confirm-dialog')).toHaveTextContent(
-      'The process stops. The worktree, branch and transcript are kept; you can reopen it later with its history.',
+      'The process stops. The worktree, branch and transcript are kept; you can reopen it later, with prior context if the conversation still exists.',
     );
   });
 
