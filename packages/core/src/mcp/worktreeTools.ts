@@ -1,6 +1,7 @@
-import { MANAGER_ROLE, OpenFleetError, type Session } from '@openfleet/shared';
+import { MANAGER_ROLE, OpenFleetError, type Session, type WorktreeRefusalReason } from '@openfleet/shared';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
+import { isPartialRemoval } from '../git/worktreeInventory.js';
 import { sameGitRepository } from '../git/worktrees.js';
 import type { WorktreeService } from '../worktrees/worktreeService.js';
 import { ok, refuse } from './toolResults.js';
@@ -10,12 +11,29 @@ export interface RegisterWorktreeToolsDeps {
   caller: Session;
 }
 
-/** The refusal reason travels in the text an agent reads: the error line carries no structured detail. */
-function withReasonInMessage(error: unknown): unknown {
+const LEAVE_IT_TO_A_HUMAN = 'Do not commit, remove or change anything there. Leave it and tell a human.';
+
+/** The hint an agent reads for each refusal reason; undefined keeps the hint of the error. */
+const AGENT_HINT_BY_REASON: Record<WorktreeRefusalReason, string | undefined> = {
+  main: undefined,
+  outside_root: LEAVE_IT_TO_A_HUMAN,
+  missing: LEAVE_IT_TO_A_HUMAN,
+  locked: LEAVE_IT_TO_A_HUMAN,
+  detached: LEAVE_IT_TO_A_HUMAN,
+  in_use: undefined,
+  status_failed: undefined,
+  dirty: LEAVE_IT_TO_A_HUMAN,
+  submodules: LEAVE_IT_TO_A_HUMAN,
+  removal_refused: undefined,
+};
+
+/** The refusal as an agent reads it: the reason travels in the text, as the error line carries no structured detail. */
+function asAgentRefusal(error: unknown): unknown {
   if (!(error instanceof OpenFleetError)) return error;
-  const detail = error.options.detail as { reason?: unknown } | undefined;
-  if (typeof detail?.reason !== 'string') return error;
-  return new OpenFleetError(error.code, `${error.message} (reason: ${detail.reason})`, { hint: error.options.hint, detail: error.options.detail });
+  const detail = error.options.detail as { reason?: WorktreeRefusalReason } | undefined;
+  if (detail?.reason === undefined) return error;
+  const reasonHint = isPartialRemoval(error) ? LEAVE_IT_TO_A_HUMAN : AGENT_HINT_BY_REASON[detail.reason];
+  return new OpenFleetError(error.code, `${error.message} (reason: ${detail.reason})`, { hint: reasonHint ?? error.options.hint, detail });
 }
 
 export function registerWorktreeTools(server: McpServer, deps: RegisterWorktreeToolsDeps): void {
@@ -46,7 +64,7 @@ export function registerWorktreeTools(server: McpServer, deps: RegisterWorktreeT
     try {
       return ok(await worktrees.removeFromRepository(repoPath, path));
     } catch (error) {
-      throw withReasonInMessage(error);
+      throw asAgentRefusal(error);
     }
   });
 }

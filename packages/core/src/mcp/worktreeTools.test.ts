@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import { basename, join } from 'node:path';
+import { basename, delimiter, join } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { MANAGER_ROLE, type RemovedWorktree, type WorktreeList } from '@openfleet/shared';
@@ -508,6 +508,84 @@ describe('remove_worktree', () => {
     expect(description).toContain('node_modules');
     expect(description).toContain('.env');
     expect(description).toMatch(/never deletes the branch/i);
+  });
+});
+
+describe('what a refused remove_worktree tells an agent', () => {
+  const LEAVE_IT = 'Do not commit, remove or change anything there. Leave it and tell a human.';
+  const DESTRUCTIVE_ADVICE = /delete|unlock|chmod|force|writable|git worktree remove/i;
+  const refusalTextFor = async (path: string) => textOf(await (await connect(leadToken)).callTool({ name: 'remove_worktree', arguments: { repo_path: repoPath, path } }));
+
+  const readOnlyFolders: string[] = [];
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    for (const folder of readOnlyFolders.splice(0)) if (existsSync(folder)) chmodSync(folder, 0o755);
+  });
+
+  const expectLeftToAHuman = (text: string, message: string, reason: string) => {
+    expect(text).toContain(`${message} (reason: ${reason}) ${LEAVE_IT}`);
+    expect(text).not.toMatch(DESTRUCTIVE_ADVICE);
+  };
+
+  const aWorktreeOutsideTheRoot = (): string => {
+    const path = join(realpathSync(tempDirs.make('of-mcp-elsewhere-')), 'zorbulax');
+    git(repoPath, 'worktree', 'add', '-b', 'task/zorbulax-outside', path);
+    return path;
+  };
+  const addSubmoduleTo = async (branchName: string): Promise<string> => {
+    git(repoPath, '-c', 'protocol.file.allow=always', 'submodule', 'add', makeRepo(), 'zorbulax-module');
+    git(repoPath, 'commit', '-m', 'add a submodule');
+    const linked = await aWorktree(branchName);
+    git(linked, '-c', 'protocol.file.allow=always', 'submodule', 'update', '--init');
+    return linked;
+  };
+  const afterChange = async (branchName: string, change: (linked: string) => unknown): Promise<string> => {
+    const linked = await aWorktree(branchName);
+    change(linked);
+    return linked;
+  };
+
+  it.each([
+    ['dirty', 'the worktree has uncommitted or untracked files.', () => afterChange('task/zorbulax-dirty', (linked) => writeFileSync(join(linked, 'wip.txt'), 'x'))],
+    ['detached', 'the worktree has a detached HEAD: its commits would be lost.', () => afterChange('task/zorbulax-detached', (linked) => git(linked, 'checkout', '--detach'))],
+    ['locked', 'the worktree is locked.', () => afterChange('task/zorbulax-locked', (linked) => git(repoPath, 'worktree', 'lock', linked))],
+    ['missing', 'git finds no worktree in this directory: it is gone or has lost its .git file.', () => afterChange('task/zorbulax-missing', (linked) => rmSync(linked, { recursive: true }))],
+    ['outside_root', 'only worktrees that OpenFleet created can be removed.', async () => aWorktreeOutsideTheRoot()],
+    ['submodules', 'the worktree has initialized submodules.', () => addSubmoduleTo('task/zorbulax-submodules')],
+  ])('leaves a %s worktree to a human', async (reason, message, arrange) => {
+    const path = await arrange();
+
+    const text = await refusalTextFor(path);
+
+    expectLeftToAHuman(text, message, reason);
+  });
+
+  it('leaves a worktree to a human when git is stopped part way through the removal', async () => {
+    const linked = await aWorktree('task/zorbulax-stopped');
+    const realGit = execFileSync('/bin/sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
+    const binDirectory = tempDirs.make('of-mcp-stopped-git-');
+    const script = ['#!/bin/sh', 'if [ "$1 $2" = "worktree remove" ]; then', '  kill -TERM $$', 'fi', `exec "${realGit}" "$@"`, ''].join('\n');
+    writeFileSync(join(binDirectory, 'git'), script, { mode: 0o755 });
+    vi.stubEnv('PATH', `${binDirectory}${delimiter}${process.env['PATH']}`);
+
+    const text = await refusalTextFor(linked);
+
+    expect(text).toContain('half removed');
+    expectLeftToAHuman(text, 'the missing files would be committed as deletions.', 'removal_refused');
+  });
+
+  it('leaves a worktree to a human when git removes only part of it', async () => {
+    const linked = await aWorktree('task/zorbulax-partial');
+    writeFileSync(join(repoPath, '.git', 'info', 'exclude'), 'cache/\n');
+    const cache = join(linked, 'cache');
+    mkdirSync(cache);
+    writeFileSync(join(cache, 'entry.bin'), 'x');
+    chmodSync(cache, 0o555);
+    readOnlyFolders.push(cache);
+
+    const text = await refusalTextFor(linked);
+
+    expectLeftToAHuman(text, 'git removed only part of the worktree, files remain, and git no longer lists it as a worktree.', 'removal_refused');
   });
 });
 
