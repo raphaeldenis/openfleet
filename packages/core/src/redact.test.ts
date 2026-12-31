@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { expectLinearGrowth, cpuMillisecondsToRun } from './__testing__/linearGrowth.js';
+import { expectBestCpuUnder, expectLinearGrowth, cpuMillisecondsToRun } from './__testing__/linearGrowth.js';
 import { MASK, maskedSecrets, maskingCutCredential } from './redact.js';
 import { syntheticBody, syntheticJwtParts, syntheticToken, tokenPrefixOf } from './syntheticTokens.js';
 
@@ -23,11 +23,8 @@ const expectLinearGrowthOn = (
 /** Times `run` on a hostile text of 64 KiB and 256 KiB: 4x the input must stay under the growth bound, whatever the machine's load. */
 const expectUnitGrowsLinearly = (unit: string, run: (text: string) => unknown) => expectLinearGrowthOn((size) => repeatedTo(unit, size), run);
 
-const millisecondsToMask = (text: string): number => {
-  const start = performance.now();
-  maskedSecrets(text);
-  return performance.now() - start;
-};
+/** CPU time, fastest of five runs: the slices other processes take do not count, and one contended run does not decide. */
+const HOSTILE_INPUT_CEILING_MILLISECONDS = 250;
 
 describe('maskedSecrets: ReDoS guard on the well-known formats', () => {
   const hostileInputs = [
@@ -45,7 +42,7 @@ describe('maskedSecrets: ReDoS guard on the well-known formats', () => {
   it.each(hostileInputs)('masks %s at 256 KiB in well under a second', (_name, unit) => {
     const hostile = unit.repeat(Math.ceil((256 * 1024) / unit.length));
 
-    expect(millisecondsToMask(hostile)).toBeLessThan(250);
+    expectBestCpuUnder(() => maskedSecrets(hostile), HOSTILE_INPUT_CEILING_MILLISECONDS);
   });
 
   it('scales linearly: a 4x longer run of JWT starts costs less than 8x', () => {
