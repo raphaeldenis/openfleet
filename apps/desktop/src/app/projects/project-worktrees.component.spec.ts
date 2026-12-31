@@ -296,9 +296,22 @@ describe('the worktrees of a project', () => {
       await userEvent.click(confirmButton());
 
       expect(screen.getByText('t1/api')).toBeInTheDocument();
-      expect(confirmButton()).toHaveAttribute('aria-disabled', 'true');
+      expect(within(confirmation()).getByRole('button', { name: 'Removing…' })).toHaveAttribute('aria-disabled', 'true');
       confirmRemoval();
       await waitFor(() => expect(screen.queryByText('t1/api', { selector: 'li *' })).not.toBeInTheDocument());
+    });
+
+    it('shows Cancel and the Remove of every row as disabled while a removal runs', async () => {
+      const api = fakeApi({ [FLEET_ID]: [worktree(), worktree({ branch: 't2/web', path: '/w/t2' })] });
+      api.removeWorktree.mockImplementation(() => new Promise(() => undefined));
+      await renderWorktrees({ api });
+      await userEvent.click(await screen.findByRole('button', { name: 'Remove worktree t1/api' }));
+      expect(removeButtonOf('t2/web')).not.toHaveAttribute('aria-disabled');
+
+      await userEvent.click(confirmButton());
+
+      expect(within(confirmation()).getByRole('button', { name: 'Cancel' })).toHaveAttribute('aria-disabled', 'true');
+      expect(removeButtonOf('t2/web')).toHaveAttribute('aria-disabled', 'true');
     });
 
     it('sends a single request when the user confirms twice in a row', async () => {
@@ -407,6 +420,21 @@ describe('the worktrees of a project', () => {
       expect(api.listWorktrees.mock.calls.length).toBeGreaterThan(listingsBeforeRemoving);
     });
 
+    it('offers Retry, with the focus on it, when the result is unknown and the worktrees cannot be listed again', async () => {
+      const api = fakeApi();
+      api.removeWorktree.mockRejectedValue(new TypeError('Failed to fetch'));
+      await renderWorktrees({ api });
+      await userEvent.click(await screen.findByRole('button', { name: 'Remove worktree t1/api' }));
+      api.listWorktrees.mockRejectedValue(new TypeError('Failed to fetch'));
+
+      await userEvent.click(confirmButton());
+
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Retry' })).toHaveFocus());
+      expect(screen.getByText('The worktrees could not be listed — check your connection, then try again.')).toBeInTheDocument();
+      expect(screen.getByText(/the worktree may or may not be removed/)).toBeInTheDocument();
+      expect(screen.queryByRole('list')).not.toBeInTheDocument();
+    });
+
     it('lets the user retry when the daemon cannot be reached', async () => {
       const api = fakeApi();
       api.removeWorktree.mockRejectedValueOnce(new TypeError('Failed to fetch'));
@@ -432,6 +460,28 @@ describe('the worktrees of a project', () => {
 
       expect(await screen.findByText('armada-branch')).toBeInTheDocument();
       expect(screen.queryByText('fleet-branch')).not.toBeInTheDocument();
+    });
+
+    it('keeps a removal busy when the removal of the project the user left ends', async () => {
+      const api = fakeApi({ [FLEET_ID]: [worktree()], [ARMADA_ID]: [worktree({ branch: 'armada-branch', path: '/w/armada' })] });
+      let endFleetRemoval: () => void = () => undefined;
+      api.removeWorktree.mockImplementation((projectId, path) =>
+        new Promise((resolve) => {
+          if (projectId === FLEET_ID) endFleetRemoval = () => resolve({ removed: path, branch: 't1/api' });
+        }),
+      );
+      const { projectId, fixture } = await renderWorktrees({ api });
+      await userEvent.click(await screen.findByRole('button', { name: 'Remove worktree t1/api' }));
+      await userEvent.click(confirmButton());
+      projectId.set(ARMADA_ID);
+      await userEvent.click(await screen.findByRole('button', { name: 'Remove worktree armada-branch' }));
+      await userEvent.click(confirmButton());
+
+      endFleetRemoval();
+      await fixture.whenStable();
+      fixture.detectChanges();
+
+      expect(within(confirmation()).getByRole('button', { name: 'Removing…' })).toHaveAttribute('aria-disabled', 'true');
     });
 
     it('ignores a late answer for the project the user left', async () => {

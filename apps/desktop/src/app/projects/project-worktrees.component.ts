@@ -3,7 +3,7 @@ import { RouterLink } from '@angular/router';
 import type { Session, WorktreeEntry } from '@openfleet/shared';
 import { showInvisibleControlsAsEscapes } from '../core/bidi-escapes';
 import { copyFor } from '../core/error-copy';
-import { FleetApiService } from '../core/fleet-api.service';
+import { ApiError, FleetApiService } from '../core/fleet-api.service';
 import { FleetEventsService } from '../core/fleet-events.service';
 import { refusalSentence } from '../core/worktree-refusal';
 import { ErrorLineComponent } from '../design/error-line.component';
@@ -78,7 +78,7 @@ const pluralFilesIgnored = (count: number): string => `${count} ignored ${count 
                       class="of-btn of-btn--secondary of-btn--compact"
                       [attr.data-remove]="entry.path"
                       [attr.aria-label]="'Remove worktree ' + nameOf(entry)"
-                      [attr.aria-disabled]="entry.removable ? null : 'true'"
+                      [attr.aria-disabled]="entry.removable && !isRemoving() ? null : 'true'"
                       [attr.aria-describedby]="entry.removable ? null : refusalIdOf(entry)"
                       (click)="askToRemove(entry)"
                     >Remove</button>
@@ -89,8 +89,8 @@ const pluralFilesIgnored = (count: number): string => `${count} ignored ${count 
                   @if (confirming() === entry.path) {
                     <div class="confirm" role="group" [attr.aria-label]="'Confirm removing ' + nameOf(entry)" [attr.aria-busy]="isRemoving() || null" (keydown.escape)="cancelOnEscape($event)">
                       <span class="confirm-text">Removing {{ nameOf(entry) }} deletes its folder and every file git ignores there (node_modules, .env, build output). The branch and its commits are kept.</span>
-                      <button #cancelButton type="button" class="of-btn of-btn--secondary of-btn--compact" (click)="cancelConfirmation()">Cancel</button>
-                      <button type="button" class="of-btn of-btn--danger of-btn--compact" [attr.aria-disabled]="isRemoving() ? 'true' : null" (click)="remove(entry)">Remove worktree</button>
+                      <button #cancelButton type="button" class="of-btn of-btn--secondary of-btn--compact" [attr.aria-disabled]="isRemoving() ? 'true' : null" (click)="cancelConfirmation()">Cancel</button>
+                      <button type="button" class="of-btn of-btn--danger of-btn--compact" [attr.aria-disabled]="isRemoving() ? 'true' : null" (click)="remove(entry)">{{ isRemoving() ? 'Removing…' : 'Remove worktree' }}</button>
                     </div>
                   }
                 </li>
@@ -140,7 +140,9 @@ export class ProjectWorktreesComponent {
 
   protected readonly load = signal<LoadState>({ status: 'loading' });
   protected readonly confirming = signal<string | undefined>(undefined);
-  protected readonly isRemoving = signal(false);
+  /** Identifies the removal the screen waits for; one left behind by a project switch no longer is it. */
+  private readonly awaitedRemoval = signal<symbol | undefined>(undefined);
+  protected readonly isRemoving = computed(() => this.awaitedRemoval() !== undefined);
   protected readonly removalFailure = signal<{ text: string; worktreePath: string } | undefined>(undefined);
   protected readonly removalResult = signal('');
 
@@ -240,7 +242,8 @@ export class ProjectWorktreesComponent {
   protected async remove(entry: WorktreeEntry): Promise<void> {
     if (this.isRemoving()) return;
     const projectId = this.projectId();
-    this.isRemoving.set(true);
+    const removal = Symbol(entry.path);
+    this.awaitedRemoval.set(removal);
     try {
       const removed = await this.api.removeWorktree(projectId, entry.path);
       if (this.projectId() !== projectId) return;
@@ -254,9 +257,11 @@ export class ProjectWorktreesComponent {
       this.confirming.set(undefined);
       this.removalFailure.set({ text: copyFor(error, { action: 'remove_worktree' }).text, worktreePath: entry.path });
       afterNextRender(() => this.removeButtonOf(entry.path)?.focus(), { injector: this.injector });
-      void this.loadWorktrees({ projectId, isQuiet: true });
+      const isResultUnknown = !(error instanceof ApiError);
+      void this.loadWorktrees({ projectId, isQuiet: true, reportsFailure: isResultUnknown });
     } finally {
-      this.isRemoving.set(false);
+      const isStillAwaited = this.awaitedRemoval() === removal;
+      if (isStillAwaited) this.awaitedRemoval.set(undefined);
     }
   }
 
@@ -271,7 +276,7 @@ export class ProjectWorktreesComponent {
 
   private resetForNewProject(): void {
     this.confirming.set(undefined);
-    this.isRemoving.set(false);
+    this.awaitedRemoval.set(undefined);
     this.removalFailure.set(undefined);
     this.removalResult.set('');
   }
@@ -281,16 +286,21 @@ export class ProjectWorktreesComponent {
     return [...buttons].find((button) => button.dataset['remove'] === path);
   }
 
-  /** Only the answer of the latest request for the project on screen is kept; a quiet reload keeps the list while it runs. */
-  private async loadWorktrees({ projectId, isQuiet, restoresFocus = false }: { projectId: string; isQuiet: boolean; restoresFocus?: boolean }): Promise<void> {
+  /**
+   * Only the answer of the latest request for the project on screen is kept; a quiet reload keeps the list while it runs, and keeps it on a
+   * failure too unless the reload reports it: the list then gives way to Retry, which takes the focus.
+   */
+  private async loadWorktrees({ projectId, isQuiet, restoresFocus = false, reportsFailure = !isQuiet }: { projectId: string; isQuiet: boolean; restoresFocus?: boolean; reportsFailure?: boolean }): Promise<void> {
     const sequence = ++this.loadSequence;
     if (!isQuiet) this.load.set({ status: 'loading' });
     try {
       const list = await this.api.listWorktrees(projectId);
       if (sequence === this.loadSequence) this.load.set({ status: 'ready', items: list.items });
     } catch (error) {
-      const isStillWanted = sequence === this.loadSequence && !isQuiet;
+      const isStillWanted = sequence === this.loadSequence && reportsFailure;
       if (isStillWanted) this.load.set({ status: 'failed', text: copyFor(error, { action: 'load_worktrees' }).text });
+      const replacesTheListInUse = isStillWanted && isQuiet;
+      if (replacesTheListInUse) afterNextRender(() => this.firstLandingPoint()?.focus(), { injector: this.injector });
     }
     const isLatestAnswer = sequence === this.loadSequence;
     if (restoresFocus && isLatestAnswer) afterNextRender(() => this.firstLandingPoint()?.focus(), { injector: this.injector });
