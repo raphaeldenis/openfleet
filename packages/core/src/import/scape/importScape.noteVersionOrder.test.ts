@@ -74,6 +74,20 @@ describe('importScape numbering the versions of a note', () => {
     expect(report.counts.noteVersions.removedInScape).toBe(1);
   });
 
+  it('does not report the current body of a note left in conflict as removed', () => {
+    runImport();
+    const db = new DatabaseSync(join(home, 'openfleet.db'));
+    db.prepare(`UPDATE notes SET body_md = 'mine', rev = rev + 1 WHERE id = ?`).run(MARKDOWN_NOTE_ID);
+    db.close();
+    dropScapeVersion('ver-a');
+    addScapeVersion({ id: 'ver-new', createdAt: APPLE_SECONDS_AFTER_EVERY_VERSION });
+
+    const report = runImport();
+
+    expect(report.counts.notes.conflict).toBe(1);
+    expect(report.counts.noteVersions.removedInScape).toBe(1);
+  });
+
   it('numbers a new version after the highest revision when Scape drops an older one', () => {
     runImport();
     dropScapeVersion('ver-a');
