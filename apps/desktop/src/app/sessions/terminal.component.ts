@@ -15,12 +15,35 @@ const SCROLLBACK_KEYS: Readonly<Record<string, Scroll>> = {
   ArrowDown: (terminal) => terminal.scrollLines(1),
 };
 
-/** Marks the first line on screen of a terminal scrolled up; the marker follows that line when a resize re-wraps the text. */
-function markLineBeingRead(terminal: Terminal): IMarker | undefined {
+/** Where a terminal scrolled up is read from: a marker on the first row of the line first on screen. */
+interface ReadingPosition {
+  marker: IMarker;
+  rowsIntoLine: number;
+  cols: number;
+}
+
+// The marker goes on the first row of a wrapped line: re-wrapping it wider removes its other rows, and their markers.
+function markReadingPosition(terminal: Terminal): ReadingPosition | undefined {
   const { viewportY, baseY, cursorY } = terminal.buffer.active;
   const isFollowingOutput = viewportY === baseY;
   if (isFollowingOutput) return undefined;
-  return terminal.registerMarker(viewportY - (baseY + cursorY));
+  let firstRowOfLine = viewportY;
+  while (firstRowOfLine > 0 && terminal.buffer.active.getLine(firstRowOfLine)?.isWrapped) firstRowOfLine--;
+  const marker = terminal.registerMarker(firstRowOfLine - (baseY + cursorY));
+  return { marker, rowsIntoLine: viewportY - firstRowOfLine, cols: terminal.cols };
+}
+
+/** The line a resized terminal shows first: the end of the output when it was following it, else the line being read. */
+function lineToShowAfterResize(terminal: Terminal, readingPosition: ReadingPosition | undefined): number {
+  const { viewportY, baseY } = terminal.buffer.active;
+  if (!readingPosition) return baseY;
+  const { marker, rowsIntoLine, cols } = readingPosition;
+  const isRewrapped = terminal.cols !== cols;
+  const readLine = marker.line + (isRewrapped ? 0 : rowsIntoLine);
+  const isLineTrimmed = marker.line < 0;
+  const wantedLine = isLineTrimmed ? viewportY : readLine;
+  // One row above the end at most: showing the end would make a terminal scrolled up follow new output again.
+  return Math.max(Math.min(wantedLine, baseY - 1), 0);
 }
 
 @Component({
@@ -58,7 +81,7 @@ export class TerminalComponent implements OnDestroy {
   private outputSub?: Subscription;
   private readonly fit = new FitAddon();
   private pendingRefitFrame?: number;
-  private pendingScrollRestore?: { frame: number; readingMarker: IMarker | undefined };
+  private pendingRestoreFrame?: number;
   // Resizing the terminal from inside the ResizeObserver callback that reported the resize is what
   // the browser's "ResizeObserver loop completed with undelivered notifications" warning is about:
   // deferring the actual fit to the next frame, and coalescing bursts of notifications into the single
@@ -149,12 +172,15 @@ export class TerminalComponent implements OnDestroy {
   }
 
   private refit(): void {
-    if (!this.terminal) return;
-    // A refit that arrives before the last one has settled keeps the line marked then: xterm has already moved the view.
-    const readingMarker = this.pendingScrollRestore ? this.pendingScrollRestore.readingMarker : markLineBeingRead(this.terminal);
+    const terminal = this.terminal;
+    if (!terminal) return;
+    const { cols, rows } = terminal;
+    const readingPosition = markReadingPosition(terminal);
     this.fit.fit();
-    this.scheduleScrollRestore(this.terminal, readingMarker);
-    this.events.sendResize(this.sessionId(), this.terminal.cols, this.terminal.rows);
+    const isResized = terminal.cols !== cols || terminal.rows !== rows;
+    if (isResized) this.scheduleScrollRestore(terminal, readingPosition);
+    else readingPosition?.marker.dispose();
+    this.events.sendResize(this.sessionId(), terminal.cols, terminal.rows);
   }
 
   /**
@@ -162,29 +188,21 @@ export class TerminalComponent implements OnDestroy {
    * to be, so that the next scroll starts from there. Going to the top and back to the wanted line settles both. It
    * waits one frame: until xterm has measured the new size, it clamps the position to the old one.
    */
-  private scheduleScrollRestore(terminal: Terminal, readingMarker: IMarker | undefined): void {
-    this.cancelScrollRestore();
-    const frame = requestAnimationFrame(() => {
-      this.pendingScrollRestore = undefined;
-      const { baseY, length } = terminal.buffer.active;
-      const wantedLine = readingMarker ? Math.max(readingMarker.line, 0) : baseY;
-      readingMarker?.dispose();
-      terminal.scrollLines(-length);
-      terminal.scrollLines(wantedLine);
+  private scheduleScrollRestore(terminal: Terminal, readingPosition: ReadingPosition | undefined): void {
+    this.pendingRestoreFrame = requestAnimationFrame(() => {
+      const line = lineToShowAfterResize(terminal, readingPosition);
+      readingPosition?.marker.dispose();
+      terminal.scrollLines(-terminal.buffer.active.length);
+      terminal.scrollLines(line);
     });
-    this.pendingScrollRestore = { frame, readingMarker };
-  }
-
-  private cancelScrollRestore(): void {
-    if (this.pendingScrollRestore) cancelAnimationFrame(this.pendingScrollRestore.frame);
-    this.pendingScrollRestore = undefined;
   }
 
   private detach(sessionId: string): void {
     this.resizeObserver.disconnect();
     if (this.pendingRefitFrame !== undefined) cancelAnimationFrame(this.pendingRefitFrame);
     this.pendingRefitFrame = undefined;
-    this.cancelScrollRestore();
+    if (this.pendingRestoreFrame !== undefined) cancelAnimationFrame(this.pendingRestoreFrame);
+    this.pendingRestoreFrame = undefined;
     this.outputSub?.unsubscribe();
     this.events.dropQueuedSendsFor(sessionId);
     this.terminal?.dispose();
