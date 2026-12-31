@@ -441,6 +441,24 @@ describe('SessionDetailsComponent', () => {
       expect(reopenSession).toHaveBeenCalledTimes(1);
     });
 
+    it('moves no focus when a resume started with the pointer is refused, even after Enter pressed while it ran', async () => {
+      let refuse: (error: unknown) => void = () => undefined;
+      const reopenSession = vi.fn(() => new Promise<never>((_resolve, reject) => { refuse = reject; }));
+      const session = baseSession({ state: 'closed', exitCode: 0 });
+      const api = { ...fakeApi(), reopenSession };
+      await render(SessionDetailsComponent, { bindings: [inputBinding('session', () => session)], providers: providersFor(session, api) });
+      const button = screen.getByRole('button', { name: '↻ Resume' });
+      await userEvent.click(button);
+      await userEvent.keyboard('{Enter}');
+      button.blur();
+
+      refuse(new ApiError(500, 'boom'));
+
+      await waitFor(() => expectActionable(button));
+      await new Promise((resolve) => setTimeout(resolve));
+      expect(document.body).toHaveFocus();
+    });
+
     it('lets Resume be activated again once the request has failed', async () => {
       const reopenSession = vi.fn().mockRejectedValue(new ApiError(500, 'boom'));
       const button = await pressResumeFromTheKeyboard(reopenSession);

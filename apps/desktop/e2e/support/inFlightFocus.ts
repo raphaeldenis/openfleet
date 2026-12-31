@@ -20,7 +20,7 @@ export async function holdRequests(page: Page, { method, path }: HeldRequest) {
   return { count: () => held, release };
 }
 
-/** Activates the control from the keyboard twice while its request is held: it keeps the focus and sends one request. */
+/** Activates the control from the keyboard twice while its request is held: it keeps the focus and sends one request. Returns the released hold, which goes on counting. */
 export async function expectFocusKeptWhileInFlight(page: Page, control: Locator, request: HeldRequest, key: 'Enter' | 'Space' = 'Enter') {
   await control.focus();
   await expect(control).toBeFocused();
@@ -36,4 +36,5 @@ export async function expectFocusKeptWhileInFlight(page: Page, control: Locator,
   } finally {
     held.release();
   }
+  return held;
 }

@@ -1,7 +1,9 @@
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 import type { EscalationView } from '../../../packages/shared/src/escalation';
 import { adminHeaders, api, fulfillWithJson, interceptDaemonGet, proxyDaemonSocket, signInAsAdmin, uniqueName, useFakeSessions } from './support/daemon';
+import { measurePaintedTickContrast } from './support/colors';
 import { expectFocusKeptWhileInFlight, holdRequests, type HeldRequest } from './support/inFlightFocus';
+import { createProject, serveOnlyNewProject } from './support/projects';
 
 /**
  * A button keeps the keyboard focus while its own request is in flight, and a second activation sends nothing.
@@ -98,18 +100,6 @@ test('inbox governance: Confirm denial', async ({ page, request }) => {
   await page.getByRole('textbox').last().fill('no');
   await expectFocusKeptWhileInFlight(page, card.getByTestId('governance-confirm-deny'), PROPOSAL_DECISION);
 });
-
-async function createProject(request: APIRequestContext) {
-  const created = await request.post(`${api}/api/projects`, { headers: adminHeaders, data: { name: uniqueName('Focus') } });
-  return (await created.json()) as { id: string; name: string };
-}
-
-/** Creates a project and serves it as the only one, so the screens that pick the first project pick it. */
-async function serveOnlyNewProject(page: Page, request: APIRequestContext) {
-  const project = await createProject(request);
-  await interceptDaemonGet(page, '/api/projects', (route) => fulfillWithJson(route, 200, { items: [project], total: 1, limit: 200, offset: 0 }));
-  return project;
-}
 
 async function openNewTrigger(page: Page, request: APIRequestContext, { isArmed = false } = {}) {
   const project = await serveOnlyNewProject(page, request);
@@ -224,31 +214,10 @@ test('project settings: an escalation class checkbox', async ({ page, request })
   await expectFocusKeptWhileInFlight(page, page.locator(`[id="${fieldId}"]`), { method: 'PATCH', path: /^\/api\/projects\/[^/]+$/ }, 'Space');
 });
 
-/** How far the tick of a box stands out from its fill, as painted: the contrast between the lightest and darkest pixel inside its border. */
-async function measurePaintedTickContrast(page: Page, box: Locator): Promise<number> {
-  const picture = (await box.screenshot()).toString('base64');
-  return page.evaluate(async (encodedPicture) => {
-    const image = new Image();
-    image.src = `data:image/png;base64,${encodedPicture}`;
-    await image.decode();
-    const canvas = document.createElement('canvas');
-    canvas.width = image.width;
-    canvas.height = image.height;
-    const context = canvas.getContext('2d')!;
-    context.drawImage(image, 0, 0);
-    const borderWidth = Math.ceil(image.width / 5);
-    const { data } = context.getImageData(borderWidth, borderWidth, image.width - 2 * borderWidth, image.height - 2 * borderWidth);
-    const linear = (channel: number) => (channel / 255 <= 0.03928 ? channel / 255 / 12.92 : ((channel / 255 + 0.055) / 1.055) ** 2.4);
-    const luminances: number[] = [];
-    for (let i = 0; i < data.length; i += 4) luminances.push(0.2126 * linear(data[i]) + 0.7152 * linear(data[i + 1]) + 0.0722 * linear(data[i + 2]));
-    return (Math.max(...luminances) + 0.05) / (Math.min(...luminances) + 0.05);
-  }, picture);
-}
-
 /** The contrast the browser's own disabled box gives its tick in the light theme. */
 const LOCKED_TICK_MINIMUM_CONTRAST = 1.3;
 
-test('project settings: a busy and a locked escalation box both refuse, and the locked tick stays visible', async ({ page, request }) => {
+test('project settings: a busy and a locked escalation box both refuse, only the busy tick dims while saving',async ({ page, request }) => {
   const project = await createProject(request);
   await signInAsAdmin(page, { theme: 'light' });
   await page.goto(`/project/${project.id}`);
@@ -261,10 +230,15 @@ test('project settings: a busy and a locked escalation box both refuse, and the 
   await expect(lockedBox).toHaveCSS('cursor', 'not-allowed');
   expect(await measurePaintedTickContrast(page, lockedBox)).toBeGreaterThanOrEqual(LOCKED_TICK_MINIMUM_CONTRAST);
 
+  const restingLockedContrast = await measurePaintedTickContrast(page, lockedBox);
+  const restingBusyContrast = await measurePaintedTickContrast(page, busyBox);
+
   const held = await holdRequests(page, { method: 'PATCH', path: /^\/api\/projects\/[^/]+$/ });
   try {
     await policy.getByRole('checkbox', { name: 'spend' }).click();
     await expect(busyBox).toHaveAttribute('aria-disabled', 'true');
+    expect(await measurePaintedTickContrast(page, busyBox)).toBeLessThan(restingBusyContrast);
+    expect(await measurePaintedTickContrast(page, lockedBox)).toBeCloseTo(restingLockedContrast, 1);
     const wasChecked = await busyBox.isChecked();
     await busyBox.click({ force: true });
     await expect(busyBox).toBeChecked({ checked: wasChecked });

@@ -1,8 +1,9 @@
-import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { exitFakeCli, sessionStateLabel, signInAsAdmin, useFakeSessions } from './support/daemon';
+import { openClosedSession } from './support/closedSession';
+import { useFakeSessions } from './support/daemon';
 
 const fakeSessions = useFakeSessions();
 
@@ -17,15 +18,7 @@ const focusedElement = (page: Page) =>
     return element?.getAttribute('data-testid') ?? element?.tagName ?? 'none';
   });
 
-async function openClosedSession(page: Page, request: APIRequestContext, directory?: string): Promise<void> {
-  const session = await fakeSessions.create(request, { name: 'Resume by keyboard', ...(directory && { directory }) });
-  await signInAsAdmin(page, { rightPanel: 'open' });
-  await session.hooks.announceIdle();
-  await page.goto(`/session/${session.id}`);
-  await expect(sessionStateLabel(page)).toHaveText('idle');
-  await exitFakeCli(request, session.id, { code: 0 });
-  await expect(sessionStateLabel(page)).toHaveText('closed · exit 0');
-}
+const CLOSED_SESSION = { fakeSessions, namePrefix: 'Resume by keyboard' };
 
 async function pressOn(button: Locator, key: 'Enter' | 'Space'): Promise<void> {
   await button.focus();
@@ -36,7 +29,7 @@ async function pressOn(button: Locator, key: 'Enter' | 'Space'): Promise<void> {
 for (const [place, buttonOf] of Object.entries(RESUME_BUTTONS)) {
   for (const key of ['Enter', 'Space'] as const) {
     test(`${place}: ${key} on Resume leaves the focus in the terminal area once the card is gone`, async ({ page, request }) => {
-      await openClosedSession(page, request);
+      await openClosedSession(page, request, CLOSED_SESSION);
 
       await pressOn(buttonOf(page), key);
 
@@ -48,7 +41,7 @@ for (const [place, buttonOf] of Object.entries(RESUME_BUTTONS)) {
   test(`${place}: a refused resume gives the focus back to the Resume button`, async ({ page, request }) => {
     const directory = mkdtempSync(join(tmpdir(), 'of-e2e-focus-'));
     try {
-      await openClosedSession(page, request, directory);
+      await openClosedSession(page, request, { ...CLOSED_SESSION, directory });
       rmSync(directory, { recursive: true, force: true });
 
       await pressOn(buttonOf(page), 'Enter');

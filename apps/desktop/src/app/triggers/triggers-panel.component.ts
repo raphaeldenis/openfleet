@@ -259,11 +259,11 @@ const humanProofIsUnavailable = () => new ApiError(403, 'the desktop app gave no
     .row-meta, .muted, .meta { color: var(--mut); font-size: .8125rem; }
     .detail { flex: 1; min-width: 0; overflow: auto; overflow-wrap: anywhere; padding: 1rem; display: flex; flex-direction: column; gap: .5rem; }
     h2 { margin: 0; font-size: 1rem; } h3 { margin: .75rem 0 0; font-size: .875rem; }
-    .rule { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: .25rem 1rem; margin: 0; }
+    .rule { display: grid; grid-template-columns: max-content 1fr; gap: .25rem 1rem; margin: 0; }
     .rule dt { color: var(--mut); } .rule dd { margin: 0; }
-    .review { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: .25rem 1rem; margin: 0; }
+    .review { display: grid; grid-template-columns: max-content 1fr;gap: .25rem 1rem; margin: 0; }
     .review dt { color: var(--mut); } .review dd { margin: 0; }
-    .review-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+    .review-text { white-space: pre-wrap; }
     .conditions { margin: 0; padding-left: 1.25rem; }
     .fires li { display: flex; flex-wrap: wrap; gap: .5rem; padding: .25rem 0; }
     .state[data-state='needs_review'] { padding: 0 .3125rem; border-radius: .1875rem; color: var(--fg); box-shadow: inset 0 0 0 1px var(--state-error); }
