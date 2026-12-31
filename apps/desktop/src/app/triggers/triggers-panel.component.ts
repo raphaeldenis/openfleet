@@ -150,7 +150,7 @@ const humanProofIsUnavailable = () => new ApiError(403, 'the desktop app gave no
                   </ol>
                 }
               </dd>
-              <dt>Runs</dt><dd>{{ runText(trigger.run) }}</dd>
+              <dt>Runs</dt><dd>{{ runTextOf(trigger) }}</dd>
               <dt>Owned by</dt><dd>{{ ownedByText(trigger) }}</dd>
               <dt>Policy</dt><dd>{{ policyText(trigger) }}</dd>
             </dl>
@@ -298,6 +298,8 @@ export class TriggersPanelComponent {
   protected readonly managers = computed<Load<OwnerChoice[]>>(() => mapLoad(this.projectTargets(), (targets) => targets.managers));
   protected readonly sessionChoices = computed<Load<OwnerChoice[]>>(() => mapLoad(this.projectTargets(), (targets) => targets.sessions));
   protected readonly playbooks = signal<Load<PlaybookChoice[]>>(LOADING);
+  /** Kept apart from the choices of the editor, so closing a form loses no name. */
+  private readonly playbookNameById = signal<ReadonlyMap<string, string>>(new Map());
   protected readonly isCreating = signal(false);
   private readonly isCreationInFlight = signal(false);
   private readonly savedTriggerId =signal<string | undefined>(undefined);
@@ -337,7 +339,8 @@ export class TriggersPanelComponent {
   });
   private readonly review = computed(() => {
     const trigger = this.selected();
-    return trigger === undefined ? { fields: [], unreadable: [] } : approvalReviewOf(trigger, loadedValueOf(this.projectTargets())?.nameById);
+    const nameById = new Map([...(loadedValueOf(this.projectTargets())?.nameById ?? []), ...this.playbookNameById()]);
+    return trigger === undefined ? { fields: [], unreadable: [] } : approvalReviewOf(trigger, nameById);
   });
   protected readonly reviewRows = computed(() => {
     const readInFull = this.readInFullFieldIds();
@@ -359,7 +362,9 @@ export class TriggersPanelComponent {
   });
 
   protected readonly whenText = whenText;
-  protected readonly runText = runText;
+  protected runTextOf(trigger: TriggerView): string {
+    return runText(trigger.run, { nameById: this.playbookNameById() });
+  }
   protected readonly conditionText = conditionText;
 
   private latestListRequest = 0;
@@ -446,6 +451,7 @@ export class TriggersPanelComponent {
     this.forgetWriteState();
     this.fires.set(LOADING);
     void this.loadManagers();
+    if (this.selected()?.run.kind === 'run_playbook') void this.loadPlaybooks();
     try {
       const fires = await this.readHistory(triggerId);
       if (request === this.latestFiresRequest) this.fires.set({ status: 'loaded', value: fires });
@@ -486,7 +492,9 @@ export class TriggersPanelComponent {
     this.playbooks.set(LOADING);
     try {
       const playbooks = await this.api.listPlaybooks(this.projectId());
-      if (request === this.latestPlaybooksRequest) this.playbooks.set({ status: 'loaded', value: playbookChoicesOf({ playbooks, projectId: this.projectId() }) });
+      const choices = playbookChoicesOf({ playbooks, projectId: this.projectId() });
+      this.playbookNameById.update((names) => new Map([...names, ...choices.map((choice) => [choice.id, choice.label] as const)]));
+      if (request === this.latestPlaybooksRequest) this.playbooks.set({ status: 'loaded', value: choices });
     } catch (error) {
       if (request === this.latestPlaybooksRequest) this.playbooks.set(failedLoadOf(error));
     }

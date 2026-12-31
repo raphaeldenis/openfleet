@@ -41,14 +41,14 @@ export function whenText(when: TriggerWhen): string {
   }
 }
 
-/** The RUN of a trigger as one sentence. */
-export function runText(run: TriggerRun): string {
+/** The RUN of a trigger as one sentence; a playbook reads by its name when it is known. */
+export function runText(run: TriggerRun, { nameById }: { nameById: ReadonlyMap<string, string> }): string {
   switch (run.kind) {
     case 'prompt_manager': return `Prompts ${run.managerId === undefined ? 'the owner manager' : `manager ${run.managerId}`}`;
     case 'notify': return `Notifies: “${run.title}”`;
     case 'prompt_session': return `Prompts session ${run.sessionId}`;
     case 'close_session': return `Closes session ${run.sessionId}`;
-    case 'run_playbook': return `Runs playbook ${run.playbookId}`;
+    case 'run_playbook': return `Runs playbook ${nameById.get(run.playbookId) ?? run.playbookId}`;
   }
 }
 

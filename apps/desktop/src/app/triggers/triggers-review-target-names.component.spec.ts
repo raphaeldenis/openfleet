@@ -48,3 +48,34 @@ describe('Triggers: the review names the targets it knows', () => {
     expect(reviewText()).not.toHaveTextContent('Worker A');
   });
 });
+
+describe('Triggers: the detail names the playbook a trigger runs', () => {
+  const PLAYBOOK_ID = 'pb-7f3a';
+  const runsPlaybook = trigger({ run: { kind: 'run_playbook', playbookId: PLAYBOOK_ID, inputs: {} } });
+  const listPlaybooks = vi.fn(() => Promise.resolve([{ id: PLAYBOOK_ID, name: 'Nightly sweep', projectId: 'p1', contentRev: 1, flow: { cells: [] } }]));
+
+  it('reads the playbook by name in what the trigger runs', async () => {
+    await renderTriggers({ triggers: [runsPlaybook], api: { listPlaybooks } });
+
+    await choose(FIRST);
+
+    expect(await screen.findByText('Runs playbook Nightly sweep')).toBeVisible();
+  });
+
+  it('shows the name next to the id in the review', async () => {
+    await renderTriggers({ triggers: [runsPlaybook], api: { listPlaybooks } });
+
+    await choose(FIRST);
+
+    await vi.waitFor(() => expect(reviewText()).toHaveTextContent(`Nightly sweep (${PLAYBOOK_ID})`));
+  });
+
+  it('reads the id when the playbooks cannot be listed', async () => {
+    const refused = vi.fn(() => Promise.reject(new ApiError(500, 'boom')));
+    await renderTriggers({ triggers: [runsPlaybook], api: { listPlaybooks: refused } });
+
+    await choose(FIRST);
+
+    expect(await screen.findByText(`Runs playbook ${PLAYBOOK_ID}`)).toBeVisible();
+  });
+});

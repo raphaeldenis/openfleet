@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/angular/zoneless';
+import { isInaccessible, render, screen, within } from '@testing-library/angular/zoneless';
 import { signal } from '@angular/core';
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
 import { of } from 'rxjs';
@@ -101,6 +101,12 @@ describe('ManagerDashboardComponent children table, what each child waits on', (
     const row = await renderChildRow({ states: [childState({ blockers: ['Disk is full'] })] });
 
     expect(row.getByText('blocked').closest('[title]')?.getAttribute('title')).toBe('Disk is full');
+  });
+
+  it('keeps the hover text of the blocked mark out of the reading, the group around it already naming the reasons', async () => {
+    const row = await renderChildRow({ states: [childState({ blockers: ['Disk is full'] })] });
+
+    expect(isInaccessible(row.getByTitle('Disk is full'))).toBe(true);
   });
 
   it('user does not see the line of a settled escalation as a pending question', async () => {
