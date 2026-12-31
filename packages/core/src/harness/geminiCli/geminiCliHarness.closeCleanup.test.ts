@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { HarnessHandle } from '../harness.js';
-import { createFakeGemini, createTestWorkspace, launchFor, SESSION_ID, startHookServer, waitFor, type HookServer, type TestWorkspace } from './geminiCli.testkit.js';
+import { createFakeGemini, createTestWorkspace, launchFor, SESSION_ID, startHookServer, waitFor, type FakeGeminiTurn, type HookServer, type TestWorkspace } from './geminiCli.testkit.js';
 
 // The volume turns read-only after the settings file is written: its removal fails until the volume recovers.
 const disk = vi.hoisted(() => ({ fstatFails: false, removalOfTheSettingsFileIsBlocked: false }));
@@ -31,6 +31,7 @@ describe('GeminiCliHarness closing a handle whose settings file could not be rem
   let workspace: TestWorkspace;
   let hookServer: HookServer;
   let handle: HarnessHandle;
+  let fakeGemini: ReturnType<typeof createFakeGemini>;
   let hasExited: boolean;
   let trackedBefore: number;
 
@@ -40,7 +41,11 @@ describe('GeminiCliHarness closing a handle whose settings file could not be rem
     trackedBefore = countTrackedSettingsPaths();
     workspace = createTestWorkspace();
     hookServer = await startHookServer();
-    const fakeGemini = createFakeGemini({ root: workspace.root, turns: [{ mode: 'success', response: 'answer' }] });
+    startHandle({ mode: 'success', response: 'answer' });
+  });
+
+  function startHandle(turn: FakeGeminiTurn): void {
+    fakeGemini = createFakeGemini({ root: workspace.root, turns: [turn] });
     // The volume turns read-only once the home of the turn is written.
     const prepareHomeThenBlockRemoval: typeof prepareGeminiHome = (input) => {
       const prepared = prepareGeminiHome(input);
@@ -51,7 +56,7 @@ describe('GeminiCliHarness closing a handle whose settings file could not be rem
     handle = harness.start(launchFor({ workspace, hookUrl: hookServer.url }));
     hasExited = false;
     handle.onExit(() => { hasExited = true; });
-  });
+  }
 
   afterEach(async () => {
     disk.fstatFails = false;
@@ -90,7 +95,25 @@ describe('GeminiCliHarness closing a handle whose settings file could not be rem
     await closeTheHandle();
 
     expect(existsSync(settingsFileOfTheSession())).toBe(true);
+    const eventsAfterTheStop = hookServer.eventNames().slice(hookServer.eventNames().indexOf('Stop') + 1);
+    expect(eventsAfterTheStop).toEqual(['Notification', 'SessionEnd']);
     expect(messagesOf('Notification', 'message').at(-1)).toContain('settings_not_removed');
+    expect(countTrackedSettingsPaths()).toBe(trackedBefore);
+  });
+
+  it('says the file stays only once when the handle closes during the turn', async () => {
+    handle.kill({ force: true });
+    await waitFor(() => hasExited, 'the exit of the unused handle');
+    hookServer.hooks.length = 0;
+    startHandle({ mode: 'hang' });
+    handle.typeMessage('first');
+    handle.write('\r');
+    await waitFor(() => fakeGemini.calls().length === 1, 'the running turn');
+
+    await closeTheHandle();
+
+    const removalNotifications = messagesOf('Notification', 'message').filter((message) => message.includes('settings_not_removed'));
+    expect(removalNotifications).toHaveLength(1);
     expect(countTrackedSettingsPaths()).toBe(trackedBefore);
   });
 
