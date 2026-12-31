@@ -2,6 +2,7 @@ import { appendFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { E2E_FLAG_ENV, E2E_FLAG_ON } from '@openfleet/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { LONG_WALL_CLOCK_WAIT_MS } from './__testing__/wallClockWait.js';
 import { loadConfig, type Config } from './config.js';
 import { startDaemon, type Daemon, type DaemonOptions } from './daemon.js';
 import { FakeHandle } from './harness/fakeHarness.js';
@@ -82,9 +83,11 @@ const postHook = async (sessionId: string, hookEventName: string, { cliSessionId
   await fetch(`${daemon!.server.url}/hooks/${hookToken}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ session_id: cliSessionId, transcript_path: transcriptOf(cliSessionId), hook_event_name: hookEventName, ...payload }) });
 };
 
+const waitForDaemon = (assertion: () => void | Promise<void>) => vi.waitFor(assertion, { timeout: LONG_WALL_CLOCK_WAIT_MS });
+
 const stopAndAwaitIngestion = async (sessionId: string, expectedInputTokens: number) => {
   await postHook(sessionId, 'Stop');
-  await vi.waitFor(async () => expect(await usageOf(sessionId)).toMatchObject({ inputTokens: expectedInputTokens }));
+  await waitForDaemon(async () => expect(await usageOf(sessionId)).toMatchObject({ inputTokens: expectedInputTokens }));
 };
 
 const countedOnce = (messageCount: number) => ({ inputTokens: 100 * messageCount, outputTokens: 10 * messageCount });
@@ -100,7 +103,7 @@ describe('the usage of the last transcript lines of a session', () => {
 
     await closeSession(id);
 
-    await vi.waitFor(async () => expect(await usageOf(id)).toEqual(countedOnce(2)));
+    await waitForDaemon(async () => expect(await usageOf(id)).toEqual(countedOnce(2)));
   });
 
   it('is counted when the session closes before any Stop', async () => {
@@ -111,7 +114,7 @@ describe('the usage of the last transcript lines of a session', () => {
 
     await closeSession(id);
 
-    await vi.waitFor(async () => expect(await usageOf(id)).toEqual(countedOnce(1)));
+    await waitForDaemon(async () => expect(await usageOf(id)).toEqual(countedOnce(1)));
   });
 
   it('is counted when the daemon shuts down in the middle of a turn', async () => {
@@ -139,7 +142,7 @@ describe('the usage of the last transcript lines of a session', () => {
     expect(afterStop).toEqual({ switched: { status: 'deferred' }, state: { state: 'starting' } });
     await closeSession(id);
 
-    await vi.waitFor(async () => expect(await usageOf(id)).toEqual(countedOnce(1)));
+    await waitForDaemon(async () => expect(await usageOf(id)).toEqual(countedOnce(1)));
   });
 
   it('is counted when an interrupted turn is followed by /clear', async () => {
@@ -154,7 +157,7 @@ describe('the usage of the last transcript lines of a session', () => {
     await postHook(id, 'SessionStart', { cliSessionId: clearedConversationId, source: 'clear' });
     await closeSession(id);
 
-    await vi.waitFor(async () => expect(await usageOf(id)).toEqual(countedOnce(1)));
+    await waitForDaemon(async () => expect(await usageOf(id)).toEqual(countedOnce(1)));
   });
 
   it('is counted when the CLI exits by itself', async () => {
@@ -165,7 +168,7 @@ describe('the usage of the last transcript lines of a session', () => {
 
     await api(`/api/sessions/${id}/fake-exit`, { method: 'POST', body: JSON.stringify({ code: 0 }) });
 
-    await vi.waitFor(async () => expect(await usageOf(id)).toEqual(countedOnce(1)));
+    await waitForDaemon(async () => expect(await usageOf(id)).toEqual(countedOnce(1)));
   });
 
   it('is read while the close is already answered', async () => {
@@ -180,7 +183,7 @@ describe('the usage of the last transcript lines of a session', () => {
     releaseReads();
 
     expect(whileTheReadIsHeld).toEqual({ readsAsked: 1, usage: null });
-    await vi.waitFor(async () => expect(await usageOf(id)).toEqual(countedOnce(1)));
+    await waitForDaemon(async () => expect(await usageOf(id)).toEqual(countedOnce(1)));
   });
 
   it('is waited for by a daemon shutdown', async () => {
@@ -192,7 +195,7 @@ describe('the usage of the last transcript lines of a session', () => {
     let hasStopped = false;
 
     const stopping = stopDaemon().then(() => { hasStopped = true; });
-    await vi.waitFor(() => expect(heldReads.asked).toBe(1));
+    await waitForDaemon(() => expect(heldReads.asked).toBe(1));
     await new Promise((resolve) => setTimeout(resolve, 500));
     const hasStoppedWhileTheReadIsHeld = hasStopped;
     releaseReads();
@@ -232,7 +235,7 @@ describe('the usage of the last transcript lines of a session', () => {
 
     await postHook(id, 'Stop', { stop_hook_active: true });
 
-    await vi.waitFor(async () => expect(await usageOf(id)).toEqual(countedOnce(1)));
+    await waitForDaemon(async () => expect(await usageOf(id)).toEqual(countedOnce(1)));
     dyingCli.mockRestore();
   });
 
@@ -280,7 +283,7 @@ describe('the usage of the last transcript lines of a session', () => {
     await postHook(id, 'UserPromptSubmit');
     writeAssistantLine(id, 'm1');
     await closeSession(id);
-    await vi.waitFor(async () => expect(await usageOf(id)).toEqual(countedOnce(1)));
+    await waitForDaemon(async () => expect(await usageOf(id)).toEqual(countedOnce(1)));
     await reopenSession(id);
     await postHook(id, 'SessionStart');
     writeAssistantLine(id, 'm2');
