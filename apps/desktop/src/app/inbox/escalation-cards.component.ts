@@ -39,13 +39,13 @@ const classesLabelOf = ({ effectiveClasses, reason }: EscalationQuestionView): s
       <span class="sr-only">{{ announcement() }}</span>
     </div>
     @for (card of cards(); track card.id) {
-      <article class="card" data-testid="escalation-card" [attr.data-escalation-id]="card.id">
+      <article class="card" data-testid="escalation-card" tabindex="-1" [attr.data-escalation-id]="card.id" [attr.aria-labelledby]="'escalation-manager-' + card.id + ' escalation-ticket-' + card.id">
         <span class="avatar" aria-hidden="true">{{ card.managerEmoji }}</span>
         <div class="body">
           <div class="meta">
             <of-kind-badge kind="escalation" />
-            <span class="manager" data-testid="escalation-manager">{{ card.managerName }}</span>
-            <span class="ticket" data-testid="escalation-ticket">{{ card.ticket }}</span>
+            <span class="manager" data-testid="escalation-manager" [id]="'escalation-manager-' + card.id">{{ card.managerName }}</span>
+            <span class="ticket" data-testid="escalation-ticket" [id]="'escalation-ticket-' + card.id">{{ card.ticket }}</span>
             <span class="age" data-testid="escalation-age">{{ card.ageLabel }}</span>
           </div>
           <p class="summary" data-testid="escalation-body">{{ card.summary }}</p>
@@ -96,6 +96,7 @@ const classesLabelOf = ({ effectiveClasses, reason }: EscalationQuestionView): s
     :host { display: contents; }
     .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
     .card { display: flex; gap: .75rem; min-width: 0; padding: .875rem 1rem; border: 1px solid var(--line); border-radius: .625rem; background: var(--panel); }
+    .card:focus-visible { outline: .125rem solid var(--accent); outline-offset: .125rem; }
     .avatar { display: flex; align-items: center; justify-content: center; flex: none; width: 2rem; height: 2rem; border-radius: .5rem; border: 1px solid var(--line); background: var(--sunk); }
     .body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: .5rem; }
     .meta { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
@@ -244,14 +245,13 @@ export class EscalationCardsComponent {
     const hasFocusedCardLeft = focusedId !== undefined && idsBefore.includes(focusedId) && !cardIds.includes(focusedId);
     if (!hasFocusedCardLeft) return;
     this.cardLastHoldingFocusId = undefined;
-    const indexOfLeftCard = idsBefore.indexOf(focusedId);
+    const idsFollowing = idsBefore.slice(idsBefore.indexOf(focusedId) + 1);
+    const nextCardId = idsFollowing.find((id) => cardIds.includes(id));
     afterNextRender(
       () => {
-        const cardElements = this.host.nativeElement.querySelectorAll<HTMLElement>('[data-escalation-id]');
-        const indexOfLastCard = cardElements.length - 1;
-        const indexOfCardTakingItsPlace = Math.min(indexOfLeftCard, indexOfLastCard);
-        const firstField = cardElements[indexOfCardTakingItsPlace]?.querySelector<HTMLElement>('textarea');
-        if (firstField) firstField.focus();
+        // The card itself, never its answer field: what the person is typing must reach no other escalation.
+        const nextCard = this.host.nativeElement.querySelector<HTMLElement>(`[data-escalation-id="${nextCardId}"]`);
+        if (nextCard) nextCard.focus();
         else this.noCardLeft.emit();
       },
       { injector: this.injector },
