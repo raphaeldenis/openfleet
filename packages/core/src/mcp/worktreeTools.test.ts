@@ -454,7 +454,8 @@ describe('remove_worktree', () => {
     ['detached', (linked: string) => git(linked, 'checkout', '--detach')],
     ['locked', (linked: string) => git(repoPath, 'worktree', 'lock', linked)],
     ['without its .git file', (linked: string) => rmSync(join(linked, '.git'))],
-    ['gone from disk', (linked: string) => rmSync(linked, { recursive: true })],  ])('answers project_unverified, and nothing about its state, for a worktree of another project that is %s', async (_state, changeState) => {
+    ['gone from disk', (linked: string) => rmSync(linked, { recursive: true })],
+  ])('answers project_unverified, and nothing about its state, for a worktree of another project that is %s', async (_state, changeState) => {
     const linked = await aWorktree('task/of-another-project');
     await writeProjectMarker({ worktreePath: linked, projectId: newId() });
     changeState(linked);
