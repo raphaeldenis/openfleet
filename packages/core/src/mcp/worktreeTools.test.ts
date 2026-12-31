@@ -446,6 +446,17 @@ describe('remove_worktree', () => {
     expect(existsSync(linked)).toBe(true);
   });
 
+  it('refuses a worktree that lost its .git file under a live session with directory_in_use, not as missing', async () => {
+    const linked = await aWorktree('task/busy-broken');
+    await startSession({ directory: linked });
+    rmSync(join(linked, '.git'));
+
+    const result = await removeTool(leadToken, linked);
+
+    expect(textOf(result)).toContain('error directory_in_use');
+    expect(textOf(result)).not.toContain('delete the directory');
+  });
+
   it.each([
     ['dirty', (_linked: string) => undefined],
     ['detached', (linked: string) => git(linked, 'checkout', '--detach')],

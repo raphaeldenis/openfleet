@@ -122,7 +122,8 @@ export async function listRepoWorktrees(input: InventoryInput): Promise<RepoWork
 export function notRemovableReasonOf(worktree: RepoWorktree & { isInUse?: boolean }): WorktreeRefusalReason | undefined {
   if (worktree.isMain) return 'main';
   if (!worktree.isUnderWorktreesRoot) return 'outside_root';
-  if (worktree.isPrunable) return 'missing';
+  // The advice for a missing worktree is to delete its directory: a session still working there is named first.
+  if (worktree.isPrunable) return worktree.isInUse ? 'in_use' : 'missing';
   if (worktree.isLocked) return 'locked';
   if (worktree.isDetached) return 'detached';
   if (worktree.isInUse) return 'in_use';

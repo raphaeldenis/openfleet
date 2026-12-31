@@ -374,6 +374,19 @@ describe('DELETE /api/projects/:id/worktrees', () => {
     expect(existsSync(worktree)).toBe(true);
   });
 
+  it('names the live session of a worktree that lost its .git file, in the list and in the removal', async () => {
+    const { projectId, worktree } = await projectWithAWorktree('task/busy-broken');
+    const session = await sessionIn(worktree, projectId);
+    rmSync(join(worktree, '.git'));
+
+    const listed = (await listedOf(projectId)).find((entry) => entry.path === worktree);
+    const res = await removeWorktreeAt(projectId, worktree);
+
+    expect(listed).toMatchObject({ notRemovableReason: 'in_use', inUseBySessionId: session.id });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ error: 'directory_in_use', detail: { reason: 'in_use', sessionId: session.id } });
+  });
+
   it('refuses a worktree a session works in a subdirectory of', async () => {
     const { projectId, worktree } = await projectWithAWorktree('task/subdir');
     mkdirSync(join(worktree, 'src'));
