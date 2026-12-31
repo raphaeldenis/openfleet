@@ -123,7 +123,7 @@ export const fulfillWithJson = (route: Route, status: number, body: unknown) =>
  * Lets the real daemon serve the socket and gives the spec a way to push frames into the page once the daemon's snapshot has been delivered.
  * A frame of a `withheldTypes` type never reaches the page, whether the daemon sends it or the spec pushes it.
  */
-export async function proxyDaemonSocket(page: Page, { withheldTypes = [] }: { withheldTypes?: string[] } = {}): Promise<{ pushToPage: (frame: Record<string, unknown>) => Promise<void> }> {
+export async function proxyDaemonSocket(page: Page, { withheldTypes = [] }: { withheldTypes?: string[] } = {}): Promise<{ pushToPage: (frame: Record<string, unknown>) => Promise<void>; closePageSocket: () => Promise<void> }> {
   let currentSocket: { route: WebSocketRoute; snapshotDelivered: Promise<void> } | undefined;
   const typeOf = (message: string | Buffer) => (typeof message === 'string' ? (JSON.parse(message) as { type?: string }).type : undefined);
   const deliver = (route: WebSocketRoute, message: string | Buffer) => {
@@ -147,6 +147,11 @@ export async function proxyDaemonSocket(page: Page, { withheldTypes = [] }: { wi
       await expect.poll(() => currentSocket, { message: 'the page opened its socket' }).toBeDefined();
       await currentSocket!.snapshotDelivered;
       deliver(currentSocket!.route, JSON.stringify(frame));
+    },
+    async closePageSocket() {
+      await expect.poll(() => currentSocket, { message: 'the page opened its socket' }).toBeDefined();
+      await currentSocket!.snapshotDelivered;
+      await currentSocket!.route.close();
     },
   };
 }
