@@ -42,7 +42,7 @@ async function connect(sessionId: string): Promise<Client> {
 async function spawn(parent: Client, extra: Json = {}): Promise<{ id: string; client: Client }> {
   const directory = join(worktreesRoot, `child-${randomUUID()}`);
   mkdirSync(directory);
-  const created = parsed(await parent.callTool({ name: 'create_session', arguments: { directory, name: `Spawned ${crypto.randomUUID()}`, allow_duplicate: true, ...extra } }));
+  const created = parsed(await parent.callTool({ name: 'create_session', arguments: { directory, name: `Spawned ${crypto.randomUUID()}`, allow_duplicate: true, model: 'sonnet', ...extra } }));
   return { id: created.id as string, client: await connect(created.id) };
 }
 

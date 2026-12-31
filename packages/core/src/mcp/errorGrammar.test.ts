@@ -168,8 +168,8 @@ const errorPaths: ErrorPath[] = [
   { name: 'create_session past a manager\'s children cap', code: 'children_cap', retry: 'later', act: async (w) => {
     const manager = jsonOf(await call(w.lead, 'create_session', { directory: w.subdirectory('manager-workspace'), name: 'Mgr', manager: { pulse_seconds: 300, children_cap: 1, mission: 'x' } }));
     const managerClient = await connect(tokenOf(manager.id));
-    await call(managerClient, 'create_session', { directory: w.subdirectory('cap-one'), name: 'CapOne' });
-    return call(managerClient, 'create_session', { directory: w.subdirectory('cap-two'), name: 'CapTwo' });
+    await call(managerClient, 'create_session', { model: 'sonnet', directory: w.subdirectory('cap-one'), name: 'CapOne' });
+    return call(managerClient, 'create_session', { model: 'sonnet', directory: w.subdirectory('cap-two'), name: 'CapTwo' });
   } },
   { name: 'update_session on a stranger', code: 'outside_lineage', retry: 'never', act: (w) => call(w.lead, 'update_session', { session_id: w.strangerId, model: 'opus' }) },
   { name: 'pulse_now on a non-manager child', code: 'not_a_manager', retry: 'never', act: (w) => call(w.lead, 'pulse_now', { session_id: w.childId }) },

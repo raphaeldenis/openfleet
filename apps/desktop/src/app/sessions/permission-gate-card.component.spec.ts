@@ -1,7 +1,7 @@
 import { render, screen, waitFor, fireEvent } from '@testing-library/angular/zoneless';
 import userEvent from '@testing-library/user-event';
 import { inputBinding, signal } from '@angular/core';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Approval } from '@openfleet/shared';
 import { PermissionGateCardComponent } from './permission-gate-card.component';
 import { FleetApiService } from '../core/fleet-api.service';
@@ -142,34 +142,6 @@ describe('PermissionGateCardComponent', () => {
     expect(api.decide).toHaveBeenCalledTimes(1);
   });
 
-  it('resets a stale pending/error state when the shown approval changes, instead of leaking it onto the new one', async () => {
-    // Arrange — session is still waiting_permission, so the gate card's approval input switches
-    // straight from one pending approval to the next without the component ever being destroyed.
-    const approvalInput = signal<Approval>(approval({ id: 'a1' }));
-    let resolveDecide: (value: unknown) => void = () => {};
-    const api = { decide: vi.fn(() => new Promise((resolve) => { resolveDecide = resolve; })) };
-    await render(PermissionGateCardComponent, {
-      bindings: [inputBinding('approval', approvalInput)],
-      providers: [{ provide: FleetApiService, useValue: api }],
-    });
-    const approveButton = screen.getByTestId('gate-approve') as HTMLButtonElement;
-
-    // Act — approve a1, then move on to a2 before a1's request ever resolves
-    await userEvent.click(approveButton);
-    approvalInput.set(approval({ id: 'a2', toolName: 'Read' }));
-
-    // Assert — a2 starts clean: it can be decided even though a1's request is still in flight
-    await userEvent.click(approveButton);
-    expect(api.decide).toHaveBeenNthCalledWith(2, 'a2', 'allow');
-
-    // Act — a1's stale request now resolves
-    resolveDecide({});
-    await waitFor(() => expect(api.decide).toHaveBeenCalledTimes(2));
-
-    // Assert — a2's card shows no error left over from a1's settled request
-    expect(screen.queryByTestId('gate-decision-error')).toBeNull();
-  });
-
   it('disables "Always allow for this session" with a tooltip explaining it is a later-phase feature', async () => {
     await render(PermissionGateCardComponent, {
       bindings: [inputBinding('approval', () => approval())],
@@ -198,5 +170,176 @@ describe('PermissionGateCardComponent', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('PermissionGateCardComponent when another request replaces the one shown', () => {
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => void vi.useRealTimers());
+
+  async function renderSwappableCard() {
+    const shown = signal<Approval>(approval({ id: 'a1' }));
+    const api = { decide: vi.fn().mockResolvedValue({}) };
+    const isDisconnected = signal(false);
+    const { fixture } = await render(PermissionGateCardComponent, {
+      bindings: [inputBinding('approval', shown), inputBinding('isDisconnected', isDisconnected)],
+      providers: [{ provide: FleetApiService, useValue: api }],
+    });
+    const show = (patch: Partial<Approval>) => {
+      shown.set(approval(patch));
+      fixture.detectChanges();
+    };
+    const setConnected = (isConnected: boolean) => {
+      isDisconnected.set(!isConnected);
+      fixture.detectChanges();
+    };
+    const wait = (ms: number) => {
+      vi.advanceTimersByTime(ms);
+      fixture.detectChanges();
+    };
+    return { api, show, setConnected, wait };
+  }
+  const approveButton = () => screen.getByRole('button', { name: 'Approve' });
+  const denyButton = () => screen.getByRole('button', { name: 'Deny' });
+
+  it.each(['Approve', 'Deny'])('ignores a click on %s that lands just after the request changed', async (name) => {
+    const { api, show } = await renderSwappableCard();
+
+    show({ id: 'a2', toolName: 'Read' });
+    screen.getByRole('button', { name }).click();
+
+    expect(api.decide).not.toHaveBeenCalled();
+  });
+
+  it.each(['Approve', 'Deny'])('moves the focus from %s to the card, where Enter decides nothing, even after the buttons are back', async (name) => {
+    const { api, show, wait } = await renderSwappableCard();
+    const user = userEvent.setup({ delay: null });
+    screen.getByRole('button', { name }).focus();
+
+    show({ id: 'a2' });
+    await user.keyboard('{Enter}');
+    wait(500);
+    await user.keyboard('{Enter}');
+
+    expect(screen.getByRole('group', { name: 'Permission needed' })).toHaveFocus();
+    expect(api.decide).not.toHaveBeenCalled();
+  });
+
+  it('gives Approve and Deny back on its own after half a second', async () => {
+    const { api, show, wait } = await renderSwappableCard();
+    show({ id: 'a2' });
+
+    wait(499);
+    expect(approveButton()).toBeDisabled();
+    expect(denyButton()).toBeDisabled();
+    wait(1);
+    denyButton().click();
+
+    expect(approveButton()).toBeEnabled();
+    expect(api.decide).toHaveBeenCalledWith('a2', 'deny');
+  });
+
+  it('counts the half second from the latest request when two follow each other', async () => {
+    const { show, wait } = await renderSwappableCard();
+    show({ id: 'a2' });
+    wait(400);
+
+    show({ id: 'a3' });
+    wait(400);
+    expect(approveButton()).toBeDisabled();
+    wait(100);
+
+    expect(approveButton()).toBeEnabled();
+  });
+
+  it('keeps the buttons and the focus when the same request arrives again', async () => {
+    const { show } = await renderSwappableCard();
+    approveButton().focus();
+
+    show({ id: 'a1' });
+
+    expect(approveButton()).toBeEnabled();
+    expect(approveButton()).toHaveFocus();
+  });
+
+  it('lets the new request be decided while the previous decision is still in flight, and shows nothing of its outcome', async () => {
+    const { api, show, wait } = await renderSwappableCard();
+    let failPreviousDecision: (reason: unknown) => void = () => {};
+    api.decide.mockImplementationOnce(() => new Promise((_resolve, reject) => { failPreviousDecision = reject; }));
+    approveButton().click();
+    show({ id: 'a2' });
+    wait(500);
+
+    approveButton().click();
+    failPreviousDecision(new Error('too late'));
+    await vi.advanceTimersByTimeAsync(0);
+    wait(0);
+
+    expect(api.decide).toHaveBeenNthCalledWith(2, 'a2', 'allow');
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('ignores a click on the new request while the previous decision is still in flight', async () => {
+    const { api, show } = await renderSwappableCard();
+    api.decide.mockReturnValue(new Promise(() => undefined));
+    approveButton().click();
+
+    show({ id: 'a2' });
+    approveButton().click();
+
+    expect(api.decide).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps Approve disabled when the request changes during an outage and the connection returns at once', async () => {
+    const { show, setConnected } = await renderSwappableCard();
+    setConnected(false);
+
+    show({ id: 'a2' });
+    expect(approveButton()).toBeDisabled();
+    setConnected(true);
+
+    expect(approveButton()).toBeDisabled();
+  });
+
+  it('keeps Approve disabled once the half second has passed if the connection dropped meanwhile', async () => {
+    const { show, setConnected, wait } = await renderSwappableCard();
+
+    show({ id: 'a2' });
+    setConnected(false);
+    wait(500);
+
+    expect(approveButton()).toBeDisabled();
+  });
+
+  it('keeps the new request busy when the previous decision settles after the new one was sent', async () => {
+    const { api, show, wait } = await renderSwappableCard();
+    let settlePreviousDecision: (value: unknown) => void = () => {};
+    api.decide
+      .mockImplementationOnce(() => new Promise((resolve) => { settlePreviousDecision = resolve; }))
+      .mockReturnValue(new Promise(() => undefined));
+    approveButton().click();
+    show({ id: 'a2' });
+    wait(500);
+    approveButton().click();
+
+    settlePreviousDecision({});
+    await vi.advanceTimersByTimeAsync(0);
+    wait(0);
+    approveButton().click();
+
+    expect(api.decide).toHaveBeenCalledTimes(2);
+  });
+
+  it('removes the error of the previous request when another one arrives', async () => {
+    const { api, show, wait } = await renderSwappableCard();
+    api.decide.mockRejectedValueOnce(new Error('boom'));
+    approveButton().click();
+    await vi.advanceTimersByTimeAsync(0);
+    wait(0);
+    expect(screen.getByRole('alert')).toBeInTheDocument();
+
+    show({ id: 'a2' });
+
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 });

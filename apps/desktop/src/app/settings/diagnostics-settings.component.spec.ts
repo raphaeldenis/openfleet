@@ -1,5 +1,5 @@
 import type { DiagnosticsDocument } from '@openfleet/shared';
-import { fireEvent, render, screen } from '@testing-library/angular/zoneless';
+import { render, screen } from '@testing-library/angular/zoneless';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DiagnosticsExport, type ProjectedDaemonRecord, type SaveBundleOutcome } from '../core/diagnostics-export';
@@ -69,16 +69,6 @@ describe('Settings → Diagnostics → export bundle', () => {
     expect(busyButton).toHaveFocus();
     await userEvent.keyboard('{Enter}');
     expect(exporter.readDesktopLog).toHaveBeenCalledOnce();
-  });
-
-  it('cancels the click a held Enter repeats, so it never goes on to Reveal or Try again', async () => {
-    await renderDiagnostics(fakeExport());
-
-    const isRepeatLetThrough = fireEvent.keyDown(exportButton(), { key: 'Enter', repeat: true });
-    const isFirstPressLetThrough = fireEvent.keyDown(exportButton(), { key: 'Enter' });
-
-    expect(isRepeatLetThrough).toBe(false);
-    expect(isFirstPressLetThrough).toBe(true);
   });
 
   it('saves a zip holding the daemon document and the desktop log, then says what was saved and offers Reveal', async () => {

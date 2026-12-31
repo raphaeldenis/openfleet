@@ -133,7 +133,7 @@ class Fleet {
     const name = `${manager.spec.name}-child-${this.childCounter}`;
     const directory = join(this.config.worktreesRoot, name);
     mkdirSync(directory, { recursive: true });
-    const result = await manager.client.callTool({ name: 'create_session', arguments: { directory, name } });
+    const result = await manager.client.callTool({ name: 'create_session', arguments: { model: 'sonnet', directory, name } });
     const text = textOf(result);
     if (result.isError) return { refusedWith: text, warningCodes: [] };
     const answer = JSON.parse(text) as { id: string; warnings?: { code: string }[] };

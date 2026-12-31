@@ -1,16 +1,11 @@
-import { randomUUID } from 'node:crypto';
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 import { api, adminHeaders, signInAsAdmin, uniqueName, useFakeSessions, waitForManagerProfile } from './support/daemon';
+import { createProject } from './support/projects';
 
 const fakeSessions = useFakeSessions();
 
 /** The mockup's dark quote bar (#474642 on #1a1a19) reads at 1.85:1 against the page. */
 const MOCKUP_DARK_QUOTE_BAR_CONTRAST = 1.8;
-
-async function createProject(request: APIRequestContext): Promise<string> {
-  const created = await request.post(`${api}/api/projects`, { headers: adminHeaders, data: { name: `Notes nits ${randomUUID().slice(0, 8)}` } });
-  return (await created.json()).id;
-}
 
 async function createNote(request: APIRequestContext, projectId: string, data: { title: string; bodyMd: string }): Promise<{ id: string }> {
   const created = await request.post(`${api}/api/notes`, { headers: adminHeaders, data: { projectId, ...data } });
@@ -46,7 +41,7 @@ async function paintedQuoteBar(page: Page, quote: Locator): Promise<{ colour: nu
 
 test('dark theme: the bar of a quoted passage stands out from the page as much as in the mockup', async ({ page, request }) => {
   await signInAsAdmin(page, { theme: 'dark' });
-  const projectId = await createProject(request);
+  const { id: projectId } = await createProject(request);
   const note = await createNote(request, projectId, { title: 'Quoted note', bodyMd: 'Before\n\n> Quotes render as a bar.\n\nAfter' });
 
   await page.goto(`/notes?projectId=${projectId}&noteId=${note.id}`);
@@ -59,7 +54,7 @@ test('dark theme: the bar of a quoted passage stands out from the page as much a
 test('dark theme: a quoted passage of a manager mission has the same bar as in the note editor', async ({ page, request }) => {
   await signInAsAdmin(page, { theme: 'dark' });
   const bodyMd = 'Before\n\n> Quotes render as a bar.\n\nAfter';
-  const projectId = await createProject(request);
+  const { id: projectId } = await createProject(request);
   const note = await createNote(request, projectId, { title: 'Quoted note', bodyMd });
   const manager = await fakeSessions.create(request, { name: uniqueName('Lead'), manager: { pulseSeconds: 3600, childrenCap: 2, mission: bodyMd } });
 

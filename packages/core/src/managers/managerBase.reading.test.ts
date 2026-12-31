@@ -44,7 +44,7 @@ const profileOf = async (managerId: string) => (await (await api(`/api/managers/
 const spawnChild = async (client: Client, name: string): Promise<{ isError?: boolean; answer: SpawnAnswer; text: string }> => {
   const directory = join(config.worktreesRoot, name);
   mkdirSync(directory, { recursive: true });
-  const result = await callTool(client, 'create_session', { directory, name });
+  const result = await callTool(client, 'create_session', { model: 'sonnet', directory, name });
   const text = textOf(result);
   return { isError: result.isError as boolean | undefined, text, answer: result.isError ? ({ id: '' } as SpawnAnswer) : (JSON.parse(text) as SpawnAnswer) };
 };

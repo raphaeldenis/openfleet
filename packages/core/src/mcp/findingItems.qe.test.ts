@@ -47,7 +47,7 @@ async function bootTeam(branch = 'CCM-321-items') {
   const devDirectory = join(config.worktreesRoot, branch);
   git(projectRepository, 'worktree', 'add', '-b', branch, devDirectory);
   const spawn = async (role: string) => {
-    const child = parsed(await leadClient.callTool({ name: 'create_session', arguments: { directory: devDirectory, name: role, role, allow_duplicate: true } }));
+    const child = parsed(await leadClient.callTool({ name: 'create_session', arguments: { model: 'sonnet', directory: devDirectory, name: role, role, allow_duplicate: true } }));
     return { id: child.id as string, client: await connectAs(child.id) };
   };
   return { devDirectory, spawn, headSha: git(devDirectory, 'rev-parse', 'HEAD') };

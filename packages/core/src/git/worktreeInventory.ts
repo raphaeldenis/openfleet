@@ -1,7 +1,7 @@
 import { existsSync, realpathSync, statSync } from 'node:fs';
 import { basename, dirname, join, resolve, sep } from 'node:path';
 import { OpenFleetError, type RemovedWorktree, type WorktreeRefusalReason } from '@openfleet/shared';
-import { GitReadFailure, isMissingPathWithin, isOutsideAnyRepository, isPathWithin, NO_SUCH_REVISION_STATUS, run, WorktreeError } from './worktrees.js';
+import { findRevision, GitReadFailure, isMissingPathWithin, isOutsideAnyRepository, isPathWithin, run, WorktreeError, type GitRunOptions } from './worktrees.js';
 
 const STATUS_TIMEOUT_MS = 30_000;
 const LISTING_TIMEOUT_MS = 15_000;
@@ -143,6 +143,8 @@ export function notRemovableReasonOf(worktree: RepoWorktree & { isInUse?: boolea
 }
 
 const REMOTE_TRACKING_REF_PREFIX = 'refs/remotes/';
+/** `symbolic-ref --quiet` exits with this status when the name is not a symbolic ref. */
+const NOT_A_SYMBOLIC_REF_STATUS = 1;
 
 export type UpstreamState = 'fully_pushed' | 'unpushed_commits' | 'no_upstream' | 'upstream_gone';
 
@@ -153,8 +155,28 @@ const asReadFailure = (error: unknown): never => {
 };
 
 /**
+ * Tells a ref that `rev-parse` does not resolve because it is not there from one it cannot read: false when `for-each-ref` lists the ref
+ * or names it on stderr, or when `symbolic-ref` answers for it. A dangling symbolic link that leads outside `refs/` reads as absent.
+ */
+async function isAbsentRef(ref: string, gitOptions: GitRunOptions): Promise<boolean> {
+  const untranslatedOptions = { ...gitOptions, env: { ...gitOptions.env, LC_ALL: 'C' } };
+  const { stdout, stderr } = await run(['for-each-ref', '--format=%(refname)', '--', ref], untranslatedOptions).catch(asReadFailure);
+  const isListed = stdout.split('\n').includes(ref);
+  const isNamedInWarning = stderr.split('\n').some((line) => line.split(' ').includes(ref));
+  if (isListed || isNamedInWarning) return false;
+  try {
+    await run(['symbolic-ref', '--quiet', ref], gitOptions);
+    return false;
+  } catch (error) {
+    const isNotSymbolic = (error as { code?: unknown }).code === NOT_A_SYMBOLIC_REF_STATUS;
+    return isNotSymbolic ? true : asReadFailure(error);
+  }
+}
+
+/**
  * Where the commits of the worktree branch stand against its remote upstream, judged on the remote-tracking ref as last fetched. A local
- * upstream counts as none; a remote one that vanished is `upstream_gone`. Throws `git_unavailable` when git fails to answer.
+ * upstream counts as none; a remote one that vanished is `upstream_gone`. Throws `git_unavailable` when git fails to answer, including
+ * for a remote-tracking ref that is there and cannot be read.
  */
 export async function upstreamStateOf(worktree: RepoWorktree, env?: NodeJS.ProcessEnv): Promise<UpstreamState> {
   if (worktree.branch === null) return 'no_upstream';
@@ -164,11 +186,10 @@ export async function upstreamStateOf(worktree: RepoWorktree, env?: NodeJS.Proce
   const upstreamRef = stdout.trim();
   const hasRemoteUpstream = upstreamRef.startsWith(REMOTE_TRACKING_REF_PREFIX);
   if (!hasRemoteUpstream) return 'no_upstream';
-  try {
-    await run(['rev-parse', '--verify', '--quiet', `${upstreamRef}^{commit}`], gitOptions);
-  } catch (error) {
-    const isMissingRef = (error as { code?: unknown }).code === NO_SUCH_REVISION_STATUS;
-    return isMissingRef ? 'upstream_gone' : asReadFailure(error);
+  const upstreamCommit = await findRevision({ ...gitOptions, repoPath: worktree.repoPath, revision: `${upstreamRef}^{commit}` });
+  if (upstreamCommit === undefined) {
+    if (await isAbsentRef(upstreamRef, gitOptions)) return 'upstream_gone';
+    throw new GitReadFailure();
   }
   const { stdout: unpushedCount } = await run(['rev-list', '--count', `${upstreamRef}..${branchRef}`], gitOptions).catch(asReadFailure);
   return unpushedCount.trim() === '0' ? 'fully_pushed' : 'unpushed_commits';

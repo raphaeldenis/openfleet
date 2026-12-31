@@ -43,7 +43,7 @@ export type WorktreeDecision = z.infer<typeof WorktreeDecisionSchema>;
 /** Why the daemon decided as it did; a closed list, never a path or a message. */
 export const WORKTREE_DECISION_REASONS = [
   'merged', 'main', 'outside_root', 'missing', 'locked', 'detached', 'dirty', 'status_failed', 'submodules', 'pr-open', 'closed-unmerged', 'no-pr', 'gh-unavailable',
-  'no_upstream', 'unpushed_commits', 'commits-beyond-pr', 'in_use', 'removal_refused', 'unknown',
+  'no_upstream', 'unpushed_commits', 'commits-beyond-pr', 'in_use', 'removal_refused', 'project_unverified', 'unknown',
 ] as const;
 export const WorktreeDecisionReasonSchema = z.enum(WORKTREE_DECISION_REASONS);
 export type WorktreeDecisionReason = z.infer<typeof WorktreeDecisionReasonSchema>;

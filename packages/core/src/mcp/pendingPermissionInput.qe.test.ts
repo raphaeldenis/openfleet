@@ -68,7 +68,7 @@ async function managerWithChild(childName = 'Worker'): Promise<ManagerAndChild> 
   const lead = JSON.parse(rawText(await root.callTool({ name: 'create_session', arguments: { directory: worktreeOf(projectRepository, 'lead'), name: 'Lead', manager: { pulse_seconds: 3600, children_cap: 2, mission: 'm' } } })));
   const client = await connectAs(lead.id);
   await client.callTool({ name: 'get_manager_base', arguments: {} });
-  const child = JSON.parse(rawText(await client.callTool({ name: 'create_session', arguments: { directory: worktreeOf(projectRepository, 'worker'), name: childName } })));
+  const child = JSON.parse(rawText(await client.callTool({ name: 'create_session', arguments: { model: 'sonnet', directory: worktreeOf(projectRepository, 'worker'), name: childName } })));
   const handle = fakeHarness().handles.at(-1)!;
   // The test daemon listens on an ephemeral port, which the launch's hook URL does not carry.
   handle.hookUrl = `${daemon.server.url}${new URL(handle.hookUrl!).pathname}`;

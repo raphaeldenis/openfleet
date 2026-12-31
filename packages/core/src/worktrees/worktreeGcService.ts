@@ -3,6 +3,7 @@ import { basename, sep } from 'node:path';
 import { OpenFleetError, type WorktreeDecision } from '@openfleet/shared';
 import type { GhRepositoryPullRequestsPort, ListedPullRequest } from '../github/ghPullRequestPort.js';
 import { commitsBeyondOf, upstreamStateOf, type RepoWorktree, type UpstreamState } from '../git/worktreeInventory.js';
+import { creatingProjectOf, findProjectMarkerPath, projectIdInMarker } from '../git/worktreeProjectMarker.js';
 import { GitReadFailure, readFailureOrRethrow } from '../git/worktrees.js';
 import { log } from '../logger.js';
 import type { ProjectRepository } from '../projects/projectRepository.js';
@@ -80,6 +81,8 @@ interface DecidedWorktree { worktree: RepoWorktree; record: WorktreeGcRecord }
 type ProcessCwds = () => Promise<string[] | undefined>;
 interface JudgedWorktree { worktree: RepoWorktree; knowledge: PullRequestKnowledge; cwds: ProcessCwds }
 
+const PROJECT_UNVERIFIED: WorktreeRemovalDecision = { decision: 'kept', reason: 'project_unverified' };
+
 const realPathOrSelf = (path: string): string => {
   try {
     return realpathSync.native(path);
@@ -108,6 +111,7 @@ const countsOf = (records: Pick<WorktreeGcRecord, 'decision'>[]): Record<Worktre
 export class WorktreeGcService {
   private readonly passesInFlight = new Map<string, Promise<void>>();
   private readonly lastGhFailureCodeOf = new Map<string, string>();
+  private readonly refusedForAnotherProject = new Set<string>();
   private removedOnDay: { day: string; count: number } | undefined;
   /** False once the sweep in flight swallowed an error: such a sweep never writes the daily line. */
   private isSweepComplete = true;
@@ -264,7 +268,7 @@ export class WorktreeGcService {
     this.forgetVanished(recordedBefore, [...candidates.map(({ path }) => path), ...unlistedRecords.map(({ worktreePath }) => worktreePath)]);
 
     const pullRequestOf = await this.pullRequestsOf({ repoPath, githubRepository, candidates, recordedBefore });
-    const decided = await this.decideAll({ repoPath, githubRepository, candidates, pullRequestOf });
+    const decided = await this.decideAll({ projectId, repoPath, githubRepository, candidates, pullRequestOf });
     const removed = mode === 'remove' ? await this.removeDecided({ projectId, repoPath, decided }) : 0;
 
     const counts = countsOf([...decided.map(({ record }) => record), ...unlistedRecords]);
@@ -332,17 +336,31 @@ export class WorktreeGcService {
     }
   }
 
-  private async decideAll({ repoPath, githubRepository, candidates, pullRequestOf }: { repoPath: string; githubRepository: string; candidates: RepoWorktree[]; pullRequestOf: Map<string, PullRequestOfWorktree> }): Promise<DecidedWorktree[]> {
+  private async decideAll({ projectId, repoPath, githubRepository, candidates, pullRequestOf }: { projectId: string; repoPath: string; githubRepository: string; candidates: RepoWorktree[]; pullRequestOf: Map<string, PullRequestOfWorktree> }): Promise<DecidedWorktree[]> {
     const cwds = this.memoizedProcessCwds();
     const decided: DecidedWorktree[] = [];
     for (const worktree of candidates) {
       const { knowledge, recorded } = pullRequestOf.get(worktree.path)!;
-      const { decision, reason } = await this.decisionOf({ worktree, knowledge, cwds });
+      const judged = await this.decisionOf({ worktree, knowledge, cwds });
+      const { decision, reason } = await this.unlessProjectUnverified(judged, { projectId, repoPath, worktreePath: worktree.path });
       const record: WorktreeGcRecord = { worktreePath: worktree.path, repoPath, branch: worktree.branch, githubRepository, ...(recorded && { pullRequest: recorded }), decision, reason, decidedAt: this.deps.clock() };
       this.deps.state.save(record);
       decided.push({ worktree, record });
     }
     return decided;
+  }
+
+  /**
+   * A removable worktree stays removable only when its marker names a project that works in this repository. The answer does not depend
+   * on the project of the pass, so the passes of two projects sharing a repository agree.
+   */
+  private async unlessProjectUnverified(judged: WorktreeRemovalDecision, { projectId, repoPath, worktreePath }: { projectId: string; repoPath: string; worktreePath: string }): Promise<WorktreeRemovalDecision> {
+    if (judged.decision !== 'removable') return judged;
+    const creatingProjectId = await creatingProjectOf({ worktreePath, env: this.deps.env });
+    if (creatingProjectId === projectId) return judged;
+    const isKnownProject = creatingProjectId !== undefined && this.deps.projects.get(creatingProjectId) !== undefined;
+    const worksInRepository = isKnownProject && (await this.deps.worktrees.repositoriesOf(creatingProjectId)).includes(repoPath);
+    return worksInRepository ? judged : PROJECT_UNVERIFIED;
   }
 
   private memoizedProcessCwds(): ProcessCwds {
@@ -406,6 +424,10 @@ export class WorktreeGcService {
     if (!current || !record.pullRequest) return this.recordStopped(entry, { decision: 'kept', reason: 'missing' });
     const judgedAgain = await this.decisionOf({ worktree: current, knowledge: { kind: 'known', pullRequest: knownOf(record.pullRequest) }, cwds: this.memoizedProcessCwds() });
     if (judgedAgain.decision !== 'removable') return this.recordStopped(entry, judgedAgain);
+    const markerPath = await findProjectMarkerPath({ worktreePath, env: this.deps.env });
+    const isCreatedForThisProject = (): boolean => markerPath !== undefined && projectIdInMarker(markerPath) === projectId;
+    const refuseAsNotCreatedForThisProject = () => this.refuseAsNotCreatedForProject(entry, { judged: judgedAgain, projectId, repoPath });
+    if (!isCreatedForThisProject()) return refuseAsNotCreatedForThisProject();
     const refusal: WorktreeRemovalDecision = { decision: 'to_triage', reason: 'removal_refused' };
     let isGitAsked = false;
     try {
@@ -413,7 +435,7 @@ export class WorktreeGcService {
         afterChecks: () => this.deps.afterRemovalChecks?.(worktreePath),
         // Recorded as refused before git runs: the daemon may not outlive the removal.
         isStillAllowed: () => {
-          isGitAsked = this.isRemovalOn(projectId);
+          isGitAsked = this.isRemovalOn(projectId) && isCreatedForThisProject();
           if (isGitAsked) this.deps.state.save({ ...record, ...refusal, decidedAt: this.deps.clock() });
           return isGitAsked;
         },
@@ -421,11 +443,27 @@ export class WorktreeGcService {
     } catch (error) {
       if (!(error instanceof OpenFleetError)) throw error;
       const isWithdrawn = !isGitAsked && !this.isRemovalOn(projectId);
-      return isWithdrawn ? false : this.recordStopped(entry, refusal);
+      if (isWithdrawn) return false;
+      const isMarkerChanged = !isGitAsked && !isCreatedForThisProject();
+      return isMarkerChanged ? refuseAsNotCreatedForThisProject() : this.recordStopped(entry, refusal);
     }
     this.deps.state.forget(worktreePath);
     this.countRemoval();
     return true;
+  }
+
+  /**
+   * A worktree verified for another project keeps the decision that is that project's, and the refusal is only logged, once per worktree.
+   * Any other is written as unverified. Always false: nothing was removed.
+   */
+  private async refuseAsNotCreatedForProject(entry: DecidedWorktree, { judged, projectId, repoPath }: { judged: WorktreeRemovalDecision; projectId: string; repoPath: string }): Promise<false> {
+    const worktreePath = entry.worktree.path;
+    const verdict = await this.unlessProjectUnverified(judged, { projectId, repoPath, worktreePath });
+    if (verdict !== judged) return this.recordStopped(entry, verdict);
+    if (this.refusedForAnotherProject.has(worktreePath)) return false;
+    this.refusedForAnotherProject.add(worktreePath);
+    log('info', 'worktree-gc: removal refused, the worktree was created for another project', undefined, { reason: PROJECT_UNVERIFIED.reason });
+    return false;
   }
 
   /** Writes why the removal did not happen as the decision of the worktree; always false: nothing was removed. */

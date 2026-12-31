@@ -663,7 +663,7 @@ export class SessionService {
     this.assertNotShuttingDown();
     this.assertWithinGlobalChildrenCap(spec);
     this.assertNameFree(spec);
-    const worktree = await createWorktreeWithHook({ repoPath, branchName: spec.branchName, worktreesRoot: this.deps.worktreesRoot, env: this.deps.env, hook, overlay });
+    const worktree = await createWorktreeWithHook({ repoPath, branchName: spec.branchName, worktreesRoot: this.deps.worktreesRoot, projectId: project?.id, env: this.deps.env, hook, overlay });
     const session = await this.create({ ...spec, directory: worktree.path }, { branch: worktree.branch });
     return { ...session, ...(worktree.warnings && { warnings: worktree.warnings }), ...(growthWarning && { growthWarning }) };
   }

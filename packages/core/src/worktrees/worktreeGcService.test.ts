@@ -8,6 +8,7 @@ import { createFakeGh, listedPullRequest, type FakeGh } from '../github/fakeGh.t
 import { createGhRepositoryPullRequestsPort } from '../github/ghPullRequestPort.js';
 import { pathWithFailingCommand, pathWithFailingListing } from '../git/failingListingGit.testkit.js';
 import { makeRepo } from '../git/testRepo.js';
+import { writeProjectMarker } from '../git/worktreeProjectMarker.js';
 import { createWorktree } from '../git/worktrees.js';
 import { childEnvironmentForGit } from '../process/childEnvironment.js';
 import { ProjectRepository } from '../projects/projectRepository.js';
@@ -105,8 +106,9 @@ const buildService = (overrides: Partial<WorktreeGcDeps> = {}): WorktreeGcServic
 interface LinkedWorktree { path: string; branch: string; head: string }
 
 /** A linked worktree with one commit of its own, pushed to the remote unless told otherwise. */
-async function aWorktree(branch: string, { push = true }: { push?: boolean } = {}): Promise<LinkedWorktree> {
+async function aWorktree(branch: string, { push = true, projectId = PROJECT_ID }: { push?: boolean; projectId?: string } = {}): Promise<LinkedWorktree> {
   const path = realpathSync((await createWorktree({ repoPath, branchName: branch, worktreesRoot })).path);
+  await writeProjectMarker({ projectId, worktreePath: path });
   writeFileSync(join(path, `${branch}.txt`), branch);
   git(path, 'add', '.');
   git(path, 'commit', '-m', `work on ${branch}`);
@@ -233,6 +235,36 @@ describe('the worktree pass with the project setting on', () => {
     expect(git(repoPath, 'worktree', 'list', '--porcelain')).not.toContain(worktree.path);
     expect(registeredBranches()).toContain('feat-merged');
     expect(announced).toEqual([{ repoName: expect.any(String), mode: 'remove', removable: 1, kept: 0, toTriage: 0, removed: 1 }]);
+  });
+
+  it.each([
+    ['holds no sha', 'not a sha\n'],
+    ['is empty', ''],
+    ['names an object the repository lacks', `${'1'.repeat(40)}\n`],
+    ['points at a ref that does not exist', 'ref: refs/remotes/origin/nowhere\n'],
+  ])('keeps the merged worktree and its ignored files when the remote-tracking ref %s', async (_case, content) => {
+    const worktree = await aWorktree('feat-merged');
+    writeFileSync(join(repoPath, '.git', 'info', 'exclude'), 'local-data/\n');
+    const localData = join(worktree.path, 'local-data', 'notes.txt');
+    mkdirSync(join(worktree.path, 'local-data'));
+    writeFileSync(localData, 'only here');
+    writeFileSync(join(repoPath, '.git', 'refs', 'remotes', 'origin', worktree.branch), content);
+    ghListsPullRequests(mergedFor(worktree));
+
+    await service.runPassForProject(PROJECT_ID);
+
+    expect(existsSync(localData)).toBe(true);
+    expect(await decisionOf(worktree)).toEqual({ decision: 'to_triage', reason: 'status_failed' });
+  });
+
+  it('removes the merged worktree whose remote-tracking ref was deleted', async () => {
+    const worktree = await aWorktree('feat-merged');
+    git(repoPath, 'update-ref', '-d', `refs/remotes/origin/${worktree.branch}`);
+    ghListsPullRequests(mergedFor(worktree));
+
+    await service.runPassForProject(PROJECT_ID);
+
+    expect(existsSync(worktree.path)).toBe(false);
   });
 
   it('never asks git to force, never deletes a branch and never runs rm', async () => {
@@ -574,7 +606,7 @@ describe('a session of another project on a reused worktree path', () => {
     repoPath = realpathSync(makeRepo());
     git(repoPath, 'remote', 'add', 'origin', otherRemote);
     git(repoPath, 'push', '-u', 'origin', 'main');
-    const reusing = await aWorktree('feat-a');
+    const reusing = await aWorktree('feat-a', { projectId: 'project-2' });
     expect(reusing.path).toBe(first.path);
     projects.insert({ id: 'project-2', name: 'Other', docsFolderPath: null, createdAt: 'now' });
     projects.update('project-2', { worktreeAutoRemoval: true });
@@ -951,6 +983,7 @@ describe('the sweep of every project', () => {
     const second = anotherRepository();
     sessionList.push({ id: 'second-main', projectId: PROJECT_ID, directory: second, state: 'closed' });
     const path = realpathSync((await createWorktree({ repoPath: second, branchName: 'feat-b', worktreesRoot })).path);
+    await writeProjectMarker({ projectId: PROJECT_ID, worktreePath: path });
     writeFileSync(join(path, 'b.txt'), 'b');
     git(path, 'add', '.');
     git(path, 'commit', '-m', 'b');
@@ -1012,7 +1045,7 @@ describe('the sweep of every project', () => {
     const worktree = await aWorktree('feat-a');
     ghListsPullRequests(mergedFor(worktree));
     turnAutoRemovalOn();
-    gitEnv.PATH = pathWithFailingCommand({ binDirectory: tempDirs.make('of-gc-failing-rev-parse-'), argumentsPattern: '"rev-parse --verify --quiet refs/remotes/origin/feat-a"*', inheritedPath: gitEnv.PATH });
+    gitEnv.PATH = pathWithFailingCommand({ binDirectory: tempDirs.make('of-gc-failing-rev-parse-'), argumentsPattern: '"rev-parse "*"refs/remotes/origin/feat-a"*', inheritedPath: gitEnv.PATH });
 
     await service.runAllProjects();
 

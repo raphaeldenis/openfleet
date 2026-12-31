@@ -221,7 +221,8 @@ export class SessionViewComponent {
     const session = this.session();
     if (!session || session.state !== 'closed') return undefined;
     const { exitCode, closeReason: reason, worktree } = session;
-    return closedSessionPresentationFor({ exitCode, reason, worktree, resumeRequestError: this.resumeError() ?? undefined });
+    const isFreshStartRequest = this.requests.isLastResumeFresh(session.id);
+    return closedSessionPresentationFor({ exitCode, reason, worktree, resumeRequestError: this.resumeError() ?? undefined, isFreshStartRequest });
   });
 
   protected readonly lifecycleBanner = computed<LifecycleBanner | undefined>(() => {
@@ -329,7 +330,7 @@ export class SessionViewComponent {
     if (this.resuming()) return this.cancelFresh();
     this.confirmingFreshOfSessionId.set(undefined);
     this.terminalArea()?.nativeElement.focus();
-    const reopenErrorFor = (error: unknown) => copyFor(error, { action: 'resume' }).text;
+    const reopenErrorFor = (error: unknown) => copyFor(error, { action: 'reopen' }).text;
     await this.requests.run({ sessionId, kind: 'resume', message: reopenErrorFor, action: () => this.api.reopenSession(sessionId, 'fresh'), isFreshStart: true });
   }
 }

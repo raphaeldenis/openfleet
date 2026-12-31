@@ -48,5 +48,7 @@ cargo_target_unavailable sharedCargoTarget: the shared Cargo target directory is
 worktree_gc_pass_failed worktree-gc: a pass failed
 worktree_gc_gh_listing_failed worktree-gc: gh could not list the pull requests, the last known states are used
 worktree_gc_daily_line_failed worktree-gc: the daily line failed
+worktree_marker_not_written worktree creation: the project marker was not written
+worktree_gc_removal_refused_other_project worktree-gc: removal refused, the worktree was created for another project
 worktree_growth_pass_failed worktree growth guard: the removal pass failed, the last known states are counted
 worktree_creation_refused_harness_cannot_run worktree creation refused: the harness cannot run

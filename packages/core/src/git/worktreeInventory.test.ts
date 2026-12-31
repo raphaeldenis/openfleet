@@ -65,9 +65,56 @@ describe('upstreamStateOf', () => {
     expect(await upstreamStateOf(worktree)).toBe('upstream_gone');
   });
 
-  it('answers upstream_gone for a broken remote-tracking ref file, which git reports like a missing one', async () => {
+  it('throws git_unavailable for a broken remote-tracking ref file, which is not a vanished upstream', async () => {
     const { fixture, worktree } = await aPushedWorktree();
     writeFileSync(join(fixture.repoPath, '.git', 'refs', 'remotes', 'origin', 'task', 'pushed'), 'not a sha\n');
+
+    await expect(upstreamStateOf(worktree)).rejects.toMatchObject({ code: 'git_unavailable' });
+  });
+
+  it('throws git_unavailable when the remote-tracking ref file cannot be opened', async () => {
+    const { fixture, worktree } = await aPushedWorktree();
+    const refFile = join(fixture.repoPath, '.git', 'refs', 'remotes', 'origin', 'task', 'pushed');
+    rmSync(refFile);
+    symlinkSync('pushed', refFile);
+
+    await expect(upstreamStateOf(worktree)).rejects.toMatchObject({ code: 'git_unavailable' });
+  });
+
+  it.each([
+    ['a deprecated setting', (repoPath: string) => { git(repoPath, 'config', 'core.fsyncObjectFiles', 'true'); }],
+    ['a broken ref under the vanished name', (repoPath: string) => {
+      const folder = join(repoPath, '.git', 'refs', 'remotes', 'origin', 'task', 'pushed');
+      mkdirSync(folder, { recursive: true });
+      writeFileSync(join(folder, 'old'), 'not a sha\n');
+    }],
+  ])('answers upstream_gone for a deleted ref while git warns about %s', async (_case, makeGitWarn) => {
+    const { fixture, worktree } = await aPushedWorktree();
+    git(fixture.repoPath, 'update-ref', '-d', 'refs/remotes/origin/task/pushed');
+    makeGitWarn(fixture.repoPath);
+
+    expect(await upstreamStateOf(worktree)).toBe('upstream_gone');
+  });
+
+  it('throws git_unavailable for a remote-tracking ref that holds the null object id', async () => {
+    const { fixture, worktree } = await aPushedWorktree();
+    writeFileSync(join(fixture.repoPath, '.git', 'refs', 'remotes', 'origin', 'task', 'pushed'), `${'0'.repeat(40)}\n`);
+
+    await expect(upstreamStateOf(worktree)).rejects.toMatchObject({ code: 'git_unavailable' });
+  });
+
+  it('throws git_unavailable when git fails to list the vanished ref', async () => {
+    const { fixture, worktree } = await aPushedWorktree();
+    git(fixture.repoPath, 'update-ref', '-d', 'refs/remotes/origin/task/pushed');
+    const path = pathWithFailingCommand({ binDirectory: tempDirs.make('of-failing-git-'), argumentsPattern: '"for-each-ref --format=%(refname) "*', inheritedPath: gitEnv['PATH'] });
+
+    await expect(upstreamStateOf(worktree, { ...gitEnv, PATH: path })).rejects.toMatchObject({ code: 'git_unavailable' });
+  });
+
+  it('answers upstream_gone when other remote-tracking branches live under the vanished name', async () => {
+    const { fixture, worktree } = await aPushedWorktree();
+    git(fixture.repoPath, 'update-ref', '-d', 'refs/remotes/origin/task/pushed');
+    git(fixture.repoPath, 'update-ref', 'refs/remotes/origin/task/pushed/follow-up', 'HEAD');
 
     expect(await upstreamStateOf(worktree)).toBe('upstream_gone');
   });

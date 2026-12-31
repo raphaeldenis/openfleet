@@ -1,8 +1,9 @@
-import { ChangeDetectionStrategy, Component, computed, inject, output, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, output, signal, viewChild } from '@angular/core';
+import { FleetApiService } from '../core/fleet-api.service';
 import { EmbeddedSessionSeed, NewSessionFormComponent } from '../sessions/new-session-form.component';
+import { freeFirstSessionName } from './first-session-name';
 import { STEP_PANEL_STYLES } from './step-panel.styles';
 
-const FIRST_SESSION_NAME = 'First session';
 const FIRST_SESSION_SEEDED_PROMPT = 'Read the README and give me a short tour of this project. Do not modify any files.';
 
 /** The host provides EmbeddedSessionSeed, filled with the project and directory before this step is shown; the seed outlives the step so Back then Continue reopens a session already created. */
@@ -18,9 +19,11 @@ const FIRST_SESSION_SEEDED_PROMPT = 'Read the README and give me a short tour of
         <p>Land in a terminal in under a minute.</p>
       </header>
       <p class="seeded-prompt">The session starts by sending this prompt: <q>{{ seededPrompt }}</q></p>
-      <of-new-session-form>
-        <button type="button" class="of-btn of-btn--secondary back" [attr.aria-disabled]="isCreatingFirstSession() || null" (click)="goBack()">Back</button>
-      </of-new-session-form>
+      @if (isNameReady()) {
+        <of-new-session-form>
+          <button type="button" class="of-btn of-btn--secondary back" [attr.aria-disabled]="isCreatingFirstSession() || null" (click)="goBack()">Back</button>
+        </of-new-session-form>
+      }
     </section>
   `,
   styles: [
@@ -40,10 +43,25 @@ export class FirstSessionStepComponent {
   private readonly firstSessionForm = viewChild(NewSessionFormComponent);
   protected readonly isCreatingFirstSession = computed(() => this.firstSessionForm()?.isPending() ?? false);
 
+  private readonly api = inject(FleetApiService);
+  private readonly seed = inject(EmbeddedSessionSeed);
+  /** The form reads the name of the seed once, when it appears. */
+  protected readonly isNameReady = signal(false);
+
   constructor() {
-    const firstSessionSeed = inject(EmbeddedSessionSeed);
-    firstSessionSeed.name.set(FIRST_SESSION_NAME);
-    firstSessionSeed.prompt.set(FIRST_SESSION_SEEDED_PROMPT);
+    this.seed.prompt.set(FIRST_SESSION_SEEDED_PROMPT);
+    void this.proposeName();
+  }
+
+  /** A session already created keeps its name, so that the form finds it again. */
+  private async proposeName(): Promise<void> {
+    const isSessionCreated = this.seed.createdSession() !== undefined;
+    if (!isSessionCreated) {
+      // Without the list, the daemon still refuses a taken name when the session is created.
+      const sessions = await this.api.listSessions().catch(() => []);
+      this.seed.name.set(freeFirstSessionName({ sessions: Array.isArray(sessions) ? sessions : [], projectId: this.seed.projectId() }));
+    }
+    this.isNameReady.set(true);
   }
 
   protected goBack(): void {

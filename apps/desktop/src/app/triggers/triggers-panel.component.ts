@@ -2,6 +2,7 @@ import { NgTemplateOutlet } from '@angular/common';
 import { ChangeDetectionStrategy, Component, ElementRef, Injector, afterNextRender, computed, effect, inject, input, signal, untracked, viewChild, type Signal } from '@angular/core';
 import { escapedControlsOf, type TriggerFireView } from '@openfleet/shared';
 import { withConditionAdded, withConditionChanged, withConditionRemoved, type ConditionChange } from './conditions-draft';
+import { latestNamesOf } from './latest-names';
 import { playbookChoicesOf, type PlaybookChoice } from './playbook-choices';
 import { acceptedOwnerOf, projectTargetsOf, type OwnerChoice, type ProjectTargets } from './owner-choices';
 import { TriggerEditorComponent } from './trigger-editor.component';
@@ -150,7 +151,7 @@ const humanProofIsUnavailable = () => new ApiError(403, 'the desktop app gave no
                   </ol>
                 }
               </dd>
-              <dt>Runs</dt><dd>{{ runText(trigger.run) }}</dd>
+              <dt>Runs</dt><dd>{{ runTextOf(trigger) }}</dd>
               <dt>Owned by</dt><dd>{{ ownedByText(trigger) }}</dd>
               <dt>Policy</dt><dd>{{ policyText(trigger) }}</dd>
             </dl>
@@ -298,6 +299,10 @@ export class TriggersPanelComponent {
   protected readonly managers = computed<Load<OwnerChoice[]>>(() => mapLoad(this.projectTargets(), (targets) => targets.managers));
   protected readonly sessionChoices = computed<Load<OwnerChoice[]>>(() => mapLoad(this.projectTargets(), (targets) => targets.sessions));
   protected readonly playbooks = signal<Load<PlaybookChoice[]>>(LOADING);
+  /** Kept apart from the choices of the editor, so closing a form loses no name. */
+  private readonly sessionNames = latestNamesOf(() => this.projectId());
+  private readonly playbookNames = latestNamesOf(() => this.projectId());
+  private readonly targetNameById = computed(() => new Map([...this.sessionNames.nameById(), ...this.playbookNames.nameById()]));
   protected readonly isCreating = signal(false);
   private readonly isCreationInFlight = signal(false);
   private readonly savedTriggerId =signal<string | undefined>(undefined);
@@ -337,7 +342,7 @@ export class TriggersPanelComponent {
   });
   private readonly review = computed(() => {
     const trigger = this.selected();
-    return trigger === undefined ? { fields: [], unreadable: [] } : approvalReviewOf(trigger, loadedValueOf(this.projectTargets())?.nameById);
+    return trigger === undefined ? { fields: [], unreadable: [] } : approvalReviewOf(trigger, this.targetNameById());
   });
   protected readonly reviewRows = computed(() => {
     const readInFull = this.readInFullFieldIds();
@@ -359,7 +364,9 @@ export class TriggersPanelComponent {
   });
 
   protected readonly whenText = whenText;
-  protected readonly runText = runText;
+  protected runTextOf(trigger: TriggerView): string {
+    return runText(trigger.run, { nameById: this.targetNameById() });
+  }
   protected readonly conditionText = conditionText;
 
   private latestListRequest = 0;
@@ -379,6 +386,8 @@ export class TriggersPanelComponent {
         this.selectedId.set(undefined);
         this.stateFilter.set('all');
         this.unconfirmedStates.set([]);
+        this.sessionNames.clear();
+        this.playbookNames.clear();
         this.forgetWriteState();
         void this.reload();
       });
@@ -401,6 +410,7 @@ export class TriggersPanelComponent {
   private showList(items: TriggerView[]): void {
     this.triggers.set({ status: 'loaded', value: items });
     this.unconfirmedStates.set([]);
+    this.nameThePlaybookOfTheSelectedTrigger();
     void this.loadLastFires(items);
   }
 
@@ -446,6 +456,7 @@ export class TriggersPanelComponent {
     this.forgetWriteState();
     this.fires.set(LOADING);
     void this.loadManagers();
+    if (this.selected()?.run.kind === 'run_playbook') void this.loadPlaybooks();
     try {
       const fires = await this.readHistory(triggerId);
       if (request === this.latestFiresRequest) this.fires.set({ status: 'loaded', value: fires });
@@ -472,9 +483,12 @@ export class TriggersPanelComponent {
   protected async loadManagers(): Promise<void> {
     const request = ++this.latestManagersRequest;
     this.projectTargets.set(LOADING);
+    const publishNames = this.sessionNames.startRead();
     try {
       const sessions = await this.api.listSessions();
-      if (request === this.latestManagersRequest) this.projectTargets.set({ status: 'loaded', value: projectTargetsOf({ sessions, projectId: this.projectId() }) });
+      const targets = projectTargetsOf({ sessions, projectId: this.projectId() });
+      publishNames(targets.nameById);
+      if (request === this.latestManagersRequest) this.projectTargets.set({ status: 'loaded', value: targets });
     } catch (error) {
       if (request === this.latestManagersRequest) this.projectTargets.set(failedLoadOf(error));
     }
@@ -485,11 +499,26 @@ export class TriggersPanelComponent {
     const request = ++this.latestPlaybooksRequest;
     this.playbooks.set(LOADING);
     try {
-      const playbooks = await this.api.listPlaybooks(this.projectId());
-      if (request === this.latestPlaybooksRequest) this.playbooks.set({ status: 'loaded', value: playbookChoicesOf({ playbooks, projectId: this.projectId() }) });
+      const choices = await this.readPlaybookChoices();
+      if (request === this.latestPlaybooksRequest) this.playbooks.set({ status: 'loaded', value: choices });
     } catch (error) {
       if (request === this.latestPlaybooksRequest) this.playbooks.set(failedLoadOf(error));
     }
+  }
+
+  private async readPlaybookChoices(): Promise<PlaybookChoice[]> {
+    const publishNames = this.playbookNames.startRead();
+    const projectId = this.projectId();
+    const choices = playbookChoicesOf({ playbooks: await this.api.listPlaybooks(projectId), projectId });
+    publishNames(choices.map((choice) => [choice.id, choice.label] as const));
+    return choices;
+  }
+
+  /** A list just read may turn the trigger on screen into a run of a playbook that has no name yet; its id stands in if the read fails. */
+  private nameThePlaybookOfTheSelectedTrigger(): void {
+    const run = this.selected()?.run;
+    const isUnnamedPlaybookRun = run?.kind === 'run_playbook' && !this.playbookNames.nameById().has(run.playbookId);
+    if (isUnnamedPlaybookRun) void this.readPlaybookChoices().catch(() => undefined);
   }
 
   protected arm(reviewed: TriggerView): Promise<void> {
