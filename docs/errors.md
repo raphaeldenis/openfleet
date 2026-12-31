@@ -330,6 +330,8 @@ The words the desktop app holds for each code. On screen an ending follows the r
 "What to do", and for `after_refresh` "reload, then try again" replaces "What to do", which is then not shown. Texts proper to an action
 or to a refusal reason are not listed, and replace these where they apply. `stale_revision` is rewritten from the detail when it names
 what moved.
+A `git_unavailable` failure that arrives with the daemon's envelope and the retry rule `never` shows the daemon's own message and
+hint instead of its row, whatever the action.
 
 | Code | What happened | What to do |
 | --- | --- | --- |
