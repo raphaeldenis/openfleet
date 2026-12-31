@@ -93,6 +93,39 @@ test('a successful Retry hand-over leaves the focus in the answer field of its c
   await expect(card.getByRole('textbox')).toBeFocused();
 });
 
+const lawProposalOf = (id: string, createdAt: string) => ({
+  id,
+  managerId: 'manager-of-the-proposals',
+  kind: 'law',
+  status: 'pending',
+  incident: `Incident of ${id}`,
+  payload: { text: `Law ${id}` },
+  createdAt,
+});
+const FIRST_PROPOSAL = lawProposalOf('proposal-first', '2026-01-01T10:00:00.000Z');
+const SECOND_PROPOSAL = lawProposalOf('proposal-second', '2026-01-01T11:00:00.000Z');
+
+for (const { holder, status } of [{ holder: 'governance-approve', status: 'withdrawn' }, { holder: 'governance-approve', status: 'approved' }, { holder: 'denial reason', status: 'withdrawn' }]) {
+  test(`a proposal ${status} elsewhere while its ${holder} has the focus passes the focus to the next card`, async ({ page }) => {
+    const socket = await proxyDaemonSocket(page);
+    await page.goto('/inbox');
+    for (const proposal of [FIRST_PROPOSAL, SECOND_PROPOSAL]) await socket.pushToPage({ type: 'governance.proposed', proposal });
+    const card = page.locator(`[data-proposal-id="${FIRST_PROPOSAL.id}"]`);
+    if (holder === 'denial reason') {
+      await card.getByTestId('governance-deny').click();
+      await expect(card.getByRole('textbox')).toBeFocused();
+    } else {
+      await card.getByTestId(holder).focus();
+      await expect(card.getByTestId(holder)).toBeFocused();
+    }
+
+    await socket.pushToPage({ type: 'governance.resolved', proposal: { ...FIRST_PROPOSAL, status, decidedAt: new Date().toISOString() } });
+
+    await expect(card).toHaveCount(0);
+    await expect(page.locator(`[data-proposal-id="${SECOND_PROPOSAL.id}"]`)).toBeFocused();
+  });
+}
+
 async function openCellEditor(page: Page) {
   const project = { id: 'focus-project', name: 'Focus', directory: '/tmp', createdAt: '2026-10-06T08:00:00Z' };
   const store = { id: 'focus-store', projectId: project.id, displayName: 'Focus', createdAt: project.createdAt, updatedAt: project.createdAt };
