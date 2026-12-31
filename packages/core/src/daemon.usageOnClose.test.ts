@@ -8,7 +8,6 @@ import { startDaemon, type Daemon, type DaemonOptions } from './daemon.js';
 import { FakeHandle } from './harness/fakeHarness.js';
 import { recentLogLines } from './logger.js';
 import { createTempDirTracker } from './tempDirTracker.js';
-import { TranscriptUsageIngestion } from './usage/transcriptUsageIngestion.js';
 
 const heldReads = vi.hoisted(() => ({ until: undefined as Promise<void> | undefined, asked: 0 }));
 
@@ -37,22 +36,6 @@ const holdTranscriptReads = (): (() => void) => {
   let release!: () => void;
   heldReads.until = new Promise<void>((resolve) => { release = resolve; });
   return release;
-};
-
-/** `awaited` resolves once a caller waits for the released transcript reads, and `onReadsEnded` runs as they end. */
-const watchTheWaitForTheReads = (onReadsEnded: () => void) => {
-  const releaseIngestionsSettled = TranscriptUsageIngestion.prototype.releaseIngestionsSettled;
-  let signalAwaited!: () => void;
-  const awaited = new Promise<void>((resolve) => { signalAwaited = resolve; });
-  const spy = vi.spyOn(TranscriptUsageIngestion.prototype, 'releaseIngestionsSettled').mockImplementationOnce(function (this: TranscriptUsageIngestion) {
-    const reads = releaseIngestionsSettled.call(this).then(onReadsEnded);
-    const thenSignalled: Promise<void>['then'] = (onFulfilled, onRejected) => {
-      signalAwaited();
-      return reads.then(onFulfilled, onRejected);
-    };
-    return { then: thenSignalled } as Promise<void>;
-  });
-  return { awaited, restore: () => spy.mockRestore() };
 };
 
 const tempDirs = createTempDirTracker();
@@ -209,17 +192,17 @@ describe('the usage of the last transcript lines of a session', () => {
     await postHook(id, 'UserPromptSubmit');
     writeAssistantLine(id, 'm1');
     const releaseReads = holdTranscriptReads();
-    const endings: string[] = [];
-    const reads = watchTheWaitForTheReads(() => endings.push('reads'));
+    let hasStopped = false;
 
-    const stopping = stopDaemon().then(() => { endings.push('shutdown'); });
-    await Promise.race([reads.awaited, stopping]);
+    const stopping = stopDaemon().then(() => { hasStopped = true; });
+    await waitForDaemon(() => expect(heldReads.asked).toBe(1));
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    const hasStoppedWhileTheReadIsHeld = hasStopped;
     releaseReads();
     await stopping;
-    reads.restore();
     await bootDaemon();
 
-    expect(endings).toEqual(['reads', 'shutdown']);
+    expect(hasStoppedWhileTheReadIsHeld).toBe(false);
     expect(await usageOf(id)).toEqual(countedOnce(1));
   });
 
