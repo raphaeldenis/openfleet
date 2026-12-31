@@ -139,6 +139,18 @@ describe('TriggersViewComponent: playbooks', () => {
     expect(api.restorePlaybookVersion).toHaveBeenCalledWith({ playbookId: 'pb1', rev: 2, expectedRev: 3 });
   });
 
+  it('keeps Restore busy and ignores a second activation while the restore is in flight', async () => {
+    const { api } = await renderScreen({ restorePlaybookVersion: vi.fn(never) });
+    await userEvent.click(await screen.findByRole('button', { name: /Déployer/ }));
+    const restore = await screen.findByRole('button', { name: 'Restore revision 2' });
+
+    await userEvent.click(restore);
+    await vi.waitFor(() => expect(restore).toHaveAttribute('aria-disabled', 'true'));
+    await userEvent.click(restore);
+
+    expect(api.restorePlaybookVersion).toHaveBeenCalledTimes(1);
+  });
+
   it('does not offer to restore the current revision', async () => {
     await renderScreen();
     await userEvent.click(await screen.findByRole('button', { name: /Déployer/ }));

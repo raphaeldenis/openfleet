@@ -46,6 +46,18 @@ describe('New playbook', () => {
     expect(createPlaybook).toHaveBeenCalledWith({ projectId: 'p1' });
   });
 
+  it('keeps Create busy and ignores a second activation while the creation is in flight', async () => {
+    const createPlaybook = vi.fn(() => new Promise<PlaybookView>(() => undefined));
+    await renderPlaybooks({ api: { createPlaybook } });
+    await nameAndCreate('Release');
+    const createButton = screen.getByRole('button', { name: 'Create' });
+
+    await vi.waitFor(() => expect(createButton).toHaveAttribute('aria-disabled', 'true'));
+    await userEvent.click(createButton);
+
+    expect(createPlaybook).toHaveBeenCalledTimes(1);
+  });
+
   it('keeps a new draft open when the creation of a cancelled one succeeds', async () => {
     let answerCreation: (value: PlaybookView) => void = () => {};
     let stored: PlaybookView[] = [];

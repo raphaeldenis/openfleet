@@ -135,7 +135,7 @@ const humanProofIsUnavailable = () => new ApiError(403, 'the desktop app gave no
             <div class="actions">
               <button type="button" class="of-btn of-btn--compact" (click)="recheck()">Reload</button>
               @if (unconfirmed.mayBeArmed) {
-                <button type="button" class="of-btn of-btn--compact" [disabled]="isWriting()" (click)="disarm(trigger)">Disarm</button>
+                <button type="button" class="of-btn of-btn--compact" [attr.aria-disabled]="isWriting() ? 'true' : null" (click)="disarm(trigger)">Disarm</button>
               }
             </div>
           } @else {
@@ -154,7 +154,7 @@ const humanProofIsUnavailable = () => new ApiError(403, 'the desktop app gave no
               <dt>Owned by</dt><dd>{{ ownedByText(trigger) }}</dd>
               <dt>Policy</dt><dd>{{ policyText(trigger) }}</dd>
             </dl>
-            <of-trigger-policy-groups [trigger]="trigger" [isArmed]="armingStateOf(trigger) === 'armed'" [isLocked]="isWriting() || draft() !== undefined" (chosen)="savePolicyChoice(trigger, $event)" />
+            <of-trigger-policy-groups [trigger]="trigger" [isArmed]="armingStateOf(trigger) === 'armed'" [isLocked]="draft() !== undefined" [isSaving]="isWriting()" (chosen)="savePolicyChoice(trigger, $event)" />
           }
 
           <ng-container [ngTemplateOutlet]="writeAlertLine" />
@@ -183,10 +183,10 @@ const humanProofIsUnavailable = () => new ApiError(403, 'the desktop app gave no
             @if (armBlockedReason(); as reason) { <p class="error" data-testid="arm-blocked"><of-error-line>{{ reason }}</of-error-line></p> }
             <div class="actions">
               @if (armingStateOf(trigger) !== 'armed') {
-                <button type="button" class="of-btn of-btn--compact" [attr.aria-label]="'Arm revision ' + trigger.contentRev" [disabled]="isWriting() || armBlockedReason() !== undefined" (click)="arm(trigger)">Arm</button>
+                <button type="button" class="of-btn of-btn--compact" [attr.aria-label]="'Arm revision ' + trigger.contentRev" [disabled]="armBlockedReason() !== undefined" [attr.aria-disabled]="isWriting() ? 'true' : null" (click)="arm(trigger)">Arm</button>
               }
               @if (trigger.armedAt !== null) {
-                <button type="button" class="of-btn of-btn--compact" [disabled]="isWriting()" (click)="disarm(trigger)">Disarm</button>
+                <button type="button" class="of-btn of-btn--compact" [attr.aria-disabled]="isWriting() ? 'true' : null" (click)="disarm(trigger)">Disarm</button>
               }
               <button #editButton type="button" class="of-btn of-btn--compact" [disabled]="isWriting()" (click)="startEditing(trigger)">Edit</button>
             </div>

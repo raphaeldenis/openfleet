@@ -44,7 +44,7 @@ const SOURCE_LABELS = { edit: 'Edit', restore: 'Restore' } as const;
             <label>Name <input #nameField class="of-input" type="text" placeholder="Untitled Playbook" [value]="newName()" (input)="newName.set($any($event.target).value)" /></label>
             @if (creationFailure(); as message) { <p class="error" role="alert" data-testid="create-playbook-error"><of-error-line>{{ message }}</of-error-line></p> }
             <div class="actions">
-              <button type="submit" class="of-btn of-btn--primary of-btn--compact" [disabled]="isCreationInFlight()">Create</button>
+              <button type="submit" class="of-btn of-btn--primary of-btn--compact" [attr.aria-disabled]="isCreationInFlight() ? 'true' : null">Create</button>
               <button type="button" class="of-btn of-btn--secondary of-btn--compact" (click)="cancelCreation()">Cancel</button>
             </div>
           </form>
@@ -133,7 +133,7 @@ const SOURCE_LABELS = { edit: 'Edit', restore: 'Restore' } as const;
                   @if (version.rev === loaded.versions.currentContentRev) {
                     <span class="muted">current revision</span>
                   } @else {
-                    <button type="button" class="of-btn of-btn--secondary of-btn--compact" [attr.aria-label]="'Restore revision ' + version.rev" [disabled]="isRestoring()" (click)="restore(playbook.id, version.rev)">Restore</button>
+                    <button type="button" class="of-btn of-btn--secondary of-btn--compact" [attr.aria-label]="'Restore revision ' + version.rev" [attr.aria-disabled]="isRestoring() ? 'true' : null" (click)="restore(playbook.id, version.rev)">Restore</button>
                   }
                 </li>
               }

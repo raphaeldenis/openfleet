@@ -202,7 +202,7 @@ const valueOf = (event: Event) => (event.target as HTMLInputElement).value;
       </label>
       @if (problem(); as text) { <p id="editor-problem" class="error" data-testid="editor-problem"><of-error-line>{{ text }}</of-error-line></p> }
       <div class="actions">
-        <button type="submit" class="of-btn of-btn--compact" [disabled]="problem() !== undefined || isWriting()">{{ isNew() ? 'Create' : 'Save' }}</button>
+        <button type="submit" class="of-btn of-btn--compact" [disabled]="problem() !== undefined" [attr.aria-disabled]="isWriting() ? 'true' : null">{{ isNew() ? 'Create' : 'Save' }}</button>
         <button type="button" class="of-btn of-btn--compact" (click)="cancelled.emit()">Cancel</button>
       </div>
     </form>

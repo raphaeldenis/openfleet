@@ -121,6 +121,18 @@ describe('Playbook runs', () => {
     expect(screen.getByTestId('run-earlier')).toHaveAttribute('aria-current', 'true');
   });
 
+  it('keeps Run busy and ignores a second activation while the run is starting', async () => {
+    const runPlaybook = vi.fn(() => new Promise<PlaybookRunView>(() => undefined));
+    await openPlaybook({ runPlaybook });
+    const runButton = await screen.findByRole('button', { name: 'Run' });
+
+    await userEvent.click(runButton);
+    await vi.waitFor(() => expect(runButton).toHaveAttribute('aria-disabled', 'true'));
+    await userEvent.click(runButton);
+
+    expect(runPlaybook).toHaveBeenCalledTimes(1);
+  });
+
   it('shows the daemon refusal of an unapproved playbook', async () => {
     const runPlaybook = vi.fn(() => Promise.reject(new ApiError(409, 'not approved', 'playbook_unapproved')));
 

@@ -109,6 +109,17 @@ describe('Run inputs of a playbook', () => {
     expect(runPlaybook).not.toHaveBeenCalled();
   });
 
+  it('keeps Start run busy and ignores a second activation while the run is starting', async () => {
+    const { runPlaybook } = await openRunForm({ runPlaybook: vi.fn(() => new Promise<PlaybookRunView>(() => undefined)) });
+    await type(/branch/, 'main');
+
+    await startRun();
+    await vi.waitFor(() => expect(screen.getByRole('button', { name: 'Start run' })).toHaveAttribute('aria-disabled', 'true'));
+    await startRun();
+
+    expect(runPlaybook).toHaveBeenCalledTimes(1);
+  });
+
   it('keeps what was typed when the daemon refuses the run', async () => {
     await openRunForm({ runPlaybook: vi.fn(() => Promise.reject(new ApiError(409, 'not approved', 'playbook_unapproved'))) });
 
