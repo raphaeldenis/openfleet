@@ -20,19 +20,23 @@ const SCROLLBACK_KEYS: Readonly<Record<string, Scroll>> = {
 /** Where a terminal scrolled up is read from: a marker on the first row of the line first on screen. */
 interface ReadingPosition {
   marker: IMarker;
-  rowsIntoLine: number;
-  cols: number;
+  charsIntoLine: number;
 }
 
 // The marker goes on the first row of a wrapped line: re-wrapping it wider removes its other rows, and their markers.
-function markReadingPosition(terminal: Terminal): ReadingPosition | undefined {
+function markReadingPosition(terminal: Terminal, previousCharsIntoLine: number): ReadingPosition | undefined {
   const { viewportY, baseY, cursorY } = terminal.buffer.active;
   const isFollowingOutput = viewportY === baseY;
   if (isFollowingOutput) return undefined;
   let firstRowOfLine = viewportY;
   while (firstRowOfLine > 0 && terminal.buffer.active.getLine(firstRowOfLine)?.isWrapped) firstRowOfLine--;
   const marker = terminal.registerMarker(firstRowOfLine - (baseY + cursorY));
-  return { marker, rowsIntoLine: viewportY - firstRowOfLine, cols: terminal.cols };
+  const rowsIntoLine = viewportY - firstRowOfLine;
+  // A re-wrap rarely puts the character read at the start of a row: taking the row's start instead would move the
+  // view up on each further resize, so the character stays the one read while it is still on the row first on screen.
+  const isStillOnTheRowShown = Math.floor(previousCharsIntoLine / terminal.cols) === rowsIntoLine;
+  const charsIntoLine = isStillOnTheRowShown ? previousCharsIntoLine : rowsIntoLine * terminal.cols;
+  return { marker, charsIntoLine };
 }
 
 /**
@@ -42,9 +46,9 @@ function markReadingPosition(terminal: Terminal): ReadingPosition | undefined {
 function lineToShowAfterResize(terminal: Terminal, readingPosition: ReadingPosition | undefined): number {
   const { baseY } = terminal.buffer.active;
   if (!readingPosition) return baseY;
-  const { marker, rowsIntoLine, cols } = readingPosition;
+  const { marker, charsIntoLine } = readingPosition;
   // The same text sits as many characters into the line, so on fewer rows when they are wider.
-  const readLine = marker.line + Math.floor((rowsIntoLine * cols) / terminal.cols);
+  const readLine = marker.line + Math.floor(charsIntoLine / terminal.cols);
   const isLineTrimmed = marker.line < 0;
   const wantedLine = isLineTrimmed ? 0 : readLine;
   // One row above the end at most: showing the end would make a terminal scrolled up follow new output again.
@@ -93,6 +97,7 @@ export class TerminalComponent implements OnDestroy {
   private pendingFollowFrame?: number;
   /** A resize that leaves a scrolled-up terminal with no scrollback: it shows the end while xterm still holds it scrolled. */
   private isFollowLost = false;
+  private charsIntoLineRead = 0;
   // Resizing the terminal from inside the ResizeObserver callback that reported the resize is what
   // the browser's "ResizeObserver loop completed with undelivered notifications" warning is about:
   // deferring the actual fit to the next frame, and coalescing bursts of notifications into the single
@@ -112,6 +117,8 @@ export class TerminalComponent implements OnDestroy {
       const reconnectCount = this.events.reconnectCount();
       if (reconnectCount === 0) return;
       untracked(() => {
+        // clear() leaves a scrolled-up terminal held scrolled, so it would not follow the replay.
+        this.terminal?.scrollToBottom();
         this.terminal?.clear();
         this.events.sendAttach(this.sessionId());
       });
@@ -187,7 +194,8 @@ export class TerminalComponent implements OnDestroy {
     const terminal = this.terminal;
     if (!terminal) return;
     const { cols, rows } = terminal;
-    const readingPosition = markReadingPosition(terminal);
+    const readingPosition = markReadingPosition(terminal, this.charsIntoLineRead);
+    this.charsIntoLineRead = readingPosition?.charsIntoLine ?? 0;
     this.fitKeepingMarkersOnTheirText(terminal);
     const isResized = terminal.cols !== cols || terminal.rows !== rows;
     if (isResized) this.scheduleScrollRestore(terminal, readingPosition);
@@ -250,6 +258,7 @@ export class TerminalComponent implements OnDestroy {
     if (this.pendingFollowFrame !== undefined) cancelAnimationFrame(this.pendingFollowFrame);
     this.pendingFollowFrame = undefined;
     this.isFollowLost = false;
+    this.charsIntoLineRead = 0;
     this.outputSub?.unsubscribe();
     this.events.dropQueuedSendsFor(sessionId);
     this.terminal?.dispose();

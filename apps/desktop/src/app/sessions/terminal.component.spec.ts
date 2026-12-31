@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/angular/zoneless';
 import { inputBinding, signal, type WritableSignal } from '@angular/core';
 import type { Terminal } from '@xterm/xterm';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { TerminalComponent } from './terminal.component';
 import { FleetEventsService } from '../core/fleet-events.service';
 import { fakeFleetEvents } from '../testing/fleet-events.testing';
@@ -151,6 +151,7 @@ describe('TerminalComponent', () => {
       observe() {}
       disconnect() {}
     });
+    onTestFinished(() => { vi.unstubAllGlobals(); });
     const nextFrames = () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
     const fake = fakeEventsService();
     const { fixture } = await render(TerminalComponent, {
@@ -169,7 +170,6 @@ describe('TerminalComponent', () => {
     // Assert
     expect(fake.sendResize).toHaveBeenCalled();
     expect(scrollLines).not.toHaveBeenCalled();
-    vi.unstubAllGlobals();
   });
 
   it('clears the terminal and re-attaches to the current session on reconnect', async () => {
