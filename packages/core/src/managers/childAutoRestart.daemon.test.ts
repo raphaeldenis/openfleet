@@ -225,6 +225,19 @@ describe('a child that crashes on its own', () => {
     expect(launchCountOf(childId)).toBe(2);
   }, 60_000);
 
+  it('is never refused its automatic restart for a name another open session took while it waited', async () => {
+    const { client } = await aManager();
+    const { childId } = await spawnChild(client, { sessionName: 'name-taken-while-down' });
+    crashAfterOutput(childId);
+    const namesake = await api('/api/sessions', { method: 'POST', body: JSON.stringify({ directory: '/tmp', harness: 'fake', name: 'name-taken-while-down' }) });
+
+    await runNextScheduledRestart();
+
+    expect(namesake.status).toBe(201);
+    expect(stateOf(childId)).not.toBe('closed');
+    expect(launchCountOf(childId)).toBe(2);
+  });
+
   it('shows restartPending to the manager and the API while the restart waits, and no longer once it ran', async () => {
     const { client } = await aManager();
     const { childId } = await spawnChild(client);
