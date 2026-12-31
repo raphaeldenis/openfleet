@@ -57,7 +57,7 @@ const DAEMON_STOPPED_STRIP = {
 } satisfies LifecycleStrip;
 const AGENT_EXITED_STRIP = {
   variant: 'error', icon: '■', title: 'Agent process exited',
-  message: 'The agent process ended unexpectedly — reopen the session to resume the conversation.', isResumeFailure: false,
+  message: 'The agent process ended unexpectedly — reopen the session to resume, with prior context if the conversation still exists.', isResumeFailure: false,
   copyableCode: 'harness_exit',
 } satisfies LifecycleStrip;
 

@@ -38,7 +38,7 @@ type LifecycleBanner = { kind: 'resuming'; isFresh: boolean } | { kind: 'strip';
                 <span class="lifecycle-body">Starting a new conversation in the same {{ workplace() }}.</span>
               } @else {
                 <span class="lifecycle-title"><span class="glyph" aria-hidden="true">↻</span> Resuming…</span>
-                <span class="lifecycle-body">Reattaching to the same conversation in the same {{ workplace() }}.</span>
+                <span class="lifecycle-body">Reattaching in the same {{ workplace() }}, with prior context if the conversation still exists.</span>
               }
             </div>
           }
@@ -70,7 +70,7 @@ type LifecycleBanner = { kind: 'resuming'; isFresh: boolean } | { kind: 'strip';
             <of-terminal [sessionId]="s.id" [isSessionClosed]="s.state === 'closed'" />
           </div>
           @if (pendingApproval(); as approval) {
-            <of-permission-gate-card [approval]="approval" [directory]="s.directory" />
+            <of-permission-gate-card [approval]="approval" [directory]="s.directory" [isDisconnected]="!isConnected()" />
           }
         </div>
         @if (closedPresentation(); as closed) {
@@ -182,6 +182,7 @@ export class SessionViewComponent {
   protected readonly resumeError = computed(() => this.requests.errorOf(this.sessionId(), 'resume'));
 
   protected readonly session = computed(() => this.events.sessions().find((s) => s.id === this.sessionId()));
+  protected readonly isConnected = this.events.connected;
 
   private readonly hasWorktree = computed(() => this.session()?.worktree !== undefined);
   protected readonly workplace = computed(() => (this.hasWorktree() ? 'worktree' : 'folder'));
@@ -190,8 +191,6 @@ export class SessionViewComponent {
   // Changes with the session shown and with it opening or closing, never with a patch that leaves it as it was.
   private readonly sessionOfClosedState = computed(() => `${this.sessionId()}:${this.sessionState() === 'closed'}`);
   private readonly confirmingFreshOfSessionId = signal<string | undefined>(undefined);
-  // A fresh start the user asked for, until the session has come up (or the launch was refused): only that launch starts a new conversation.
-  private readonly freshStart = signal<{ sessionId: string; hasBeenStarting: boolean } | undefined>(undefined);
 
   private readonly injector = inject(Injector);
   private closedSessionId: string | undefined;
@@ -230,7 +229,7 @@ export class SessionViewComponent {
     if (!session) return undefined;
     const isReopenRequestInFlight = this.resuming();
     const isClosedSessionRelaunching = session.state === 'starting' && session.closedAt !== undefined;
-    const isFreshStart = this.freshStart()?.sessionId === session.id;
+    const isFreshStart = this.requests.isFreshStart(session.id);
     if (isReopenRequestInFlight || isClosedSessionRelaunching) return { kind: 'resuming', isFresh: isFreshStart };
     const strip = this.closedPresentation()?.strip;
     if (!strip) return undefined;
@@ -286,7 +285,6 @@ export class SessionViewComponent {
       this.sessionOfClosedState();
       untracked(() => this.confirmingFreshOfSessionId.set(undefined));
     });
-    effect(() => this.endFreshStartOnceTheSessionIsUp(this.sessionState()));
     // Focus enters the question on its safe answer.
     effect(() => this.cancelFreshButton()?.nativeElement.focus());
     effect(() => {
@@ -303,20 +301,10 @@ export class SessionViewComponent {
     if (hasReopened) restoreFocusWhenFree({ target: () => this.terminalArea()?.nativeElement, injector: this.injector });
   }
 
-  private endFreshStartOnceTheSessionIsUp(state: Session['state'] | undefined): void {
-    const pending = untracked(this.freshStart);
-    const isPendingForThisSession = pending !== undefined && pending.sessionId === this.sessionId();
-    if (!isPendingForThisSession) return;
-    if (state === 'starting') return this.freshStart.set({ ...pending, hasBeenStarting: true });
-    const isLive = state !== undefined && state !== 'closed';
-    if (isLive || pending.hasBeenStarting) this.freshStart.set(undefined);
-  }
-
   async resume(sessionId: string, clickEvent: MouseEvent): Promise<void> {
     if (this.resuming()) return;
     this.keyboardResume.recordResumeClick({ sessionId, clickEvent });
     this.confirmingFreshOfSessionId.set(undefined);
-    this.freshStart.set(undefined);
     const reopenErrorFor = (error: unknown) => copyFor(error, { action: 'resume' }).text;
     await this.requests.run({ sessionId, kind: 'resume', message: reopenErrorFor, action: () => this.api.reopenSession(sessionId) });
     const isRefusedOnScreen = sessionId === this.sessionId() && this.resumeError() !== null;
@@ -341,10 +329,7 @@ export class SessionViewComponent {
     if (this.resuming()) return this.cancelFresh();
     this.confirmingFreshOfSessionId.set(undefined);
     this.terminalArea()?.nativeElement.focus();
-    this.freshStart.set({ sessionId, hasBeenStarting: false });
     const reopenErrorFor = (error: unknown) => copyFor(error, { action: 'resume' }).text;
-    await this.requests.run({ sessionId, kind: 'resume', message: reopenErrorFor, action: () => this.api.reopenSession(sessionId, 'fresh') });
-    const isRefused = this.requests.errorOf(sessionId, 'resume') !== null;
-    if (isRefused) this.freshStart.set(undefined);
+    await this.requests.run({ sessionId, kind: 'resume', message: reopenErrorFor, action: () => this.api.reopenSession(sessionId, 'fresh'), isFreshStart: true });
   }
 }

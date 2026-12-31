@@ -242,6 +242,22 @@ describe('ComposerComponent', () => {
     });
   });
 
+  it('neither sends again nor adds a line on the auto-repeat of a held Enter', async () => {
+    const api = { sendMessage: vi.fn().mockRejectedValue(new Error('boom')) };
+    await render(ComposerComponent, {
+      bindings: [inputBinding('sessionId', () => 's1')],
+      providers: [{ provide: FleetApiService, useValue: api }, { provide: FleetEventsService, useValue: fakeEvents() }],
+    });
+    const composer = screen.getByTestId('composer-input');
+    await userEvent.type(composer, 'go{Enter}');
+    await screen.findByTestId('composer-send-error');
+
+    const isLeftToTheBrowser = fireEvent.keyDown(composer, { key: 'Enter', repeat: true });
+
+    expect(isLeftToTheBrowser).toBe(false);
+    expect(api.sendMessage).toHaveBeenCalledTimes(1);
+  });
+
   it('does not send a whitespace-only draft', async () => {
     // Arrange
     const api = { sendMessage: vi.fn() };

@@ -1,6 +1,8 @@
 import { render, screen, within } from '@testing-library/angular/zoneless';
 import userEvent from '@testing-library/user-event';
-import { signal } from '@angular/core';
+import { Component, signal } from '@angular/core';
+import type { Session } from '@openfleet/shared';
+import { SessionDetailsComponent } from '../sessions/session-details.component';
 import { ActivatedRoute, convertToParamMap, provideRouter, Router } from '@angular/router';
 import { BehaviorSubject, of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
@@ -571,6 +573,32 @@ describe('ManagerDashboardComponent', () => {
 
       expect(screen.queryByRole('alert')).toBeNull();
     });
+  });
+
+  it('sends one request when the manager is resumed from its panel and then from the dashboard', async () => {
+    const closedManager = { ...MANAGER_SESSION, state: 'closed' } as Session;
+    const api = { ...governanceApi, reopenSession: vi.fn(() => new Promise<never>(() => undefined)) };
+    @Component({
+      imports: [SessionDetailsComponent, ManagerDashboardComponent],
+      template: '<of-session-details [session]="session" /><of-manager-dashboard />',
+    })
+    class ManagerScreenWithPanel {
+      readonly session = closedManager;
+    }
+    await render(ManagerScreenWithPanel, {
+      providers: [
+        provideRouter([]),
+        { provide: ActivatedRoute, useValue: activatedRouteFor('m1') },
+        { provide: FleetApiService, useValue: api },
+        { provide: FleetEventsService, useValue: fakeEvents({ sessions: [closedManager], managers: [MANAGER_VIEW] }) },
+      ],
+    });
+
+    await userEvent.click(screen.getByTestId('session-details-resume'));
+    await userEvent.click(screen.getByTestId('manager-dashboard-resume'));
+
+    expect(api.reopenSession).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('manager-dashboard-resume')).toHaveAttribute('aria-disabled', 'true');
   });
 
   it('lists each child in the table with its name and state', async () => {

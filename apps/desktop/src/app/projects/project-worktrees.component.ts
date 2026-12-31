@@ -216,7 +216,8 @@ export class ProjectWorktreesComponent {
 
   protected stateLabelOf(entry: WorktreeEntry): string {
     if (isLeftover(entry)) return 'Leftover files';
-    if (entry.isPrunable) return 'Missing';
+    // git also lists a directory that lost its .git file as prunable: a session may still work in it.
+    if (entry.isPrunable) return entry.isInUse ? 'Not found by git' : 'Missing';
     return entry.isDirty ? 'Modified' : 'Clean';
   }
 
@@ -302,7 +303,8 @@ export class ProjectWorktreesComponent {
 
   /**
    * A row that leaves the list, or stops offering removal, takes its confirmation with it, and hands the focus it loses to the answer about
-   * it, or to the first landing point when no answer names it. Retry and the empty state hand theirs to the first landing point.
+   * it, or to the first landing point when no answer names it. A focused session link that goes hands the focus to the Remove button of its
+   * row, or to the first landing point when there is none. Retry and the empty state hand theirs to the first landing point.
    */
   private showList(items: readonly WorktreeEntry[]): void {
     const focusedPath = this.focusedRowPath();
@@ -313,11 +315,19 @@ export class ProjectWorktreesComponent {
       const entry = entryAt(path);
       return entry !== undefined && this.offersRemoval(entry);
     };
-    const keepsFocusedElement = (path: string): boolean => (isSessionLinkFocused ? entryAt(path) !== undefined : keepsRemoval(path));
+    const keepsSessionLink = (path: string): boolean => {
+      const entry = entryAt(path);
+      return entry !== undefined && this.workingSessionOf(entry) !== undefined;
+    };
+    const keepsFocusedElement = isSessionLinkFocused ? keepsSessionLink : keepsRemoval;
     this.load.set({ status: 'ready', items });
     const confirmedPath = this.confirming();
     if (confirmedPath && !keepsRemoval(confirmedPath)) this.confirming.set(undefined);
-    if (focusedPath && !keepsFocusedElement(focusedPath)) this.focusAnswerAbout(focusedPath);
+    if (focusedPath && !keepsFocusedElement(focusedPath)) {
+      // A row that only loses its session link still has its Remove button.
+      if (isSessionLinkFocused) this.handBackFocusTo(() => this.removeButtonOf(focusedPath) ?? this.firstLandingPoint());
+      else this.focusAnswerAbout(focusedPath);
+    }
     if (wasPlaceholderFocused) this.focusFirstLandingPoint();
   }
 

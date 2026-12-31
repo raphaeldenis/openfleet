@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { resolveTokenColor } from './support/colors';
 import { signInAsAdmin, uniqueName, useFakeSessions } from './support/daemon';
 
 const fakeSessions = useFakeSessions();
@@ -19,6 +20,8 @@ test('a manager card draws its buttons compact and marks a failed pause with a c
 
   const failure = card.getByRole('alert');
   await expect(failure).toContainText('✕');
+  await expect(failure.getByText('The pulses were not changed')).toHaveCSS('color', await resolveTokenColor(page, '--fg'));
+  await expect(failure.getByText('✕')).toHaveCSS('color', await resolveTokenColor(page, '--state-error'));
   await failure.screenshot({ path: test.info().outputPath('card-pause-failure.png') });
   await card.screenshot({ path: test.info().outputPath('card.png') });
 });

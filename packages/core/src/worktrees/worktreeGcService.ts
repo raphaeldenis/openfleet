@@ -9,7 +9,7 @@ import type { ProjectRepository } from '../projects/projectRepository.js';
 import { decideWorktreeRemoval, type KnownPullRequest, type PullRequestKnowledge, type WorktreeRemovalDecision } from './worktreeRemovalDecision.js';
 import type { WorktreeGcDailyRepository } from './worktreeGcDailyRepository.js';
 import type { RecordedPullRequest, WorktreeGcRecord, WorktreeGcStateRepository } from './worktreeGcStateRepository.js';
-import { leftoversOf, type WorktreeService } from './worktreeService.js';
+import { refusedRemovalsOf, type WorktreeService } from './worktreeService.js';
 
 export const DEFAULT_WORKTREE_GC_INTERVAL_MS = 10 * 60 * 1000;
 
@@ -78,6 +78,7 @@ type GhListing = { kind: 'listed'; pullRequests: ListedPullRequest[] } | { kind:
 interface PullRequestOfWorktree { knowledge: PullRequestKnowledge; recorded: RecordedPullRequest | undefined }
 interface DecidedWorktree { worktree: RepoWorktree; record: WorktreeGcRecord }
 type ProcessCwds = () => Promise<string[] | undefined>;
+interface JudgedWorktree { worktree: RepoWorktree; knowledge: PullRequestKnowledge; cwds: ProcessCwds }
 
 const realPathOrSelf = (path: string): string => {
   try {
@@ -182,10 +183,10 @@ export class WorktreeGcService {
   private async freeGiBOrNone(): Promise<number | undefined> {
     try {
       const freeBytes = await this.deps.freeBytes?.();
-      if (typeof freeBytes !== 'number') return undefined;
+      // A negative value close to zero divides into -0, which reads as zero bytes free.
+      if (typeof freeBytes !== 'number' || freeBytes < 0) return undefined;
       const freeGiB = Math.floor(freeBytes / BYTES_PER_GIB);
-      const isPlainDecimalInteger = Number.isSafeInteger(freeGiB) && freeGiB >= 0;
-      return isPlainDecimalInteger ? freeGiB : undefined;
+      return Number.isSafeInteger(freeGiB) ? freeGiB : undefined;
     } catch {
       return undefined;
     }
@@ -258,14 +259,15 @@ export class WorktreeGcService {
     const candidates = await this.candidatesOf(repoPath);
     const githubRepository = (await this.deps.githubRepositoryOf(repoPath)) ?? '';
     const recordedBefore = this.deps.state.listOfRepository(repoPath);
-    const leftovers = leftoversOf(recordedBefore, candidates);
-    this.forgetVanished(recordedBefore, [...candidates.map(({ path }) => path), ...leftovers.map(({ worktreePath }) => worktreePath)]);
+    const { leftovers, unreachable } = refusedRemovalsOf(recordedBefore, candidates);
+    const unlistedRecords = [...leftovers, ...unreachable];
+    this.forgetVanished(recordedBefore, [...candidates.map(({ path }) => path), ...unlistedRecords.map(({ worktreePath }) => worktreePath)]);
 
     const pullRequestOf = await this.pullRequestsOf({ repoPath, githubRepository, candidates, recordedBefore });
     const decided = await this.decideAll({ repoPath, githubRepository, candidates, pullRequestOf });
     const removed = mode === 'remove' ? await this.removeDecided({ projectId, repoPath, decided }) : 0;
 
-    const counts = countsOf([...decided.map(({ record }) => record), ...leftovers]);
+    const counts = countsOf([...decided.map(({ record }) => record), ...unlistedRecords]);
     this.deps.onRepositoryCounted?.({ repoPath, removableCount: counts.removable - removed });
     const previousCounts = countsOf(recordedBefore);
     const hasCountChanged = (Object.keys(counts) as WorktreeDecision[]).some((decision) => counts[decision] !== previousCounts[decision]);
@@ -358,7 +360,21 @@ export class WorktreeGcService {
     return processDirectories.some((directory) => isSameOrInside(realPathOrSelf(directory), worktreeRealPath));
   }
 
-  private async decisionOf({ worktree, knowledge, cwds }: { worktree: RepoWorktree; knowledge: PullRequestKnowledge; cwds: ProcessCwds }): Promise<WorktreeRemovalDecision> {
+  /**
+   * A worktree git cannot read is judged as one whose state is unknown, so the others of its repository are still judged; what keeps it
+   * whatever git reads (locked, missing) stays its reason. A git that is not found fails the pass.
+   */
+  private async decisionOf(judged: JudgedWorktree): Promise<WorktreeRemovalDecision> {
+    try {
+      return await this.decisionFromGit(judged);
+    } catch (error) {
+      if (!(error instanceof GitReadFailure)) throw error;
+      const unreadWorktree = { ...judged.worktree, isStatusUnknown: true, isInUse: false };
+      return decideWorktreeRemoval({ worktree: unreadWorktree, pullRequest: judged.knowledge, pushState: 'no_upstream', commitsBeyondPullRequest: 'unknown' });
+    }
+  }
+
+  private async decisionFromGit({ worktree, knowledge, cwds }: JudgedWorktree): Promise<WorktreeRemovalDecision> {
     const mergedPullRequest = knowledge.kind === 'known' && knowledge.pullRequest.state === 'MERGED' ? knowledge.pullRequest : undefined;
     const pushState: UpstreamState = mergedPullRequest ? await upstreamStateOf(worktree, this.deps.env) : 'fully_pushed';
     const commitsBeyondPullRequest = mergedPullRequest ? await commitsBeyondOf(worktree, mergedPullRequest.headSha, this.deps.env) : 0;

@@ -515,3 +515,50 @@ describe('SessionViewComponent — the closed card while its request is in fligh
     expect(reopenSession).toHaveBeenCalledTimes(2);
   });
 });
+
+describe('SessionViewComponent permission gate while the connection is down', () => {
+  async function renderGate() {
+    const api = fakeApi();
+    const events = fakeEvents([session({ state: 'waiting_permission' })], [approval()]);
+    const connected = events.connected as ReturnType<typeof signal<boolean>>;
+    const { fixture } = await render(SessionViewComponent, {
+      bindings: [inputBinding('sessionId', () => 's1')],
+      providers: [{ provide: FleetApiService, useValue: api }, { provide: FleetEventsService, useValue: events }],
+    });
+    const setConnected = async (isConnected: boolean) => {
+      connected.set(isConnected);
+      await fixture.whenStable();
+    };
+    return { api, events, setConnected };
+  }
+  const terminalInput = () => screen.getByRole('textbox', { name: 'Terminal input' });
+  const approve = () => screen.getByRole('button', { name: 'Approve' });
+
+  it('sends nothing on Tab from the terminal then Enter, and lets Approve decide again after reconnecting', async () => {
+    const { api, events, setConnected } = await renderGate();
+    await setConnected(false);
+    terminalInput().focus();
+
+    await userEvent.tab();
+    await userEvent.keyboard('{Enter}');
+
+    expect(api.decide).not.toHaveBeenCalled();
+    expect(api.sendInput).not.toHaveBeenCalled();
+    expect(events.sendInput).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Toggle sidebar' })).toHaveFocus();
+
+    await setConnected(true);
+    await userEvent.click(approve());
+
+    expect(api.decide).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['Approve', 'Deny'])('passes the focus from %s to the permission card when the connection drops', async (name) => {
+    const { setConnected } = await renderGate();
+    screen.getByRole('button', { name }).focus();
+
+    await setConnected(false);
+
+    expect(screen.getByRole('group', { name: 'Permission needed' })).toHaveFocus();
+  });
+});

@@ -8,6 +8,7 @@ import { MANAGER_ROLE, type ManagerView, type Project, type ReopenMode, type Ses
 import { compactElapsedLabel, elapsedSecondsSince } from '../design/elapsed-time';
 import { FleetApiService } from '../core/fleet-api.service';
 import { FleetEventsService } from '../core/fleet-events.service';
+import { SessionRequestsService } from '../core/session-requests';
 import { showInvisibleControlsAsEscapes } from '../core/bidi-escapes';
 import { ErrorLineComponent } from '../design/error-line.component';
 import { StateChipComponent } from '../design/state-chip.component';
@@ -32,7 +33,7 @@ import { PulseNowAction } from './pulse-now';
 import { PAUSED_COUNTDOWN_PLACEHOLDER, PAUSED_WAKE_LINE, PULSES_PAUSED_HEADER, PulsePauseAction, pauseButtonGlyph } from './pulse-pause';
 
 const REOPEN_EXPLANATION =
-  'Reopen starts a fresh conversation seeded with the mission; Resume continues the previous one. Reopening replaces the saved conversation id, so Resume only resumes the latest.';
+  'Reopen starts a fresh conversation seeded with the mission; Resume goes back to the previous one, if it still exists. Reopening replaces the saved conversation id, so Resume only resumes the latest.';
 const HANDOFF_TARGET_AVAILABLE_HINT = 'Saved handoffs appear in Notes › handoffs and in the New-session picker.';
 const STATES_NEEDING_ATTENTION: readonly Session['state'][] = ['waiting_permission', 'waiting_input'];
 
@@ -103,7 +104,7 @@ const STATES_NEEDING_ATTENTION: readonly Session['state'][] = ['waiting_permissi
               type="button"
               class="of-btn of-btn--secondary"
               data-testid="manager-dashboard-resume"
-              title="Go back into the manager's previous conversation"
+              title="Resume the manager, with prior context if the conversation still exists"
               [disabled]="!isSessionClosed()"
               [attr.aria-disabled]="reopening.pending() ? 'true' : null"
               (click)="reopen('resume', $event)"
@@ -249,7 +250,7 @@ const STATES_NEEDING_ATTENTION: readonly Session['state'][] = ['waiting_permissi
                         </span>
                         <span class="col-cost mono" title="Cost tracking is not implemented yet">—</span>
                         @if (waits.blockers.length > 0) {
-                          <span class="blocker-lines">
+                          <span class="blocker-lines" aria-hidden="true">
                             @for (blocker of waits.blockers; track $index) {
                               <span class="blocker-text">{{ blocker }}</span>
                             }
@@ -375,9 +376,9 @@ export class ManagerDashboardComponent {
   private readonly api = inject(FleetApiService);
   protected readonly pulse = new PulseNowAction(this.api);
   protected readonly pauseAction = new PulsePauseAction(this.api);
-  protected readonly reopening = new ManagerReopenAction(this.api);
   private readonly keyboardResume = inject(KeyboardResume);
   private readonly managerId = toSignal(this.route.paramMap.pipe(map((params) => params.get('id') ?? '')), { initialValue: '' });
+  protected readonly reopening = new ManagerReopenAction({ api: this.api, requests: inject(SessionRequestsService), managerId: this.managerId });
   private readonly now = tickingNow();
 
   constructor() {

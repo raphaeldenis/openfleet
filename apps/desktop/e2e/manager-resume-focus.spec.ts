@@ -2,7 +2,8 @@ import { expect, test, type APIRequestContext, type Page } from '@playwright/tes
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { exitFakeCli, sessionStateLabel, signInAsAdmin, uniqueName, useFakeSessions } from './support/daemon';
+import { openClosedSession } from './support/closedSession';
+import { sessionStateLabel, useFakeSessions } from './support/daemon';
 
 const fakeSessions = useFakeSessions();
 
@@ -18,17 +19,8 @@ const focusedElement = (page: Page) =>
     return element?.getAttribute('data-testid') ?? element?.tagName ?? 'none';
   });
 
-async function openClosedManager(page: Page, request: APIRequestContext, directory: string): Promise<string> {
-  const name = uniqueName('Lead');
-  const manager = await fakeSessions.create(request, { name, directory, manager: { pulseSeconds: 3600, childrenCap: 2, mission: 'Ship' } });
-  await signInAsAdmin(page, { rightPanel: 'open' });
-  await manager.hooks.announceIdle();
-  await page.goto(`/manager/${manager.id}`);
-  await expect(sessionStateLabel(page)).toHaveText('idle');
-  await exitFakeCli(request, manager.id, { code: 0 });
-  await expect(sessionStateLabel(page)).toHaveText('closed · exit 0');
-  return name;
-}
+const openClosedManager = (page: Page, request: APIRequestContext, directory: string) =>
+  openClosedSession(page, request, { fakeSessions, namePrefix: 'Lead', route: 'manager', directory, manager: { pulseSeconds: 3600, childrenCap: 2, mission: 'Ship' } });
 
 async function withDirectory(run: (directory: string) => Promise<void>): Promise<void> {
   const directory = mkdtempSync(join(tmpdir(), 'of-e2e-manager-focus-'));

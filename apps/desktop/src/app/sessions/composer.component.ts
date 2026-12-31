@@ -98,6 +98,7 @@ export class ComposerComponent {
     const isConfirmingImeCandidate = event.isComposing;
     if (isNewlineRequest || isConfirmingImeCandidate) return;
     event.preventDefault();
+    if (event.repeat) return;
     void this.send();
   }
 

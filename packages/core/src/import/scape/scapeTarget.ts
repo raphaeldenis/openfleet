@@ -123,8 +123,34 @@ export function storedPlaybookInputsIn(db: DatabaseSync, playbookIds: string[]):
 /** The ids of the items a note can mention, per mention kind. */
 export type MentionTargetIds = Record<ImportableKind, ReadonlySet<string>>;
 
+export interface StoredTable {
+  id: string;
+  projectId: string;
+  name: string;
+  /** Whether it is as the last import wrote it, so that a Scape rename applies to it. */
+  isUntouched: boolean;
+}
+
+export const DATA_STORE_WRITE_POLICY: WritePolicy = { ignoredColumns: ['updated_at'], columnsOmittedFromHashWhenEmpty: ['natural_key_column_id'] };
+
+/** The hash the ledger holds for a record written under this policy. */
+const ledgerHashOf = (record: RecordValues, policy: WritePolicy): string =>
+  hashOfValues(withoutEmptyColumns(withoutColumns(record, policy.ignoredColumns ?? []), policy.columnsOmittedFromHashWhenEmpty ?? []));
+
+function storedTablesIn(db: DatabaseSync): StoredTable[] {
+  const ledger = new ImportLedger(db);
+  const stored = db.prepare('SELECT id, project_id, display_name, natural_key_column_id, created_at, updated_at FROM data_stores').all() as (RecordValues & { id: string; project_id: string; display_name: string })[];
+  return stored.map(({ id, ...record }) => ({
+    id,
+    projectId: record.project_id,
+    name: record.display_name,
+    isUntouched: ledger.hashOf('data_store', id) === ledgerHashOf(record, DATA_STORE_WRITE_POLICY),
+  }));
+}
+
 /** What the home already holds that the plan depends on. */
 export interface StoredPlanInputs {
+  storedTables: StoredTable[];
   storedPlaybookInputs: StoredPlaybookInputs;
   storedTargetIds: MentionTargetIds;
   /** Items the import wrote and OpenFleet has since deleted: never written again. */
@@ -153,10 +179,10 @@ function storedAndDeletedTargetsIn(db: DatabaseSync): Pick<StoredPlanInputs, 'st
 
 /** Reads from a snapshot of the home's database, so the home stays untouched; a home without a database stores none. */
 export function storedPlanInputsOf(input: { home: string; scratchRoot: string; playbookIds: string[] }): StoredPlanInputs {
-  if (!existsSync(join(input.home, DATABASE_FILE_NAME))) return { storedPlaybookInputs: new Map(), storedTargetIds: noTargetIds(), deletedTargetIds: noTargetIds() };
+  if (!existsSync(join(input.home, DATABASE_FILE_NAME))) return { storedPlaybookInputs: new Map(), storedTables: [], storedTargetIds: noTargetIds(), deletedTargetIds: noTargetIds() };
   const snapshot = openDryRunTarget(input);
   try {
-    return { storedPlaybookInputs: storedPlaybookInputsIn(snapshot.db, input.playbookIds), ...storedAndDeletedTargetsIn(snapshot.db) };
+    return { storedPlaybookInputs: storedPlaybookInputsIn(snapshot.db, input.playbookIds), storedTables: storedTablesIn(snapshot.db), ...storedAndDeletedTargetsIn(snapshot.db) };
   } finally {
     snapshot.dispose();
   }
@@ -177,9 +203,7 @@ export interface ReconcileInput {
  */
 export function reconcileRecord(input: ReconcileInput): UpsertOutcome {
   const { ledger, kind, id, policy, gateway } = input;
-  const ignoredColumns = policy.ignoredColumns ?? [];
-  const columnsOmittedWhenEmpty = policy.columnsOmittedFromHashWhenEmpty ?? [];
-  const hashOfRecord = (record: RecordValues) => hashOfValues(withoutEmptyColumns(withoutColumns(record, ignoredColumns), columnsOmittedWhenEmpty));
+  const hashOfRecord = (record: RecordValues) => ledgerHashOf(record, policy);
   const plannedHash = hashOfRecord(input.planned);
   const lastImportedHash = ledger.hashOf(kind, id);
 

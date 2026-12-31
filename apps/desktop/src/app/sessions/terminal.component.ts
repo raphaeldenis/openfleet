@@ -20,19 +20,30 @@ const SCROLLBACK_KEYS: Readonly<Record<string, Scroll>> = {
 /** Where a terminal scrolled up is read from: a marker on the first row of the line first on screen. */
 interface ReadingPosition {
   marker: IMarker;
-  rowsIntoLine: number;
-  cols: number;
+  charsIntoLine: number;
+}
+
+function markRow(terminal: Terminal, row: number): IMarker {
+  const { baseY, cursorY } = terminal.buffer.active;
+  return terminal.registerMarker(row - (baseY + cursorY));
 }
 
 // The marker goes on the first row of a wrapped line: re-wrapping it wider removes its other rows, and their markers.
-function markReadingPosition(terminal: Terminal): ReadingPosition | undefined {
-  const { viewportY, baseY, cursorY } = terminal.buffer.active;
+function markReadingPosition(terminal: Terminal, previous: ReadingPosition | undefined): ReadingPosition | undefined {
+  const { viewportY, baseY } = terminal.buffer.active;
   const isFollowingOutput = viewportY === baseY;
   if (isFollowingOutput) return undefined;
   let firstRowOfLine = viewportY;
   while (firstRowOfLine > 0 && terminal.buffer.active.getLine(firstRowOfLine)?.isWrapped) firstRowOfLine--;
-  const marker = terminal.registerMarker(firstRowOfLine - (baseY + cursorY));
-  return { marker, rowsIntoLine: viewportY - firstRowOfLine, cols: terminal.cols };
+  const marker = markRow(terminal, firstRowOfLine);
+  const rowsIntoLine = viewportY - firstRowOfLine;
+  // A re-wrap rarely puts the character read at the start of a row: taking the row's start instead would move the
+  // view up on each further resize, so the character stays the one read while it is still on the row first on screen.
+  // A marker trimmed or cleared away sits on line -1, so it matches no line.
+  const isSameLine = previous?.marker.line === firstRowOfLine;
+  const isStillOnTheRowShown = isSameLine && Math.floor(previous.charsIntoLine / terminal.cols) === rowsIntoLine;
+  const charsIntoLine = isStillOnTheRowShown ? previous.charsIntoLine : rowsIntoLine * terminal.cols;
+  return { marker, charsIntoLine };
 }
 
 /**
@@ -42,9 +53,9 @@ function markReadingPosition(terminal: Terminal): ReadingPosition | undefined {
 function lineToShowAfterResize(terminal: Terminal, readingPosition: ReadingPosition | undefined): number {
   const { baseY } = terminal.buffer.active;
   if (!readingPosition) return baseY;
-  const { marker, rowsIntoLine, cols } = readingPosition;
+  const { marker, charsIntoLine } = readingPosition;
   // The same text sits as many characters into the line, so on fewer rows when they are wider.
-  const readLine = marker.line + Math.floor((rowsIntoLine * cols) / terminal.cols);
+  const readLine = marker.line + Math.floor(charsIntoLine / terminal.cols);
   const isLineTrimmed = marker.line < 0;
   const wantedLine = isLineTrimmed ? 0 : readLine;
   // One row above the end at most: showing the end would make a terminal scrolled up follow new output again.
@@ -76,7 +87,10 @@ function lineToShowAfterResize(terminal: Terminal, readingPosition: ReadingPosit
 })
 export class TerminalComponent implements OnDestroy {
   readonly sessionId = input.required<string>();
-  /** The terminal of a closed session is read-only: it sends nothing, its keys scroll the scrollback, and Tab moves past it. */
+  /**
+   * The terminal of a closed session is read-only: it sends nothing, its keys scroll the scrollback, and Tab moves past it,
+   * as it also does while the connection is down.
+   */
   readonly isSessionClosed = input(false);
   private readonly host = viewChild.required<ElementRef<HTMLDivElement>>('host');
   private readonly events = inject(FleetEventsService);
@@ -87,6 +101,11 @@ export class TerminalComponent implements OnDestroy {
   private readonly fit = new FitAddon();
   private pendingRefitFrame?: number;
   private pendingRestoreFrame?: number;
+  private pendingFollowFrame?: number;
+  /** A resize that leaves a scrolled-up terminal with no scrollback: it shows the end while xterm still holds it scrolled. */
+  private isFollowLost = false;
+  /** Where the last resize read from, on a marker of its own: the one a resize restores from is disposed with it. */
+  private lastPositionRead?: ReadingPosition;
   // Resizing the terminal from inside the ResizeObserver callback that reported the resize is what
   // the browser's "ResizeObserver loop completed with undelivered notifications" warning is about:
   // deferring the actual fit to the next frame, and coalescing bursts of notifications into the single
@@ -106,6 +125,8 @@ export class TerminalComponent implements OnDestroy {
       const reconnectCount = this.events.reconnectCount();
       if (reconnectCount === 0) return;
       untracked(() => {
+        // clear() leaves a scrolled-up terminal held scrolled, so it would not follow the replay.
+        this.terminal?.scrollToBottom();
         this.terminal?.clear();
         this.events.sendAttach(this.sessionId());
       });
@@ -138,8 +159,9 @@ export class TerminalComponent implements OnDestroy {
     terminal.open(this.host().nativeElement);
     // Returning false makes xterm ignore the key, leaving the browser's default action.
     terminal.attachCustomKeyEventHandler((event) => {
+      const isReadOnly = this.isSessionClosed() || !this.events.connected();
+      if (isReadOnly && event.key === 'Tab') return false;
       if (!this.isSessionClosed()) return true;
-      if (event.key === 'Tab') return false;
       const scroll = this.scrollbackScrollOf(event);
       if (!scroll) return true;
       event.preventDefault();
@@ -157,7 +179,7 @@ export class TerminalComponent implements OnDestroy {
     // terminal (the bug this replaced: a REST fetch for replay, raced against the effect re-running).
     this.outputSub = this.events.output(sessionId).subscribe((data) => {
       if (this.sessionId() !== sessionId) return;
-      terminal.write(data);
+      terminal.write(data, () => this.followOutputAgain(terminal));
     });
     this.events.sendAttach(sessionId);
   }
@@ -180,7 +202,12 @@ export class TerminalComponent implements OnDestroy {
     const terminal = this.terminal;
     if (!terminal) return;
     const { cols, rows } = terminal;
-    const readingPosition = markReadingPosition(terminal);
+    const readingPosition = markReadingPosition(terminal, this.lastPositionRead);
+    this.lastPositionRead?.marker.dispose();
+    this.lastPositionRead = readingPosition && { ...readingPosition, marker: markRow(terminal, readingPosition.marker.line) };
+    // A fit measures the cell on the columns the terminal has, so it can stop a column short: a second one settles it.
+    // Two and no more, so that proposals which never agree cannot loop.
+    this.fitKeepingMarkersOnTheirText(terminal);
     this.fitKeepingMarkersOnTheirText(terminal);
     const isResized = terminal.cols !== cols || terminal.rows !== rows;
     if (isResized) this.scheduleScrollRestore(terminal, readingPosition);
@@ -217,7 +244,21 @@ export class TerminalComponent implements OnDestroy {
       readingPosition?.marker.dispose();
       terminal.scrollLines(-terminal.buffer.active.length);
       terminal.scrollLines(line);
+      const hasNoScrollback = terminal.buffer.active.baseY === 0;
+      const wasScrolledUp = readingPosition !== undefined || this.isFollowLost;
+      this.isFollowLost = hasNoScrollback && wasScrolledUp;
     });
+  }
+
+  /**
+   * xterm follows new output again only once a scroll reaches the end, and there is nothing to scroll until output
+   * recreates the scrollback. It waits one frame: until then xterm has not measured the new scroll height.
+   */
+  private followOutputAgain(terminal: Terminal): void {
+    const hasScrollback = terminal.buffer.active.baseY > 0;
+    if (!this.isFollowLost || !hasScrollback) return;
+    this.isFollowLost = false;
+    this.pendingFollowFrame = requestAnimationFrame(() => terminal.scrollToBottom());
   }
 
   private detach(sessionId: string): void {
@@ -226,6 +267,10 @@ export class TerminalComponent implements OnDestroy {
     this.pendingRefitFrame = undefined;
     if (this.pendingRestoreFrame !== undefined) cancelAnimationFrame(this.pendingRestoreFrame);
     this.pendingRestoreFrame = undefined;
+    if (this.pendingFollowFrame !== undefined) cancelAnimationFrame(this.pendingFollowFrame);
+    this.pendingFollowFrame = undefined;
+    this.isFollowLost = false;
+    this.lastPositionRead = undefined;
     this.outputSub?.unsubscribe();
     this.events.dropQueuedSendsFor(sessionId);
     this.terminal?.dispose();

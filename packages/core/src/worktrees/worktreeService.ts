@@ -1,5 +1,5 @@
-import { existsSync, realpathSync } from 'node:fs';
-import { sep } from 'node:path';
+import { existsSync, lstatSync, realpathSync, statSync } from 'node:fs';
+import { dirname, join, sep } from 'node:path';
 import { OpenFleetError, type RemovedWorktree, type StaleWorktreeCleanup, type StaleWorktreeItem, type StaleWorktreeReason, type WorktreeEntry, type WorktreeList } from '@openfleet/shared';
 import { isLinkedWorktreeRoot } from '../git/linkedWorktree.js';
 import { GitReadFailure, readFailureOrRethrow, WorktreeError } from '../git/worktrees.js';
@@ -18,10 +18,38 @@ export interface WorktreeServiceDeps {
   gcState?: Pick<WorktreeGcStateRepository, 'get' | 'listOfRepository'>;
 }
 
-/** The recorded removals git did not complete: it no longer lists the worktree, and its folder is still there and is nobody's linked worktree. */
-export function leftoversOf(records: WorktreeGcRecord[], listed: Pick<RepoWorktree, 'path'>[]): WorktreeGcRecord[] {
+type PathOfRefusedRemoval = 'leftover' | 'unreachable' | 'no_longer_a_leftover';
+
+const isStandaloneClone = (directory: string): boolean => {
+  try {
+    return lstatSync(join(directory, '.git')).isDirectory();
+  } catch {
+    return false;
+  }
+};
+
+/** A missing path counts as deleted only while its parent folder is there: a whole root that is away, as on an unmounted volume, deletes nothing. */
+function pathOfRefusedRemoval(path: string): PathOfRefusedRemoval {
+  try {
+    const isLeftoverFolder = statSync(path).isDirectory() && !isStandaloneClone(path) && !isLinkedWorktreeRoot(path);
+    return isLeftoverFolder ? 'leftover' : 'no_longer_a_leftover';
+  } catch (error) {
+    const { code } = error as NodeJS.ErrnoException;
+    const isDeleted = (code === 'ENOENT' || code === 'ENOTDIR') && existsSync(dirname(path));
+    return isDeleted ? 'no_longer_a_leftover' : 'unreachable';
+  }
+}
+
+/**
+ * The recorded removals git did not complete, for worktrees it no longer lists. `leftovers` are the folders still there to show;
+ * `unreachable` cannot be read for now, so their records are kept and counted without being listed.
+ */
+export function refusedRemovalsOf(records: WorktreeGcRecord[], listed: Pick<RepoWorktree, 'path'>[]): { leftovers: WorktreeGcRecord[]; unreachable: WorktreeGcRecord[] } {
   const listedPaths = new Set(listed.map(({ path }) => path));
-  return records.filter(({ worktreePath, reason }) => reason === 'removal_refused' && !listedPaths.has(worktreePath) && existsSync(worktreePath) && !isLinkedWorktreeRoot(worktreePath));
+  const unlisted = records.filter(({ worktreePath, reason }) => reason === 'removal_refused' && !listedPaths.has(worktreePath));
+  const judged = unlisted.map((record) => ({ record, found: pathOfRefusedRemoval(record.worktreePath) }));
+  const recordsFound = (wanted: PathOfRefusedRemoval) => judged.filter(({ found }) => found === wanted).map(({ record }) => record);
+  return { leftovers: recordsFound('leftover'), unreachable: recordsFound('unreachable') };
 }
 
 const realPathOrSelf = (path: string): string => {
@@ -175,7 +203,7 @@ export class WorktreeService {
   private async entriesOf(repoPath: string): Promise<WorktreeEntry[]> {
     const worktrees = await listRepoWorktrees({ repoPath, worktreesRoot: this.deps.worktreesRoot, env: this.deps.env });
     const mainPath = worktrees[0]?.repoPath ?? repoPath;
-    const leftovers = leftoversOf(this.deps.gcState?.listOfRepository(mainPath) ?? [], worktrees);
+    const { leftovers } = refusedRemovalsOf(this.deps.gcState?.listOfRepository(mainPath) ?? [], worktrees);
     return [...worktrees.map((worktree) => this.entryOf(worktree)), ...leftovers.map((record) => this.leftoverEntryOf(record))];
   }
 

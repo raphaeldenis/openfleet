@@ -7,7 +7,7 @@ import { compactElapsedLabel, elapsedSecondsSince } from '../design/elapsed-time
 import { ErrorLineComponent } from '../design/error-line.component';
 import { tickingNow } from '../design/shared-clock';
 
-const LAW_CHANGED_COPY = 'This law changed since you opened it. Reload it.';
+const LAW_CHANGED_COPY = 'This law changed since you opened it, so it was not withdrawn. Read it again before you withdraw it.';
 const EDITED_LAW_CHANGED_COPY = 'This law changed since you opened it. Change your draft to save over it.';
 const UNSAVED_LAW_CHANGED_COPY = 'This law changed since you opened it. Your change was not saved.';
 const LAW_REVISION_CONFLICT_CODE = 'law_revision_conflict';
@@ -235,12 +235,16 @@ export class ManagerLawsComponent {
 
   protected async confirmWithdrawal(law: LawView): Promise<void> {
     if (this.isSaving()) return;
+    // A late answer leaves the confirmation of another law open.
+    const closeConfirmationOfThisLaw = () => {
+      if (this.withdrawingId() === law.id) this.cancelWithdrawal();
+    };
     await this.change({
       lawId: law.id,
       send: () => this.api.withdrawLaw({ lawId: law.id, expectedRevision: law.revision }),
-      onSuccess: () => this.withdrawingId.set(undefined),
+      onSuccess: closeConfirmationOfThisLaw,
       conflictCopy: () => LAW_CHANGED_COPY,
-      onConflict: () => this.withdrawingId.set(undefined),
+      onConflict: closeConfirmationOfThisLaw,
     });
   }
 

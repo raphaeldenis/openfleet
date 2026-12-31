@@ -23,15 +23,15 @@ const SCENARIOS: Scenario[] = [
   { label: 'a close without exit code', cardTitle: 'Closed', hasCardBody: true, cardTone: 'neutral' },
   {
     label: 'harness_exit', exitCode: 137, reason: 'harness_exit', cardTitle: 'Closed · exit 137', hasCardBody: false, cardTone: 'error',
-    stripTitle: 'Agent process exited', stripMessage: 'The agent process ended unexpectedly — reopen the session to resume the conversation.',
+    stripTitle: 'Agent process exited', stripMessage: 'The agent process ended unexpectedly — reopen the session to resume, with prior context if the conversation still exists.',
   },
   {
     label: 'harness_exit without exit code', reason: 'harness_exit', cardTitle: 'Closed', hasCardBody: false, cardTone: 'error',
-    stripTitle: 'Agent process exited', stripMessage: 'The agent process ended unexpectedly — reopen the session to resume the conversation.',
+    stripTitle: 'Agent process exited', stripMessage: 'The agent process ended unexpectedly — reopen the session to resume, with prior context if the conversation still exists.',
   },
   {
     label: 'a non-zero exit without reason', exitCode: 1, cardTitle: 'Closed · exit 1', hasCardBody: false, cardTone: 'error',
-    stripTitle: 'Agent process exited', stripMessage: 'The agent process ended unexpectedly — reopen the session to resume the conversation.',
+    stripTitle: 'Agent process exited', stripMessage: 'The agent process ended unexpectedly — reopen the session to resume, with prior context if the conversation still exists.',
   },
   {
     label: 'launch_failed', reason: 'launch_failed', cardTitle: 'Not running', hasCardBody: false, cardTone: 'error',

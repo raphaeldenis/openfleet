@@ -348,7 +348,7 @@ describe('the harness_exited envelope', () => {
     harness.handles[0]!.emitExit(2);
     const errorEvent = await waitFor(() => frames.find(isError));
 
-    expect(errorOf(errorEvent)).toMatchObject({ message: 'the agent process exited (exit code 2).', hint: 'reopen the session to resume the conversation.' });
+    expect(errorOf(errorEvent)).toMatchObject({ message: 'the agent process exited (exit code 2).', hint: 'reopen the session to resume, with prior context if the conversation still exists.' });
     expect(errorOf(errorEvent).id).toBeUndefined();
   });
 });

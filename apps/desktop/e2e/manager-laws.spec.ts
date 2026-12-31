@@ -39,20 +39,36 @@ test('a human edits a law in place and the new text and revision show', async ({
   await expect(field).toHaveCount(0);
 });
 
-test('a stale edit tells the law changed, keeps the draft and shows the current text', async ({ page, request }) => {
+test('a stale edit keeps the draft, and a second Enter leaves the newer law alone until the draft changes', async ({ page, request }) => {
   const manager = await createManager(request, GOVERNOR);
   await enactLaw(request, manager.id, 'Never deploy on Friday');
   const laws = await openLaws(page, manager.id);
   await laws.getByRole('button', { name: 'Edit law: Never deploy on Friday' }).click();
-  await laws.getByRole('textbox', { name: 'Law text' }).fill('My own wording');
+  const field = laws.getByRole('textbox', { name: 'Law text' });
+  await field.fill('My own wording');
   const [law] = await lawsOf(request, manager.id);
   await request.patch(`${api}/api/governance/laws/${law!.id}`, { headers: adminHeaders, data: { text: 'Changed elsewhere', expectedRevision: 1 } });
+  const save = laws.getByRole('button', { name: 'Save law' });
+  const conflictSentence = laws.getByText('This law changed since you opened it. Change your draft to save over it.');
 
-  await laws.getByRole('button', { name: 'Save law' }).click();
-
-  await expect(laws.getByText('This law changed since you opened it. Change your draft to save over it.')).toBeVisible();
-  await expect(laws.getByRole('textbox', { name: 'Law text' })).toHaveValue('My own wording');
+  await save.focus();
+  await page.keyboard.press('Enter');
   await expect(laws.getByTestId('manager-law-current')).toContainText('Changed elsewhere');
+  // The law can reload before the refusal arrives, while Save still ignores Enter because it is saving.
+  await expect(conflictSentence).toBeVisible();
+  await page.keyboard.press('Enter');
+
+  await expect(save).toBeFocused();
+  await expect(save).toHaveAttribute('aria-disabled', 'true');
+  await expect(conflictSentence).toBeVisible();
+  await expect(field).toHaveValue('My own wording');
+  expect(await lawsOf(request, manager.id)).toMatchObject([{ text: 'Changed elsewhere' }]);
+
+  await field.fill('My own wording, checked');
+  await save.click();
+
+  await expect(field).toHaveCount(0);
+  expect(await lawsOf(request, manager.id)).toMatchObject([{ text: 'My own wording, checked' }]);
 });
 
 test('a human withdraws a law after a confirmation and it moves to the withdrawn laws', async ({ page, request }) => {

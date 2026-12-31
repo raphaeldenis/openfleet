@@ -12,6 +12,12 @@ interface SessionRequest {
 interface SessionRequestToRun extends SessionRequest {
   message: string | ((error: unknown) => string);
   action: () => Promise<unknown>;
+  /** A resume that starts a new conversation instead of going back to the session's own. */
+  isFreshStart?: boolean;
+}
+
+interface FreshStart {
+  hasBeenStarting: boolean;
 }
 
 interface LastSeen {
@@ -30,19 +36,29 @@ export const requestKeyOf = ({ sessionId, kind }: SessionRequest) => `${sessionI
  * busy, a second run of that kind for that session is skipped meanwhile, and the failure waits for the user's return.
  * A failure is dropped once what it concerned has moved on: the daemon reports another model or permission mode,
  * the session closes (its close and interrupt failures, its switch failures) or lives again (its resume failure).
+ * A resume also records whether it starts fresh, until the session has come up, its launch has ended closed,
+ * the request is refused or another resume is sent.
  */
 @Injectable({ providedIn: 'root' })
 export class SessionRequestsService {
   private readonly keysInFlight = signal<ReadonlySet<string>>(new Set());
   private readonly errorsByKey = signal<ReadonlyMap<string, string>>(new Map());
+  private readonly freshStarts = signal<ReadonlyMap<string, FreshStart>>(new Map());
   private readonly lastSeenBySession = new Map<string, LastSeen>();
 
   constructor() {
     const events = inject(FleetEventsService);
     effect(() => {
       const sessions = events.sessions();
-      untracked(() => sessions.forEach((session) => this.dropErrorsThatNoLongerApplyTo(session)));
+      untracked(() => sessions.forEach((session) => {
+        this.dropErrorsThatNoLongerApplyTo(session);
+        this.followFreshStartOf(session);
+      }));
     });
+  }
+
+  isFreshStart(sessionId: string): boolean {
+    return this.freshStarts().has(sessionId);
   }
 
   isBusy(sessionId: string, kind: RequestKind): boolean {
@@ -58,15 +74,19 @@ export class SessionRequestsService {
   }
 
   /** Runs `action` unless that session already has a request of that kind in flight; a failure is kept as `message`, never the thrown error's own text. */
-  async run({ sessionId, kind, message, action }: SessionRequestToRun): Promise<void> {
+  async run({ sessionId, kind, message, action, isFreshStart = false }: SessionRequestToRun): Promise<void> {
     const request = { sessionId, kind };
     if (this.isBusy(sessionId, kind)) return;
+    const isResume = kind === 'resume';
+    if (isResume) this.setFreshStart(sessionId, isFreshStart ? { hasBeenStarting: false } : undefined);
     this.setInFlight(request, true);
     this.setError(request, null);
     try {
       await action();
     } catch (thrown) {
       this.setError(request, typeof message === 'function' ? message(thrown) : message);
+      const isRefusedResume = isResume && !this.hasSessionMovedOnFrom(request);
+      if (isRefusedResume) this.setFreshStart(sessionId, undefined);
     } finally {
       this.setInFlight(request, false);
     }
@@ -88,6 +108,23 @@ export class SessionRequestsService {
     } else {
       this.clearError(sessionId, 'resume');
     }
+  }
+
+  private followFreshStartOf({ id: sessionId, state }: Session): void {
+    const freshStart = this.freshStarts().get(sessionId);
+    if (!freshStart) return;
+    if (state === 'starting') return this.setFreshStart(sessionId, { hasBeenStarting: true });
+    const isLive = state !== 'closed';
+    if (isLive || freshStart.hasBeenStarting) this.setFreshStart(sessionId, undefined);
+  }
+
+  private setFreshStart(sessionId: string, freshStart: FreshStart | undefined): void {
+    this.freshStarts.update((current) => {
+      const next = new Map(current);
+      if (freshStart) next.set(sessionId, freshStart);
+      else next.delete(sessionId);
+      return next;
+    });
   }
 
   private setInFlight(request: SessionRequest, isInFlight: boolean): void {
