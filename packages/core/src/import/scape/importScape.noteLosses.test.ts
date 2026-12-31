@@ -4,7 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { describe, expect, it } from 'vitest';
 import { importScape, type ImportScapeOptions } from './importScape.js';
 import { addPlaybook, aManualStep, aStep, buildPlaybookFixture, withTarget } from './nativePlaybooks.testkit.js';
-import { BACKLOG_STORE_ID, buildScapeFixture, CCM_PROJECT_ID,editScapeNotes, LEXICAL_NOTE_ID,MARKDOWN_NOTE_ID, OPENFLEET_NOTE_ID, type ScapeFixture } from './scapeFixture.testkit.js';
+import { BACKLOG_STORE_ID, buildScapeFixture, CCM_PROJECT_ID,editScapeNotes, LEXICAL_NOTE_ID,MARKDOWN_NOTE_ID, OPENFLEET_NOTE_ID, OPENFLEET_PROJECT_ID,type ScapeFixture } from './scapeFixture.testkit.js';
 
 const UNKNOWN_NOTE_ID = 'N0000099-0000-0000-0000-000000000099';
 
@@ -109,8 +109,14 @@ describe('a mention of a table or a playbook in an imported note', () => {
     const deleteInOpenFleet = (table: 'data_stores' | 'playbooks', id: string) => withTarget(options.home, (db) => {
       db.prepare(`DELETE FROM ${table} WHERE id = ?`).run(id);
     });
-    const addScapeTable = (id: string, name: string) => editScapeNotes(fixture, (db) => {
-      db.prepare('INSERT INTO data_store_meta (id, projectID, displayName, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?)').run(id, CCM_PROJECT_ID, name, '2026-09-14 14:00:00.000', '2026-09-14 14:00:00.000');
+    const addScapeTable = (id: string, name: string, projectId = CCM_PROJECT_ID) => editScapeNotes(fixture, (db) => {
+      db.prepare('INSERT INTO data_store_meta (id, projectID, displayName, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?)').run(id, projectId, name, '2026-09-14 14:00:00.000', '2026-09-14 14:00:00.000');
+    });
+    const renameScapeTable = (id: string, name: string) => editScapeNotes(fixture, (db) => {
+      db.prepare('UPDATE data_store_meta SET displayName = ? WHERE id = ?').run(name, id);
+    });
+    const renameTableInOpenFleet = (id: string, name: string) => withTarget(options.home, (db) => {
+      db.prepare('UPDATE data_stores SET display_name = ? WHERE id = ?').run(name, id);
     });
     const createTableInOpenFleet = (name: string) => withTarget(options.home, (db) => {
       db.prepare('INSERT INTO data_stores (id, project_id, display_name, created_at, updated_at) VALUES (?, ?, ?, ?, ?)').run('made-in-openfleet', CCM_PROJECT_ID, name, '2026-09-15T00:00:00.000Z', '2026-09-15T00:00:00.000Z');
@@ -118,7 +124,7 @@ describe('a mention of a table or a playbook in an imported note', () => {
     const setUnreadablePlaybookDate = (id: string, dateColumn: string) => editScapeNotes(fixture, (db) => {
       db.prepare(`UPDATE playbooks SET ${dateColumn} = 'yesterday' WHERE id = ?`).run(id);
     });
-    return { ...setup({ fixture, options }), deleteInOpenFleet, addScapeTable, createTableInOpenFleet, setUnreadablePlaybookDate };
+    return { ...setup({ fixture, options }), deleteInOpenFleet, addScapeTable, renameScapeTable, renameTableInOpenFleet, createTableInOpenFleet, setUnreadablePlaybookDate };
   }
 
   const SAME_NAME_STORE_ID = 'S0000009-0000-0000-0000-000000000009';
@@ -138,14 +144,92 @@ describe('a mention of a table or a playbook in an imported note', () => {
 
   it('points at a table whose name differs from another only by the case of an accented letter', () => {
     const context = setupWithPlaybooks();
-    context.addScapeTable('S0000008-0000-0000-0000-000000000008', 'é');
-    context.addScapeTable(SAME_NAME_STORE_ID, 'É');
+    // É sorts before é: é is the one asking for a name after another took it.
+    context.addScapeTable('S0000008-0000-0000-0000-000000000008', 'É');
+    context.addScapeTable(SAME_NAME_STORE_ID, 'é');
     context.writeMissionNote(tableMention(SAME_NAME_STORE_ID));
 
     const report = context.run();
 
     expect(report.counts.dataStores.conflict).toBe(0);
     expect(context.storedMissionBody()).toBe(`@table:${SAME_NAME_STORE_ID}`);
+  });
+
+  it('points at a new table taking the name a stored table gives up for one that sorts before it', () => {
+    const context = setupWithPlaybooks();
+    context.run();
+    context.renameScapeTable(BACKLOG_STORE_ID, 'Archive');
+    context.addScapeTable(SAME_NAME_STORE_ID, 'backlog');
+    context.writeMissionNote(tableMention(SAME_NAME_STORE_ID));
+
+    const report = context.run();
+
+    expect(report.counts.dataStores.conflict).toBe(0);
+    expect(context.storedMissionBody()).toBe(`@table:${SAME_NAME_STORE_ID}`);
+    expect(report.unconvertedNodeTypes).toEqual({});
+  });
+
+  it('keeps the label of a new table whose name a stored table is renamed to first', () => {
+    const context = setupWithPlaybooks();
+    context.run();
+    context.renameScapeTable(BACKLOG_STORE_ID, 'Ledger');
+    context.addScapeTable(SAME_NAME_STORE_ID, 'ledger');
+    context.writeMissionNote(tableMention(SAME_NAME_STORE_ID));
+
+    const report = context.run();
+
+    expect(report.counts.dataStores.conflict).toBe(1);
+    expect(context.storedMissionBody()).toBe('@ledger');
+    expect(report.unconvertedNodeTypes).toEqual({ 'mention:table-not-imported': 1 });
+  });
+
+  it('keeps the label of a new table whose name a table edited in OpenFleet does not give up', () => {
+    const context = setupWithPlaybooks();
+    context.run();
+    context.renameTableInOpenFleet(BACKLOG_STORE_ID, 'Backlog');
+    context.renameScapeTable(BACKLOG_STORE_ID, 'Archive');
+    context.addScapeTable(SAME_NAME_STORE_ID, 'backlog');
+    context.writeMissionNote(tableMention(SAME_NAME_STORE_ID));
+
+    const report = context.run();
+
+    expect(report.counts.dataStores.conflict).toBe(2);
+    expect(context.storedMissionBody()).toBe('@ledger');
+  });
+
+  it('points at a table whose name a table of another project has', () => {
+    const context = setupWithPlaybooks();
+    context.addScapeTable(SAME_NAME_STORE_ID, 'backlog', OPENFLEET_PROJECT_ID);
+    context.writeMissionNote(tableMention(SAME_NAME_STORE_ID), { type: 'text', text: ' ', format: 0 }, tableMention(BACKLOG_STORE_ID));
+
+    const report = context.run();
+
+    expect(report.counts.dataStores.conflict).toBe(0);
+    expect(context.storedMissionBody()).toBe(`@table:${SAME_NAME_STORE_ID} @table:${BACKLOG_STORE_ID}`);
+  });
+
+  it('points at a table taking the name of a table deleted in OpenFleet', () => {
+    const context = setupWithPlaybooks();
+    context.run();
+    context.deleteInOpenFleet('data_stores', BACKLOG_STORE_ID);
+    context.addScapeTable(SAME_NAME_STORE_ID, 'backlog');
+    context.writeMissionNote(tableMention(SAME_NAME_STORE_ID));
+
+    const report = context.run();
+
+    expect(report.counts.dataStores).toMatchObject({ written: 1, conflict: 1, deletedInOpenFleet: 1 });
+    expect(context.storedMissionBody()).toBe(`@table:${SAME_NAME_STORE_ID}`);
+  });
+
+  it('keeps one mention of two tables of the same name, the one written', () => {
+    const context = setupWithPlaybooks();
+    context.addScapeTable(SAME_NAME_STORE_ID, 'BACKLOG');
+    context.writeMissionNote(tableMention(SAME_NAME_STORE_ID), { type: 'text', text: ' ', format: 0 }, tableMention(BACKLOG_STORE_ID));
+
+    const report = context.run();
+
+    expect(context.storedMissionBody()).toBe(`@table:${SAME_NAME_STORE_ID} @ledger`);
+    expect(report.unconvertedNodeTypes).toEqual({ 'mention:table-not-imported': 1 });
   });
 
   it('keeps the label of a table refused because a table made in OpenFleet has its name', () => {

@@ -79,20 +79,26 @@ const convertibleTablesOf = (source: ScapeSource, projectId: string): ImportedTa
 /** A table name is taken per project; like the NOCASE index, only ASCII letters ignore case. */
 const tableNameKey = (projectId: string, name: string): string => `${projectId}/${name.replace(/[A-Z]/g, (letter) => letter.toLowerCase())}`;
 
-/** The Scape tables whose insert the unique table name refuses: the name belongs to a stored table or to one written earlier. */
-// ponytail: a table renamed in the same run does not free its old name here; its successor is reported lost until the next run.
+/**
+ * The Scape tables whose insert the unique table name refuses. Stores are walked in the order the writer takes them:
+ * a stored table OpenFleet left alone frees its name for the Scape one at its turn, and a new table needs a name free at its turn.
+ */
 function tableIdsRefusedForTheirName(source: ScapeSource, options: PlanOptions): Set<string> {
   const { storedTables, deletedTargetIds } = options;
-  const storedIds = new Set(storedTables.map((table) => table.id));
+  const storedById = new Map(storedTables.map((table) => [table.id, table]));
   const takenNames = new Set(storedTables.map((table) => tableNameKey(table.projectId, table.name)));
   const refusedIds = new Set<string>();
-  const newStores = source.projects()
-    .flatMap((project) => source.storesOf(project.id))
-    .filter((store) => !storedIds.has(store.id) && !deletedTargetIds.table.has(store.id));
-  for (const store of newStores) {
-    const nameKey = tableNameKey(store.projectId, store.displayName);
-    if (takenNames.has(nameKey)) refusedIds.add(store.id);
-    takenNames.add(nameKey);
+  for (const store of source.projects().flatMap((project) => source.storesOf(project.id))) {
+    if (deletedTargetIds.table.has(store.id)) continue;
+    const scapeName = tableNameKey(store.projectId, store.displayName);
+    const stored = storedById.get(store.id);
+    if (stored === undefined) {
+      if (takenNames.has(scapeName)) refusedIds.add(store.id);
+      takenNames.add(scapeName);
+    } else if (stored.isUntouched) {
+      takenNames.delete(tableNameKey(stored.projectId, stored.name));
+      takenNames.add(scapeName);
+    }
   }
   return refusedIds;
 }
