@@ -1042,7 +1042,7 @@ describe('the sweep of every project', () => {
     const worktree = await aWorktree('feat-a');
     ghListsPullRequests(mergedFor(worktree));
     turnAutoRemovalOn();
-    gitEnv.PATH = pathWithFailingCommand({ binDirectory: tempDirs.make('of-gc-failing-rev-parse-'), argumentsPattern: '"rev-parse --verify --quiet refs/remotes/origin/feat-a"*', inheritedPath: gitEnv.PATH });
+    gitEnv.PATH = pathWithFailingCommand({ binDirectory: tempDirs.make('of-gc-failing-rev-parse-'), argumentsPattern: '"rev-parse "*"refs/remotes/origin/feat-a"*', inheritedPath: gitEnv.PATH });
 
     await service.runAllProjects();
 

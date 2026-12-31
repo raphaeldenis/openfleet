@@ -1,7 +1,7 @@
 import { existsSync, realpathSync, statSync } from 'node:fs';
 import { basename, dirname, join, resolve, sep } from 'node:path';
 import { OpenFleetError, type RemovedWorktree, type WorktreeRefusalReason } from '@openfleet/shared';
-import { GitReadFailure, isMissingPathWithin, isOutsideAnyRepository, isPathWithin, NO_SUCH_REVISION_STATUS, run, WorktreeError } from './worktrees.js';
+import { findRevision, GitReadFailure, isMissingPathWithin, isOutsideAnyRepository, isPathWithin, run, WorktreeError } from './worktrees.js';
 
 const STATUS_TIMEOUT_MS = 30_000;
 const LISTING_TIMEOUT_MS = 15_000;
@@ -185,12 +185,10 @@ export async function upstreamStateOf(worktree: RepoWorktree, env?: NodeJS.Proce
   const upstreamRef = stdout.trim();
   const hasRemoteUpstream = upstreamRef.startsWith(REMOTE_TRACKING_REF_PREFIX);
   if (!hasRemoteUpstream) return 'no_upstream';
-  try {
-    await run(['rev-parse', '--verify', '--quiet', `${upstreamRef}^{commit}`], gitOptions);
-  } catch (error) {
-    const isMissingRef = (error as { code?: unknown }).code === NO_SUCH_REVISION_STATUS;
-    const isUpstreamGone = isMissingRef && await isAbsentRef(upstreamRef, gitOptions);
-    return isUpstreamGone ? 'upstream_gone' : asReadFailure(error);
+  const upstreamCommit = await findRevision({ ...gitOptions, repoPath: worktree.repoPath, revision: `${upstreamRef}^{commit}` }).catch(asReadFailure);
+  if (upstreamCommit === undefined) {
+    if (await isAbsentRef(upstreamRef, gitOptions)) return 'upstream_gone';
+    throw new GitReadFailure();
   }
   const { stdout: unpushedCount } = await run(['rev-list', '--count', `${upstreamRef}..${branchRef}`], gitOptions).catch(asReadFailure);
   return unpushedCount.trim() === '0' ? 'fully_pushed' : 'unpushed_commits';
