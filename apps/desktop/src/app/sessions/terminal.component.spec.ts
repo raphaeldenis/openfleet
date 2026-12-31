@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/angular/zoneless';
 import { inputBinding, signal, type WritableSignal } from '@angular/core';
+import { FitAddon } from '@xterm/addon-fit';
 import type { Terminal } from '@xterm/xterm';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { TerminalComponent } from './terminal.component';
@@ -170,6 +171,30 @@ describe('TerminalComponent', () => {
     // Assert
     expect(fake.sendResize).toHaveBeenCalled();
     expect(scrollLines).not.toHaveBeenCalled();
+  });
+
+  // A real fit measures the cell on the columns the terminal has, so what it proposes depends on them.
+  it.each([
+    { proposals: 'settle', proposedFrom: { 80: 114, 114: 115, 115: 115 } },
+    { proposals: 'alternate', proposedFrom: { 80: 114, 114: 115, 115: 114 } },
+  ])('sends the daemon one size, the one of the second fit, when the proposals $proposals', async ({ proposedFrom }) => {
+    // Arrange
+    const proposals: Record<number, number> = proposedFrom;
+    const fit = vi.spyOn(FitAddon.prototype, 'proposeDimensions').mockImplementation(function (this: FitAddon) {
+      const { cols, rows } = (this as unknown as { _terminal: Terminal })._terminal;
+      return { cols: proposals[cols]!, rows };
+    });
+    onTestFinished(() => { fit.mockRestore(); });
+    const fake = fakeEventsService();
+
+    // Act
+    await render(TerminalComponent, {
+      bindings: [inputBinding('sessionId', () => 's1')],
+      providers: [{ provide: FleetEventsService, useValue: fake }],
+    });
+
+    // Assert
+    expect(fake.sendResize.mock.calls).toEqual([['s1', 115, 24]]);
   });
 
   it('clears the terminal and re-attaches to the current session on reconnect', async () => {

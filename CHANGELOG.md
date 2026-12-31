@@ -4,6 +4,8 @@ The MCP tool contract of the OpenFleet server. One section per `contract_version
 
 ## Unreleased — no contract_version change
 
+- UI-TERMINAL-FIT-ONE-COLUMN-SHORT01 (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: a resized terminal can no longer stay one column narrower than its space, then take that column at a later refit and lose the scroll region its program had set.
+
 - UI-TERMINAL-DISCONNECTED-TAB-TRAP01, UI-TERMINAL-FOLLOW-LOST-AFTER-GROW01 (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: while a terminal is reconnecting, Tab and Shift+Tab move the focus out of it. A terminal scrolled up and then grown until nothing is left to scroll follows new output again, as does one scrolled up when the connection drops. Resizing several times no longer moves the view up inside a long wrapped line.
 
 - UI-FOCUS-DISABLED-INFLIGHT01 (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: a button or checkbox that waits for its own request keeps the keyboard focus, and activating it again does nothing, in the Inbox, the session permission card and Interrupt, Triggers and Playbooks, the project escalation policy, the diagnostics "Copy" button, the Toolkit activity list, the Audit log, the manager dashboard and card (Pause, Pulse now, Reopen, Resume), the manager laws and the profile's "Reload profile" button, which hands the focus to the expertise field when it leaves the screen. The same holds for Resume in the session details panel and for Resume and "Reopen fresh" on the closed session's card.

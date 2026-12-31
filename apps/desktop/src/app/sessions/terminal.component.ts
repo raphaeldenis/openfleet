@@ -196,6 +196,9 @@ export class TerminalComponent implements OnDestroy {
     const { cols, rows } = terminal;
     const readingPosition = markReadingPosition(terminal, this.charsIntoLineRead);
     this.charsIntoLineRead = readingPosition?.charsIntoLine ?? 0;
+    // A fit measures the cell on the columns the terminal has, so it can stop a column short: a second one settles it.
+    // Two and no more, so that proposals which never agree cannot loop.
+    this.fitKeepingMarkersOnTheirText(terminal);
     this.fitKeepingMarkersOnTheirText(terminal);
     const isResized = terminal.cols !== cols || terminal.rows !== rows;
     if (isResized) this.scheduleScrollRestore(terminal, readingPosition);
