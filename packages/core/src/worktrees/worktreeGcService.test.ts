@@ -235,6 +235,36 @@ describe('the worktree pass with the project setting on', () => {
     expect(announced).toEqual([{ repoName: expect.any(String), mode: 'remove', removable: 1, kept: 0, toTriage: 0, removed: 1 }]);
   });
 
+  it.each([
+    ['holds no sha', 'not a sha\n'],
+    ['is empty', ''],
+    ['names an object the repository lacks', `${'1'.repeat(40)}\n`],
+    ['points at a ref that does not exist', 'ref: refs/remotes/origin/nowhere\n'],
+  ])('keeps the merged worktree and its ignored files when the remote-tracking ref %s', async (_case, content) => {
+    const worktree = await aWorktree('feat-merged');
+    writeFileSync(join(repoPath, '.git', 'info', 'exclude'), 'local-data/\n');
+    const localData = join(worktree.path, 'local-data', 'notes.txt');
+    mkdirSync(join(worktree.path, 'local-data'));
+    writeFileSync(localData, 'only here');
+    writeFileSync(join(repoPath, '.git', 'refs', 'remotes', 'origin', worktree.branch), content);
+    ghListsPullRequests(mergedFor(worktree));
+
+    await service.runPassForProject(PROJECT_ID);
+
+    expect(existsSync(localData)).toBe(true);
+    expect(await decisionOf(worktree)).toEqual({ decision: 'to_triage', reason: 'status_failed' });
+  });
+
+  it('removes the merged worktree whose remote-tracking ref was deleted', async () => {
+    const worktree = await aWorktree('feat-merged');
+    git(repoPath, 'update-ref', '-d', `refs/remotes/origin/${worktree.branch}`);
+    ghListsPullRequests(mergedFor(worktree));
+
+    await service.runPassForProject(PROJECT_ID);
+
+    expect(existsSync(worktree.path)).toBe(false);
+  });
+
   it('never asks git to force, never deletes a branch and never runs rm', async () => {
     const worktree = await aWorktree('feat-merged');
     ghListsPullRequests(mergedFor(worktree));
@@ -1012,7 +1042,7 @@ describe('the sweep of every project', () => {
     const worktree = await aWorktree('feat-a');
     ghListsPullRequests(mergedFor(worktree));
     turnAutoRemovalOn();
-    gitEnv.PATH = pathWithFailingCommand({ binDirectory: tempDirs.make('of-gc-failing-rev-parse-'), argumentsPattern: '"rev-parse --verify --quiet refs/remotes/origin/feat-a"*', inheritedPath: gitEnv.PATH });
+    gitEnv.PATH = pathWithFailingCommand({ binDirectory: tempDirs.make('of-gc-failing-rev-parse-'), argumentsPattern: '"rev-parse "*"refs/remotes/origin/feat-a"*', inheritedPath: gitEnv.PATH });
 
     await service.runAllProjects();
 

@@ -173,7 +173,7 @@ export async function createWorktree(input: { repoPath: string; branchName: stri
 
 const NOT_A_REPOSITORY = /not a git repository/;
 // `rev-parse --verify --quiet` exits with this status when the revision names nothing.
-export const NO_SUCH_REVISION_STATUS = 1;
+const NO_SUCH_REVISION_STATUS = 1;
 /** git runs but cannot read this repository; other repositories may still answer. */
 export class GitReadFailure extends WorktreeError {
   constructor() {
@@ -192,7 +192,7 @@ export const readFailureOrRethrow = (error: unknown): GitReadFailure => {
 export const isOutsideAnyRepository = (error: unknown): boolean => NOT_A_REPOSITORY.test((error as { stderr?: string }).stderr ?? '');
 
 /** Returns the sha the revision names, or undefined when it names nothing; throws `git_unavailable` when git fails to answer. */
-async function findRevision(input: { repoPath: string; revision: string; env?: NodeJS.ProcessEnv; timeoutMs?: number }): Promise<string | undefined> {
+export async function findRevision(input: { repoPath: string; revision: string; env?: NodeJS.ProcessEnv; timeoutMs?: number }): Promise<string | undefined> {
   try {
     // LC_ALL=C keeps git's "not a git repository" untranslated.
     const { stdout } = await run(['rev-parse', '--verify', '--quiet', '--end-of-options', input.revision], { cwd: input.repoPath, env: { ...(input.env ?? process.env), LC_ALL: 'C' }, timeoutMs: input.timeoutMs });
