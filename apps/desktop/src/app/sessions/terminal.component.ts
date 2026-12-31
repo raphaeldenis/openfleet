@@ -1,6 +1,6 @@
 import { Component, effect, ElementRef, inject, input, OnDestroy, untracked, viewChild } from '@angular/core';
 import { FitAddon } from '@xterm/addon-fit';
-import { Terminal, type IMarker } from '@xterm/xterm';
+import { Terminal } from '@xterm/xterm';
 import type { Subscription } from 'rxjs';
 import { FleetEventsService } from '../core/fleet-events.service';
 import { ThemeService } from '../core/theme.service';
@@ -14,14 +14,6 @@ const SCROLLBACK_KEYS: Readonly<Record<string, Scroll>> = {
   ArrowUp: (terminal) => terminal.scrollLines(-1),
   ArrowDown: (terminal) => terminal.scrollLines(1),
 };
-
-/** Marks the first line on screen of a terminal scrolled up; the marker follows that line when a resize re-wraps the text. */
-function markLineBeingRead(terminal: Terminal): IMarker | undefined {
-  const { viewportY, baseY, cursorY } = terminal.buffer.active;
-  const isFollowingOutput = viewportY === baseY;
-  if (isFollowingOutput) return undefined;
-  return terminal.registerMarker(viewportY - (baseY + cursorY));
-}
 
 @Component({
   selector: 'of-terminal',
@@ -58,7 +50,6 @@ export class TerminalComponent implements OnDestroy {
   private outputSub?: Subscription;
   private readonly fit = new FitAddon();
   private pendingRefitFrame?: number;
-  private pendingScrollRestore?: { frame: number; readingMarker: IMarker | undefined };
   // Resizing the terminal from inside the ResizeObserver callback that reported the resize is what
   // the browser's "ResizeObserver loop completed with undelivered notifications" warning is about:
   // deferring the actual fit to the next frame, and coalescing bursts of notifications into the single
@@ -150,41 +141,14 @@ export class TerminalComponent implements OnDestroy {
 
   private refit(): void {
     if (!this.terminal) return;
-    // A refit that arrives before the last one has settled keeps the line marked then: xterm has already moved the view.
-    const readingMarker = this.pendingScrollRestore ? this.pendingScrollRestore.readingMarker : markLineBeingRead(this.terminal);
     this.fit.fit();
-    this.scheduleScrollRestore(this.terminal, readingMarker);
     this.events.sendResize(this.sessionId(), this.terminal.cols, this.terminal.rows);
-  }
-
-  /**
-   * A resize moves a scrolled-up view by the rows it removes, and xterm can keep its scroll position where the view used
-   * to be, so that the next scroll starts from there. Going to the top and back to the wanted line settles both. It
-   * waits one frame: until xterm has measured the new size, it clamps the position to the old one.
-   */
-  private scheduleScrollRestore(terminal: Terminal, readingMarker: IMarker | undefined): void {
-    this.cancelScrollRestore();
-    const frame = requestAnimationFrame(() => {
-      this.pendingScrollRestore = undefined;
-      const { baseY, length } = terminal.buffer.active;
-      const wantedLine = readingMarker ? Math.max(readingMarker.line, 0) : baseY;
-      readingMarker?.dispose();
-      terminal.scrollLines(-length);
-      terminal.scrollLines(wantedLine);
-    });
-    this.pendingScrollRestore = { frame, readingMarker };
-  }
-
-  private cancelScrollRestore(): void {
-    if (this.pendingScrollRestore) cancelAnimationFrame(this.pendingScrollRestore.frame);
-    this.pendingScrollRestore = undefined;
   }
 
   private detach(sessionId: string): void {
     this.resizeObserver.disconnect();
     if (this.pendingRefitFrame !== undefined) cancelAnimationFrame(this.pendingRefitFrame);
     this.pendingRefitFrame = undefined;
-    this.cancelScrollRestore();
     this.outputSub?.unsubscribe();
     this.events.dropQueuedSendsFor(sessionId);
     this.terminal?.dispose();
