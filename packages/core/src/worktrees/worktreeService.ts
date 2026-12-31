@@ -1,4 +1,4 @@
-import { realpathSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import { sep } from 'node:path';
 import { OpenFleetError, type RemovedWorktree, type StaleWorktreeCleanup, type StaleWorktreeItem, type StaleWorktreeReason, type WorktreeEntry, type WorktreeList } from '@openfleet/shared';
 import { GitReadFailure, readFailureOrRethrow, WorktreeError } from '../git/worktrees.js';
@@ -6,7 +6,7 @@ import { listRepoWorktrees, mainWorktreeOf, notRemovableReasonOf, pushStateOf, r
 import { ProjectNotFoundError } from '../projects/projectErrors.js';
 import type { ProjectRepository } from '../projects/projectRepository.js';
 import type { SessionService } from '../sessions/sessionService.js';
-import type { WorktreeGcStateRepository } from './worktreeGcStateRepository.js';
+import type { WorktreeGcRecord, WorktreeGcStateRepository } from './worktreeGcStateRepository.js';
 
 export interface WorktreeServiceDeps {
   projects: Pick<ProjectRepository, 'get'>;
@@ -14,8 +14,20 @@ export interface WorktreeServiceDeps {
   worktreesRoot: string;
   env?: NodeJS.ProcessEnv;
   /** Where the last pull request state and decision of each worktree are read from; the entries carry null without it. */
-  gcState?: Pick<WorktreeGcStateRepository, 'get'>;
+  gcState?: Pick<WorktreeGcStateRepository, 'get' | 'listOfRepository'>;
 }
+
+/** The recorded removals git did not complete: it no longer lists the worktree, and its folder is still there. */
+export function leftoversOf(records: WorktreeGcRecord[], listed: Pick<RepoWorktree, 'path'>[]): WorktreeGcRecord[] {
+  const listedPaths = new Set(listed.map(({ path }) => path));
+  return records.filter(({ worktreePath, reason }) => reason === 'removal_refused' && !listedPaths.has(worktreePath) && existsSync(worktreePath));
+}
+
+/** A leftover reads as dirty, like any folder whose state git cannot tell. */
+const leftoverEntryOf = ({ repoPath, worktreePath, branch, pullRequest, decision, reason }: WorktreeGcRecord): WorktreeEntry => ({
+  repoPath, path: worktreePath, branch, head: '', isMain: false, isDetached: false, isLocked: false, isPrunable: false, isDirty: true, isInUse: false,
+  isUnderWorktreesRoot: true, removable: false, notRemovableReason: 'removal_refused', prState: pullRequest?.state ?? null, decision, reason,
+});
 
 const realPathOrSelf = (path: string): string => {
   try {
@@ -29,10 +41,13 @@ const isSameOrInside = (candidate: string, directory: string): boolean => candid
 
 /**
  * Lists and removes the worktrees of the git repositories a project works in. A project's repositories are the ones its sessions
- * run in (any state): the project row holds no repository list. A worktree is in use while a session that is not closed works
- * in it or in one of its subdirectories.
+ * run in (any state): the project row holds no repository list. A session directory that is no longer in a repository, such as a
+ * removed worktree, keeps the one it was last seen in, until the daemon restarts or that repository's folder is gone. A worktree
+ * is in use while a session that is not closed works in it or in one of its subdirectories.
  */
 export class WorktreeService {
+  private readonly lastRepositoryOfDirectory = new Map<string, string>();
+
   constructor(private readonly deps: WorktreeServiceDeps) {}
 
   async listForProject(projectId: string, query?: string): Promise<WorktreeList> {
@@ -150,14 +165,30 @@ export class WorktreeService {
   private async lookUpRepositories(projectId: string): Promise<{ repoPaths: string[]; readFailure?: GitReadFailure }> {
     if (!this.deps.projects.get(projectId)) throw new ProjectNotFoundError(projectId);
     const directories = this.deps.sessions.list().filter((session) => session.projectId === projectId).map((session) => session.directory);
-    const lookups = await Promise.all([...new Set(directories)].map((directory) => mainWorktreeOf(directory, this.deps.env).catch(readFailureOrRethrow)));
+    const lookups = await Promise.all([...new Set(directories)].map((directory) => this.repositoryOf(directory).catch(readFailureOrRethrow)));
     const repoPaths = [...new Set(lookups.filter((lookup): lookup is string => typeof lookup === 'string'))];
     return { repoPaths, readFailure: lookups.find((lookup) => lookup instanceof GitReadFailure) };
   }
 
+  private async repositoryOf(directory: string): Promise<string | undefined> {
+    const current = await mainWorktreeOf(directory, this.deps.env);
+    if (current !== undefined) {
+      this.lastRepositoryOfDirectory.set(directory, current);
+      return current;
+    }
+    const lastSeen = this.lastRepositoryOfDirectory.get(directory);
+    if (lastSeen === undefined) return undefined;
+    if (!existsSync(lastSeen)) {
+      this.lastRepositoryOfDirectory.delete(directory);
+      return undefined;
+    }
+    return mainWorktreeOf(lastSeen, this.deps.env);
+  }
+
   private async entriesOf(repoPath: string): Promise<WorktreeEntry[]> {
     const worktrees = await listRepoWorktrees({ repoPath, worktreesRoot: this.deps.worktreesRoot, env: this.deps.env });
-    return worktrees.map((worktree) => this.entryOf(worktree));
+    const leftovers = leftoversOf(this.deps.gcState?.listOfRepository(repoPath) ?? [], worktrees);
+    return [...worktrees.map((worktree) => this.entryOf(worktree)), ...leftovers.map(leftoverEntryOf)];
   }
 
   private entryOf(worktree: RepoWorktree): WorktreeEntry {

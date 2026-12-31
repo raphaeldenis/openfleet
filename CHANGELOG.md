@@ -4,6 +4,10 @@ The MCP tool contract of the OpenFleet server. One section per `contract_version
 
 ## Unreleased — no contract_version change
 
+- CORE-WORKTREE-HALF-REMOVED-SILENT01 (core only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: when the automatic removal drops a worktree from git but leaves files behind, the decision stays `to_triage` / `removal_refused` while the folder exists. The worktree list shows it as not removable, and the daily line counts it.
+
+- CORE-WORKTREE-LIST-EMPTY-AFTER-LAST-REMOVAL01 (core only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: a project's repository stays in the worktree list after its last session worktree is removed. The daemon keeps this in memory, so it lasts until the daemon restarts: after a restart such a project lists no worktree until a session works in the repository again.
+
 - UI-XTERM-SCROLL-AFTER-RESIZE01 (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: after a terminal is resized (the window, the right panel or a session closing), PageDown reaches the last line again, and a terminal scrolled up stays on the text being read, including when the 5000-line scrollback is full. If narrowing pushes the start of the line being read out of the scrollback, the oldest kept line is shown.
 
 - PARITY-NOTE-IMPORT-LOSSES02 (core only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: the Scape note import also reports the alignment, table cell background colors, header cells below the first row and code token styles it drops. A mention of a table or a playbook that is not imported becomes its label as plain text and is reported, like a note mention.
@@ -13,7 +17,6 @@ The MCP tool contract of the OpenFleet server. One section per `contract_version
 - CORE-WORKTREE-DELETE-NONCANONICAL-PATH01 (core only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: removing a worktree whose folder is deleted gets the same answer as the listed path (in use, or gone) instead of `not_found` when the path asked for goes through a symlink whose target still exists and holds no `..`.
 
 - PARITY-NOTE-IMPORT-LOSSES01 (core only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: the Scape note import reports the text styles, indentation and merged table cells it drops. A mention of a note that is not imported becomes its label as plain text instead of a `@note:` reference to nothing, and is reported. A re-import applies these bodies to notes OpenFleet left alone. The report section "Lexical node types not converted" is now "Lexical content not converted".
-
 - UI-MANAGER-SAVE-FOCUS-BODY01 (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: on a manager's profile, focus stays on Save while the profile saves and after it, whether the save succeeds or fails. A Save button that has nothing to send now takes the keyboard focus, and is announced as unavailable.
 
 - TEST-DISKGUARD-STATFS-RACE01 (core tests only; no production, tool, route, input schema, migration, error code or `contract_version` change): Fixed: `freeBytesOfFilesystem.test.ts` mocks `stat` as well as `statfs`, so a slow disk no longer lets the faked deadline fire before the measurement reaches `statfs`.

@@ -9,7 +9,7 @@ import type { ProjectRepository } from '../projects/projectRepository.js';
 import { decideWorktreeRemoval, type KnownPullRequest, type PullRequestKnowledge, type WorktreeRemovalDecision } from './worktreeRemovalDecision.js';
 import type { WorktreeGcDailyRepository } from './worktreeGcDailyRepository.js';
 import type { RecordedPullRequest, WorktreeGcRecord, WorktreeGcStateRepository } from './worktreeGcStateRepository.js';
-import type { WorktreeService } from './worktreeService.js';
+import { leftoversOf, type WorktreeService } from './worktreeService.js';
 
 export const DEFAULT_WORKTREE_GC_INTERVAL_MS = 10 * 60 * 1000;
 
@@ -258,13 +258,14 @@ export class WorktreeGcService {
     const candidates = await this.candidatesOf(repoPath);
     const githubRepository = (await this.deps.githubRepositoryOf(repoPath)) ?? '';
     const recordedBefore = this.deps.state.listOfRepository(repoPath);
-    this.forgetVanished(recordedBefore, candidates);
+    const leftovers = leftoversOf(recordedBefore, candidates);
+    this.forgetVanished(recordedBefore, [...candidates.map(({ path }) => path), ...leftovers.map(({ worktreePath }) => worktreePath)]);
 
     const pullRequestOf = await this.pullRequestsOf({ repoPath, githubRepository, candidates, recordedBefore });
     const decided = await this.decideAll({ repoPath, githubRepository, candidates, pullRequestOf });
     const removed = mode === 'remove' ? await this.removeDecided({ projectId, repoPath, decided }) : 0;
 
-    const counts = countsOf(decided.map(({ record }) => record));
+    const counts = countsOf([...decided.map(({ record }) => record), ...leftovers]);
     this.deps.onRepositoryCounted?.({ repoPath, removableCount: counts.removable - removed });
     const previousCounts = countsOf(recordedBefore);
     const hasCountChanged = (Object.keys(counts) as WorktreeDecision[]).some((decision) => counts[decision] !== previousCounts[decision]);
@@ -272,10 +273,10 @@ export class WorktreeGcService {
     this.deps.announce?.({ repoName: basename(repoPath), mode, removable: counts.removable, kept: counts.kept, toTriage: counts.to_triage, removed });
   }
 
-  private forgetVanished(recorded: WorktreeGcRecord[], candidates: RepoWorktree[]): void {
-    const listedPaths = new Set(candidates.map(({ path }) => path));
+  private forgetVanished(recorded: WorktreeGcRecord[], presentPaths: string[]): void {
+    const present = new Set(presentPaths);
     for (const { worktreePath } of recorded) {
-      if (!listedPaths.has(worktreePath)) this.deps.state.forget(worktreePath);
+      if (!present.has(worktreePath)) this.deps.state.forget(worktreePath);
     }
   }
 

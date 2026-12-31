@@ -104,6 +104,7 @@ const reportPassFailuresIfTestFails = (): void => {
   const startedAt = new Date().toISOString();
   onTestFailed(() => console.error(['worktree-gc pass failures of this test:', ...passFailureLinesSince(startedAt)].join('\n')));
 };
+const registeredWorktreePaths = (): string => git(repoPath, 'worktree', 'list', '--porcelain');
 const registeredBranches = (): string[] => git(repoPath, 'branch', '--list', '--format=%(refname:short)').split('\n').filter((branch) => branch !== '');
 
 beforeEach(() => {
@@ -312,6 +313,57 @@ describe('the worktree pass with the project setting on', () => {
 
       expect(state.get(worktree.path)).toMatchObject({ decision: 'removable' });
     });
+  });
+});
+
+describe('a removal that leaves files behind, once git no longer lists the worktree', () => {
+  /** An ignored folder git cannot empty: the removal drops the registration and leaves the files. */
+  async function aPartlyRemovedWorktree(): Promise<LinkedWorktree> {
+    writeFileSync(join(repoPath, '.git', 'info', 'exclude'), 'cache/\n');
+    const worktree = await aWorktree('feat-a');
+    mkdirSync(join(worktree.path, 'cache'));
+    writeFileSync(join(worktree.path, 'cache', 'entry.bin'), 'x');
+    chmodSync(join(worktree.path, 'cache'), 0o555);
+    ghListsPullRequests(mergedFor(worktree));
+    turnAutoRemovalOn();
+    await service.runAllProjects();
+    return worktree;
+  }
+
+  it('keeps the decision to triage on the passes after, and counts it in the daily line', async () => {
+    const worktree = await aPartlyRemovedWorktree();
+    expect(registeredWorktreePaths()).not.toContain(worktree.path);
+    announced = [];
+
+    now = '2026-12-09T10:00:00.000Z';
+    await service.runAllProjects();
+
+    expect(state.get(worktree.path)).toMatchObject({ decision: 'to_triage', reason: 'removal_refused' });
+    expect(dailyLines.at(-1)).toBe('worktree-gc daily seen=1 removable=0 to_triage=1 kept=0 removed=0');
+    expect(announced).toEqual([]);
+  });
+
+  it('lists it in the inventory with its decision, not removable, until the folder is deleted', async () => {
+    const worktree = await aPartlyRemovedWorktree();
+
+    await service.runAllProjects();
+
+    expect(await inventoryOf(worktree.path)).toMatchObject({
+      repoPath, branch: 'feat-a', decision: 'to_triage', reason: 'removal_refused', prState: 'MERGED', removable: false, notRemovableReason: 'removal_refused', isDirty: true,
+    });
+    chmodSync(join(worktree.path, 'cache'), 0o755);
+    rmSync(worktree.path, { recursive: true });
+    expect(await inventoryOf(worktree.path)).toBeUndefined();
+  });
+
+  it('forgets it once the folder is deleted', async () => {
+    const worktree = await aPartlyRemovedWorktree();
+    chmodSync(join(worktree.path, 'cache'), 0o755);
+    rmSync(worktree.path, { recursive: true });
+
+    await service.runAllProjects();
+
+    expect(state.get(worktree.path)).toBeUndefined();
   });
 });
 
