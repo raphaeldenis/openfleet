@@ -154,7 +154,7 @@ const humanProofIsUnavailable = () => new ApiError(403, 'the desktop app gave no
               <dt>Owned by</dt><dd>{{ ownedByText(trigger) }}</dd>
               <dt>Policy</dt><dd>{{ policyText(trigger) }}</dd>
             </dl>
-            <of-trigger-policy-groups [trigger]="trigger" [isArmed]="armingStateOf(trigger) === 'armed'" [isLocked]="draft() !== undefined" [isSaving]="isWriting()" (chosen)="savePolicyChoice(trigger, $event)" />
+            <of-trigger-policy-groups [trigger]="trigger" [isArmed]="armingStateOf(trigger) === 'armed'" [isLocked]="draft() !== undefined" [isWriting]="isWriting()" (chosen)="savePolicyChoice(trigger, $event)" />
           }
 
           <ng-container [ngTemplateOutlet]="writeAlertLine" />

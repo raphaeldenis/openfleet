@@ -20,7 +20,7 @@ type PendingChoice = PolicyChoice & { label: string };
         <span class="group-name" aria-hidden="true">{{ group.name }}</span>
         <span class="options">
           @for (option of group.options; track option.value) {
-            <button type="button" class="option of-focus-ring" [title]="option.tip" [attr.aria-pressed]="option.isStored" [attr.aria-describedby]="'policy-tip-' + option.value" [disabled]="isLocked() || saveProblem() !== undefined || option.chosenIn === undefined" [attr.aria-disabled]="isSaving() ? 'true' : null" (click)="choose(option, $event)">{{ option.label }}</button>
+            <button type="button" class="option of-focus-ring" [title]="option.tip" [attr.aria-pressed]="option.isStored" [attr.aria-describedby]="'policy-tip-' + option.value" [disabled]="isLocked() || saveProblem() !== undefined || option.chosenIn === undefined" [attr.aria-disabled]="isWriting() ? 'true' : null" (click)="choose(option, $event)">{{ option.label }}</button>
             <span class="tip" [id]="'policy-tip-' + option.value">{{ option.tip }}</span>
           }
         </span>
@@ -32,7 +32,7 @@ type PendingChoice = PolicyChoice & { label: string };
       <div class="confirm" role="group" aria-label="Confirm the policy change" (keydown.escape)="cancelOnEscape($event)">
         <span class="confirm-text">Saving “{{ choice.label }}” disarms the trigger: it stops firing until you review and arm it again.</span>
         <button #cancelButton type="button" class="of-btn of-btn--secondary of-btn--compact" (click)="cancel()">Cancel</button>
-        <button type="button" class="of-btn of-btn--danger of-btn--compact" [disabled]="isLocked() || isSaving()" (click)="confirm(choice)">Save and disarm</button>
+        <button type="button" class="of-btn of-btn--danger of-btn--compact" [disabled]="isLocked() || isWriting()" (click)="confirm(choice)">Save and disarm</button>
       </div>
     }
   `,
@@ -54,8 +54,8 @@ export class TriggerPolicyGroupsComponent {
   readonly trigger = input.required<TriggerView>();
   readonly isArmed = input.required<boolean>();
   readonly isLocked = input.required<boolean>();
-  /** A choice of this trigger is being saved: the options stay focusable and ignore activation. */
-  readonly isSaving = input(false);
+  /** A write of this trigger is in flight: the options stay focusable and ignore activation. */
+  readonly isWriting = input(false);
   readonly chosen = output<PolicyChoice>();
 
   private readonly injector = inject(Injector);
@@ -71,7 +71,7 @@ export class TriggerPolicyGroupsComponent {
   protected readonly pending = linkedSignal<string, PendingChoice | undefined>({ source: this.confirmationScope, computation: () => undefined });
 
   protected choose(option: PolicyOption, event: Event): void {
-    if (this.isSaving()) return;
+    if (this.isWriting()) return;
     if (option.isStored || option.chosenIn === undefined) return this.pending.set(undefined);
     const draft = option.chosenIn(this.opened());
     const chosenButton = event.currentTarget as HTMLElement;
