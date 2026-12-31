@@ -65,7 +65,7 @@ async function bootTeam(branch = 'CCM-123-steps') {
   const { lead, leadClient } = await bootLead();
   const devDirectory = worktreeOnBranch(branch);
   const spawn = async (role: string) => {
-    const child = parsed(await leadClient.callTool({ name: 'create_session', arguments: { directory: devDirectory, name: `${role} ${crypto.randomUUID()}`, role, allow_duplicate: true } }));
+    const child = parsed(await leadClient.callTool({ name: 'create_session', arguments: { model: 'sonnet', directory: devDirectory, name: `${role} ${crypto.randomUUID()}`, role, allow_duplicate: true } }));
     return { id: child.id as string, client: await connectAs(child.id) };
   };
   const runner = await spawn('dev');
@@ -349,7 +349,7 @@ describe('QE — who may write a step finding', () => {
 
   it('a session without role cannot write', async () => {
     const { leadClient, devDirectory } = await bootTeam();
-    const plain = parsed(await leadClient.callTool({ name: 'create_session', arguments: { directory: devDirectory, name: 'Plain', allow_duplicate: true } }));
+    const plain = parsed(await leadClient.callTool({ name: 'create_session', arguments: { model: 'sonnet', directory: devDirectory, name: 'Plain', allow_duplicate: true } }));
 
     const result = await reportStep(await connectAs(plain.id), { step: 'qe', severity: 'clean', claims: [verifiedRun], sha: headOf(devDirectory) });
 

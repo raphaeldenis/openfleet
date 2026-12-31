@@ -86,7 +86,7 @@ const aDaemonWithAManagerAndItsChild = async () => {
   await callTool(manager, 'get_manager_base', {});
   const directory = join(config.worktreesRoot, 'quenthira-child');
   mkdirSync(directory, { recursive: true });
-  const { id: childId } = JSON.parse(await callTool(manager, 'create_session', { directory, name: 'quenthira-child' })) as { id: string };
+  const { id: childId } = JSON.parse(await callTool(manager, 'create_session', { model: 'sonnet', directory, name: 'quenthira-child' })) as { id: string };
 
   return {
     daemon,

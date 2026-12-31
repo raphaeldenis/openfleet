@@ -27,7 +27,7 @@ const spawnChild = async () => {
   const name = `silent-child-${spawnedChildCount}`;
   const directory = join(config.worktreesRoot, name);
   mkdirSync(directory, { recursive: true });
-  const result = await manager.callTool({ name: 'create_session', arguments: { directory, name } });
+  const result = await manager.callTool({ name: 'create_session', arguments: { model: 'sonnet', directory, name } });
   const text = (result.content as { text: string }[])[0]!.text;
   return { isError: result.isError === true, text, id: result.isError ? '' : (JSON.parse(text) as { id: string }).id };
 };

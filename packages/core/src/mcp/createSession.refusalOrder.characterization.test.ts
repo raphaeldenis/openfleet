@@ -112,8 +112,8 @@ async function bootWorld({ noteNotReadEnforcement = 'refuse', baseNotReadEnforce
   };
   const createSession = (name: string, fields: { parentId?: string; projectId?: string; harness?: 'fake' | 'gemini-cli' } = {}) =>
     sessions.create({ directory: worktree(`${name}-${newId()}`), name, emoji: '🤖', harness: 'fake', ...fields });
-  const createManager = async ({ projectId, hasReadBase = true, hasUnreadMissionNote = false }: { projectId?: string; hasReadBase?: boolean; hasUnreadMissionNote?: boolean } = {}) => {
-    const manager = await managers.createManagerSession({ directory: worktree(`manager-${newId()}`), name: 'Lead', emoji: '🧭', harness: 'fake', projectId, manager: { mission: MANAGER_SPEC.mission, childrenCap: MANAGER_SPEC.children_cap } });
+  const createManager = async ({ projectId, hasReadBase = true, hasUnreadMissionNote = false, harness: managerHarness = 'fake' }: { projectId?: string; hasReadBase?: boolean; hasUnreadMissionNote?: boolean; harness?: 'fake' | 'gemini-cli' } = {}) => {
+    const manager = await managers.createManagerSession({ directory: worktree(`manager-${newId()}`), name: 'Lead', emoji: '🧭', harness: managerHarness, projectId, manager: { mission: MANAGER_SPEC.mission, childrenCap: MANAGER_SPEC.children_cap } });
     if (hasReadBase) managerRepo.recordBaseRead(manager.id, { ...BASE, readAt: new Date().toISOString() });
     if (hasUnreadMissionNote) {
       const at = new Date().toISOString();
@@ -130,7 +130,7 @@ async function bootWorld({ noteNotReadEnforcement = 'refuse', baseNotReadEnforce
     return client;
   };
   const spawnAs = async (client: Client, args: Record<string, unknown> = {}) => {
-    const result = (await client.callTool({ name: 'create_session', arguments: { name: 'Builder', directory: worktree(`requested-${newId()}`), ...args } })) as { isError?: boolean; content: { text: string }[] };
+    const result = (await client.callTool({ name: 'create_session', arguments: { name: 'Builder', directory: worktree(`requested-${newId()}`), model: 'sonnet', ...args } })) as { isError?: boolean; content: { text: string }[] };
     return { isError: result.isError === true, text: result.content[0]!.text };
   };
   const spawn = async (caller: Session, args: Record<string, unknown> = {}) => spawnAs(await clientOf(caller), args);
@@ -323,6 +323,16 @@ describe('create_session: order of the refusals', () => {
     expect(withBoth.text).toContain(first);
     expect(withSecondOnly.text).toContain(second);
     expect([withBoth.isError, withSecondOnly.isError]).toEqual([true, true]);
+  });
+
+  it('spawns for a gemini-cli manager that names no model, its harness having no tier aliases', async () => {
+    const world = await bootWorld();
+    const manager = await world.createManager({ harness: 'gemini-cli' });
+
+    const result = await world.spawn(manager, { model: undefined });
+
+    expect(result.isError).toBe(false);
+    expect(world.liveChildrenOf(manager)).toHaveLength(1);
   });
 
   it('launches nothing when the last refusal, note_not_read, is the only one', async () => {

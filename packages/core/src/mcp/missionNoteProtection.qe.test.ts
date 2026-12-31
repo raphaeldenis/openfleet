@@ -49,7 +49,7 @@ async function aRootSession(): Promise<string> {
 async function spawn(parent: Client, extra: Json = {}): Promise<string> {
   const directory = join(worktreesRoot, `child-${randomUUID()}`);
   mkdirSync(directory);
-  const result = await parent.callTool({ name: 'create_session', arguments: { directory, name: `Spawned ${randomUUID()}`, ...extra } });
+  const result = await parent.callTool({ name: 'create_session', arguments: { directory, name: `Spawned ${randomUUID()}`, model: 'sonnet', ...extra } });
   return (JSON.parse(textOf(result)) as { id: string }).id;
 }
 

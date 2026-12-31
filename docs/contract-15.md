@@ -19,6 +19,8 @@
 - `create_worktree` and `POST /api/sessions` (in a new worktree) answer `worktree_growth_limit` when the repository keeps 5 or more removable worktrees (setting `worktreeGrowth.maxRemovable`) and the project of the call has automatic worktree removal on, after the daemon ran its removal pass: it is refused only on a project whose automatic removal is on. With removal off the creation succeeds and the answer carries an optional `growthWarning` (`removableCount`, `limit`, `repo`).
 - A worktree session creation with a missing or broken CLI (`claude_not_found`, `harness_binary_broken`) is refused before the worktree and branch exist. A missing CLI no longer records a closed session row or emits the `error` and `session.closed` events (a broken CLI already did neither); the daemon logs one `warn` line for the refusal with the harness and the error code (CHANGELOG entry SPAWN-MISSING-CLI-WORKTREE01).
 
+- A manager must name a model when it calls `create_session`; without one the call answers `invalid_body` and nothing is created. A `gemini-cli` manager, `POST /api/sessions` and callers that are not managers are unchanged (CHANGELOG entry SESSION-RESTORE-MODEL04).
+
 ## Summary
 
 1. `CONTRACT_VERSION` is 15 (`packages/shared/src/mcpContract.ts:2`). Nothing in this page raises it.
@@ -32,7 +34,8 @@
 9. New output: `session.failed`, `readinessDetail`, `no_start_signal`, two usage routes.
 10. BREAKING vs 14 (a call that succeeded now fails): a spawn, a worktree creation or a reopen is refused with `disk_space_low` under 20 GiB free; `contract_version` stays 15.
 11. BREAKING vs 14 (a call that succeeded now fails): a worktree creation is refused with `worktree_growth_limit` on a project whose automatic removal is on and whose repository keeps 5 removable worktrees; additive output field `growthWarning`; `contract_version` stays 15.
-12. No release, no tag: switching means publishing 15 for the first time.
+12. BREAKING vs 14 (a call that succeeded now fails): a `claude-cli` or `fake` manager that calls `create_session` without `model` is refused `invalid_body`; `contract_version` stays 15.
+13. No release, no tag: switching means publishing 15 for the first time.
 
 ## A. BREAKING vs 14
 

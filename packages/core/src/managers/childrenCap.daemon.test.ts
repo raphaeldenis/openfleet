@@ -41,7 +41,7 @@ const spawnChild = async (client: Client) => {
   const name = `cap-child-${spawnedChildCount}`;
   const directory = join(config.worktreesRoot, name);
   mkdirSync(directory, { recursive: true });
-  const result = await client.callTool({ name: 'create_session', arguments: { directory, name } });
+  const result = await client.callTool({ name: 'create_session', arguments: { model: 'sonnet', directory, name } });
   const text = textOf(result);
   return { isError: result.isError === true, text, childId: result.isError ? '' : (JSON.parse(text) as { id: string }).id };
 };

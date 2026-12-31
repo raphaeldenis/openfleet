@@ -54,7 +54,7 @@ const spawnChild = async (client: Client): Promise<string> => {
   const name = `mode-child-${spawnedChildCount}`;
   const directory = join(config.worktreesRoot, name);
   mkdirSync(directory, { recursive: true });
-  const result = await client.callTool({ name: 'create_session', arguments: { directory, name } });
+  const result = await client.callTool({ name: 'create_session', arguments: { model: 'sonnet', directory, name } });
   return (JSON.parse(textOf(result)) as { id: string }).id;
 };
 

@@ -49,7 +49,7 @@ async function connect(sessionId: string): Promise<Client> {
 async function spawn(parent: Client, extra: Json = {}, existingDirectory?: string): Promise<{ id: string; client: Client }> {
   const directory = existingDirectory ?? join(worktreesRoot, `child-${randomUUID()}`);
   if (existingDirectory === undefined) mkdirSync(directory);
-  const created = parsed(await parent.callTool({ name: 'create_session', arguments: { directory, name: `Spawned ${crypto.randomUUID()}`, allow_duplicate: true, ...extra } }));
+  const created = parsed(await parent.callTool({ name: 'create_session', arguments: { directory, name: `Spawned ${crypto.randomUUID()}`, allow_duplicate: true, model: 'sonnet', ...extra } }));
   return { id: created.id as string, client: await connect(created.id) };
 }
 
@@ -313,7 +313,7 @@ describe('QE — the read directories of a session are set by the daemon only', 
     const directory = join(worktreesRoot, `child-${randomUUID()}`);
     mkdirSync(directory);
 
-    await manager.client.callTool({ name: 'create_session', arguments: { directory, name: 'Forged', allow_duplicate: true, readDirectories: ['/etc'] } });
+    await manager.client.callTool({ name: 'create_session', arguments: { model: 'sonnet', directory, name: 'Forged', allow_duplicate: true, readDirectories: ['/etc'] } });
 
     expect(fakeHarness().launches.every((launch) => launch.readDirectories === undefined)).toBe(true);
   });
@@ -325,7 +325,7 @@ describe('QE — only the daemon spawns an arbiter', () => {
     const directory = join(worktreesRoot, `child-${randomUUID()}`);
     mkdirSync(directory);
 
-    const attempt = await manager.client.callTool({ name: 'create_session', arguments: { directory, name: 'Forged', role: 'arbiter' } });
+    const attempt = await manager.client.callTool({ name: 'create_session', arguments: { model: 'sonnet', directory, name: 'Forged', role: 'arbiter' } });
 
     expect(attempt.isError).toBe(true);
     expect(rawText(attempt)).toMatch(/^error invalid_body: .*arbiter/);
@@ -395,7 +395,7 @@ describe('QE — the arbiter does not count in the children cap of its manager',
     const firstOwnChild = await spawn(manager.client);
     const directory = join(worktreesRoot, `child-${randomUUID()}`);
     mkdirSync(directory);
-    const secondOwnChild = await manager.client.callTool({ name: 'create_session', arguments: { directory, name: 'Second', allow_duplicate: true } });
+    const secondOwnChild = await manager.client.callTool({ name: 'create_session', arguments: { model: 'sonnet', directory, name: 'Second', allow_duplicate: true } });
 
     expect(status.manager).toMatchObject({ childrenCount: 0, childrenHeadroom: 1 });
     expect(firstOwnChild.id).toBeTruthy();

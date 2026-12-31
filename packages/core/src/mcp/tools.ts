@@ -98,7 +98,10 @@ export interface RegisterToolsDeps {
   denialJournal?: Pick<DenialJournal, 'record'>;
 }
 
-const BASE_NOT_READ_MESSAGE = 'You have not read the current manager base (get_manager_base, whole), so no child is spawned.';
+const HARNESSES_WITH_MODEL_TIERS: readonly string[] = ['claude-cli', 'fake'];
+const MODEL_REQUIRED_MESSAGE = 'a manager must name the model of its child: haiku, sonnet, opus or fable.';
+
+const BASE_NOT_READ_MESSAGE ='You have not read the current manager base (get_manager_base, whole), so no child is spawned.';
 const BASE_NOT_READ_HINT = 'Call get_manager_base without section, then spawn again.';
 
 const baseNotReadWarning = { code: 'base_not_read', message: `${BASE_NOT_READ_MESSAGE} ${BASE_NOT_READ_HINT}` } as const;
@@ -260,7 +263,7 @@ export function registerTools(server: McpServer, deps: RegisterToolsDeps): void 
     return ok(growthWarning ? { ...created, growthWarning } : created);
   });
 
-  server.registerTool('create_session', { description: `Spawn a child coding session in a directory (use create_worktree first). ${COMPACT_SESSION}`, inputSchema: {
+  server.registerTool('create_session', { description: `Spawn a child coding session in a directory (use create_worktree first). A manager must pass model (haiku, sonnet, opus or fable), except on gemini-cli. ${COMPACT_SESSION}`, inputSchema: {
     directory: z.string(), name: z.string().refine((name) => name.trim().length > 0, 'name must not be blank'), emoji: z.string().optional(), model: ModelIdSchema.optional(),
     seeded_prompt: z.string().optional(), role: z.string().optional(), permission_mode: z.enum(PERMISSION_MODES).optional(),
     allow_duplicate: z.boolean().optional(), effort: z.string().optional(), config_dir: z.string().optional(),
@@ -285,6 +288,11 @@ export function registerTools(server: McpServer, deps: RegisterToolsDeps): void 
     // The child runs on the caller's harness, so that harness decides which effort levels exist.
     const effortRefusal = input.effort === undefined ? undefined : effortRefusalOf(caller.harness, input.effort);
     if (effortRefusal) return refuse('invalid_body', effortRefusal);
+
+    // A manager without a model would leave the choice to the CLI, whose default may be the most expensive tier.
+    const isManagerNamingNoModel = caller.role === MANAGER_ROLE && input.model === undefined;
+    const doesChildHarnessHaveTiers = HARNESSES_WITH_MODEL_TIERS.includes(caller.harness);
+    if (isManagerNamingNoModel && doesChildHarnessHaveTiers) return refuse('invalid_body', MODEL_REQUIRED_MESSAGE);
 
     // The account profile is chosen by the caller alone: nothing detects or picks one, and the refusal never repeats the requested path.
     const configDirHarnessRefusal = input.config_dir === undefined ? undefined : configDirHarnessRefusalOf(caller.harness);
