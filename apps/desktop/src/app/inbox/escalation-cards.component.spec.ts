@@ -141,7 +141,7 @@ describe('EscalationCardsComponent', () => {
       await userEvent.click(submitButton());
 
       expect(answerEscalation).toHaveBeenCalledTimes(1);
-      expect(submitButton()).toBeDisabled();
+      expect(submitButton()).toHaveAttribute('aria-disabled', 'true');
       finish();
     });
 
@@ -226,6 +226,17 @@ describe('EscalationCardsComponent', () => {
       await userEvent.click(retryButton());
 
       expect(api.retryEscalationHandover).toHaveBeenCalledExactlyOnceWith('e1');
+    });
+
+    it('keeps the retry button busy and ignores a second activation while the retry is in flight', async () => {
+      const retryEscalationHandover = vi.fn(() => new Promise<void>(() => undefined));
+      await setup([escalationOf({ handoverRefusal: refused() })], { apiPatch: { retryEscalationHandover } });
+
+      await userEvent.click(retryButton());
+      await waitFor(() => expect(retryButton()).toHaveAttribute('aria-disabled', 'true'));
+      await userEvent.click(retryButton());
+
+      expect(retryEscalationHandover).toHaveBeenCalledTimes(1);
     });
 
     it('keeps the refusal and shows the copy of the failure when the list is still full', async () => {

@@ -41,7 +41,6 @@ const cardOf = (page: Page, escalation: EscalationView) => page.locator(`[data-e
 const answerFieldOf = (page: Page, escalation: EscalationView) => cardOf(page, escalation).getByRole('textbox');
 const sendButtonOf = (page: Page, escalation: EscalationView) => cardOf(page, escalation).getByTestId('escalation-submit');
 const displayedCardIds = (page: Page) => page.locator('[data-escalation-id]').evaluateAll((cards) => cards.map((card) => (card as HTMLElement).dataset['escalationId']));
-const isFocusOnBody = (page: Page) => page.evaluate(() => document.activeElement === null || document.activeElement === document.body);
 
 async function openInboxWithCards(page: Page, escalations: EscalationView[]) {
   const socket = await proxyDaemonSocket(page);
@@ -75,7 +74,7 @@ test('after the last card is answered and gone, the focus is on the card above',
   try {
     await sendButtonOf(page, NEWEST).click();
     await expect(sendButtonOf(page, NEWEST)).toBeDisabled();
-    await expect.poll(() => isFocusOnBody(page), { message: 'the disabled Send button has dropped the focus on the body' }).toBe(true);
+    await expect(sendButtonOf(page, NEWEST)).toBeFocused();
 
     await socket.pushToPage({ type: 'escalation.resolved', escalation: answeredCopyOf(NEWEST) });
 

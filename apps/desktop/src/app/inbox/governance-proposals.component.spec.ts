@@ -201,18 +201,24 @@ describe('GovernanceProposalsComponent', () => {
       await waitFor(() => expect(screen.queryByTestId('governance-card')).toBeNull());
     });
 
-    it('sends one request for two clicks on Approve before the screen redraws', async () => {
+    it('sends one request for Approve and ignores a second Approve and a Deny while it is in flight', async () => {
       const decideProposal = vi.fn().mockReturnValue(new Promise(() => undefined));
       await setup([lawProposal()], { apiPatch: { decideProposal } });
       const approve = screen.getByRole('button', { name: lawName('Approve', 'Never deploy on Friday') });
+      const deny = screen.getByRole('button', { name: lawName('Deny', 'Never deploy on Friday') });
 
       approve.click();
       approve.click();
+      await waitFor(() => expect(approve).toHaveAttribute('aria-disabled', 'true'));
+      await userEvent.click(approve);
+      await userEvent.click(deny);
 
+      expect(deny).toHaveAttribute('aria-disabled', 'true');
+      expect(screen.queryByRole('textbox', { name: 'Reason for denying' })).toBeNull();
       expect(decideProposal).toHaveBeenCalledTimes(1);
     });
 
-    it('sends one request for two clicks on Confirm denial before the screen redraws', async () => {
+    it('sends one request for Confirm denial and ignores a second activation while it is in flight', async () => {
       const decideProposal = vi.fn().mockReturnValue(new Promise(() => undefined));
       await setup([lawProposal()], { apiPatch: { decideProposal } });
       await userEvent.click(screen.getByRole('button', { name: lawName('Deny', 'Never deploy on Friday') }));
@@ -221,6 +227,8 @@ describe('GovernanceProposalsComponent', () => {
 
       confirm.click();
       confirm.click();
+      await waitFor(() => expect(confirm).toHaveAttribute('aria-disabled', 'true'));
+      await userEvent.click(confirm);
 
       expect(decideProposal).toHaveBeenCalledTimes(1);
     });
