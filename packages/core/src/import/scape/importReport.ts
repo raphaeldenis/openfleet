@@ -258,7 +258,7 @@ export function renderImportReport(report: ImportReport): string {
     '',
     ...nativePlaybooksSection(report),
     '## Playbook mentions — MIG-05 archives and native resolution',
-    `${report.pendingPlaybookMentions} playbook mention(s) in manager missions have no native playbook resource to resolve. Their authoring text is archived as notes only with --archive-playbooks; native playbook mentions remain "not resolved".`,
+    `${report.pendingPlaybookMentions} playbook mention(s) in manager missions have no native playbook resource to resolve. Their authoring text is archived as notes only with --archive-playbooks; A mention of a native playbook is named to readers of the playbook\'s project.`,
     '',
     '## Scape tool references in manager missions',
     `${report.missionToolReferences.renamed} reference(s) renamed to the OpenFleet tool, ${report.missionToolReferences.pointedAtPlaybookShims} playbook tool reference(s) pointed at docs/playbook-shims.md. Left as they are, no OpenFleet equivalent:`,
