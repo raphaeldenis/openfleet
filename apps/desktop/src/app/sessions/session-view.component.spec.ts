@@ -1,6 +1,8 @@
 import { render, screen, waitFor, fireEvent, within } from '@testing-library/angular/zoneless';
 import userEvent from '@testing-library/user-event';
 import { inputBinding, signal } from '@angular/core';
+import { TestBed } from '@angular/core/testing';
+import { SessionRequestsService } from '../core/session-requests';
 import { describe, expect, it, vi } from 'vitest';
 import { closeReasonOfExitCode, type Approval, type Session } from '@openfleet/shared';
 import { SessionViewComponent } from './session-view.component';
@@ -485,6 +487,20 @@ describe('SessionViewComponent — the closed card while its request is in fligh
     await activate(resume());
 
     expect(screen.getByTestId('lifecycle-banner')).toHaveTextContent('Starting…');
+  });
+
+  it('closes the fresh-start question and starts nothing when a resume sent from elsewhere is in flight', async () => {
+    const reopenSession = vi.fn(() => new Promise<never>(() => undefined));
+    await renderClosed(reopenSession);
+    await activate(reopenFresh());
+    void TestBed.inject(SessionRequestsService).run({ sessionId: 's1', kind: 'resume', message: 'refused', action: reopenSession });
+
+    await userEvent.click(screen.getByTestId('reopen-fresh-confirm-accept'));
+
+    expect(screen.queryByTestId('reopen-fresh-confirm')).toBeNull();
+    expect(screen.getByTestId('lifecycle-banner')).toHaveTextContent('Resuming…');
+    expect(reopenFresh()).toHaveFocus();
+    expect(reopenSession).toHaveBeenCalledTimes(1);
   });
 
   it('lets Resume and Reopen fresh be activated again once the request has failed', async () => {

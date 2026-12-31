@@ -85,7 +85,7 @@ type LifecycleBanner = { kind: 'resuming'; isFresh: boolean } | { kind: 'strip';
                   {{ resumeLabel() }}
                 </button>
               }
-              <button #reopenFreshButton type="button" class="of-btn of-btn--secondary" data-testid="reopen-fresh-session" [attr.aria-disabled]="resuming() ? 'true' : null"(click)="askToStartFresh()">
+              <button #reopenFreshButton type="button" class="of-btn of-btn--secondary" data-testid="reopen-fresh-session" [attr.aria-disabled]="resuming() ? 'true' : null" (click)="askToStartFresh()">
                 Reopen fresh
               </button>
             </span>
@@ -338,6 +338,7 @@ export class SessionViewComponent {
   }
 
   protected async startFresh(sessionId: string): Promise<void> {
+    if (this.resuming()) return this.cancelFresh();
     this.confirmingFreshOfSessionId.set(undefined);
     this.terminalArea()?.nativeElement.focus();
     this.freshStart.set({ sessionId, hasBeenStarting: false });
