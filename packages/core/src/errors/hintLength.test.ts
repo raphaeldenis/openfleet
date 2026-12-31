@@ -46,7 +46,7 @@ describe('the hints written in the daemon sources', () => {
   const writtenHints = productionFiles.flatMap(writtenHintsOf);
 
   it('include the one of a stopped worktree add', () => {
-    expect(writtenHints.map(({ hint }) => hint)).toContainEqual(expect.stringContaining('If git refuses, leave it'));
+    expect(writtenHints.map(({ hint }) => hint)).toContainEqual(expect.stringContaining('If git refuses, never force'));
   });
 
   it('reach the caller whole', () => {

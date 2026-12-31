@@ -146,7 +146,8 @@ async function stoppedAdd({ branchName, isExistingBranch = false }: { branchName
   return { repoPath, worktreePath: join(worktreesRoot, branchName.replaceAll('/', '-')), answer: describeError(failure) };
 }
 
-const STOPPED_ADD_HINT = 'Get its path with git worktree list in the repository. Save files to keep, run git worktree remove <path> with no option. If git refuses, leave it and tell a human. Else recreate without base_ref.';
+const STOPPED_ADD_HINT = 'Find its path with git worktree list. Save files to keep, run git worktree remove <path> with no option. If git refuses, never force: leave it, tell a human. Else recreate without base_ref.';
+const FORCE_OPTION = /(^|\s)(-f|--force)\b/;
 
 /** A repository whose checkout never ends, so a stopped `git worktree add` dies while git still holds its own lock on the worktree. */
 function makeRepoWithEndlessCheckout(): string {
@@ -179,7 +180,10 @@ describe('createWorktree with a git that does not finish', () => {
     expect(git(repoPath, 'worktree', 'list', '--porcelain')).toContain('locked initializing');
     expect(() => git(repoPath, 'worktree', 'remove', worktreePath)).toThrow(/locked/);
     expect(existsSync(worktreePath)).toBe(true);
-    expect(describeError(failure).hint).toBe(STOPPED_ADD_HINT);
+    const { hint } = describeError(failure);
+    expect(hint).toContain('never force');
+    expect(hint).not.toMatch(FORCE_OPTION);
+    expect(hint).toBe(STOPPED_ADD_HINT);
   }, TEST_TIMEOUT_MS);
 
   it('leaves the worktree of a new branch in place, and answers where it is, that it is not set up and how to remove it', async () => {
