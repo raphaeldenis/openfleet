@@ -1,5 +1,5 @@
 import { MENTION_KINDS, type MentionKind } from '@openfleet/shared';
-import { childrenOf, numberField, stringField, type LexicalNode, type NodeVisitor, type RenderContext } from './lexicalNode.js';
+import { childrenOf, numberField, stringField, type ImportableKind, type LexicalNode, type MentionTarget, type NodeVisitor, type RenderContext } from './lexicalNode.js';
 import { delimiterLongerThanAnyBacktickRunIn } from './markdownFences.js';
 
 export const HARD_BREAK = '  \n';
@@ -112,25 +112,33 @@ export function openFleetMentionKindOf(scapeKind: string): MentionKind | undefin
 
 export const fitsMentionSyntax = (id: string): boolean => MENTION_ID_PATTERN.test(id);
 
-const UNIMPORTED_NOTE_MENTION = 'mention:note-not-imported';
+const isImportableKind = (kind: MentionKind | undefined): kind is ImportableKind => kind === 'note' || kind === 'table' || kind === 'playbook';
 
-export const isMentionOfUnimportedNote = (node: LexicalNode, context: RenderContext): boolean => {
+/** The target of a well-formed mention of an item the importer brings over, or undefined for any other mention. */
+const importableTargetOf = (node: LexicalNode): MentionTarget | undefined => {
   const scapeKind = stringField(node, 'mentionKind');
-  if (openFleetMentionKindOf(scapeKind) !== 'note') return false;
-  const noteId = mentionedIdOf(node, scapeKind);
-  return fitsMentionSyntax(noteId) && !context.isImportedNote(noteId);
+  const kind = openFleetMentionKindOf(scapeKind);
+  if (!isImportableKind(kind)) return undefined;
+  const id = mentionedIdOf(node, scapeKind);
+  return fitsMentionSyntax(id) ? { kind, id } : undefined;
+};
+
+export const isMentionOfUnimportedItem = (node: LexicalNode, context: RenderContext): boolean => {
+  const target = importableTargetOf(node);
+  return target !== undefined && !context.isImportedTarget(target);
 };
 
 const renderMentionLabel = (node: LexicalNode, context: RenderContext): string => {
+  const loss = `mention:${importableTargetOf(node)!.kind}-not-imported`;
   const label = stringField(node, 'text');
   const hasNoLabel = label.trim() === '';
-  if (hasNoLabel) return context.renderUnconverted(UNIMPORTED_NOTE_MENTION);
-  context.reportLoss(UNIMPORTED_NOTE_MENTION);
+  if (hasNoLabel) return context.renderUnconverted(loss);
+  context.reportLoss(loss);
   return label;
 };
 
 export const visitMention: NodeVisitor = (node, context) => {
-  if (isMentionOfUnimportedNote(node, context)) return renderMentionLabel(node, context);
+  if (isMentionOfUnimportedItem(node, context)) return renderMentionLabel(node, context);
 
   const scapeKind = stringField(node, 'mentionKind');
   const openFleetKind = openFleetMentionKindOf(scapeKind);

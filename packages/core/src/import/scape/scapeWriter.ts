@@ -41,7 +41,7 @@ function writeEntities<Extra>(input: FamilyInput<Extra>): Map<string, UpsertOutc
   return outcomes;
 }
 
-const hasUnconvertedTypes = (extra: { unconvertedTypes: string[] }) => extra.unconvertedTypes.length > 0;
+const hasUnconvertedContent = (extra: { unconvertedContent: string[] }) => extra.unconvertedContent.length > 0;
 
 // The prefix is compared by position, so the match is case sensitive (LIKE would ignore case).
 const NOT_WRITTEN_BY_THE_IMPORTER = `substr(actor_label, 1, ${ACTOR_LABEL_PREFIX.length}) <> ?`;
@@ -90,7 +90,7 @@ function writeNotes(input: { db: DatabaseSync; ledger: ImportLedger; plan: Impor
   const { db, ledger, plan, report } = input;
   renumberPlannedVersionsAfterStoredOnes(db, plan);
   const noteOutcomes = writeEntities({
-    db, ledger, report, entity: 'notes', kind: 'note', table: 'notes', planned: plan.notes, isNotConverted: hasUnconvertedTypes,
+    db, ledger, report, entity: 'notes', kind: 'note', table: 'notes', planned: plan.notes, isNotConverted: hasUnconvertedContent,
     policyOf: (note) => ({ canUpdate: () => !hasOpenFleetSideVersion(db, note.id) }),
   });
   plan.notes.filter((note) => noteOutcomes.get(note.id) === 'updated').forEach((note) => removeStaleCurrentVersions({ db, ledger, note }));
@@ -101,16 +101,16 @@ function writeNotes(input: { db: DatabaseSync; ledger: ImportLedger; plan: Impor
   versionCounts.expected += versionsOfNotesLeftAlone.length;
   versionCounts.conflict += versionsOfNotesLeftAlone.length;
   writeEntities({
-    db, ledger, report, entity: 'noteVersions', kind: 'note_version', table: 'note_versions', planned: versionsToWrite, isNotConverted: hasUnconvertedTypes,
+    db, ledger, report, entity: 'noteVersions', kind: 'note_version', table: 'note_versions', planned: versionsToWrite, isNotConverted: hasUnconvertedContent,
     policyOf: (version) => ({ canInsert: () => isStored(db, 'notes', String(version.record.note_id)) }),
   });
   for (const note of plan.notes) {
-    for (const type of note.extra.unconvertedTypes) report.unconvertedNodeTypes[type] = (report.unconvertedNodeTypes[type] ?? 0) + 1;
+    for (const loss of note.extra.unconvertedContent) report.unconvertedNodeTypes[loss] = (report.unconvertedNodeTypes[loss] ?? 0) + 1;
   }
   const noteTitleById = new Map(plan.notes.map((note) => [note.id, String(note.record.title)]));
-  for (const version of plan.noteVersions.filter((planned) => hasUnconvertedTypes(planned.extra))) {
+  for (const version of plan.noteVersions.filter((planned) => hasUnconvertedContent(planned.extra))) {
     const noteTitle = noteTitleById.get(String(version.record.note_id)) ?? '';
-    report.unconvertedNoteVersions.push({ noteTitle: maskedLiteralCredentials(noteTitle),rev: Number(version.record.rev), nodeTypes: version.extra.unconvertedTypes });
+    report.unconvertedNoteVersions.push({ noteTitle: maskedLiteralCredentials(noteTitle), rev: Number(version.record.rev), nodeTypes: version.extra.unconvertedContent });
   }
 }
 

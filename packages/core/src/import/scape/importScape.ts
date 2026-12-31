@@ -9,7 +9,7 @@ import { reportManagerMission, type ManagerMissionReport } from './managerMissio
 import { prepareManagerFolders, type PreparedManagerFolders } from './managerFolders.js';
 import { ScapeImportError } from './scapeImportError.js';
 import { MemoryFilesJournal } from './scapeMemoriesWriter.js';
-import { buildImportPlan, playbookIdsToPlan, type ImportPlan } from './scapePlan.js';
+import { buildImportPlan, playbookIdsOf,type ImportPlan } from './scapePlan.js';
 import { ScapeSource } from './scapeSource.js';
 import { assertNoOtherProcessHolds, backUpCommittedState, openDryRunTarget, openWritableTarget, storedPlanInputsOf, type StoredPlanInputs,type TargetDatabase, type UpsertOutcome } from './scapeTarget.js';
 import { writePlan } from './scapeWriter.js';
@@ -56,7 +56,7 @@ function writeReportFile(report: ImportReport, directory: string): string {
   return reportPath;
 }
 
-/** A re-import is checked against what the home holds (playbook declarations, notes), so it is read before the plan. */
+/** A re-import is checked against what the home holds (playbook declarations, mentionable items), so it is read before the plan. */
 function readStoredPlanInputs(options: ImportScapeOptions, playbookIds: string[]): StoredPlanInputs {
   try {
     if (!options.dryRun) assertNoOtherProcessHolds(join(options.home, DATABASE_FILE_NAME));
@@ -69,7 +69,7 @@ function readStoredPlanInputs(options: ImportScapeOptions, playbookIds: string[]
 
 function planFromScape(source: ScapeSource, options: ImportScapeOptions): ImportPlan {
   try {
-    const storedPlanInputs = readStoredPlanInputs(options, playbookIdsToPlan(source, options.projectName));
+    const storedPlanInputs = readStoredPlanInputs(options, playbookIdsOf(source));
     const memorySource = options.claudeDir === undefined ? undefined : { scapeDir: options.scapeDir, scapeClaudeDir: options.scapeClaudeDir ?? options.claudeDir };
     return buildImportPlan(source, { projectName: options.projectName, superpowersRoot: options.superpowersRoot, managersRoot: managersRootOf(options), stateDir: options.stateDir, stateRoot: options.stateRoot, memorySource, isArchivingPlaybooks: options.archivePlaybooks ?? false, ...storedPlanInputs });
   } catch (cause) {

@@ -70,11 +70,13 @@ A project can name one script that runs in every worktree created for one of its
 
 ## Listing
 
-`GET /api/projects/:id/worktrees[?q=text]` lists the worktrees of the project's repositories, the main one first. A project has no repository list of its own yet: its repositories are the git repositories its sessions (in any state) work in. A project with no session lists nothing. `q` keeps the worktrees whose repository, branch or path contains the text, in any case.
+`GET /api/projects/:id/worktrees[?q=text]` lists the worktrees of the project's repositories, the main one first. A project has no repository list of its own yet: its repositories are the git repositories its sessions (in any state) work in. A project with no session lists nothing. A session keeps its repository only if this daemon has seen it with its folder present, and only until the daemon restarts: the repository then stays listed after the folder is removed. A session the daemon has not seen that way, after a restart for one, reads whatever repository is at its directory now, if there is one. `q` keeps the worktrees whose repository, branch or path contains the text, in any case.
 
 Each entry: `repoPath`, `path`, `branch` (`null` when detached), `head`, `isMain`, `isDetached`, `isLocked`, `isPrunable`, `isDirty`, `isInUse`, `inUseBySessionId`, `isUnderWorktreesRoot`, `removable` and, when it is not removable, `notRemovableReason`.
 
 The MCP tool `list_worktrees` lists the worktrees of the caller's own repository.
+
+**Leftover files.** When a removal the daemon records makes git drop a worktree but leaves files in its folder, the entry stays in both lists while the folder exists, with `removable: false`, `notRemovableReason: removal_refused`, `isDirty: true` and an empty `head`. After a restart of the daemon, it leaves the project list when no other session of that project reaches its repository, and the daily line when no session of any project does. git no longer tracks the folder: **do not commit what is left**. Save any files to keep, then run `chmod -R u+w` on the folder and delete it. The branch is kept. The project page shows the row as "Leftover files", without a Remove button.
 
 ## Removal
 

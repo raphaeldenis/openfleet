@@ -6,6 +6,7 @@ import { backUpBeforeMigrating, type MigrationLogPolicy } from '../../db/backup.
 import { openDatabase } from '../../db/database.js';
 import { latestShippedMigration } from '../../db/migrate.js';
 import { inTransaction } from '../../db/transaction.js';
+import type { ImportableKind } from '../lexicalNode.js';
 import type { RecordOutcome } from './importReport.js';
 import { ScapeImportError } from './scapeImportError.js';
 import { hashOfValues, ImportLedger, withoutColumns, withoutEmptyColumns, type LedgerKind } from './scapeLedger.js';
@@ -119,23 +120,43 @@ export function storedPlaybookInputsIn(db: DatabaseSync, playbookIds: string[]):
   return new Map(rows.map((row) => [row.id, declarationsIn(row.inputs_json)]));
 }
 
+/** The ids of the items a note can mention, per mention kind. */
+export type MentionTargetIds = Record<ImportableKind, ReadonlySet<string>>;
+
 /** What the home already holds that the plan depends on. */
 export interface StoredPlanInputs {
   storedPlaybookInputs: StoredPlaybookInputs;
-  storedNoteIds: ReadonlySet<string>;
-  /** Notes the import wrote and OpenFleet has since deleted: never written again. */
-  deletedNoteIds: ReadonlySet<string>;
+  storedTargetIds: MentionTargetIds;
+  /** Items the import wrote and OpenFleet has since deleted: never written again. */
+  deletedTargetIds: MentionTargetIds;
+}
+
+const MENTION_TARGET_STORAGE = {
+  note: { table: 'notes', ledgerKind: 'note' },
+  table: { table: 'data_stores', ledgerKind: 'data_store' },
+  playbook: { table: 'playbooks', ledgerKind: 'playbook' },
+} as const;
+
+const noTargetIds = (): MentionTargetIds => ({ note: new Set(), table: new Set(), playbook: new Set() });
+
+function storedAndDeletedTargetsIn(db: DatabaseSync): Pick<StoredPlanInputs, 'storedTargetIds' | 'deletedTargetIds'> {
+  const ledger = new ImportLedger(db);
+  const storedTargetIds = noTargetIds();
+  const deletedTargetIds = noTargetIds();
+  for (const [kind, { table, ledgerKind }] of Object.entries(MENTION_TARGET_STORAGE) as [ImportableKind, (typeof MENTION_TARGET_STORAGE)[ImportableKind]][]) {
+    const storedIds = new Set((db.prepare(`SELECT id FROM ${table}`).all() as { id: string }[]).map((row) => row.id));
+    storedTargetIds[kind] = storedIds;
+    deletedTargetIds[kind] = new Set(ledger.idsOf(ledgerKind).filter((id) => !storedIds.has(id)));
+  }
+  return { storedTargetIds, deletedTargetIds };
 }
 
 /** Reads from a snapshot of the home's database, so the home stays untouched; a home without a database stores none. */
 export function storedPlanInputsOf(input: { home: string; scratchRoot: string; playbookIds: string[] }): StoredPlanInputs {
-  if (!existsSync(join(input.home, DATABASE_FILE_NAME))) return { storedPlaybookInputs: new Map(), storedNoteIds: new Set(), deletedNoteIds: new Set() };
+  if (!existsSync(join(input.home, DATABASE_FILE_NAME))) return { storedPlaybookInputs: new Map(), storedTargetIds: noTargetIds(), deletedTargetIds: noTargetIds() };
   const snapshot = openDryRunTarget(input);
   try {
-    const noteRows = snapshot.db.prepare('SELECT id FROM notes').all() as { id: string }[];
-    const storedNoteIds = new Set(noteRows.map((row) => row.id));
-    const deletedNoteIds = new Set(new ImportLedger(snapshot.db).idsOf('note').filter((id) => !storedNoteIds.has(id)));
-    return { storedPlaybookInputs: storedPlaybookInputsIn(snapshot.db, input.playbookIds), storedNoteIds, deletedNoteIds };
+    return { storedPlaybookInputs: storedPlaybookInputsIn(snapshot.db, input.playbookIds), ...storedAndDeletedTargetsIn(snapshot.db) };
   } finally {
     snapshot.dispose();
   }

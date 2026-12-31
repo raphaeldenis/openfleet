@@ -9,7 +9,7 @@ import type { ProjectRepository } from '../projects/projectRepository.js';
 import { decideWorktreeRemoval, type KnownPullRequest, type PullRequestKnowledge, type WorktreeRemovalDecision } from './worktreeRemovalDecision.js';
 import type { WorktreeGcDailyRepository } from './worktreeGcDailyRepository.js';
 import type { RecordedPullRequest, WorktreeGcRecord, WorktreeGcStateRepository } from './worktreeGcStateRepository.js';
-import type { WorktreeService } from './worktreeService.js';
+import { leftoversOf, type WorktreeService } from './worktreeService.js';
 
 export const DEFAULT_WORKTREE_GC_INTERVAL_MS = 10 * 60 * 1000;
 
@@ -258,13 +258,14 @@ export class WorktreeGcService {
     const candidates = await this.candidatesOf(repoPath);
     const githubRepository = (await this.deps.githubRepositoryOf(repoPath)) ?? '';
     const recordedBefore = this.deps.state.listOfRepository(repoPath);
-    this.forgetVanished(recordedBefore, candidates);
+    const leftovers = leftoversOf(recordedBefore, candidates);
+    this.forgetVanished(recordedBefore, [...candidates.map(({ path }) => path), ...leftovers.map(({ worktreePath }) => worktreePath)]);
 
     const pullRequestOf = await this.pullRequestsOf({ repoPath, githubRepository, candidates, recordedBefore });
     const decided = await this.decideAll({ repoPath, githubRepository, candidates, pullRequestOf });
     const removed = mode === 'remove' ? await this.removeDecided({ projectId, repoPath, decided }) : 0;
 
-    const counts = countsOf(decided.map(({ record }) => record));
+    const counts = countsOf([...decided.map(({ record }) => record), ...leftovers]);
     this.deps.onRepositoryCounted?.({ repoPath, removableCount: counts.removable - removed });
     const previousCounts = countsOf(recordedBefore);
     const hasCountChanged = (Object.keys(counts) as WorktreeDecision[]).some((decision) => counts[decision] !== previousCounts[decision]);
@@ -272,10 +273,10 @@ export class WorktreeGcService {
     this.deps.announce?.({ repoName: basename(repoPath), mode, removable: counts.removable, kept: counts.kept, toTriage: counts.to_triage, removed });
   }
 
-  private forgetVanished(recorded: WorktreeGcRecord[], candidates: RepoWorktree[]): void {
-    const listedPaths = new Set(candidates.map(({ path }) => path));
+  private forgetVanished(recorded: WorktreeGcRecord[], presentPaths: string[]): void {
+    const present = new Set(presentPaths);
     for (const { worktreePath } of recorded) {
-      if (!listedPaths.has(worktreePath)) this.deps.state.forget(worktreePath);
+      if (!present.has(worktreePath)) this.deps.state.forget(worktreePath);
     }
   }
 
@@ -365,7 +366,11 @@ export class WorktreeGcService {
     return decideWorktreeRemoval({ worktree: { ...worktree, isInUse }, pullRequest: knowledge, pushState, commitsBeyondPullRequest });
   }
 
-  /** Removes the removable worktrees one at a time. A refused removal is written as the worktree's decision; turning the setting off, shutting down or an unreadable repository writes nothing, so the decision stays `removable`. */
+  /**
+   * Removes the removable worktrees one at a time. A refused removal is written as the worktree's decision. Turning the setting off,
+   * shutting down or an unreadable repository records no refusal before git is asked. Once git is asked, the decision already reads
+   * `to_triage` / `removal_refused`, and stays so unless the removal succeeds.
+   */
   private async removeDecided({ projectId, repoPath, decided }: { projectId: string; repoPath: string; decided: DecidedWorktree[] }): Promise<number> {
     let removed = 0;
     for (const entry of decided) {
@@ -385,15 +390,22 @@ export class WorktreeGcService {
     if (!current || !record.pullRequest) return this.recordStopped(entry, { decision: 'kept', reason: 'missing' });
     const judgedAgain = await this.decisionOf({ worktree: current, knowledge: { kind: 'known', pullRequest: knownOf(record.pullRequest) }, cwds: this.memoizedProcessCwds() });
     if (judgedAgain.decision !== 'removable') return this.recordStopped(entry, judgedAgain);
+    const refusal: WorktreeRemovalDecision = { decision: 'to_triage', reason: 'removal_refused' };
+    let isGitAsked = false;
     try {
       await this.deps.worktrees.removeFromRepository(repoPath, worktreePath, {
         afterChecks: () => this.deps.afterRemovalChecks?.(worktreePath),
-        isStillAllowed: () => this.isRemovalOn(projectId),
+        // Recorded as refused before git runs: the daemon may not outlive the removal.
+        isStillAllowed: () => {
+          isGitAsked = this.isRemovalOn(projectId);
+          if (isGitAsked) this.deps.state.save({ ...record, ...refusal, decidedAt: this.deps.clock() });
+          return isGitAsked;
+        },
       });
     } catch (error) {
       if (!(error instanceof OpenFleetError)) throw error;
-      const wasTurnedOff = !this.isRemovalOn(projectId);
-      return wasTurnedOff ? false : this.recordStopped(entry, { decision: 'to_triage', reason: 'removal_refused' });
+      const isWithdrawn = !isGitAsked && !this.isRemovalOn(projectId);
+      return isWithdrawn ? false : this.recordStopped(entry, refusal);
     }
     this.deps.state.forget(worktreePath);
     this.countRemoval();

@@ -104,6 +104,7 @@ const reportPassFailuresIfTestFails = (): void => {
   const startedAt = new Date().toISOString();
   onTestFailed(() => console.error(['worktree-gc pass failures of this test:', ...passFailureLinesSince(startedAt)].join('\n')));
 };
+const registeredWorktreePaths = (): string => git(repoPath, 'worktree', 'list', '--porcelain');
 const registeredBranches = (): string[] => git(repoPath, 'branch', '--list', '--format=%(refname:short)').split('\n').filter((branch) => branch !== '');
 
 beforeEach(() => {
@@ -312,6 +313,201 @@ describe('the worktree pass with the project setting on', () => {
 
       expect(state.get(worktree.path)).toMatchObject({ decision: 'removable' });
     });
+  });
+});
+
+describe('a removal that leaves files behind, once git no longer lists the worktree', () => {
+  /** An ignored folder git cannot empty: the removal drops the registration and leaves the files. */
+  async function aWorktreeGitCannotEmpty(): Promise<LinkedWorktree> {
+    writeFileSync(join(repoPath, '.git', 'info', 'exclude'), 'cache/\n');
+    const worktree = await aWorktree('feat-a');
+    mkdirSync(join(worktree.path, 'cache'));
+    writeFileSync(join(worktree.path, 'cache', 'entry.bin'), 'x');
+    chmodSync(join(worktree.path, 'cache'), 0o555);
+    ghListsPullRequests(mergedFor(worktree));
+    turnAutoRemovalOn();
+    return worktree;
+  }
+
+  async function aPartlyRemovedWorktree(): Promise<LinkedWorktree> {
+    const worktree = await aWorktreeGitCannotEmpty();
+    await service.runAllProjects();
+    return worktree;
+  }
+
+  /** A pass whose removal is followed, while git runs, by `whileGitRemoves`. */
+  const aServiceWhere = (whileGitRemoves: () => void): WorktreeGcService => {
+    const gc: WorktreeGcService = buildService({
+      worktrees: {
+        repositoriesOf: (projectId) => worktrees.repositoriesOf(projectId),
+        listWorktreesOf: (path) => worktrees.listWorktreesOf(path),
+        liveSessionIn: (path) => worktrees.liveSessionIn(path),
+        removeFromRepository: async (...removal) => {
+          try {
+            return await worktrees.removeFromRepository(...removal);
+          } finally {
+            whileGitRemoves();
+          }
+        },
+      },
+    });
+    return gc;
+  };
+
+  it('records the refusal when auto removal is turned off while git removes', async () => {
+    const worktree = await aWorktreeGitCannotEmpty();
+
+    await aServiceWhere(() => projects.update(PROJECT_ID, { worktreeAutoRemoval: false })).runAllProjects();
+
+    expect(state.get(worktree.path)).toMatchObject({ decision: 'to_triage', reason: 'removal_refused' });
+  });
+
+  it('records the refusal when the daemon stops while git removes', async () => {
+    const worktree = await aWorktreeGitCannotEmpty();
+    let stopping: Promise<void> | undefined;
+    const stoppable: WorktreeGcService = aServiceWhere(() => { stopping = stoppable.stop(); });
+
+    await stoppable.runAllProjects();
+    await stopping;
+
+    expect(state.get(worktree.path)).toMatchObject({ decision: 'to_triage', reason: 'removal_refused' });
+  });
+
+  it('has the refusal recorded by the time git is asked, for a removal the daemon does not outlive', async () => {
+    const worktree = await aWorktreeGitCannotEmpty();
+    let recordedWhenGitIsAsked: ReturnType<typeof state.get>;
+    const gc = buildService({
+      worktrees: {
+        repositoriesOf: (projectId) => worktrees.repositoriesOf(projectId),
+        listWorktreesOf: (path) => worktrees.listWorktreesOf(path),
+        liveSessionIn: (path) => worktrees.liveSessionIn(path),
+        removeFromRepository: (repository, path, guards) => worktrees.removeFromRepository(repository, path, {
+          ...guards,
+          isStillAllowed: () => {
+            const isAllowed = guards?.isStillAllowed?.() ?? true;
+            recordedWhenGitIsAsked = state.get(path);
+            return isAllowed;
+          },
+        }),
+      },
+    });
+
+    await gc.runAllProjects();
+
+    expect(recordedWhenGitIsAsked).toMatchObject({ decision: 'to_triage', reason: 'removal_refused' });
+  });
+
+  it('does not list the folder once it is the worktree of another repository', async () => {
+    const worktree = await aPartlyRemovedWorktree();
+    chmodSync(join(worktree.path, 'cache'), 0o755);
+    rmSync(worktree.path, { recursive: true });
+    const otherRepository = realpathSync(makeRepo());
+    git(otherRepository, 'worktree', 'add', '-b', 'elsewhere', worktree.path);
+
+    expect(await inventoryOf(worktree.path)).toBeUndefined();
+  });
+
+  it('lists it to a caller that asks from a linked worktree of the repository', async () => {
+    const worktree = await aPartlyRemovedWorktree();
+    const other = await aWorktree('feat-other');
+
+    const { items } = await worktrees.listForRepository(other.path);
+
+    expect(items.map((entry) => entry.path)).toContain(worktree.path);
+  });
+
+  it('lists it as in use by a session that works in its folder', async () => {
+    const worktree = await aPartlyRemovedWorktree();
+    sessionList.push({ id: 'reopened', projectId: PROJECT_ID, directory: worktree.path, state: 'idle' });
+
+    expect(await inventoryOf(worktree.path)).toMatchObject({ isInUse: true, inUseBySessionId: 'reopened', removable: false });
+  });
+
+  it('keeps the decision to triage on the passes after, and counts it in the daily line', async () => {
+    const worktree = await aPartlyRemovedWorktree();
+    expect(registeredWorktreePaths()).not.toContain(worktree.path);
+    announced = [];
+
+    now = '2026-12-09T10:00:00.000Z';
+    await service.runAllProjects();
+
+    expect(state.get(worktree.path)).toMatchObject({ decision: 'to_triage', reason: 'removal_refused' });
+    expect(dailyLines.at(-1)).toBe('worktree-gc daily seen=1 removable=0 to_triage=1 kept=0 removed=0');
+    expect(announced).toEqual([]);
+  });
+
+  it('lists it in the inventory with its decision, not removable, until the folder is deleted', async () => {
+    const worktree = await aPartlyRemovedWorktree();
+
+    await service.runAllProjects();
+
+    expect(await inventoryOf(worktree.path)).toMatchObject({
+      repoPath, branch: 'feat-a', decision: 'to_triage', reason: 'removal_refused', prState: 'MERGED', removable: false, notRemovableReason: 'removal_refused', isDirty: true,
+    });
+    chmodSync(join(worktree.path, 'cache'), 0o755);
+    rmSync(worktree.path, { recursive: true });
+    expect(await inventoryOf(worktree.path)).toBeUndefined();
+  });
+
+  it('forgets it once the folder is deleted', async () => {
+    const worktree = await aPartlyRemovedWorktree();
+    chmodSync(join(worktree.path, 'cache'), 0o755);
+    rmSync(worktree.path, { recursive: true });
+
+    await service.runAllProjects();
+
+    expect(state.get(worktree.path)).toBeUndefined();
+  });
+});
+
+describe('a session directory that another repository reuses', () => {
+  it('leaves the worktrees of that repository alone', async () => {
+    const own = await aWorktree('feat-a');
+    ghListsPullRequests(mergedFor(own));
+    sessionList = [{ id: 'in-own-worktree', projectId: PROJECT_ID, directory: own.path, state: 'closed' }];
+    turnAutoRemovalOn();
+    await service.runAllProjects();
+    expect(existsSync(own.path)).toBe(false);
+
+    const otherRemote = realpathSync(tempDirs.make('of-gc-other-remote-'));
+    git(otherRemote, 'init', '--bare', '-b', 'main');
+    repoPath = realpathSync(makeRepo());
+    git(repoPath, 'remote', 'add', 'origin', otherRemote);
+    git(repoPath, 'push', '-u', 'origin', 'main');
+    const foreign = await aWorktree('feat-a');
+    expect(foreign.path).toBe(own.path);
+    ghListsPullRequests(mergedFor(foreign));
+
+    await service.runAllProjects();
+
+    expect(existsSync(foreign.path)).toBe(true);
+    expect(state.listOfRepository(repoPath)).toEqual([]);
+  });
+});
+
+describe('a session of another project on a reused worktree path', () => {
+  it('does not let that project remove the worktrees of the repository first seen there', async () => {
+    const first = await aWorktree('feat-a');
+    sessionList = [{ id: 'first-project-session', projectId: PROJECT_ID, directory: first.path, state: 'closed' }, { id: 'main-session', projectId: PROJECT_ID, directory: repoPath, state: 'closed' }];
+    await service.runAllProjects();
+    git(repoPath, 'worktree', 'remove', first.path);
+    const kept = await aWorktree('feat-keep');
+
+    const otherRemote = realpathSync(tempDirs.make('of-gc-other-remote-'));
+    git(otherRemote, 'init', '--bare', '-b', 'main');
+    repoPath = realpathSync(makeRepo());
+    git(repoPath, 'remote', 'add', 'origin', otherRemote);
+    git(repoPath, 'push', '-u', 'origin', 'main');
+    const reusing = await aWorktree('feat-a');
+    expect(reusing.path).toBe(first.path);
+    projects.insert({ id: 'project-2', name: 'Other', docsFolderPath: null, createdAt: 'now' });
+    projects.update('project-2', { worktreeAutoRemoval: true });
+    sessionList.push({ id: 'second-project-session', projectId: 'project-2', directory: reusing.path, state: 'closed' });
+    ghListsPullRequests(mergedFor(kept, 8), mergedFor(reusing, 9));
+
+    await service.runAllProjects();
+
+    expect(existsSync(kept.path)).toBe(true);
   });
 });
 

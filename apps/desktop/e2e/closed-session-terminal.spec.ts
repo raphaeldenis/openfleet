@@ -1,6 +1,6 @@
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 import { adminHeaders, api, exitFakeCli, sessionStateLabel, proxyDaemonSocket, signInAsAdmin, uniqueName, useFakeSessions } from './support/daemon';
-import { terminalRows, waitForShrunkTerminal } from './support/terminal';
+import { recordAgentInput, terminalInput, terminalRows, terminalScreen, waitForShrunkTerminal } from './support/terminal';
 
 const fakeSessions = useFakeSessions();
 
@@ -15,19 +15,7 @@ const numberedLines = (count: number) => Array.from({ length: count }, (_, index
 const LONG_SCROLLBACK_LINES = 2000;
 
 const terminalArea = (page: Page) => page.getByRole('group', { name: 'Terminal' });
-const terminalInput = (page: Page) => page.getByRole('textbox', { name: 'Terminal input' });
-const terminalScreen = (page: Page) => page.getByTestId('terminal');
 const panelToggle = (page: Page) => page.getByTestId('right-panel-session-toggle');
-
-/** Records every input frame the page sends to the agent. */
-function recordAgentInput(page: Page): string[] {
-  const inputs: string[] = [];
-  page.on('websocket', (socket) => socket.on('framesent', ({ payload }) => {
-    const frame = JSON.parse(String(payload)) as { type: string; data?: string };
-    if (frame.type === 'input') inputs.push(frame.data!);
-  }));
-  return inputs;
-}
 
 async function openLiveSession(page: Page, request: APIRequestContext, { theme, lines = 200 }: { theme?: 'light' | 'dark'; lines?: number } = {}) {
   const session = await fakeSessions.create(request, { name: uniqueName('Read only') });

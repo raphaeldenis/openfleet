@@ -1,3 +1,5 @@
+import type { MentionKind } from '@openfleet/shared';
+
 export interface LexicalNode {
   type: string;
   children?: LexicalNode[];
@@ -10,9 +12,14 @@ export interface RenderContext {
   renderUnconverted(typeLabel: string): string;
   /** Records a loss that leaves no marker in the markdown. */
   reportLoss(label: string): void;
-  reportDroppedIndent(node: LexicalNode): void;
-  isImportedNote(noteId: string): boolean;
+  /** Reports the indentation and alignment of a block, which markdown does not carry. */
+  reportDroppedLayout(node: LexicalNode): void;
+  isImportedTarget(target: MentionTarget): boolean;
 }
+
+/** The mention kinds whose targets the importer brings over. */
+export type ImportableKind = Extract<MentionKind, 'note' | 'table' | 'playbook'>;
+export interface MentionTarget { kind: ImportableKind; id: string }
 
 export type NodeVisitor = (node: LexicalNode, context: RenderContext) => string;
 

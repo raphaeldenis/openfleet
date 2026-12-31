@@ -1,5 +1,6 @@
 import { expect, test, type Locator } from '@playwright/test';
 import { fulfillWithJson, interceptDaemonPost, proxyDaemonSocket, sessionStateLabel, signInAsAdmin, uniqueName, useFakeSessions } from './support/daemon';
+import { terminalInput } from './support/terminal';
 
 const fakeSessions = useFakeSessions();
 
@@ -17,7 +18,7 @@ for (const rightPanel of ['open', 'closed'] as const) {
     await session.hooks.announceIdle();
     await page.goto(`/session/${session.id}`);
     if (rightPanel === 'open') await expect(sessionStateLabel(page)).toHaveText('idle');
-    await expect(page.getByRole('textbox', { name: 'Terminal input' })).toBeAttached();
+    await expect(terminalInput(page)).toBeAttached();
 
     // Without a ticket the page stays disconnected once its socket closes.
     await interceptDaemonPost(page, '/api/ws-ticket', (route) => fulfillWithJson(route, 503, {}));

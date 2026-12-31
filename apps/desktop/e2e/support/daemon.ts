@@ -31,6 +31,14 @@ export async function signInAsAdmin(page: Page, { theme, rightPanel = 'unchosen'
   }, [token, api, theme ?? '', rightPanel] as const);
 }
 
+/** A law of the manager, proposed by the manager and approved by the admin. */
+export async function enactLaw(request: APIRequestContext, managerId: string, text: string): Promise<void> {
+  await request.post(`${api}/api/managers/${managerId}/fake-propose-law`, { headers: adminHeaders, data: { text, incident: `Incident for ${text}` } });
+  const pending = (await (await request.get(`${api}/api/governance/proposals`, { headers: adminHeaders })).json()) as { id: string; payload: { text: string } }[];
+  const proposal = pending.find((candidate) => candidate.payload.text === text)!;
+  await request.post(`${api}/api/governance/proposals/${proposal.id}/decide`, { headers: adminHeaders, data: { decision: 'approve' } });
+}
+
 interface FakeSessionSpec { name: string; emoji?: string; directory?: string; model?: string; permissionMode?: string; projectId?: string; parentId?: string; manager?: { pulseSeconds: number; childrenCap: number; mission: string } }
 
 /** Hooks of a fake session, played the way the Claude CLI would post them. */

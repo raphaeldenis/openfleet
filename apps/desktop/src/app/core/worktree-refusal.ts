@@ -25,6 +25,12 @@ export function refusalSentence(reason: WorktreeRefusalReason): string {
   return fix ? `${what} — ${fix}.` : `${what}.`;
 }
 
+/** What to do with a folder git stopped tracking while files remain in it. */
+export function leftoverSentence({ isInUse }: { isInUse: boolean }): string {
+  const save = isInUse ? 'Close the session working in it, save any files to keep' : 'First save any files to keep';
+  return `Do not commit what is left: Git no longer tracks this folder. ${save}, then run chmod -R u+w on it and delete it. The branch is kept.`;
+}
+
 const isRefusalReason = (value: unknown): value is WorktreeRefusalReason => WORKTREE_REFUSAL_REASONS.includes(value as WorktreeRefusalReason);
 
 /** The refusal reason a daemon error carries in `detail.reason`, when it names one this app knows. */

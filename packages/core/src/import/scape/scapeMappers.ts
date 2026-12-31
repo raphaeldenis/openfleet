@@ -49,19 +49,19 @@ function parseJson<T>(text: string, whatIsParsed: string): T {
 
 const convertLexical = (content: string, options: LexicalConversionOptions) => {
   try {
-    const { markdown, unconvertedTypes } = convertLexicalToMarkdown(content, options);
-    return { markdown, unconvertedTypes };
+    const { markdown, unconvertedContent } = convertLexicalToMarkdown(content, options);
+    return { markdown, unconvertedContent };
   } catch (cause) {
     throw new ScapeImportError({ code: 'SCAPE_SOURCE_UNREADABLE', message: `a lexical document cannot be read: ${(cause as Error).message}`, cause });
   }
 };
 
-const bodyMarkdownOf = (input: { content: string; contentFormat: string }, options: LexicalConversionOptions): { markdown: string; unconvertedTypes: string[] } => {
+const bodyMarkdownOf = (input: { content: string; contentFormat: string }, options: LexicalConversionOptions): { markdown: string; unconvertedContent: string[] } => {
   const looksLikeLexicalJson = input.content.trimStart().startsWith('{');
   const isLexical = input.contentFormat === 'lexical' && looksLikeLexicalJson;
-  if (!isLexical) return { markdown: input.content, unconvertedTypes: [] };
+  if (!isLexical) return { markdown: input.content, unconvertedContent: [] };
   const isEmptyDocument = input.content.trim() === EMPTY_LEXICAL_DOCUMENT;
-  if (isEmptyDocument) return { markdown: '', unconvertedTypes: [] };
+  if (isEmptyDocument) return { markdown: '', unconvertedContent: [] };
   return convertLexical(input.content, options);
 };
 
@@ -100,7 +100,7 @@ export function mapNote(note: ScapeNote, { versionCount, ...options }: LexicalCo
     id: currentVersionIdOf(note.id, rev),
     record: { note_id: note.id, rev, body_md: body.markdown, author: IMPORT_AUTHOR, change_summary: 'current', created_at: updatedAt },
   };
-  return { record, currentVersion, unconvertedTypes: body.unconvertedTypes };
+  return { record, currentVersion, unconvertedContent: body.unconvertedContent };
 }
 
 /**
@@ -114,7 +114,7 @@ export function mapVersions(versions: ScapeNoteVersion[], options: LexicalConver
     const body = bodyMarkdownOf(version, options);
     return {
       id: version.id,
-      unconvertedTypes: body.unconvertedTypes,
+      unconvertedContent: body.unconvertedContent,
       record: {
         note_id: version.noteId,
         rev: index + 1,

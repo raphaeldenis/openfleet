@@ -5,7 +5,7 @@ import { showInvisibleControlsAsEscapes } from '../core/bidi-escapes';
 import { copyFor } from '../core/error-copy';
 import { ApiError, FleetApiService } from '../core/fleet-api.service';
 import { FleetEventsService } from '../core/fleet-events.service';
-import { refusalSentence } from '../core/worktree-refusal';
+import { leftoverSentence, refusalSentence } from '../core/worktree-refusal';
 import { ErrorLineComponent } from '../design/error-line.component';
 
 type LoadState = { status: 'loading' } | { status: 'failed'; text: string } | { status: 'ready'; items: readonly WorktreeEntry[] };
@@ -26,6 +26,9 @@ const SHORT_HEAD_LENGTH = 7;
 const folderNameOf = (path: string): string => path.split('/').filter(Boolean).at(-1) ?? path;
 
 const pluralFilesIgnored = (count: number): string => `${count} ignored ${count === 1 ? 'file' : 'files'} deleted`;
+
+/** git stopped tracking the folder and files remain in it: the listing marks no other worktree `removal_refused`. */
+const isLeftover = ({ notRemovableReason }: WorktreeEntry): boolean => notRemovableReason === 'removal_refused';
 
 /** The worktrees of one project's repositories: why each one stays or goes, and a confirmed removal that never forces. */
 @Component({
@@ -82,15 +85,17 @@ const pluralFilesIgnored = (count: number): string => `${count} ignored ${count 
                     } @else {
                       <span class="usage">{{ usageLabelOf(entry) }}</span>
                     }
-                    <button
-                      type="button"
-                      class="of-btn of-btn--secondary of-btn--compact"
-                      [attr.data-remove]="entry.path"
-                      [attr.aria-label]="'Remove worktree ' + nameOf(entry)"
-                      [attr.aria-disabled]="entry.removable && !isRemoving() ? null : 'true'"
-                      [attr.aria-describedby]="entry.removable ? null : refusalIdOf(entry)"
-                      (click)="askToRemove(entry)"
-                    >Remove</button>
+                    @if (offersRemoval(entry)) {
+                      <button
+                        type="button"
+                        class="of-btn of-btn--secondary of-btn--compact"
+                        [attr.data-remove]="entry.path"
+                        [attr.aria-label]="'Remove worktree ' + nameOf(entry)"
+                        [attr.aria-disabled]="entry.removable && !isRemoving() ? null : 'true'"
+                        [attr.aria-describedby]="entry.removable ? null : refusalIdOf(entry)"
+                        (click)="askToRemove(entry)"
+                      >Remove</button>
+                    }
                   </div>
                   @if (refusalOf(entry); as refusal) {
                     <p class="refusal" [id]="refusalIdOf(entry)">{{ refusal }}</p>
@@ -205,9 +210,14 @@ export class ProjectWorktreesComponent {
     return `detached · ${entry.head.slice(0, SHORT_HEAD_LENGTH)}`;
   }
 
-  protected stateLabelOf({ isPrunable, isDirty }: WorktreeEntry): string {
-    if (isPrunable) return 'Missing';
-    return isDirty ? 'Modified' : 'Clean';
+  protected offersRemoval(entry: WorktreeEntry): boolean {
+    return !isLeftover(entry);
+  }
+
+  protected stateLabelOf(entry: WorktreeEntry): string {
+    if (isLeftover(entry)) return 'Leftover files';
+    if (entry.isPrunable) return 'Missing';
+    return entry.isDirty ? 'Modified' : 'Clean';
   }
 
   protected workingSessionOf(entry: WorktreeEntry): Session | undefined {
@@ -222,6 +232,7 @@ export class ProjectWorktreesComponent {
   }
 
   protected refusalOf(entry: WorktreeEntry): string | undefined {
+    if (isLeftover(entry)) return leftoverSentence(entry);
     return entry.notRemovableReason ? refusalSentence(entry.notRemovableReason) : undefined;
   }
 
@@ -251,12 +262,13 @@ export class ProjectWorktreesComponent {
   protected async remove(entry: WorktreeEntry): Promise<void> {
     if (this.isRemoving()) return;
     const projectId = this.projectId();
+    const confirmedName = this.nameOf(entry);
     const removal = Symbol(entry.path);
     this.awaitedRemoval.set(removal);
     try {
       const removed = await this.api.removeWorktree(projectId, entry.path);
       if (this.projectId() !== projectId) return;
-      const resultText = this.resultTextOf(entry, removed.ignoredFileCount);
+      const resultText = this.resultTextOf(confirmedName, removed.ignoredFileCount);
       this.addAnswer({ isFailure: false, text: resultText, worktreePath: entry.path });
       this.dropFromList(entry.path);
       void this.loadWorktrees({ projectId, isQuiet: true });
@@ -268,7 +280,7 @@ export class ProjectWorktreesComponent {
       this.addAnswer({ isFailure: true, text: copyFor(error, { action: 'remove_worktree' }).text, worktreePath: entry.path });
       if (this.awaitedRemoval() === removal) {
         this.confirming.set(undefined);
-        afterNextRender(() => this.removeButtonOf(entry.path)?.focus(), { injector: this.injector });
+        this.handBackFocusTo(() => this.removeButtonOf(entry.path));
       }
       const isResultUnknown = !(error instanceof ApiError);
       void this.loadWorktrees({ projectId, isQuiet: true, reportsFailure: isResultUnknown });
@@ -278,9 +290,9 @@ export class ProjectWorktreesComponent {
     }
   }
 
-  private resultTextOf(entry: WorktreeEntry, ignoredFileCount: number | undefined): string {
+  private resultTextOf(removedName: string, ignoredFileCount: number | undefined): string {
     const deleted = ignoredFileCount ? ` — ${pluralFilesIgnored(ignoredFileCount)}` : '';
-    return `Removed ${this.nameOf(entry)}${deleted}. The branch is kept.`;
+    return `Removed ${removedName}${deleted}. The branch is kept.`;
   }
 
   private dropFromList(removedPath: string): void {
@@ -289,17 +301,23 @@ export class ProjectWorktreesComponent {
   }
 
   /**
-   * A row that leaves the list takes its confirmation with it, and hands its focus to the answer about it, or to the first landing point
-   * when no answer names it. Retry and the empty state hand theirs to the first landing point.
+   * A row that leaves the list, or stops offering removal, takes its confirmation with it, and hands the focus it loses to the answer about
+   * it, or to the first landing point when no answer names it. Retry and the empty state hand theirs to the first landing point.
    */
   private showList(items: readonly WorktreeEntry[]): void {
     const focusedPath = this.focusedRowPath();
+    const isSessionLinkFocused = !!document.activeElement?.matches('a');
     const wasPlaceholderFocused = this.isPlaceholderFocused();
-    const isListed = (path: string): boolean => items.some((entry) => entry.path === path);
+    const entryAt = (path: string): WorktreeEntry | undefined => items.find((entry) => entry.path === path);
+    const keepsRemoval = (path: string): boolean => {
+      const entry = entryAt(path);
+      return entry !== undefined && this.offersRemoval(entry);
+    };
+    const keepsFocusedElement = (path: string): boolean => (isSessionLinkFocused ? entryAt(path) !== undefined : keepsRemoval(path));
     this.load.set({ status: 'ready', items });
     const confirmedPath = this.confirming();
-    if (confirmedPath && !isListed(confirmedPath)) this.confirming.set(undefined);
-    if (focusedPath && !isListed(focusedPath)) this.focusAnswerAbout(focusedPath);
+    if (confirmedPath && !keepsRemoval(confirmedPath)) this.confirming.set(undefined);
+    if (focusedPath && !keepsFocusedElement(focusedPath)) this.focusAnswerAbout(focusedPath);
     if (wasPlaceholderFocused) this.focusFirstLandingPoint();
   }
 
@@ -313,7 +331,19 @@ export class ProjectWorktreesComponent {
   }
 
   private focusAnswerAbout(worktreePath: string): void {
-    afterNextRender(() => (this.answerAbout(worktreePath) ?? this.firstLandingPoint())?.focus(), { injector: this.injector });
+    this.handBackFocusTo(() => this.answerAbout(worktreePath) ?? this.firstLandingPoint());
+  }
+
+  /** Focuses the target after the next render, unless the user holds the focus outside this card by then. */
+  private handBackFocusTo(findTarget: () => HTMLElement | undefined): void {
+    afterNextRender(
+      () => {
+        const focused = document.activeElement;
+        const isHeldOutsideCard = focused !== null && focused !== document.body && !this.host.nativeElement.contains(focused);
+        if (!isHeldOutsideCard) findTarget()?.focus();
+      },
+      { injector: this.injector },
+    );
   }
 
   private answerAbout(worktreePath: string): HTMLElement | undefined {
@@ -364,7 +394,7 @@ export class ProjectWorktreesComponent {
   }
 
   private focusFirstLandingPoint(): void {
-    afterNextRender(() => this.firstLandingPoint()?.focus(), { injector: this.injector });
+    this.handBackFocusTo(() => this.firstLandingPoint());
   }
 
   /** Retry and the empty state stand where the list does. */
