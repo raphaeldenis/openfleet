@@ -1,6 +1,6 @@
 # Architecture decision records
 
-One file per decision, `NNNN-<slug>.md`, with its `status` and `date` in the frontmatter. The domain terms they use are in the [glossary](../../GLOSSARY.md).
+One file per decision, `NNNN-<slug>.md`, with its `status` and `date` in the frontmatter. The shared domain terms are defined in the [glossary](../../GLOSSARY.md).
 
 | Record | Status | Decision |
 |---|---|---|

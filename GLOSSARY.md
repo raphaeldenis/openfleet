@@ -52,12 +52,12 @@ The record that sessions, notes and data stores can be linked to.
 Defined in: `packages/shared/src/projects.ts`
 
 **Backlog row**:
-One unit of work in the project's backlog table, identified by a natural id such as FIX168.
+One unit of work in the project's `Manager backlog` table, keyed by its `Ticket` column.
 _Avoid_: task, ticket
-Defined in: delivery design
+Defined in: `packages/core/src/managers/projectProfileTemplate.ts`
 
 **Ticket**:
-The id the findings gate and escalations file work under; the gate reads it from the branch name. It is the natural id of a backlog row.
+The id that review findings and escalations are filed under, and the key of a backlog row. The findings gate reads it from the branch name with `findingsGate.ticketPattern`, which by default matches ids such as CCM-123.
 Defined in: `packages/core/src/review/worktreeGit.ts`
 
 **Harness**:
@@ -139,19 +139,19 @@ A versioned markdown document of a project.
 Defined in: `packages/shared/src/notes.ts`
 
 **Overlay note** (Scape):
-A note holding the content tied to one project, kept out of the default team pack (notes #104, #105, #108, #109, #111).
+A note holding the content tied to one project, kept out of the default team pack.
 Defined in: `docs/adr/0006-no-personal-content-in-default-pack.md` (proposed)
 
 **Data store**:
-A structured project table, such as the backlog, the Lead log or the findings; also called a table.
+A structured project table, such as the backlog or the manager journal; also called a table.
 Defined in: `packages/shared/src/dataStores.ts`
 
 **Knowledge fact**:
-A recorded statement about one area, with its source and who verified it.
+A recorded statement about one area, with its source and who verified it when known.
 Defined in: `packages/core/src/knowledge/knowledgeTypes.ts`
 
 **Artifact directory**:
-The per-project folder `artifacts/<manager>/` under the docs folder, where a manager and its children write without a permission prompt.
+The per-project folder `artifacts/<root manager>/` under the docs folder, where that manager and the sessions below it create files with the `Write` tool without a permission prompt.
 Defined in: `packages/core/src/artifacts/artifactDirectory.ts`
 
 **Playbook**:
@@ -206,7 +206,7 @@ _Avoid_: issue, comment
 Defined in: `packages/core/src/review/reviewFindingsRepository.ts`
 
 **Findings gate**:
-The command policy check on commands that open a pull request, such as `gh pr create`, run by a manager's child sessions; observe mode records without blocking. It asks for passing `qe` and `qa` lines and a `go` verdict at the head commit, and a `ponytail` line; a human can waive every step but the verdict.
+The command policy check on commands that open a pull request, such as `gh pr create`, run by a manager's child sessions; with `findingsGate.enforcement: "observe"` it records the refusal without blocking. It asks for passing `qe` and `qa` lines and a `go` verdict at the head commit, and a `ponytail` line; a human can waive every step but the verdict.
 Defined in: `packages/core/src/review/findingsGate.ts`
 
 **Severity**:
@@ -266,7 +266,7 @@ An event an agent CLI sends to the daemon at a fixed moment of a session, such a
 Defined in: `packages/shared/src/hooks.ts`
 
 **Permission profile**:
-A named set of permission decisions for a session. The command policy's profiles list rules; a team pack profile lists allow, gate and deny rules.
+A named set of permission decisions for a session. The command policy's profiles list rules; a team pack permission profile lists allow, gate and deny rules.
 Defined in: `packages/shared/src/commandPolicy.ts`, `packages/shared/src/teamPack.ts`
 
 **Permission mode**:
@@ -288,7 +288,7 @@ Defined in: `packages/core/src/db/migrations`
 ### Rhythm and state
 
 **Pulse**:
-The `[pulse]` message the daemon sends a watching manager: on its interval, on request or after a resume.
+The `[pulse]` message the daemon sends a watching manager: on its interval, on request or after a resume. The same prefix opens the lines that report a child that closed unannounced, needs attention or stayed idle.
 Defined in: `packages/core/src/managers/pulseScheduler.ts`
 
 **Manager mode**:
@@ -300,7 +300,7 @@ A message that reaches a sleeping manager and starts a turn.
 Defined in: `docs/manager-mode.md`
 
 **Working state**:
-A session's short lists of plan, todo, remaining work, questions and blockers, written with `update_working_state`. The daemon gives it back when the conversation restarts and, by default, can refuse the end of a turn when it is missing or stale.
+A session's short lists of plan, todo, remaining work, questions and blockers, written with `update_working_state`. The daemon gives it back to a Claude session when the conversation restarts and, by default, can refuse the end of a turn when it is missing or stale.
 Defined in: `packages/shared/src/workingState.ts`
 
 **Queued message**:
