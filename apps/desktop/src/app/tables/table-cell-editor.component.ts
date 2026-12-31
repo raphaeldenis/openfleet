@@ -127,7 +127,7 @@ export class TableCellEditorComponent {
     }
     if (this.isSaveShortcut(event)) {
       event.preventDefault();
-      this.save();
+      if (!event.repeat) this.save();
       return;
     }
     if (event.key === 'Tab') this.containTabFocus(event);

@@ -164,7 +164,7 @@ const SOURCE_LABELS = { edit: 'Edit', restore: 'Restore' } as const;
     ul { list-style: none; margin: 0; padding: 0; }
     .row { width: 100%; display: flex; flex-direction: column; align-items: flex-start; gap: .125rem; padding: .5rem .625rem; border: 0; border-radius: .5rem; background: transparent; color: var(--fg); font: inherit; text-align: left; cursor: pointer; }
     .row[aria-current='true'] { background: var(--sunk); }
-    .row-title { font-weight: 500; }
+    .row-title { align-self: stretch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
     .create { margin-bottom: .5rem; }
     .new-playbook { display: flex; flex-direction: column; gap: .375rem; padding-bottom: .5rem; font-size: .8125rem; }
     .new-playbook label { display: flex; flex-direction: column; gap: .125rem; }

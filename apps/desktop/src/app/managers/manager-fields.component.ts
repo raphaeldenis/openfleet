@@ -77,7 +77,7 @@ function kilobytesLabelOf(bytes: number): string {
       <div class="of-field">
         <label class="of-label" for="manager-children-cap">Children cap</label>
         <div class="stepper">
-          <button type="button" class="step" data-testid="manager-children-cap-decrease" aria-label="Decrease children cap" title="Decrease" [disabled]="isChildrenCapAtMinimum() || isLocked()" (click)="stepChildrenCap(-1)">−</button>
+          <button type="button" class="step" data-testid="manager-children-cap-decrease" data-repeats-while-held aria-label="Decrease children cap" title="Decrease" [disabled]="isChildrenCapAtMinimum() || isLocked()" (click)="stepChildrenCap(-1)">−</button>
           <input
             #childrenCapInput id="manager-children-cap" class="of-input cap-input" data-testid="manager-children-cap" name="childrenCap" type="number" [readonly]="isLocked()"
             [ngModel]="childrenCap()" (ngModelChange)="childrenCap.set($event)"
@@ -85,7 +85,7 @@ function kilobytesLabelOf(bytes: number): string {
             [attr.aria-invalid]="childrenCapError() ? 'true' : null"
             [attr.aria-describedby]="childrenCapDescriptionIds()"
           />
-          <button type="button" class="step" data-testid="manager-children-cap-increase" aria-label="Increase children cap" title="Increase" [disabled]="isChildrenCapAtMaximum() || isLocked()" (click)="stepChildrenCap(1)">+</button>
+          <button type="button" class="step" data-testid="manager-children-cap-increase" data-repeats-while-held aria-label="Increase children cap" title="Increase" [disabled]="isChildrenCapAtMaximum() || isLocked()" (click)="stepChildrenCap(1)">+</button>
           <span id="manager-children-cap-bounds" class="hint">{{ childrenCapBounds.min }} – {{ childrenCapBounds.max }}</span>
         </div>
         @if (isChildrenCapAtMaximum() && !childrenCapError()) {

@@ -11,7 +11,7 @@ import { expectActionable } from '../../testing/busy-control.testing';
 import { ManagerGovernanceComponent } from './manager-governance.component';
 
 const MANAGER_ID = 'm1';
-const CONFLICT_COPY = 'This law changed since you opened it. Reload it.';
+const CONFLICT_COPY = 'This law changed since you opened it, so it was not withdrawn. Read it again before you withdraw it.';
 const EDIT_CONFLICT_COPY = 'This law changed since you opened it. Change your draft to save over it.';
 const UNSAVED_CONFLICT_COPY = 'This law changed since you opened it. Your change was not saved.';
 
@@ -412,6 +412,59 @@ describe('the laws of a manager', () => {
 
       expect(await screen.findByText(CONFLICT_COPY)).toBeVisible();
       expect(await screen.findByText('Never force-push to main')).toBeVisible();
+    });
+
+    describe('answered late', () => {
+      const otherLaw = law({ id: 'law-2', text: 'Always open a pull request' });
+      const confirmationOf = (excerpt: string) => screen.queryByRole('group', { name: `Withdraw law: ${excerpt}` });
+
+      async function sendWithdrawalThenOpenAnotherConfirmation() {
+        const pending = pendingSave();
+        await renderSection([law(), otherLaw], { withdrawLaw: vi.fn().mockReturnValue(pending.answer) });
+        await lawsSection();
+        await userEvent.click(withdrawButton('Never force-push'));
+        await userEvent.click(screen.getByRole('button', { name: 'Confirm withdrawal' }));
+        await userEvent.click(withdrawButton('Always open a pull request'));
+        return pending;
+      }
+
+      it('keeps the confirmation of another law open when the withdrawal succeeds', async () => {
+        const pending = await sendWithdrawalThenOpenAnotherConfirmation();
+
+        pending.accept();
+
+        await waitFor(() => expectActionable(screen.getByRole('button', { name: 'Confirm withdrawal' })));
+        expect(confirmationOf('Always open a pull request')).toBeVisible();
+      });
+
+      it('keeps the confirmation of another law open when the withdrawal is refused', async () => {
+        const pending = await sendWithdrawalThenOpenAnotherConfirmation();
+
+        pending.refuse(lawConflict());
+
+        expect(await screen.findByText(CONFLICT_COPY)).toBeVisible();
+        expect(confirmationOf('Always open a pull request')).toBeVisible();
+      });
+
+      it('closes a confirmation of the same law opened again, so the new text is read before withdrawing', async () => {
+        const pending = await sendWithdrawalThenOpenAnotherConfirmation();
+        await userEvent.click(withdrawButton('Never force-push'));
+
+        pending.refuse(lawConflict());
+
+        expect(await screen.findByText(CONFLICT_COPY)).toBeVisible();
+        expect(confirmationOf('Never force-push')).toBeNull();
+      });
+
+      it('closes the confirmation that sent a withdrawal once it succeeds, before the laws are reloaded', async () => {
+        await renderSection([law()]);
+        await lawsSection();
+        await userEvent.click(withdrawButton('Never force-push'));
+
+        await userEvent.click(screen.getByRole('button', { name: 'Confirm withdrawal' }));
+
+        await waitFor(() => expect(confirmationOf('Never force-push')).toBeNull());
+      });
     });
   });
 
