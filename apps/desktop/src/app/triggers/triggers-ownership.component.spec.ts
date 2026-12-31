@@ -55,8 +55,8 @@ describe('Trigger ownership', () => {
 
     await choose(FIRST);
 
-    expect(await screen.findByText(/Capitaine owns this trigger\./)).toBeInTheDocument();
-    expect(banner()).toHaveTextContent('Capitaine owns this trigger. Triggers stay disarmed until you review what they’ll run.');
+    expect(await screen.findByText(/Zorbulax owns this trigger\./)).toBeInTheDocument();
+    expect(banner()).toHaveTextContent('Zorbulax owns this trigger. Triggers stay disarmed until you review what they’ll run.');
     expect(detail()).not.toHaveTextContent('created this trigger');
   });
 

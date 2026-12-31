@@ -9,4 +9,4 @@ One file per decision, `NNNN-<slug>.md`, with its `status` and `date` in the fro
 | [0003](0003-merge-policy-human-by-default.md) | accepted | The default merge policy is human. |
 | [0004](0004-worker-permission-posture-by-default.md) | accepted | New projects start on the worker permission profile. |
 | [0005](0005-templates-in-english.md) | proposed | Team pack templates stay in English, only the preamble is translated. |
-| [0006](0006-no-personal-content-in-default-pack.md) | proposed | Person-specific content stays out of the default pack. |
+| [0006](0006-no-personal-content-in-default-pack.md) | proposed | Maintainer-specific content stays out of the default pack. |
