@@ -32,7 +32,8 @@ export class ManagerReopenAction {
     if (requests.isBusy(input.sessionId, 'resume')) return;
     const requestToken = ++this.currentRequestToken;
     const isStillCurrent = () => requestToken === this.currentRequestToken;
-    const refusalTextOf = (error: unknown) => copyFor(error, { action: 'reopen_manager' }).text;
+    const action = input.mode === 'fresh' ? 'reopen_manager' : 'resume_manager';
+    const refusalTextOf = (error: unknown) => copyFor(error, { action }).text;
     const reopen = async () => {
       try {
         await api.reopenSession(input.sessionId, input.mode);

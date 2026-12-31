@@ -77,6 +77,15 @@ describe('one closed manager resumed from several places', () => {
     await waitFor(() => expect(banner()).toHaveTextContent('Resume failed'));
   });
 
+  it('keeps the verb of the Resume button when the daemon gives no reason for refusing it', async () => {
+    await renderResumeSurfaces(vi.fn().mockRejectedValue(new ApiError(500, 'boom')));
+
+    await userEvent.click(dashboardButton('resume'));
+
+    await waitFor(() => expect(screen.getByTestId('lifecycle-message')).toHaveTextContent('Could not resume the manager — try again.'));
+    expect(screen.getByTestId('lifecycle-title')).toHaveTextContent('Resume failed');
+  });
+
   it('sends one request when the manager is resumed from the dashboard and then from its panel', async () => {
     const { reopenSession } = await renderResumeSurfaces();
 
