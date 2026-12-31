@@ -331,7 +331,7 @@ const NOT_CONNECTED_BY_ACTION: Partial<Record<ErrorAction, string>> = {
   save_project_escalation: 'The escalation policy was not saved — check your connection, then try again.',
   retry_escalation_handover: 'The hand-over was not retried — check your connection, then try again.',
   load_worktrees: 'The worktrees could not be listed — check your connection, then try again.',
-  remove_worktree: 'The worktree was not removed — check your connection, then try again.',
+  remove_worktree: 'The daemon did not answer: the worktree may or may not be removed — check the list before trying again.',
 };
 
 const isKnownCode = (code: string | undefined): code is ErrorCode => code !== undefined && Object.hasOwn(ERROR_CODES, code);

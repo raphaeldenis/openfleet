@@ -1,8 +1,10 @@
 import { execFileSync } from 'node:child_process';
 import { chmodSync, mkdirSync, mkdtempSync, existsSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { describeError } from '../errors/describeError.js';
+import { recentLogLines } from '../logger.js';
 import { childEnvironmentForClaudeCli, childEnvironmentForGit } from '../process/childEnvironment.js';
 import { makeRepo } from './testRepo.js';
 import { createWorktree, isPathWithin, sameGitRepository, WorktreeError } from './worktrees.js';
@@ -328,6 +330,52 @@ describe('createWorktree when git is found but fails', () => {
     const refusal = createWorktree({ repoPath, branchName: 'task/outside', worktreesRoot: mkdtempSync(join(tmpdir(), 'of-wt-')), baseRef });
 
     await expect(refusal).rejects.toMatchObject({ code });
+  });
+
+  it('logs the end of a failed git output, where git gives its own error after a noisy hook, with credentials masked', async () => {
+    const repoPath = makeRepo();
+    const hookPath = join(repoPath, '.git', 'hooks', 'reference-transaction');
+    const noise = 'i=0; while [ $i -lt 300 ]; do echo "installing dependency $i ........" >&2; i=$((i+1)); done';
+    writeFileSync(hookPath, `#!/bin/sh\n[ "$1" = prepared ] || exit 0\n${noise}\necho "Authorization: Bearer abcDEF123" >&2\nexit 1\n`);
+    chmodSync(hookPath, 0o755);
+
+    const failure = await createWorktree({ repoPath, branchName: 'task/noisy', worktreesRoot: mkdtempSync(join(tmpdir(), 'of-wt-')) }).then(() => undefined, (error: unknown) => error);
+    describeError(failure);
+
+    const logged = recentLogLines().at(-1);
+    expect(logged).toMatch(/fatal: .*reference-transaction/);
+    expect(logged).toContain('Bearer ***');
+    expect(logged).not.toContain('abcDEF123');
+  });
+
+  it('logs the command line of a failed git, then whole lines only, so no home path is cut in two', async () => {
+    const repoPath = makeRepo();
+    const hookPath = join(repoPath, '.git', 'hooks', 'reference-transaction');
+    const noise = `i=0; while [ $i -lt 300 ]; do echo "installing ${homedir()}/widgets/dependency-$i" >&2; i=$((i+1)); done`;
+    writeFileSync(hookPath, `#!/bin/sh\n[ "$1" = prepared ] || exit 0\n${noise}\nexit 1\n`);
+    chmodSync(hookPath, 0o755);
+
+    const failure = await createWorktree({ repoPath, branchName: 'task/noisy-home', worktreesRoot: mkdtempSync(join(tmpdir(), 'of-wt-')) }).then(() => undefined, (error: unknown) => error);
+    describeError(failure);
+
+    const logged = recentLogLines().at(-1)!;
+    expect(logged).toContain('Command failed: git worktree add -b task/noisy-home');
+    expect(logged).toMatch(/…(\\n)*installing ~\/widgets\/dependency-\d+/);
+    expect(logged).not.toMatch(/[^~]\/widgets\//);
+  });
+
+  it('says how much git output is left out of the log when its last line is too long to keep', async () => {
+    const repoPath = makeRepo();
+    const hookPath = join(repoPath, '.git', 'hooks', 'post-checkout');
+    writeFileSync(hookPath, `#!/bin/sh\nawk 'BEGIN { for (i = 0; i < 3000; i++) printf "x"; print "" }' >&2\nexit 1\n`);
+    chmodSync(hookPath, 0o755);
+
+    const failure = await createWorktree({ repoPath, branchName: 'task/long-line', worktreesRoot: mkdtempSync(join(tmpdir(), 'of-wt-')) }).then(() => undefined, (error: unknown) => error);
+    describeError(failure);
+
+    const logged = recentLogLines().at(-1)!;
+    expect(logged).toContain('Command failed: git worktree add -b task/long-line');
+    expect(logged).toMatch(/\[3\d{3} characters of output left out: its last line is too long to keep\]/);
   });
 
   function tagOf(repoPath: string, object: string): string {

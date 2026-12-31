@@ -1,8 +1,8 @@
 import { execFileSync } from 'node:child_process';
-import { appendFileSync, chmodSync, closeSync, constants, existsSync, mkdtempSync, openSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, closeSync, constants, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { describeError } from '../errors/describeError.js';
 import { childEnvironmentForGit } from '../process/childEnvironment.js';
 import { makeRepo } from './testRepo.js';
@@ -17,7 +17,10 @@ const BLOCKED_LOOKUP_BOUND_MS = 1_000;
 const TEST_TIMEOUT_MS = 60_000;
 
 const releases: Array<() => void> = [];
-afterEach(() => { releases.splice(0).forEach((release) => release()); });
+afterEach(() => {
+  releases.splice(0).forEach((release) => release());
+  vi.unstubAllEnvs();
+});
 
 const aWorktreesRoot = () => mkdtempSync(join(tmpdir(), 'of-wt-'));
 const git = (repoPath: string, ...args: string[]) => execFileSync('git', args, { cwd: repoPath, env: childEnvironmentForGit(process.env), encoding: 'utf8' });
@@ -120,16 +123,48 @@ describe('createWorktree with a hook that prints a lot', () => {
   }, TEST_TIMEOUT_MS);
 });
 
+/** A `git worktree add` stopped by its bound, with the worktrees root inside the OpenFleet home as the daemon lays it out, and the answer a caller reads. */
+async function stoppedAdd({ branchName, isExistingBranch = false }: { branchName: string; isExistingBranch?: boolean }) {
+  const openFleetHome = mkdtempSync(join(tmpdir(), 'of-home-'));
+  vi.stubEnv('OPENFLEET_HOME', openFleetHome);
+  const worktreesRoot = join(openFleetHome, 'worktrees');
+  mkdirSync(worktreesRoot);
+  const repoPath = makeRepo();
+  if (isExistingBranch) git(repoPath, 'branch', branchName);
+  installHook(repoPath, 'echo $$ > "$PIDFILE"\nexec sleep 60');
+
+  const failure = await createWorktree({ repoPath, branchName, worktreesRoot, timeouts: { worktreeAddMs: WORKTREE_ADD_BOUND_MS } }).catch((error: unknown) => error);
+
+  return { repoPath, worktreePath: join(worktreesRoot, branchName.replaceAll('/', '-')), answer: describeError(failure) };
+}
+
 describe('createWorktree with a git that does not finish', () => {
-  it('keeps the instruction to check before retrying in the answer of a long branch under a long worktrees root', async () => {
-    const repoPath = makeRepo();
-    const worktreesRoot = join(aWorktreesRoot(), 'a-rather-deeply-nested-worktrees-root', 'of-one-particular-project');
-    installHook(repoPath, 'echo $$ > "$PIDFILE"\nexec sleep 60');
-    const branchName = `task/${'long-branch-name-'.repeat(6)}end`;
+  it('leaves the worktree of a new branch in place, and answers where it is, that it is not set up and how to remove it', async () => {
+    const branchName = `task/${'stopped-add-'.repeat(4)}of-a-branch`;
+    const directoryName = branchName.replaceAll('/', '-');
 
-    const failure = await createWorktree({ repoPath, branchName, worktreesRoot, timeouts: { worktreeAddMs: WORKTREE_ADD_BOUND_MS } }).catch((error: unknown) => error);
+    const { repoPath, worktreePath, answer } = await stoppedAdd({ branchName });
 
-    expect(describeError(failure).message).toContain('Check what it left before retrying');
+    expect(answer.error).toBe('git_unavailable');
+    expect(answer.message).toContain('Do not work or push there: hooks, overlay and post-create setup are missing. A hook may still be running.');
+    expect(answer.message).toContain(`It may have left worktrees/${directoryName} in the OpenFleet home and its new branch.`);
+    expect(answer.message).not.toContain('~');
+    expect(answer.hint).toBe('Get its path with git worktree list in the repository. Save files to keep, run git worktree remove -f -f <path> there, then create it again without base_ref.');
+    expect(existsSync(join(worktreePath, '.git'))).toBe(true);
+    expect(git(repoPath, 'worktree', 'list', '--porcelain')).toContain(`refs/heads/${branchName}`);
+  }, TEST_TIMEOUT_MS);
+
+  it('mentions no leftover branch when the branch existed before the call', async () => {
+    const { answer } = await stoppedAdd({ branchName: 'task/kept', isExistingBranch: true });
+
+    expect(answer.message).toContain('It may have left worktrees/task-kept in the OpenFleet home.');
+    expect(answer.message).not.toContain('branch');
+  }, TEST_TIMEOUT_MS);
+
+  it('keeps the instruction to check before retrying in the answer of a very long branch', async () => {
+    const { answer } = await stoppedAdd({ branchName: `task/${'long-branch-name-'.repeat(12)}end` });
+
+    expect(answer.message).toContain('Check what it left before retrying');
   }, TEST_TIMEOUT_MS);
 
   it('answers git_failed, not a timeout, when a failing hook leaves a process holding git\'s output open', async () => {
@@ -150,19 +185,5 @@ describe('createWorktree with a git that does not finish', () => {
     const created = await createWorktree({ repoPath, branchName: 'task/lingering-hook', worktreesRoot, timeouts: { worktreeAddMs: WORKTREE_ADD_BOUND_MS } });
 
     expect(created.path).toBe(join(worktreesRoot, 'task-lingering-hook'));
-  }, TEST_TIMEOUT_MS);
-
-  it('answers git_unavailable when a post-checkout hook hangs, and leaves the worktree in place', async () => {
-    const repoPath = makeRepo();
-    const worktreesRoot = aWorktreesRoot();
-    installHook(repoPath, 'echo $$ > "$PIDFILE"\nexec sleep 60');
-
-    const creation = createWorktree({ repoPath, branchName: 'task/hanging-hook', worktreesRoot, timeouts: { worktreeAddMs: WORKTREE_ADD_BOUND_MS } });
-
-    const worktreePath = join(worktreesRoot, 'task-hanging-hook');
-    await expect(creation).rejects.toMatchObject({ code: 'git_unavailable', message: expect.stringContaining(worktreePath) });
-    expect(existsSync(join(worktreePath, '.git'))).toBe(true);
-    expect(git(repoPath, 'branch', '--list', 'task/hanging-hook')).toContain('task/hanging-hook');
-    expect(git(repoPath, 'worktree', 'list', '--porcelain')).toContain('refs/heads/task/hanging-hook');
   }, TEST_TIMEOUT_MS);
 });

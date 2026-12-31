@@ -1,5 +1,5 @@
 import type { WorktreeEntry } from '@openfleet/shared';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { ApiError, FleetApiService } from './fleet-api.service';
 
 const PROJECT_ID = '3f2b8c1e-5d4a-4b6e-9a7c-1d2e3f4a5b6c';
@@ -49,6 +49,20 @@ describe('FleetApiService worktree routes', () => {
 
     expect(removed).toEqual({ removed: WORKTREE.path, branch: 't1/api', ignoredFileCount: 3 });
     expect(sentRequest()).toEqual({ url: expect.stringContaining('/worktrees?path=%2Fhome%2F.openfleet%2Fworktrees%2Fa+b%26c'), method: 'DELETE' });
+  });
+
+  it('waits for a removal longer than the daemon lets git run, while the other calls keep 60 seconds', async () => {
+    const DAEMON_REMOVAL_BOUND_MS = 10 * 60_000;
+    const timeoutSpy = vi.spyOn(AbortSignal, 'timeout');
+    onTestFinished(() => timeoutSpy.mockRestore());
+    answerWith({ items: [], total: 0 });
+
+    await api.listWorktrees(PROJECT_ID);
+    await api.removeWorktree(PROJECT_ID, WORKTREE.path);
+
+    const [listingBoundMs, removalBoundMs] = timeoutSpy.mock.calls.map(([boundMs]) => boundMs);
+    expect(listingBoundMs).toBe(60_000);
+    expect(removalBoundMs).toBeGreaterThan(DAEMON_REMOVAL_BOUND_MS);
   });
 
   it('keeps the post-create hook of a project the daemon returns', async () => {

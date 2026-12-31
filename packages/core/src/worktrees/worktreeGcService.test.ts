@@ -722,7 +722,7 @@ describe('the sweep of every project', () => {
     expect(dailyLines).toHaveLength(1);
   });
 
-  it('records a worktree as not removed when its repository fails to list during the removals, and goes on with the next', async () => {
+  it('keeps the decision of each worktree whose repository fails to list during the removals, and removes none', async () => {
     const first = await aWorktree('feat-a');
     const second = await aWorktree('feat-b');
     ghListsPullRequests(mergedFor(first, 7), mergedFor(second, 8));
@@ -732,9 +732,49 @@ describe('the sweep of every project', () => {
 
     await service.runAllProjects();
 
-    expect(state.get(first.path)).toMatchObject({ decision: 'to_triage', reason: 'removal_refused' });
-    expect(state.get(second.path)).toMatchObject({ decision: 'kept', reason: 'missing' });
+    expect(state.get(first.path)).toMatchObject({ decision: 'removable', reason: 'merged' });
+    expect(state.get(second.path)).toMatchObject({ decision: 'removable', reason: 'merged' });
+    expect([existsSync(first.path), existsSync(second.path)]).toEqual([true, true]);
     expect(dailyLines).toHaveLength(1);
+  });
+
+  it.each([
+    ['while it is judged again', 2],
+    ['while git is asked to remove it', 3],
+  ])('removes the next worktree when the repository cannot be read for one of them %s', async (_moment, answeredListings) => {
+    const first = await aWorktree('feat-a');
+    const second = await aWorktree('feat-b');
+    ghListsPullRequests(mergedFor(first, 7), mergedFor(second, 8));
+    turnAutoRemovalOn();
+    gitEnv.PATH = pathWithFailingListing({ binDirectory: tempDirs.make('of-gc-failing-once-'), repoPath, answeredListings, failedListings: 1, inheritedPath: gitEnv.PATH });
+
+    await service.runAllProjects();
+
+    expect(state.get(first.path)).toMatchObject({ decision: 'removable', reason: 'merged' });
+    expect([existsSync(first.path), existsSync(second.path)]).toEqual([true, false]);
+  });
+
+  it('records a worktree that leaves the listing before its removal as kept and missing', async () => {
+    const worktree = await aWorktree('feat-a');
+    ghListsPullRequests(mergedFor(worktree));
+    turnAutoRemovalOn();
+    beforeRemoval = (path) => git(repoPath, 'worktree', 'remove', path);
+
+    await service.runAllProjects();
+
+    expect(state.get(worktree.path)).toMatchObject({ decision: 'kept', reason: 'missing' });
+  });
+
+  it('records a worktree git refuses to remove as to triage', async () => {
+    const worktree = await aWorktree('feat-a');
+    ghListsPullRequests(mergedFor(worktree));
+    turnAutoRemovalOn();
+    afterRemovalChecks = (path) => writeFileSync(join(path, 'late.txt'), 'late');
+
+    await service.runAllProjects();
+
+    expect(state.get(worktree.path)).toMatchObject({ decision: 'to_triage', reason: 'removal_refused' });
+    expect(existsSync(worktree.path)).toBe(true);
   });
 
   it('survives a failure to list the projects', async () => {

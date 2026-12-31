@@ -1,8 +1,9 @@
 import { execFile } from 'node:child_process';
 import { existsSync, realpathSync, statSync } from 'node:fs';
-import { isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
 import { childEnvironmentForGit } from '../process/childEnvironment.js';
+import { maskedSecrets } from '../redact.js';
 
 const runExecFile = promisify(execFile);
 
@@ -28,7 +29,7 @@ export async function run(args: string[], options: GitRunOptions): Promise<{ std
 }
 
 export class WorktreeError extends Error {
-  constructor(public readonly code: 'invalid_branch' | 'invalid_base_ref' | 'exists' | 'git_failed' | 'directory_missing' | 'git_unavailable', message: string) {
+  constructor(public readonly code: 'invalid_branch' | 'invalid_base_ref' | 'exists' | 'git_failed' | 'directory_missing' | 'git_unavailable', message: string, public readonly hint?: string) {
     super(message);
   }
 }
@@ -64,12 +65,43 @@ const isTimedOut = (error: unknown): boolean => {
 };
 
 // The instruction comes first: the caller's answer is cut to a length that a long branch or path exceeds.
-const unfinishedWorktreeAdd = (worktreePath: string, branchName: string) => new WorktreeError(
-  'git_unavailable',
-  `Check what it left before retrying: git was stopped for taking too long to add the worktree, and a hook may still be running. It may have left ${worktreePath} and the branch ${branchName}.`,
-);
+// The answer shortens the OpenFleet home to "~", which reads as the user home: the directory is named relative to the OpenFleet home instead.
+const unfinishedWorktreeAdd = ({ worktreePath, createsBranch }: { worktreePath: string; createsBranch: boolean }) => {
+  const directoryInOpenFleetHome = `${basename(dirname(worktreePath))}/${basename(worktreePath)}`;
+  // The directory name already spells the branch: naming the branch again would push both past the cut.
+  const leftoverBranch = createsBranch ? ' and its new branch' : '';
+  return new WorktreeError(
+    'git_unavailable',
+    `Check what it left before retrying: git timed out. Do not work or push there: hooks, overlay and post-create setup are missing. A hook may still be running. It may have left ${directoryInOpenFleetHome} in the OpenFleet home${leftoverBranch}.`,
+    'Get its path with git worktree list in the repository. Save files to keep, run git worktree remove -f -f <path> there, then create it again without base_ref.',
+  );
+};
 
 const isDirectory = (path: string): boolean => existsSync(path) && statSync(path).isDirectory();
+
+// The log keeps the start of an error, and git says why it failed at the end of its output, after anything a hook prints.
+const LOGGED_GIT_OUTPUT_CHARS = 2000;
+// How far from the end secrets are looked for: far wider than what is kept, so a credential cut by the start of this window is not part of the kept end.
+const SCANNED_GIT_OUTPUT_CHARS = 16_000;
+
+/** A cut inside a line could leave part of a home path or of a credential, which the logger no longer recognises. */
+const lastWholeLines = (text: string, maxChars: number): string => {
+  if (text.length <= maxChars) return text;
+  const cutWithPreviousChar = text.slice(-maxChars - 1);
+  const firstBreak = cutWithPreviousChar.indexOf('\n');
+  return firstBreak === -1 ? '' : cutWithPreviousChar.slice(firstBreak + 1);
+};
+
+/** Keeps the command line and the last lines git and its hooks printed. */
+const shortenedGitFailure = (message: string): string => {
+  if (message.length <= LOGGED_GIT_OUTPUT_CHARS) return message;
+  const [commandLine = '', ...outputLines] = message.split('\n');
+  const output = outputLines.join('\n').trimEnd();
+  const maskedOutput = maskedSecrets(lastWholeLines(output, SCANNED_GIT_OUTPUT_CHARS));
+  const keptEnd = lastWholeLines(maskedOutput, LOGGED_GIT_OUTPUT_CHARS);
+  const end = keptEnd || `[${output.length} characters of output left out: its last line is too long to keep]`;
+  return [maskedSecrets(commandLine), '…', end].join('\n');
+};
 
 const INVALID_BASE_REF_MESSAGE = 'base_ref must be the name of a branch or tag, or a commit sha, that already exists in this repository.';
 const refuseBaseRef = (): never => { throw new WorktreeError('invalid_base_ref', INVALID_BASE_REF_MESSAGE); };
@@ -111,8 +143,8 @@ export async function createWorktree(input: { repoPath: string; branchName: stri
     await run(args, { cwd: input.repoPath, env: input.env, timeoutMs: worktreeAddTimeoutMs });
   } catch (error) {
     if (error instanceof WorktreeError) throw error;
-    if (isTimedOut(error)) throw unfinishedWorktreeAdd(worktreePath, input.branchName);
-    throw new WorktreeError('git_failed', (error as Error).message);
+    if (isTimedOut(error)) throw unfinishedWorktreeAdd({ worktreePath, createsBranch: !branchExists });
+    throw new WorktreeError('git_failed', shortenedGitFailure((error as Error).message));
   }
   return { path: worktreePath, branch: input.branchName };
 }
@@ -127,6 +159,14 @@ export class GitReadFailure extends WorktreeError {
   }
 }
 
+/** git reads the candidate of a same-repository check and fails on the path it is compared with. */
+export class KnownRepositoryReadFailure extends GitReadFailure {}
+
+/** A `catch` handler that answers the read failure as a value and lets every other error through. */
+export const readFailureOrRethrow = (error: unknown): GitReadFailure => {
+  if (error instanceof GitReadFailure) return error;
+  throw error;
+};
 export const isOutsideAnyRepository = (error: unknown): boolean => NOT_A_REPOSITORY.test((error as { stderr?: string }).stderr ?? '');
 
 /** Returns the sha the revision names, or undefined when it names nothing; throws `git_unavailable` when git fails to answer. */
@@ -148,7 +188,11 @@ export async function sameGitRepository(knownPath: string, candidatePath: string
   // The candidate is read first: outside any repository it matches nothing, even when git fails on the known path.
   const candidateCommonDir = await gitCommonDir(candidatePath, lookupTimeoutMs);
   if (candidateCommonDir === undefined) return false;
-  return candidateCommonDir === (await gitCommonDir(knownPath, lookupTimeoutMs));
+  const knownCommonDir = await gitCommonDir(knownPath, lookupTimeoutMs).catch((error: unknown) => {
+    if (error instanceof GitReadFailure) throw new KnownRepositoryReadFailure();
+    throw error;
+  });
+  return candidateCommonDir === knownCommonDir;
 }
 
 /** Returns undefined for a path that is no git repository; throws `git_unavailable` when git is not found or fails for another reason. */

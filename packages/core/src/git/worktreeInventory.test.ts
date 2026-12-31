@@ -336,6 +336,37 @@ describe('removeWorktree', () => {
     });
   });
 
+  it.each([
+    ['its folder is gone', (worktree: string) => rmSync(worktree, { recursive: true })],
+    ['its folder is there without its .git file', (worktree: string) => rmSync(join(worktree, '.git'))],
+  ])('advises for a missing worktree steps that work when %s, and drop no other registration', async (_state, breakIt) => {
+    const fixture = aFixture();
+    const broken = await aWorktree(fixture, 'task/broken');
+    const unmounted = await aWorktree(fixture, 'task/unmounted');
+    breakIt(broken);
+    rmSync(unmounted, { recursive: true });
+
+    const refusal = await removeWorktree({ ...fixture, worktreePath: broken }).then(() => undefined, (error: unknown) => error);
+
+    expect(describeError(refusal)).toMatchObject({
+      message: 'git finds no worktree in this directory: it is gone or has lost its .git file.',
+      hint: 'Save any files left in it, delete the directory if it is still there, then run git worktree remove <path> in its repository: it drops that registration only.',
+    });
+    rmSync(broken, { recursive: true, force: true });
+    git(fixture.repoPath, 'worktree', 'remove', broken);
+    expect(worktreePathsOf(fixture.repoPath)).toEqual([fixture.repoPath, unmounted]);
+  });
+
+  it('when git refuses and keeps the worktree, points to git status, which answers there, and names no cause', async () => {
+    const fixture = aFixture();
+    const worktree = await aWorktree(fixture, 'task/refused');
+
+    const failure = await removeWorktree({ ...fixture, worktreePath: worktree, afterChecks: () => writeFileSync(join(worktree, 'late.txt'), 'x') }).then(() => undefined, (error: unknown) => error);
+
+    expect(describeError(failure)).toMatchObject({ message: 'git refused to remove the worktree.', hint: 'Check it with git status.' });
+    expect(git(worktree, 'status', '--porcelain')).toContain('late.txt');
+  });
+
   it('when git is stopped part way, says not to commit what is left and to look for files to keep before deleting it', async () => {
     const fixture = aFixture();
     writeFileSync(join(fixture.repoPath, 'alpha.txt'), 'a\n');

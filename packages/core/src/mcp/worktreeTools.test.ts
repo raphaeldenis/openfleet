@@ -446,6 +446,17 @@ describe('remove_worktree', () => {
     expect(existsSync(linked)).toBe(true);
   });
 
+  it('refuses a worktree that lost its .git file under a live session with directory_in_use, not as missing', async () => {
+    const linked = await aWorktree('task/busy-broken');
+    await startSession({ directory: linked });
+    rmSync(join(linked, '.git'));
+
+    const result = await removeTool(leadToken, linked);
+
+    expect(textOf(result)).toContain('error directory_in_use');
+    expect(textOf(result)).not.toContain('delete the directory');
+  });
+
   it.each([
     ['dirty', (_linked: string) => undefined],
     ['detached', (linked: string) => git(linked, 'checkout', '--detach')],
@@ -610,16 +621,34 @@ describe('when git is found but fails', () => {
     expect(textOf(result)).toContain('error outside_own_repository');
   });
 
-  it('keeps directory_not_in_project for a directory outside any repository when a neighbour repository is broken', async () => {
+  it.each([
+    ['outside any repository', () => {}],
+    ['of an unrelated repository', (directory: string) => { git(directory, 'init', '--quiet'); }],
+  ])('keeps directory_not_in_project for a directory %s when a neighbour repository is broken', async (_case, prepare) => {
     const brokenRepo = realpathSync(makeRepo());
     const token = await aProjectWithSessionsIn([brokenRepo, repoPath]);
-    const directory = join(worktreesRoot, 'plain-folder');
+    const directory = join(worktreesRoot, 'stranger');
     mkdirSync(directory, { recursive: true });
+    prepare(directory);
     corruptConfigOf(brokenRepo);
+    const launchesBefore = harness.launches.length;
 
     const result = await callAs(token, 'create_session', { directory, name: 'Zorbulax' });
 
     expect(textOf(result)).toContain('error directory_not_in_project');
+    expect(harness.launches).toHaveLength(launchesBefore);
+  });
+
+  it('says that git failed on a directory whose own repository is broken', async () => {
+    const token = await aProjectWithSessionsIn([repoPath]);
+    const directory = join(worktreesRoot, 'broken-repository');
+    mkdirSync(directory, { recursive: true });
+    git(directory, 'init', '--quiet');
+    corruptConfigOf(directory);
+
+    const result = await callAs(token, 'create_session', { directory, name: 'Zorbulax' });
+
+    expect(textOf(result)).toContain(GIT_FAILED);
   });
 
   it('spawns when another session directory of the project has a broken repository listed before the matching one', async () => {

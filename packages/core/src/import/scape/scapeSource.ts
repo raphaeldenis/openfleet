@@ -12,7 +12,7 @@ const DATASTORES_FOLDER_NAME = 'datastores';
 export interface ScapeProject { id: string; name: string; createdAt: unknown }
 export interface ScapePlaybook { id: string; name: string; lexicalContent: string; secrets: string; createdAt: unknown; updatedAt: unknown }
 export interface ScapeNote { id: string; projectId: string; title: string; content: string; contentFormat: string; createdAt: unknown; updatedAt: unknown; isShared: boolean }
-export interface ScapeNoteVersion { id: string; noteId: string; content: string; contentFormat: string; createdAt: number; source: string }
+export interface ScapeNoteVersion { id: string; noteId: string; content: string; contentFormat: string; createdAt: unknown; source: string }
 export interface ScapeStore { id: string; projectId: string; displayName: string; naturalKeyColumnId: string | null; createdAt: unknown; updatedAt: unknown }
 /** The column fields a Scape source may lack: absent from the table, or null. */
 const SCAPE_COLUMN_METADATA_FIELDS = ['required', 'displayColumnID', 'config', 'displayWidth', 'wrapMode', 'wrapMaxLines'] as const;
@@ -97,7 +97,7 @@ export class ScapeSource {
   }
 
   versionsOf(noteId: string): ScapeNoteVersion[] {
-    return this.query(`SELECT id, noteID AS noteId, content, contentFormat, createdAt, source FROM note_versions WHERE noteID = ? ORDER BY createdAt, id`, noteId) as unknown as ScapeNoteVersion[];
+    return this.query(`SELECT id, noteID AS noteId, content, contentFormat, createdAt, source FROM note_versions WHERE noteID = ? ORDER BY id`, noteId) as unknown as ScapeNoteVersion[];
   }
 
   playbooksOf(projectId: string): ScapePlaybook[] {

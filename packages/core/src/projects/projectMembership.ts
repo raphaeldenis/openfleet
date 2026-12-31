@@ -1,4 +1,5 @@
 import { isAbsolute, relative } from 'node:path';
+import { KnownRepositoryReadFailure } from '../git/worktrees.js';
 
 // Lexical on purpose: the directories are already resolved, and a project session directory may no longer exist on disk.
 const isInsideOrEqual = (candidate: string, root: string): boolean => {
@@ -26,15 +27,15 @@ export async function isDirectoryInProject({ realDirectory, projectDirectories, 
   const folders = docsFolderPath === null ? knownDirectories : [...knownDirectories, docsFolderPath];
   const isRelatedByPath = folders.some((folder) => isInsideOrEqual(realDirectory, folder) || isInsideOrEqual(folder, realDirectory));
   if (isRelatedByPath) return true;
-  // A failing check proves nothing either way: a later directory can still match, and with no match the failure is the answer.
-  const failures: unknown[] = [];
   for (const known of knownDirectories.slice(0, MAX_REPOSITORY_CHECKS)) {
-    const isSameRepository = await sameGitRepository(known, realDirectory).catch((error: unknown) => {
-      failures.push(error);
-      return false;
-    });
+    const isSameRepository = await sameGitRepository(known, realDirectory).catch(noMatchForAnUnreadableKnownRepository);
     if (isSameRepository) return true;
   }
-  if (failures.length > 0) throw failures[0];
   return false;
 }
+
+// A broken project directory says nothing about the requested one; any other failure is the answer.
+const noMatchForAnUnreadableKnownRepository = (error: unknown): false => {
+  if (error instanceof KnownRepositoryReadFailure) return false;
+  throw error;
+};

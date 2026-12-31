@@ -409,9 +409,9 @@ describe('SessionDetailsComponent', () => {
   });
 
   it.each([
-    ['a worktree session', { worktree: '/repo/.worktrees/t6' }, 'Resume in the same worktree with prior context'],
-    ['a session with no worktree', {}, 'Resume in the same folder with prior context'],
-  ])('titles the resume button of %s with where it resumes', async (_case, patch, title) => {
+    ['a worktree session', { worktree: '/repo/.worktrees/t6' }, 'Resume in the same worktree, with prior context if the conversation still exists'],
+    ['a session with no worktree', {}, 'Resume in the same folder, with prior context if the conversation still exists'],
+  ])('titles the resume button of %s with where it resumes, promising prior context only if the conversation exists', async (_case, patch, title) => {
     const session = baseSession({ state: 'closed', exitCode: 0, ...patch });
     await render(SessionDetailsComponent, { bindings: [inputBinding('session', () => session)], providers: providersFor(session) });
 

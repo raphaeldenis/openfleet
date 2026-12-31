@@ -3,7 +3,7 @@ import { basename, sep } from 'node:path';
 import { OpenFleetError, type WorktreeDecision } from '@openfleet/shared';
 import type { GhRepositoryPullRequestsPort, ListedPullRequest } from '../github/ghPullRequestPort.js';
 import { commitsBeyondOf, upstreamStateOf, type RepoWorktree, type UpstreamState } from '../git/worktreeInventory.js';
-import { GitReadFailure } from '../git/worktrees.js';
+import { GitReadFailure, readFailureOrRethrow } from '../git/worktrees.js';
 import { log } from '../logger.js';
 import type { ProjectRepository } from '../projects/projectRepository.js';
 import { decideWorktreeRemoval, type KnownPullRequest, type PullRequestKnowledge, type WorktreeRemovalDecision } from './worktreeRemovalDecision.js';
@@ -92,11 +92,6 @@ const isSameOrInside = (candidate: string, directory: string): boolean => candid
 const mostRecentFirst = (a: ListedPullRequest, b: ListedPullRequest): number => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : b.number - a.number);
 
 const knownOf = ({ number, url, state, headSha }: { number: number; url: string; state: KnownPullRequest['state']; headSha: string }): KnownPullRequest => ({ number, url, state, headSha });
-
-const noCandidateWhenUnreadable = (error: unknown): RepoWorktree[] => {
-  if (error instanceof GitReadFailure) return [];
-  throw error;
-};
 
 const countsOf = (records: Pick<WorktreeGcRecord, 'decision'>[]): Record<WorktreeDecision, number> => {
   const counts: Record<WorktreeDecision, number> = { removable: 0, kept: 0, to_triage: 0 };
@@ -370,15 +365,15 @@ export class WorktreeGcService {
     return decideWorktreeRemoval({ worktree: { ...worktree, isInUse }, pullRequest: knowledge, pushState, commitsBeyondPullRequest });
   }
 
-  /** Removes the removable worktrees one at a time; what stops a removal is written as the worktree's decision, so the inventory never keeps a stale `removable`. */
+  /** Removes the removable worktrees one at a time. A refused removal is written as the worktree's decision; turning the setting off, shutting down or an unreadable repository writes nothing, so the decision stays `removable`. */
   private async removeDecided({ projectId, repoPath, decided }: { projectId: string; repoPath: string; decided: DecidedWorktree[] }): Promise<number> {
     let removed = 0;
     for (const entry of decided) {
       if (entry.record.decision !== 'removable') continue;
       this.deps.beforeRemoval?.(entry.worktree.path);
       if (!this.isRemovalOn(projectId)) continue;
-      const wasRemoved = await this.removeIfStillRemovable({ projectId, repoPath, entry });
-      if (wasRemoved) removed += 1;
+      const outcome = await this.removeIfStillRemovable({ projectId, repoPath, entry }).catch(readFailureOrRethrow);
+      if (outcome === true) removed += 1;
     }
     return removed;
   }
@@ -386,7 +381,7 @@ export class WorktreeGcService {
   private async removeIfStillRemovable({ projectId, repoPath, entry }: { projectId: string; repoPath: string; entry: DecidedWorktree }): Promise<boolean> {
     const { record } = entry;
     const worktreePath = entry.worktree.path;
-    const current = (await this.candidatesOf(repoPath).catch(noCandidateWhenUnreadable)).find(({ path }) => path === worktreePath);
+    const current = (await this.candidatesOf(repoPath)).find(({ path }) => path === worktreePath);
     if (!current || !record.pullRequest) return this.recordStopped(entry, { decision: 'kept', reason: 'missing' });
     const judgedAgain = await this.decisionOf({ worktree: current, knowledge: { kind: 'known', pullRequest: knownOf(record.pullRequest) }, cwds: this.memoizedProcessCwds() });
     if (judgedAgain.decision !== 'removable') return this.recordStopped(entry, judgedAgain);
@@ -396,8 +391,7 @@ export class WorktreeGcService {
         isStillAllowed: () => this.isRemovalOn(projectId),
       });
     } catch (error) {
-      const isRemovalRefusal = error instanceof OpenFleetError || error instanceof GitReadFailure;
-      if (!isRemovalRefusal) throw error;
+      if (!(error instanceof OpenFleetError)) throw error;
       const wasTurnedOff = !this.isRemovalOn(projectId);
       return wasTurnedOff ? false : this.recordStopped(entry, { decision: 'to_triage', reason: 'removal_refused' });
     }
