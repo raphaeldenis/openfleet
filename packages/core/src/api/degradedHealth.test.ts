@@ -52,6 +52,14 @@ async function openClient(): Promise<{ frames: Record<string, unknown>[] }> {
   return { frames };
 }
 
+async function openLeavingPage(): Promise<WsSocket> {
+  const res = await fetch(`${server.url}/api/ws-ticket`, { method: 'POST', headers: { authorization: 'Bearer admin' } });
+  const { ticket } = (await res.json()) as { ticket: string };
+  const page = new WsSocket(`${server.url.replace('http', 'ws')}/ws?ticket=${ticket}`);
+  await new Promise((resolve) => page.once('message', resolve));
+  return page;
+}
+
 async function waitForFrame(frames: Record<string, unknown>[], matches: (frame: Record<string, unknown>) => boolean): Promise<Record<string, unknown>> {
   for (let attempt = 0; attempt < 200; attempt += 1) {
     const found = frames.find(matches);
@@ -146,7 +154,8 @@ describe('the degraded state over the WebSocket', () => {
 
   it('marks ws_broadcast_failed when the send callback reports a write error: the real failure mode of an open socket', async () => {
     await openClient();
-    const failingWrite = vi.spyOn(WsSocket.prototype, 'send').mockImplementation(((_data: unknown, callback?: (error?: Error) => void) => { callback?.(new Error('write EPIPE')); }) as never);
+    const writeError = Object.assign(new Error('write ENOBUFS'), { code: 'ENOBUFS' });
+    const failingWrite = vi.spyOn(WsSocket.prototype, 'send').mockImplementation(((_data: unknown, callback?: (error?: Error) => void) => { callback?.(writeError); }) as never);
 
     degraded.mark('db_stuck', 'the database is not accepting writes.');
     failingWrite.mockRestore();
@@ -164,6 +173,23 @@ describe('the degraded state over the WebSocket', () => {
 
     await vi.waitFor(() => expect(degraded.list().map((issue) => issue.code)).not.toContain('ws_broadcast_failed'));
     expect(frames.some((frame) => frame.type === 'daemon.issues')).toBe(true);
+  });
+
+  it.each(['terminate', 'close'] as const)('does not report a degraded daemon when a page leaves with %s() while events are broadcast', async (leave) => {
+    const { frames } = await openClient();
+    const leavingPage = await openLeavingPage();
+    const reportedCodes: string[] = [];
+    degraded.onChange((issues) => reportedCodes.push(...issues.map((issue) => issue.code)));
+
+    leavingPage[leave]();
+    for (let broadcast = 0; broadcast < 5; broadcast += 1) {
+      degraded.mark('db_stuck', 'the database is not accepting writes.');
+      degraded.clear('db_stuck');
+    }
+
+    await vi.waitFor(() => expect(frames.filter((frame) => frame.type === 'daemon.issues').length).toBeGreaterThanOrEqual(10));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(reportedCodes).not.toContain('ws_broadcast_failed');
   });
 
   it('broadcasts daemon.issues with the full list when an issue appears and when it clears, and on nothing else', async () => {

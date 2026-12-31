@@ -48,13 +48,19 @@ function echoableSessionId(frame: unknown): string | undefined {
 
 type SendOutcome = 'delivered' | 'failed' | 'skipped';
 
-/** Best effort: a socket that is closing or whose send throws never stops the caller. `onSettled` hears once how the send ended: written without error, failed (it throws, or its write reports an error), or skipped because the socket is not open. */
+// A socket can still read OPEN after its page has left: the write is then the first to find out, with one of these codes.
+const PEER_GONE_WRITE_ERROR_CODES: ReadonlySet<string> = new Set(['EPIPE', 'ECONNRESET', 'ERR_STREAM_DESTROYED']);
+
+/** Best effort: a socket that is closing or whose send throws never stops the caller. `onSettled` hears once how the send ended: written without error, failed (it throws, or its write reports any other error), or skipped because the socket is not open or its write reports that the peer is gone. */
 function sendBestEffort(socket: WebSocket, payload: string, onSettled: (outcome: SendOutcome) => void = () => {}): void {
   if (socket.readyState !== socket.OPEN) return onSettled('skipped');
   try {
     socket.send(payload, (error) => {
-      if (error) log('warn', 'ws: write failed', { code: (error as { code?: string }).code });
-      onSettled(error != null ? 'failed' : 'delivered');
+      if (!error) return onSettled('delivered');
+      const { code } = error as NodeJS.ErrnoException;
+      log('warn', 'ws: write failed', { code });
+      const isPeerGone = code !== undefined && PEER_GONE_WRITE_ERROR_CODES.has(code);
+      onSettled(isPeerGone ? 'skipped' : 'failed');
     });
   } catch (error) {
     log('warn', 'ws: send failed', { code: (error as { code?: string }).code });
