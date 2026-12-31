@@ -223,17 +223,51 @@ test('project settings: an escalation class checkbox', async ({ page, request })
   await expectFocusKeptWhileInFlight(page, page.locator(`[id="${fieldId}"]`), { method: 'PATCH', path: /^\/api\/projects\/[^/]+$/ }, 'Space');
 });
 
-test('project settings: a busy escalation box looks like a locked one', async ({ page, request }) => {
+/** How far the tick of a box stands out from its fill, as painted: the contrast between the lightest and darkest pixel inside its border. */
+async function measurePaintedTickContrast(page: Page, box: Locator): Promise<number> {
+  const picture = (await box.screenshot()).toString('base64');
+  return page.evaluate(async (encodedPicture) => {
+    const image = new Image();
+    image.src = `data:image/png;base64,${encodedPicture}`;
+    await image.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = image.width;
+    canvas.height = image.height;
+    const context = canvas.getContext('2d')!;
+    context.drawImage(image, 0, 0);
+    const borderWidth = Math.ceil(image.width / 5);
+    const { data } = context.getImageData(borderWidth, borderWidth, image.width - 2 * borderWidth, image.height - 2 * borderWidth);
+    const linear = (channel: number) => (channel / 255 <= 0.03928 ? channel / 255 / 12.92 : ((channel / 255 + 0.055) / 1.055) ** 2.4);
+    const luminances: number[] = [];
+    for (let i = 0; i < data.length; i += 4) luminances.push(0.2126 * linear(data[i]) + 0.7152 * linear(data[i + 1]) + 0.0722 * linear(data[i + 2]));
+    return (Math.max(...luminances) + 0.05) / (Math.min(...luminances) + 0.05);
+  }, picture);
+}
+
+/** The contrast the browser's own disabled box gives its tick in the light theme. */
+const LOCKED_TICK_MINIMUM_CONTRAST = 1.3;
+
+test('project settings: a busy and a locked escalation box both refuse, and the locked tick stays visible', async ({ page, request }) => {
   const project = await createProject(request);
+  await signInAsAdmin(page, { theme: 'light' });
   await page.goto(`/project/${project.id}`);
   const policy = page.getByRole('region', { name: 'Escalation policy' });
-  const lockedOpacity = await policy.getByRole('checkbox', { name: 'contract' }).evaluate((box) => getComputedStyle(box).opacity);
+  const lockedBox = policy.getByRole('checkbox', { name: 'contract' });
   const busyBox = policy.getByRole('checkbox', { name: 'deployment' });
+
+  await lockedBox.click({ force: true });
+  await expect(lockedBox).toBeChecked();
+  await expect(lockedBox).toHaveCSS('cursor', 'not-allowed');
+  expect(await measurePaintedTickContrast(page, lockedBox)).toBeGreaterThanOrEqual(LOCKED_TICK_MINIMUM_CONTRAST);
+
   const held = await holdRequests(page, { method: 'PATCH', path: /^\/api\/projects\/[^/]+$/ });
   try {
     await policy.getByRole('checkbox', { name: 'spend' }).click();
     await expect(busyBox).toHaveAttribute('aria-disabled', 'true');
-    await expect(busyBox).toHaveCSS('opacity', lockedOpacity);
+    const wasChecked = await busyBox.isChecked();
+    await busyBox.click({ force: true });
+    await expect(busyBox).toBeChecked({ checked: wasChecked });
+    await expect(busyBox).toHaveCSS('cursor', 'not-allowed');
   } finally {
     held.release();
   }

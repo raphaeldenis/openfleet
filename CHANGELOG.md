@@ -8,6 +8,14 @@ The MCP tool contract of the OpenFleet server. One section per `contract_version
 
 - UI-LAW-CONFLICT-SECOND-SAVE01 (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: after a save of a manager law is refused because the law has a newer revision, "Save law" is unavailable while the draft still reads as the refused text or as the draft on screen when the refusal arrived (surrounding spaces aside), so a second Enter or click no longer writes over that revision. The button keeps the focus and is described by the message, which says to change the draft; Cancel stays available. A save answered after another editor is open no longer closes that editor, moves it to another revision or locks it; a refusal then says that the change was not saved.
 
+- UI-BTN-NO-VARIANT-DARK01 (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: a button with no variant, as in the Audit log, the Toolkit and Triggers, takes the secondary button's colours in the light and the dark theme instead of the browser's own light look.
+
+- UI-AUDIT-LOADMORE-RETRY-FOCUS01 (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: in the Audit log, when "Load more" fails the keyboard focus lands on "Retry", and it returns to "Load more" when the next read starts.
+
+- UI-TRIGGER-DETAIL-CLIPPED-1280-01 (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: at 1280px wide with the right panel open, the detail of a trigger stays inside its pane and wraps.
+
+- UI-ESCALATION-LOCKED-TICK01 (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: in a project's escalation policy, the ticks of the "Always escalated" boxes are no longer dimmed on top of the browser's disabled look. Only the boxes waiting for a save are dimmed.
+
 - CORE-WORKTREE-DELETE-NONCANONICAL-PATH01 (core only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: removing a worktree whose folder is deleted gets the same answer as the listed path (in use, or gone) instead of `not_found` when the path asked for goes through a symlink whose target still exists and holds no `..`.
 
 - PARITY-NOTE-IMPORT-LOSSES01 (core only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: the Scape note import reports the text styles, indentation and merged table cells it drops. A mention of a note that is not imported becomes its label as plain text instead of a `@note:` reference to nothing, and is reported. A re-import applies these bodies to notes OpenFleet left alone. The report section "Lexical node types not converted" is now "Lexical content not converted".

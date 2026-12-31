@@ -241,7 +241,7 @@ const humanProofIsUnavailable = () => new ApiError(403, 'the desktop app gave no
   `,
   styles: `
     :host { display: flex; flex: 1 1 0%; min-height: 0; min-width: 0; }
-    .split { flex: 1; display: flex; min-height: 0; }
+    .split { flex: 1; display: flex; min-height: 0; min-width: 0; }
     .list { width: 18rem; flex: none; overflow: auto; border-right: 1px solid var(--line); padding: .5rem; }
     ul { list-style: none; margin: 0; padding: 0; }
     .row { width: 100%; display: flex; flex-direction: column; align-items: flex-start; gap: .125rem; padding: .5rem .625rem; border: 0; border-radius: .5rem; background: transparent; color: var(--fg); font: inherit; text-align: left; cursor: pointer; }
@@ -259,10 +259,11 @@ const humanProofIsUnavailable = () => new ApiError(403, 'the desktop app gave no
     .row-meta, .muted, .meta { color: var(--mut); font-size: .8125rem; }
     .detail { flex: 1; min-width: 0; overflow: auto; padding: 1rem; display: flex; flex-direction: column; gap: .5rem; }
     h2 { margin: 0; font-size: 1rem; } h3 { margin: .75rem 0 0; font-size: .875rem; }
-    .rule { display: grid; grid-template-columns: max-content 1fr; gap: .25rem 1rem; margin: 0; }
-    .rule dt { color: var(--mut); } .rule dd { margin: 0; }
-    .review { display: grid; grid-template-columns: max-content 1fr; gap: .25rem 1rem; margin: 0; }
-    .review dt { color: var(--mut); } .review dd { margin: 0; min-width: 0; }
+    .detail code { overflow-wrap: anywhere; }
+    .rule { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: .25rem 1rem; margin: 0; }
+    .rule dt { color: var(--mut); } .rule dd { margin: 0; overflow-wrap: anywhere; }
+    .review { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: .25rem 1rem; margin: 0; }
+    .review dt { color: var(--mut); } .review dd { margin: 0; }
     .review-text { white-space: pre-wrap; overflow-wrap: anywhere; }
     .conditions { margin: 0; padding-left: 1.25rem; }
     .fires li { display: flex; flex-wrap: wrap; gap: .5rem; padding: .25rem 0; }
