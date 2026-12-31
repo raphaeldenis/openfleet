@@ -165,7 +165,8 @@ describe('the degraded state over the WebSocket', () => {
 
   it('clears ws_broadcast_failed once a later broadcast is written to every client without error', async () => {
     const { frames } = await openClient();
-    const failingWrite = vi.spyOn(WsSocket.prototype, 'send').mockImplementation(((_data: unknown, callback?: (error?: Error) => void) => { callback?.(new Error('write EPIPE')); }) as never);
+    const writeError = Object.assign(new Error('write ENOBUFS'), { code: 'ENOBUFS' });
+    const failingWrite = vi.spyOn(WsSocket.prototype, 'send').mockImplementation(((_data: unknown, callback?: (error?: Error) => void) => { callback?.(writeError); }) as never);
     degraded.mark('db_stuck', 'the database is not accepting writes.');
     failingWrite.mockRestore();
 

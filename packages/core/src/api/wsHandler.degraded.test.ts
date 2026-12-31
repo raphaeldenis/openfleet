@@ -63,7 +63,7 @@ describe('ws_broadcast_failed recovery', () => {
     expect(issueCodes()).toEqual(['ws_broadcast_failed']);
   });
 
-  it.each(['EPIPE', 'ECONNRESET', 'ERR_STREAM_DESTROYED'])('reports no issue when a write fails with %s: the page has left', (code) => {
+  it.each(['EPIPE', 'ECONNRESET', 'ERR_STREAM_DESTROYED', 'ECANCELED'])('reports no issue when a write fails with %s: the page has left', (code) => {
     const { client, pendingCallbacks } = fakeClient();
     connectedClients.add(client);
     publish(probeEvent);

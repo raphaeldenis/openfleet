@@ -49,7 +49,7 @@ function echoableSessionId(frame: unknown): string | undefined {
 type SendOutcome = 'delivered' | 'failed' | 'skipped';
 
 // A socket can still read OPEN after its page has left: the write is then the first to find out, with one of these codes.
-const PEER_GONE_WRITE_ERROR_CODES: ReadonlySet<string> = new Set(['EPIPE', 'ECONNRESET', 'ERR_STREAM_DESTROYED']);
+const PEER_GONE_WRITE_ERROR_CODES: ReadonlySet<string> = new Set(['EPIPE', 'ECONNRESET', 'ERR_STREAM_DESTROYED', 'ECANCELED']);
 
 /** Best effort: a socket that is closing or whose send throws never stops the caller. `onSettled` hears once how the send ended: written without error, failed (it throws, or its write reports any other error), or skipped because the socket is not open or its write reports that the peer is gone. */
 function sendBestEffort(socket: WebSocket, payload: string, onSettled: (outcome: SendOutcome) => void = () => {}): void {

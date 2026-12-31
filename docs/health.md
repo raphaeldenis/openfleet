@@ -24,10 +24,10 @@
 | Situation | HTTP | Body | Test |
 | --- | --- | --- | --- |
 | Nothing is wrong | 200 | `{ ok: true, version, status: "ok", issues: 0 }` | `packages/core/src/api/rest.test.ts:80-84` |
-| One or more issues | 200 | `{ ok: true, version, status: "degraded", issues: N }` | `packages/core/src/api/degradedHealth.test.ts:71-79` |
+| One or more issues | 200 | `{ ok: true, version, status: "degraded", issues: N }` | `packages/core/src/api/degradedHealth.test.ts:80-88` |
 | Shutdown has begun | 503 | `{ ok: false, status: "shutting_down" }`, no error envelope | `rest.test.ts:86-93` |
-| Shutdown has begun and the daemon is also degraded | 503 | same `shutting_down` body | `degradedHealth.test.ts:96-104` |
-| The server is closing | 503 or a refused connection, never a hang | | `degradedHealth.test.ts:106-117` |
+| Shutdown has begun and the daemon is also degraded | 503 | same `shutting_down` body | `degradedHealth.test.ts:105-113` |
+| The server is closing | 503 or a refused connection, never a hang | | `degradedHealth.test.ts:115-123` |
 
 The shutdown flag is set by `close()` in the daemon before the sessions close, while the port is still bound (`packages/core/src/daemon.ts:384-385`, comment at `server.ts:249`). A launching app uses the 503 to avoid reusing a dying daemon (`rest.test.ts:86`; probe in `apps/desktop/src-tauri/src/daemon.rs:136-147`).
 
@@ -38,7 +38,7 @@ The registry holds one issue per code. The codes are `uncaught_exception`, `db_s
 - `db_stuck` is marked by a write that fails and clears on the first write that succeeds; `/health` goes back to `ok` (`packages/core/src/api/dbStuck.test.ts:106-151`).
 - `hook_fail_open` is marked by three failing-open hook answers within five minutes and clears after five clean minutes (`degradedRegistry.ts:6-8, 24, 94-99`). The expiry is evaluated when the registry is read, and a sweep reads it on a timer (`packages/core/src/daemon.ts:381-382`).
 - `uncaught_exception` keeps `/health` at `200 ok` with `status: degraded` and leaves one owner-only crash file in `<home>/crashes`. A second escaped exception within a minute exits the process with code 2 (`packages/core/src/bootProcess.degraded.probe.test.ts:63-88`).
-- The detail of each issue (code, since, message, ref, count) is not on `/health`. It is in the snapshot sent over the WebSocket (`daemonIssues`, `dbStuck.test.ts:116-126`) and in the daemon log, which carries the same ref. `/health` does not list it to an unauthenticated caller (`degradedHealth.test.ts:88-94`).
+- The detail of each issue (code, since, message, ref, count) is not on `/health`. It is in the snapshot sent over the WebSocket (`daemonIssues`, `dbStuck.test.ts:116-126`) and in the daemon log, which carries the same ref. `/health` does not list it to an unauthenticated caller (`degradedHealth.test.ts:97-103`).
 
 ## What `/health` proves
 
