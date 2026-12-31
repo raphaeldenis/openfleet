@@ -81,11 +81,11 @@ type LifecycleBanner = { kind: 'resuming'; isFresh: boolean } | { kind: 'strip';
             }
             <span class="closed-actions">
               @if (closed.isResumeOffered) {
-                <button #resumeButton type="button" class="of-btn of-btn--primary" data-testid="resume-session" [disabled]="resuming()" (click)="resume(s.id, $event)">
+                <button #resumeButton type="button" class="of-btn of-btn--primary" data-testid="resume-session" [attr.aria-disabled]="resuming() ? 'true' : null" (click)="resume(s.id, $event)">
                   {{ resumeLabel() }}
                 </button>
               }
-              <button #reopenFreshButton type="button" class="of-btn of-btn--secondary" data-testid="reopen-fresh-session" [disabled]="resuming()" (click)="askToStartFresh()">
+              <button #reopenFreshButton type="button" class="of-btn of-btn--secondary" data-testid="reopen-fresh-session" [attr.aria-disabled]="resuming() ? 'true' : null" (click)="askToStartFresh()">
                 Reopen fresh
               </button>
             </span>
@@ -313,6 +313,7 @@ export class SessionViewComponent {
   }
 
   async resume(sessionId: string, clickEvent: MouseEvent): Promise<void> {
+    if (this.resuming()) return;
     this.keyboardResume.recordResumeClick({ sessionId, clickEvent });
     this.confirmingFreshOfSessionId.set(undefined);
     this.freshStart.set(undefined);
@@ -327,6 +328,7 @@ export class SessionViewComponent {
   }
 
   protected askToStartFresh(): void {
+    if (this.resuming()) return;
     this.confirmingFreshOfSessionId.set(this.sessionId());
   }
 
@@ -336,6 +338,7 @@ export class SessionViewComponent {
   }
 
   protected async startFresh(sessionId: string): Promise<void> {
+    if (this.resuming()) return this.cancelFresh();
     this.confirmingFreshOfSessionId.set(undefined);
     this.terminalArea()?.nativeElement.focus();
     this.freshStart.set({ sessionId, hasBeenStarting: false });

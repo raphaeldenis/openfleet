@@ -127,7 +127,10 @@ describe('POST /api/sessions with repoPath and branchName: worktree failures', (
 
     expect({ status, body: JSON.parse(text) }).toEqual({
       status: 409,
-      body: { error: 'worktree_exists', kind: 'conflict', retry: 'never', message: 'the worktree already exists.' },
+      body: {
+        error: 'worktree_exists', kind: 'conflict', retry: 'never', message: 'the worktree already exists.',
+        hint: "Find this repository's worktree folder with list_worktrees; do not guess it from the branch name. An entry whose notRemovableReason is removal_refused is leftover files, not a worktree to work in.",
+      },
     });
     expect(text).not.toContain(scratchDirectory);
   });

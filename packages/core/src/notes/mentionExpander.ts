@@ -1,4 +1,4 @@
-import { MENTION_KINDS, type MentionKind, type MentionRef } from '@openfleet/shared';
+import { MAX_STORE_NAME_CHARS, MENTION_KINDS, type MentionKind, type MentionRef } from '@openfleet/shared';
 
 const DEFAULT_DEPTH = 2;
 const DEFAULT_BUDGET_BYTES = 64 * 1024;
@@ -140,7 +140,7 @@ function renderPointer(kind: OtherMentionKind, id: string, walk: Walk): string |
   const item = walk.lookup.describeOther(kind, id);
   if (!item) return skipLine(walk, notResolvedLine(tag));
 
-  const pointer = `--- ${tag} → ${kind} "${singleLine(item.name)}" — ${singleLine(item.toolHint)} ---`;
+  const pointer = `--- ${tag} → ${kind} "${boundedName(singleLine(item.name))}" — ${singleLine(item.toolHint)} ---`;
   if (!reserveBudget(walk, pointer)) return skipLine(walk, notExpandedLine(tag, 'budget'));
 
   return pointer;
@@ -180,6 +180,12 @@ const notExpandedLine = (tag: string, reason: string) => `--- ${tag}: not expand
 
 const moreSkippedLine = (count: number) => `--- and ${count} more mentions not expanded ---`;
 
-const singleLine = (text: string) => text.replace(/[\r\n]/g, ' ');
+const singleLine = (text: string) => text.replace(/[\r\n\u2028\u2029]/g, ' ');
+
+const boundedName = (name: string) => {
+  const characters = [...name];
+  const isWithinCap = characters.length <= MAX_STORE_NAME_CHARS;
+  return isWithinCap ? name : `${characters.slice(0, MAX_STORE_NAME_CHARS).join('')}…`;
+};
 
 const utf8Bytes = (text: string) => Buffer.byteLength(text, 'utf8');

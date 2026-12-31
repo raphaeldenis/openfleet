@@ -21,6 +21,7 @@ import {
   triggerOf,
   withoutRealTerminal,
 } from '../testing/session-view.testing';
+import { expectActionable } from '../../testing/busy-control.testing';
 
 /**
  * QE (P2-U2e) — the session view as a user meets it: the real session details (selectors, Close) beside the view with its Interrupt, fed the
@@ -400,7 +401,7 @@ describe('two different request kinds on one session', () => {
 
     // Assert
     expect(screen.queryByTestId('lifecycle-banner')).toBeNull();
-    expect(screen.getByTestId('resume-session')).toBeEnabled();
+    expectActionable(screen.getByTestId('resume-session'));
     expect(api.reopenSession).toHaveBeenCalledTimes(1);
     expect(api.closeSession).toHaveBeenCalledTimes(1);
   });

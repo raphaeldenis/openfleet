@@ -73,7 +73,7 @@ const REOPEN_ENTRY_BY_CODE: Record<SessionReopenError['code'], Omit<Entry, 'code
 const WORKTREE_ENTRY_BY_CODE: Record<WorktreeError['code'], (error: WorktreeError) => Entry | undefined> = {
   invalid_branch: asIs('invalid_branch_name'),
   invalid_base_ref: asIs('invalid_body'),
-  exists: () => ({ code: 'worktree_exists', message: 'the worktree already exists.' }),
+  exists: () => ({ code: 'worktree_exists', message: 'the worktree already exists.', hint: "Find this repository's worktree folder with list_worktrees; do not guess it from the branch name. An entry whose notRemovableReason is removal_refused is leftover files, not a worktree to work in." }),
   git_failed: () => undefined,
   directory_missing: () => ({ code: 'directory_missing', message: 'the repository directory does not exist.', hint: 'Check the repository path, then create the session again.' }),
   git_unavailable: (error) => ({ code: 'git_unavailable', message: error.message, hint: error.hint ?? 'Check that git is installed and runs on this repository from the shell that starts the daemon.' }),

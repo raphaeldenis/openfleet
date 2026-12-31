@@ -35,7 +35,12 @@ function installHook(repoPath: string, body: string): void {
   writeFileSync(hookPath, `#!/bin/sh\nPIDFILE="${pidFile}"\n${body}\n`);
   chmodSync(hookPath, 0o755);
   releases.push(() => {
-    if (existsSync(pidFile)) process.kill(Number(readFileSync(pidFile, 'utf8')), 'SIGKILL');
+    if (!existsSync(pidFile)) return;
+    try {
+      process.kill(Number(readFileSync(pidFile, 'utf8')), 'SIGKILL');
+    } catch {
+      // stopped with git, or already over
+    }
   });
 }
 
@@ -155,6 +160,22 @@ describe('createWorktree with a git that does not finish', () => {
     expect(answer.hint).toBe('Get its path with git worktree list in the repository. Save files to keep, run git worktree remove -f -f <path> there, then create it again without base_ref.');
     expect(existsSync(join(worktreePath, '.git'))).toBe(true);
     expect(git(repoPath, 'worktree', 'list', '--porcelain')).toContain(`refs/heads/${branchName}`);
+  }, TEST_TIMEOUT_MS);
+
+  it('leaves nothing of the hook writing once it has refused', async () => {
+    const repoPath = makeRepo();
+    const worktreesRoot = aWorktreesRoot();
+    const lateWrites = join(worktreesRoot, 'task-slow-hook', 'late-writes');
+    // Both the hook and a process it starts keep writing; the loops end on their own if nothing stops them.
+    const keepWriting = 'i=0; while [ $i -lt 300 ]; do echo x >> late-writes; sleep 0.1; i=$((i+1)); done';
+    installHook(repoPath, `echo $$ > "$PIDFILE"\n(${keepWriting}) &\n${keepWriting}`);
+
+    const creation = createWorktree({ repoPath, branchName: 'task/slow-hook', worktreesRoot, timeouts: { worktreeAddMs: WORKTREE_ADD_BOUND_MS } });
+    await expect(creation).rejects.toMatchObject({ code: 'git_unavailable' });
+    const writtenAtRefusal = readFileSync(lateWrites, 'utf8');
+    await new Promise((resolve) => setTimeout(resolve, 1_000));
+
+    expect(readFileSync(lateWrites, 'utf8')).toBe(writtenAtRefusal);
   }, TEST_TIMEOUT_MS);
 
   it('mentions no leftover branch when the branch existed before the call', async () => {

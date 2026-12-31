@@ -5,7 +5,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { MANAGER_ROLE, type Session, type SessionCloseReason } from '@openfleet/shared';
 import { SessionViewComponent } from './session-view.component';
 import { ApiError, FleetApiService } from '../core/fleet-api.service';
-import { connectFakeDaemon, withoutRealTerminal } from '../testing/session-view.testing';
+import { expectActionable } from '../../testing/busy-control.testing';
+import { connectFakeDaemon,withoutRealTerminal } from '../testing/session-view.testing';
 
 const SIGTERM_EXIT_CODE = 143;
 
@@ -86,7 +87,7 @@ describe('what a closed session shows, per close reason', () => {
     expect(buttons.map((button) => button.textContent?.trim())).toEqual(expectedButtons);
   });
 
-  it.each(CLOSE_SCENARIOS)('for $label: "Reopen fresh" and, when it is offered, "Resume in worktree" are enabled', async ({ closes, label }) => {
+  it.each(CLOSE_SCENARIOS)('for $label: "Reopen fresh" and, when it is offered, "Resume in worktree" can be activated', async ({ closes, label }) => {
     // Arrange
     const { daemon } = await renderOpenSession();
 
@@ -95,8 +96,8 @@ describe('what a closed session shows, per close reason', () => {
 
     // Assert
     await waitFor(() => expect(card()).toBeTruthy());
-    if (label !== 'conversation_not_found') expect(screen.getByRole('button', { name: /resume in worktree/i })).toBeEnabled();
-    expect(screen.getByRole('button', { name: /reopen fresh/i })).toBeEnabled();
+    if (label !== 'conversation_not_found') expectActionable(screen.getByRole('button', { name: /resume in worktree/i }));
+    expectActionable(screen.getByRole('button', { name: /reopen fresh/i }));
   });
 
   it('for conversation_not_found: does not offer to resume a conversation that is gone', async () => {
@@ -109,7 +110,7 @@ describe('what a closed session shows, per close reason', () => {
     // Assert
     await waitFor(() => expect(card()).toBeTruthy());
     expect(screen.queryByRole('button', { name: /resume in worktree/i })).toBeNull();
-    expect(screen.getByRole('button', { name: /reopen fresh/i })).toBeEnabled();
+    expectActionable(screen.getByRole('button', { name: /reopen fresh/i }));
   });
 
   it('for conversation_not_found: the strip says the transcript is gone, with a semicolon', async () => {
@@ -177,7 +178,7 @@ describe('what a closed session shows, per close reason', () => {
     expect(screen.getByTestId('lifecycle-message')).toHaveTextContent('directory no longer exists');
     expect(strip()).not.toHaveTextContent(/timed out/i);
     expect(card()).toHaveTextContent('Not running');
-    expect(screen.getByRole('button', { name: /resume in worktree/i })).toBeEnabled();
+    expectActionable(screen.getByRole('button', { name: /resume in worktree/i }));
   });
 });
 
@@ -280,7 +281,7 @@ describe('reopening a closed session fresh', () => {
     // Assert
     await waitFor(() => expect(strip()).toHaveTextContent('Resume failed'));
     expect(screen.getByTestId('lifecycle-message')).toHaveTextContent('directory no longer exists');
-    expect(screen.getByRole('button', { name: /reopen fresh/i })).toBeEnabled();
+    expectActionable(screen.getByRole('button', { name: /reopen fresh/i }));
   });
 
   it('says it starts a new conversation, not that it reattaches, while the session starts', async () => {
@@ -467,7 +468,7 @@ describe('a closed session that has no worktree', () => {
 
     // Assert
     await waitFor(() => expect(card()).toHaveTextContent('Transcript is read-only.'));
-    expect(screen.getByRole('button', { name: '↻ Resume' })).toBeEnabled();
+    expectActionable(screen.getByRole('button', { name: '↻ Resume' }));
     expect(card()).not.toHaveTextContent(/worktree/i);
   });
 

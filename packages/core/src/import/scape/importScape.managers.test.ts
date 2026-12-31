@@ -328,7 +328,9 @@ describe('importScape: managers', () => {
 
         expect(report.counts.managers.notConverted).toBe(0);
         expect(report.pendingPlaybookMentions).toBe(2);
-        expect(readFileSync(report.reportPath!, 'utf8')).toContain('MIG-05');
+        const reportText = readFileSync(report.reportPath!, 'utf8');
+        expect(reportText).toContain('MIG-05');
+        expect(reportText).toContain('A mention of a native playbook is named to readers of the playbook\'s project.');
       });
     });
 

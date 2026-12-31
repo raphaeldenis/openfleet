@@ -1,0 +1,78 @@
+import { execFileSync, type ChildProcess } from 'node:child_process';
+import { chmodSync, existsSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { childEnvironmentForGit } from '../process/childEnvironment.js';
+import { runGitInProcessGroup } from './processGroupGit.js';
+import { makeRepo } from './testRepo.js';
+import { createWorktree } from './worktrees.js';
+
+const startedChildren: ChildProcess[] = [];
+// Passes every spawn through, and keeps the child so a test can close the daemon's end of its pipes.
+vi.mock('node:child_process', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:child_process')>();
+  return {
+    ...actual,
+    spawn: (...args: Parameters<typeof actual.spawn>) => {
+      const child = actual.spawn(...args);
+      startedChildren.push(child);
+      return child;
+    },
+  };
+});
+
+const TEST_TIMEOUT_MS = 60_000;
+const releases: Array<() => void> = [];
+afterEach(() => releases.splice(0).forEach((release) => release()));
+
+const temporaryDirectory = (prefix: string) => mkdtempSync(join(tmpdir(), prefix));
+
+/** A repository whose checkout stays inside a smudge filter until the test releases it. */
+function repoWithSlowCheckout() {
+  const repoPath = makeRepo();
+  const git = (...args: string[]) => execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', ...args], { cwd: repoPath, env: childEnvironmentForGit(process.env) });
+  writeFileSync(join(repoPath, '.gitattributes'), 'slow.txt filter=slow\n');
+  writeFileSync(join(repoPath, 'slow.txt'), 'content\n');
+  git('add', '.gitattributes', 'slow.txt');
+  git('commit', '-m', 'slow file');
+  const signals = temporaryDirectory('of-filter-');
+  const started = join(signals, 'started');
+  const release = join(signals, 'release');
+  const filter = join(signals, 'filter.sh');
+  writeFileSync(filter, `#!/bin/sh\ntouch "${started}"\ni=0; while [ ! -e "${release}" ] && [ $i -lt 600 ]; do sleep 0.05; i=$((i+1)); done\ncat\n`);
+  chmodSync(filter, 0o755);
+  git('config', 'filter.slow.smudge', filter);
+  const releaseCheckout = () => writeFileSync(release, '');
+  releases.push(releaseCheckout);
+  return { repoPath, started, releaseCheckout };
+}
+
+describe('a git worktree add whose daemon stops reading', () => {
+  it('fails and leaves no worktree that looks complete', async () => {
+    const { repoPath, started, releaseCheckout } = repoWithSlowCheckout();
+    const worktreesRoot = temporaryDirectory('of-wt-');
+    const creation = createWorktree({ repoPath, branchName: 'task/orphaned', worktreesRoot }).catch((error: unknown) => error);
+    await vi.waitFor(() => expect(existsSync(started)).toBe(true), { timeout: 20_000 });
+
+    const add = startedChildren.at(-1)!;
+    add.stdout?.destroy();
+    add.stderr?.destroy();
+    releaseCheckout();
+
+    expect(await creation).toMatchObject({ code: 'git_failed' });
+    expect(existsSync(join(worktreesRoot, 'task-orphaned'))).toBe(false);
+  }, TEST_TIMEOUT_MS);
+});
+
+describe('a git that cannot be started', () => {
+  it('keeps the cause in the failure', async () => {
+    const directory = temporaryDirectory('of-path-');
+    writeFileSync(join(directory, 'git'), 'not executable', { mode: 0o644 });
+
+    const failure = await runGitInProcessGroup(['worktree', 'add'], { cwd: directory, env: { PATH: directory }, timeoutMs: 5_000 });
+
+    expect(failure).toMatchObject({ isGitMissing: false, isTimedOut: false });
+    expect(failure?.message).toContain('EACCES');
+  });
+});

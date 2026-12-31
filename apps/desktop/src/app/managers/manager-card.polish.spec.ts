@@ -7,6 +7,7 @@ import { of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 import { ApiError, FleetApiService } from '../core/fleet-api.service';
 import { FleetEventsService } from '../core/fleet-events.service';
+import { ERROR_LINE_PAINT, errorLinePaintOf } from '../design/painted-colours.spec-support';
 import { SessionListComponent } from '../sessions/session-list.component';
 import { fakeFleetEvents } from '../testing/fleet-events.testing';
 import { ManagerCardComponent } from './manager-card.component';
@@ -101,13 +102,23 @@ describe('manager card buttons and failure message', () => {
   it.each([
     ['card', () => renderCard([{ provide: FleetApiService, useValue: failingPauseApi() }])],
     ['dashboard', renderDashboard],
-  ])('shows a failed pause request of the %s as an alert in the error colour', async (_name, renderView) => {
+  ])('marks a failed pause request of the %s with a cross, in an alert', async (_name, renderView) => {
     await renderView();
 
     await userEvent.click(screen.getByRole('button', { name: /pause pulses/i }));
 
     const failure = await screen.findByTestId(/pulse-message$/);
     expect(failure).toHaveAttribute('role', 'alert');
-    expect(getComputedStyle(failure).color).toBe('var(--state-error-fill)');
+    expect(failure).toHaveTextContent(/✕\s*The pulses were not changed/);
+    expect(errorLinePaintOf(failure)).toEqual(ERROR_LINE_PAINT);
+  });
+
+  it('shows the closed-session notice without the failure cross', async () => {
+    await render(ManagerCardComponent, {
+      bindings: [inputBinding('manager', () => linkedManager), inputBinding('session', () => ({ ...managerSession, state: 'closed' }))],
+      providers: [provideRouter([])],
+    });
+
+    expect(screen.getByRole('status')).not.toHaveTextContent('✕');
   });
 });

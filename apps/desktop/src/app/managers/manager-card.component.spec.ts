@@ -220,7 +220,7 @@ describe('ManagerCardComponent pause control', () => {
 
     await userEvent.click(screen.getByTestId(`manager-m1-${busyAction}`));
 
-    expect(screen.getByTestId('manager-m1-pulse-message')).toHaveTextContent(failure!.trim());
+    expect(screen.getByTestId('manager-m1-pulse-message')).toHaveProperty('textContent', failure);
   });
 
   it('disables the pause button of a closed session', async () => {

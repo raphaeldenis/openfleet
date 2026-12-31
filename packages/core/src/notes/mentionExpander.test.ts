@@ -61,6 +61,23 @@ describe('expandMentions', () => {
     });
   });
 
+  describe('pointer names', () => {
+    const pointerFor = (name: string) =>
+      expandMentions('@table:t1', lookupWith({}, { 'table:t1': { name, toolHint: 'hint' } }));
+
+    it('cuts a name to 200 characters', () => {
+      const out = pointerFor('n'.repeat(70_000));
+
+      expect(out).toBe(`@table:t1\n\n--- @table:t1 → table "${'n'.repeat(200)}…" — hint ---`);
+    });
+
+    it('keeps a name with line or paragraph separators on one line', () => {
+      const out = pointerFor('a\u2028b\u2029c\r\nd');
+
+      expect(out).toBe('@table:t1\n\n--- @table:t1 → table "a b c  d" — hint ---');
+    });
+  });
+
   describe('authorization', () => {
     it('renders a note the lookup refuses exactly like a note that does not exist', () => {
       const lookupHidingForeignNote = lookupWith({ visible: { title: 'V', bodyMd: 'v' } });

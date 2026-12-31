@@ -1,6 +1,8 @@
 import type { DatabaseSync } from 'node:sqlite';
 import type { Note, NoteChangeEvent, NoteChangeSource, NoteFolder } from '@openfleet/shared';
 import { afterCommit, inTransaction as runInTransaction, recoverStuckTransaction } from '../db/transaction.js';
+import { PlaybookRepository } from '../playbooks/playbookRepository.js';
+import { DataStoreRepository } from '../stores/dataStoreRepository.js';
 import { expandMentionBlocks, expandMentions, indexMentions, type MentionIndexEntry, type MentionLookup } from './mentionExpander.js';
 import type { NoteRepository, NoteUpdateResult } from './noteRepository.js';
 import { appendSection, replaceSection } from './noteSections.js';
@@ -138,6 +140,8 @@ export class NoteService {
   private readonly clock: () => string;
   private readonly newId: () => string;
   private readonly publishChange: (event: NoteChangeEvent) => void;
+  private readonly stores: DataStoreRepository;
+  private readonly playbooks: PlaybookRepository;
 
   constructor(deps: NoteServiceDeps) {
     this.publishChange = deps.publishChange ?? (() => undefined);
@@ -147,6 +151,8 @@ export class NoteService {
     this.expandMentionBlocks = deps.expandMentionBlocks ?? expandMentionBlocks;
     this.clock = deps.clock;
     this.newId = deps.newId;
+    this.stores = new DataStoreRepository(deps.db);
+    this.playbooks = new PlaybookRepository(deps.db);
   }
 
   create(input: CreateNoteInput): Note {
@@ -313,8 +319,26 @@ export class NoteService {
         if (!isVisibleToViewer) return undefined;
         return { id: mentioned.id, title: mentioned.title, bodyMd: mentioned.bodyMd, projectId: mentioned.projectId };
       },
-      describeOther: () => undefined,
+      describeOther: (kind, mentionedId) => {
+        if (kind === 'table') return this.describeTable(mentionedId, viewerProjectId);
+        if (kind === 'playbook') return this.describePlaybook(mentionedId, viewerProjectId);
+        return undefined;
+      },
     };
+  }
+
+  /** A table is readable from its own project only, as the data store tools scope it. */
+  private describeTable(id: string, viewerProjectId: string) {
+    const table = this.stores.findStore(id);
+    if (table?.projectId !== viewerProjectId) return undefined;
+    return { name: table.displayName, toolHint: `describe_data_store store=${table.id}` };
+  }
+
+  /** A playbook is readable from its own project only, as the playbook tools scope it. */
+  private describePlaybook(id: string, viewerProjectId: string) {
+    const playbook = this.playbooks.get(id);
+    if (playbook?.projectId !== viewerProjectId) return undefined;
+    return { name: playbook.name, toolHint: `get_playbook playbook=${playbook.id}` };
   }
 
   private tryAppendOnce(id: string, input: AppendNoteInput): AppendAttemptOutcome {

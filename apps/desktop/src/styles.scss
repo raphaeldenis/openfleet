@@ -66,8 +66,8 @@ body {
 }
 a.of-btn { display: inline-flex; align-items: center; text-decoration: none; }
 .of-btn--compact { height: 1.5rem; padding: 0 .5rem; font-size: .6875rem; }
+.of-btn, .of-btn--secondary { border: 1px solid var(--line-2); background: var(--panel); color: var(--fg); }
 .of-btn--primary { border: 1px solid var(--accent); background: var(--accent); color: var(--on-accent); }
-.of-btn--secondary { border: 1px solid var(--line-2); background: var(--panel); color: var(--fg); }
 .of-btn--link { border: 0; background: transparent; color: var(--accent); }
 .of-btn--danger { border: 1px solid var(--state-error-fill); background: var(--state-error-fill); color: var(--on-state); }
 .of-btn--paused {

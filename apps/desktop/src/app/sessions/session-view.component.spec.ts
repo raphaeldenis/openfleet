@@ -1,11 +1,14 @@
 import { render, screen, waitFor, fireEvent, within } from '@testing-library/angular/zoneless';
 import userEvent from '@testing-library/user-event';
 import { inputBinding, signal } from '@angular/core';
+import { TestBed } from '@angular/core/testing';
+import { SessionRequestsService } from '../core/session-requests';
 import { describe, expect, it, vi } from 'vitest';
 import { closeReasonOfExitCode, type Approval, type Session } from '@openfleet/shared';
 import { SessionViewComponent } from './session-view.component';
 import { ApiError, FleetApiService } from '../core/fleet-api.service';
 import { FleetEventsService } from '../core/fleet-events.service';
+import { expectActionable } from '../../testing/busy-control.testing';
 import { settleRequests } from '../testing/session-view.testing';
 import { fakeFleetEvents } from '../testing/fleet-events.testing';
 
@@ -201,7 +204,7 @@ describe('SessionViewComponent', () => {
     fireEvent.click(resumeButton);
     fireEvent.click(resumeButton);
     resolveReopen({});
-    await waitFor(() => expect(resumeButton.disabled).toBe(false));
+    await waitFor(() => expectActionable(resumeButton));
 
     expect(api.reopenSession).toHaveBeenCalledTimes(1);
   });
@@ -253,19 +256,19 @@ describe('SessionViewComponent', () => {
     sessionId.set('s2');
     await fixture.whenStable();
     const resumeButton = screen.getByTestId('resume-session') as HTMLButtonElement;
-    expect(resumeButton.disabled).toBe(false);
+    expectActionable(resumeButton);
 
     await userEvent.click(resumeButton); // session B's own resume, also in flight
-    expect(resumeButton.disabled).toBe(true);
+    expect(resumeButton).toHaveAttribute('aria-disabled', 'true');
 
     rejectA(new ApiError(409, 'boom', 'not_closed'));
     await settleRequests(fixture);
 
     expect(screen.queryByTestId('lifecycle-message')).toBeNull();
-    expect(resumeButton.disabled).toBe(true); // B's own in-flight request must still be tracked as busy
+    expect(resumeButton).toHaveAttribute('aria-disabled', 'true'); // B's own in-flight request must still be tracked as busy
 
     resolveB({});
-    await waitFor(() => expect(resumeButton.disabled).toBe(false));
+    await waitFor(() => expectActionable(resumeButton));
   });
 
   it.each([
@@ -433,5 +436,82 @@ describe('SessionViewComponent', () => {
       providers: [{ provide: FleetApiService, useValue: fakeApi() }, { provide: FleetEventsService, useValue: fakeEvents([session()]) }],
     });
     expect(screen.getByTestId('session-view-not-found')).toBeTruthy();
+  });
+});
+
+describe('SessionViewComponent — the closed card while its request is in flight', () => {
+  const resume = () => screen.getByTestId('resume-session');
+  const reopenFresh = () => screen.getByTestId('reopen-fresh-session');
+
+  async function renderClosed(reopenSession: ReturnType<typeof vi.fn>) {
+    const api = { ...fakeApi(), reopenSession };
+    await render(SessionViewComponent, {
+      bindings: [inputBinding('sessionId', () => 's1')],
+      providers: [{ provide: FleetApiService, useValue: api }, { provide: FleetEventsService, useValue: fakeEvents([session({ state: 'closed', exitCode: 0 })]) }],
+    });
+  }
+
+  async function activate(control: HTMLElement) {
+    control.focus();
+    await userEvent.keyboard('{Enter}');
+  }
+
+  it('keeps the keyboard focus on Resume, shows it unavailable and sends one request however often it is activated', async () => {
+    const reopenSession = vi.fn(() => new Promise<never>(() => undefined));
+    await renderClosed(reopenSession);
+
+    await activate(resume());
+    await waitFor(() => expect(resume()).toHaveAttribute('aria-disabled', 'true'));
+    await userEvent.keyboard('{Enter}');
+
+    expect(resume()).toHaveFocus();
+    expect(reopenSession).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps Reopen fresh focusable, shows it unavailable and asks nothing while a resume is in flight', async () => {
+    await renderClosed(vi.fn(() => new Promise<never>(() => undefined)));
+    await activate(resume());
+    await waitFor(() => expect(reopenFresh()).toHaveAttribute('aria-disabled', 'true'));
+
+    await activate(reopenFresh());
+
+    expect(reopenFresh()).toHaveFocus();
+    expect(screen.queryByTestId('reopen-fresh-confirm')).toBeNull();
+  });
+
+  it('keeps announcing a fresh start when Resume is activated while it is in flight', async () => {
+    await renderClosed(vi.fn(() => new Promise<never>(() => undefined)));
+    await activate(reopenFresh());
+    await userEvent.click(screen.getByTestId('reopen-fresh-confirm-accept'));
+
+    await activate(resume());
+
+    expect(screen.getByTestId('lifecycle-banner')).toHaveTextContent('Starting…');
+  });
+
+  it('closes the fresh-start question and starts nothing when a resume sent from elsewhere is in flight', async () => {
+    const reopenSession = vi.fn(() => new Promise<never>(() => undefined));
+    await renderClosed(reopenSession);
+    await activate(reopenFresh());
+    void TestBed.inject(SessionRequestsService).run({ sessionId: 's1', kind: 'resume', message: 'refused', action: reopenSession });
+
+    await userEvent.click(screen.getByTestId('reopen-fresh-confirm-accept'));
+
+    expect(screen.queryByTestId('reopen-fresh-confirm')).toBeNull();
+    expect(screen.getByTestId('lifecycle-banner')).toHaveTextContent('Resuming…');
+    expect(reopenFresh()).toHaveFocus();
+    expect(reopenSession).toHaveBeenCalledTimes(1);
+  });
+
+  it('lets Resume and Reopen fresh be activated again once the request has failed', async () => {
+    const reopenSession = vi.fn().mockRejectedValue(new ApiError(500, 'boom'));
+    await renderClosed(reopenSession);
+    await activate(resume());
+
+    await waitFor(() => expectActionable(resume()));
+    expectActionable(reopenFresh());
+    await activate(resume());
+
+    expect(reopenSession).toHaveBeenCalledTimes(2);
   });
 });

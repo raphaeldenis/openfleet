@@ -159,7 +159,7 @@ const SOURCE_LABELS = { edit: 'Edit', restore: 'Restore' } as const;
   `,
   styles: `
     :host { display: flex; flex: 1 1 0%; min-height: 0; min-width: 0; }
-    .split { flex: 1; display: flex; min-height: 0; }
+    .split { flex: 1; display: flex; min-height: 0; min-width: 0; }
     .list { width: 18rem; flex: none; overflow: auto; border-right: 1px solid var(--line); padding: .5rem; }
     ul { list-style: none; margin: 0; padding: 0; }
     .row { width: 100%; display: flex; flex-direction: column; align-items: flex-start; gap: .125rem; padding: .5rem .625rem; border: 0; border-radius: .5rem; background: transparent; color: var(--fg); font: inherit; text-align: left; cursor: pointer; }
@@ -170,7 +170,7 @@ const SOURCE_LABELS = { edit: 'Edit', restore: 'Restore' } as const;
     .new-playbook label { display: flex; flex-direction: column; gap: .125rem; }
     .actions { display: flex; gap: .5rem; }
     .row-meta, .muted, .meta { color: var(--mut); font-size: .8125rem; }
-    .detail { flex: 1; min-width: 0; overflow: auto; padding: 1rem; display: flex; flex-direction: column; gap: .5rem; }
+    .detail { flex: 1; min-width: 0; overflow: auto; overflow-wrap: anywhere; padding: 1rem; display: flex; flex-direction: column; gap: .5rem; }
     h2 { margin: 0; font-size: 1rem; } h3 { margin: .75rem 0 0; font-size: .875rem; } h4 { margin: 0 0 .25rem; font-size: .8125rem; }
     .cells { margin: 0; padding-left: 1.25rem; }
     .secrets li, .versions li { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; padding: .25rem 0; }

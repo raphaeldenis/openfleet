@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, Injector, afterNextRender, computed, inject, signal, viewChild } from '@angular/core';
 import type { ActivityRow } from '@openfleet/shared';
 import { RouterLink } from '@angular/router';
 import { FILE_DOWNLOAD } from '../core/file-download';
@@ -164,10 +164,10 @@ const EXPORT_FORMATS: Record<ExportFormat, { mimeType: string; serialize: (rows:
 
             @if (moreLoad() === 'failed') {
               <of-banner data-testid="audit-more-error" variant="error" glyph="✕" title="Could not load more" description="The rows above are kept.">
-                <button type="button" class="of-btn of-btn--compact" (click)="loadMore()">Retry</button>
+                <button #retryMoreButton type="button" class="of-btn of-btn--compact" (click)="loadMore()">Retry</button>
               </of-banner>
             } @else if (nextCursor()) {
-              <button type="button" class="of-btn more" [attr.aria-disabled]="moreLoad() === 'loading' ? 'true' : null" (click)="loadMore()">Load more</button>
+              <button #loadMoreButton type="button" class="of-btn more" [attr.aria-disabled]="moreLoad() === 'loading' ? 'true' : null" (click)="loadMore()">Load more</button>
             }
           }
         }
@@ -253,6 +253,10 @@ export class AuditViewComponent {
   protected readonly entityName = entityNameOf;
   protected readonly fieldsOf = detailFieldsOf;
   private latestRequest = 0;
+  private readonly injector = inject(Injector);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly loadMoreButton = viewChild<ElementRef<HTMLButtonElement>>('loadMoreButton');
+  private readonly retryMoreButton = viewChild<ElementRef<HTMLButtonElement>>('retryMoreButton');
 
   constructor() {
     // An interval, not one timeout to midnight: it still catches up after the machine sleeps.
@@ -366,15 +370,34 @@ export class AuditViewComponent {
     const cursor = this.nextCursor();
     if (cursor === undefined || this.moreLoad() === 'loading') return;
     const request = this.latestRequest;
-    this.moreLoad.set('loading');
+    this.showMoreLoad('loading');
     try {
       const page = await this.api.listActivity(activityQueryOf({ filters: this.filters(), now: new Date(), cursor }));
       if (request !== this.latestRequest) return;
+      const rowToReadNext = page.items[0] ?? this.rows().at(-1);
       this.rows.update((shown) => [...shown, ...page.items]);
       this.nextCursor.set(page.nextCursor);
-      this.moreLoad.set('idle');
+      this.showMoreLoad('idle', { rowToReadNext });
     } catch {
-      if (request === this.latestRequest) this.moreLoad.set('failed');
+      if (request === this.latestRequest) this.showMoreLoad('failed');
     }
+  }
+
+  /**
+   * Load more and Retry take each other's place: the keyboard focus held by one passes to the one on screen,
+   * or to the details button of `rowToReadNext` when the last page leaves neither.
+   */
+  private showMoreLoad(state: MoreLoad, { rowToReadNext }: { rowToReadNext?: ActivityRow } = {}): void {
+    const holdsFocus = [this.loadMoreButton(), this.retryMoreButton()].some((button) => button?.nativeElement === document.activeElement);
+    this.moreLoad.set(state);
+    if (!holdsFocus) return;
+    afterNextRender(() => {
+      const moreButton = (this.loadMoreButton() ?? this.retryMoreButton())?.nativeElement;
+      (moreButton ?? this.detailsButtonOf(rowToReadNext))?.focus();
+    }, { injector: this.injector });
+  }
+
+  private detailsButtonOf(row: ActivityRow | undefined): HTMLElement | null {
+    return this.host.nativeElement.querySelector(`[aria-controls="audit-detail-${row?.id}"]`);
   }
 }

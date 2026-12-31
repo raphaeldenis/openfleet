@@ -50,7 +50,7 @@ test('a stale edit tells the law changed, keeps the draft and shows the current 
 
   await laws.getByRole('button', { name: 'Save law' }).click();
 
-  await expect(laws.getByText('This law changed since you opened it. Reload it.')).toBeVisible();
+  await expect(laws.getByText('This law changed since you opened it. Change your draft to save over it.')).toBeVisible();
   await expect(laws.getByRole('textbox', { name: 'Law text' })).toHaveValue('My own wording');
   await expect(laws.getByTestId('manager-law-current')).toContainText('Changed elsewhere');
 });

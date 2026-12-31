@@ -19,7 +19,15 @@ vi.mock('node:child_process', async (importOriginal) => {
   };
 });
 
-const { createWorktree, run } = await import('./worktrees.js');
+// `worktree add` runs in its own process group, outside execFile.
+vi.mock('./processGroupGit.js', () => ({
+  runGitInProcessGroup: async (_args: string[], options: { env: NodeJS.ProcessEnv; cwd: string; timeoutMs: number }) => {
+    execFileCalls.push({ options: { env: options.env, cwd: options.cwd, timeout: options.timeoutMs } });
+    return undefined;
+  },
+}));
+
+const { createWorktree, run }= await import('./worktrees.js');
 
 describe('git subprocess environment', () => {
   // execFileCalls is module-scoped: without this, a later test's `length > 0` assertion could
@@ -37,7 +45,9 @@ describe('git subprocess environment', () => {
   it('keeps the default bounds when a caller passes its timeouts as undefined', async () => {
     await createWorktree({ repoPath: existingRepoPath, branchName: 'feature/w', worktreesRoot: '/worktrees-does-not-exist', timeouts: { lookupMs: undefined, worktreeAddMs: undefined } });
 
-    expect(execFileCalls.map(({ options }) => options.timeout)).toEqual([30_000, 600_000]);
+    const timeouts = execFileCalls.map(({ options }) => options.timeout);
+    expect(timeouts.at(-1)).toBe(600_000);
+    expect(new Set(timeouts.slice(0, -1))).toEqual(new Set([30_000]));
   });
 
   it('runs every git subprocess with an env scrubbed of host-identity markers, keeping PATH', async () => {

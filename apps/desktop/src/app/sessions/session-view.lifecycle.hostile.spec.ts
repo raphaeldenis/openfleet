@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Session } from '@openfleet/shared';
 import { SessionViewComponent } from './session-view.component';
 import { ApiError, FleetApiService } from '../core/fleet-api.service';
+import { expectActionable } from '../../testing/busy-control.testing';
 import { connectFakeDaemon, deferred, settleRequests, withoutRealTerminal } from '../testing/session-view.testing';
 
 const CLOSED_AT = '2026-09-26T10:00:00.000Z';
@@ -84,7 +85,7 @@ describe('SessionViewComponent lifecycle banners — real daemon event order', (
     // Assert
     await waitFor(() => expect(lifecycleBanner()).toHaveAttribute('data-variant', 'error'));
     expect(screen.getByTestId('lifecycle-message')).toHaveTextContent('The agent could not start');
-    expect((screen.getByTestId('resume-session') as HTMLButtonElement).disabled).toBe(false);
+    expectActionable(screen.getByTestId('resume-session'));
   });
 
   it.each([
@@ -147,7 +148,7 @@ describe('SessionViewComponent lifecycle banners — real daemon event order', (
     sessionId.set('s1');
     await fixture.whenStable();
     expect(lifecycleBanner()).toHaveAttribute('data-variant', 'error');
-    expect((screen.getByTestId('resume-session') as HTMLButtonElement).disabled).toBe(false);
+    expectActionable(screen.getByTestId('resume-session'));
   });
 });
 
@@ -424,7 +425,7 @@ describe('SessionViewComponent reopen — a request that outlives a session swit
     await userEvent.click(screen.getByTestId('resume-session'));
     await goTo('s2');
     await goTo('s1');
-    expect(screen.getByTestId('resume-session')).toBeDisabled();
+    expect(screen.getByTestId('resume-session')).toHaveAttribute('aria-disabled', 'true');
     expect(lifecycleBanner()).toHaveAttribute('data-variant', 'resuming');
 
     // Act
@@ -433,7 +434,7 @@ describe('SessionViewComponent reopen — a request that outlives a session swit
 
     // Assert
     expect(lifecycleBanner()).toBeNull();
-    expect(screen.getByTestId('resume-session')).toBeEnabled();
+    expectActionable(screen.getByTestId('resume-session'));
     expect(api.reopenSession).toHaveBeenCalledTimes(1);
   });
 
@@ -448,7 +449,7 @@ describe('SessionViewComponent reopen — a request that outlives a session swit
     await settleRequests(fixture);
 
     expect(lifecycleBanner()).toHaveAttribute('data-variant', 'error');
-    expect(screen.getByTestId('resume-session')).toBeEnabled();
+    expectActionable(screen.getByTestId('resume-session'));
   });
 
   it('leaves B clean when the reopen of A resolves while B is shown', async () => {
@@ -461,7 +462,7 @@ describe('SessionViewComponent reopen — a request that outlives a session swit
     await settleRequests(fixture);
 
     expect(lifecycleBanner()).toBeNull();
-    expect(screen.getByTestId('resume-session')).toBeEnabled();
+    expectActionable(screen.getByTestId('resume-session'));
   });
 
   it.each([
@@ -479,7 +480,7 @@ describe('SessionViewComponent reopen — a request that outlives a session swit
     await settleRequests(fixture);
 
     expect(lifecycleBanner()).toHaveAttribute('data-variant', 'resuming');
-    expect(screen.getByTestId('resume-session')).toBeDisabled();
+    expect(screen.getByTestId('resume-session')).toHaveAttribute('aria-disabled', 'true');
     reopenOfB.resolve({});
   });
 });

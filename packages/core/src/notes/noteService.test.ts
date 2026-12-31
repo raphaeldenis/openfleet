@@ -1,6 +1,9 @@
+import { PlaybookPolicySchema } from '@openfleet/shared';
 import { describe, expect, it, vi } from 'vitest';
 import { openDatabase } from '../db/database.js';
+import { PlaybookRepository } from '../playbooks/playbookRepository.js';
 import { ProjectRepository } from '../projects/projectRepository.js';
+import { DataStoreRepository } from '../stores/dataStoreRepository.js';
 import { expandMentions } from './mentionExpander.js';
 import { NoteRepository } from './noteRepository.js';
 import { FileBackedNoteError, NoteNotFoundError, NoteService, NoteTooLargeError, StaleRevisionError } from './noteService.js';
@@ -729,6 +732,63 @@ describe('NoteService getExpanded', () => {
     const { service } = setup();
 
     expect(() => service.getExpanded('nope', { viewerProjectId: 'p1' })).toThrow(NoteNotFoundError);
+  });
+});
+
+const mentionedKinds = [
+  {
+    kind: 'table',
+    toolHint: 'describe_data_store store=',
+    add: (db: ReturnType<typeof openDatabase>, projectId: string) => {
+      const stores = new DataStoreRepository(db);
+      stores.createStore({ id: 'mentioned', projectId, displayName: 'Orders', at: 't0' });
+      return { name: 'Orders', remove: () => stores.deleteStore('mentioned') };
+    },
+  },
+  {
+    kind: 'playbook',
+    toolHint: 'get_playbook playbook=',
+    add: (db: ReturnType<typeof openDatabase>, projectId: string) => {
+      const playbooks = new PlaybookRepository(db);
+      playbooks.insert({ id: 'mentioned', projectId, name: 'Release', inputs: [], flow: { cells: [] }, policy: PlaybookPolicySchema.parse({}), agentLocked: false, origin: 'agent', createdAt: 't0' });
+      return { name: 'Release', remove: () => playbooks.delete({ id: 'mentioned', expectedRev: 1 }) };
+    },
+  },
+];
+
+describe.each(mentionedKinds)('NoteService getExpanded with a $kind mention', ({ kind, toolHint, add }) => {
+  const expandMention = (service: NoteService) => {
+    const root = service.create({ projectId: 'p1', title: 'Root', bodyMd: `see @${kind}:mentioned`, author: AUTHOR });
+    return service.getExpanded(root.id, { viewerProjectId: 'p1' }).expandedBody;
+  };
+  const unresolved = `--- @${kind}:mentioned → not resolved (not available yet) ---`;
+
+  it('names it and says which call reads it when it belongs to the viewer\'s project', () => {
+    const { db, service } = setup();
+    const { name } = add(db, 'p1');
+
+    expect(expandMention(service)).toContain(`--- @${kind}:mentioned → ${kind} "${name}" — ${toolHint}mentioned ---`);
+  });
+
+  it('leaves it unresolved when it belongs to another project', () => {
+    const { db, service } = setup(['p1', 'p2']);
+    const { name } = add(db, 'p2');
+
+    const expandedBody = expandMention(service);
+
+    expect(expandedBody).toContain(unresolved);
+    expect(expandedBody).not.toContain(name);
+  });
+
+  it('leaves it unresolved once it is deleted', () => {
+    const { db, service } = setup();
+    const { name, remove } = add(db, 'p1');
+    remove();
+
+    const expandedBody = expandMention(service);
+
+    expect(expandedBody).toContain(unresolved);
+    expect(expandedBody).not.toContain(name);
   });
 });
 
