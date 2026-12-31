@@ -125,6 +125,25 @@ test('a terminal read from the middle of a wrapped line stays on that line when 
   await expect.poll(() => firstRowText(page)).toContain(`line ${readingLine} `);
 });
 
+test('a terminal scrolled to another line between two resizes keeps that line first on screen', async ({ page, request }) => {
+  await openClosedSessionScrolledUp(page, request, { rightPanel: 'open' });
+  await scrollToAContinuationRow(page);
+  const narrowWidth = await rowWidth(page);
+  await rightPanelToggle(page).click();
+  await waitForRewrappedTerminal(page, narrowWidth);
+  const lineBeforeScrolling = await firstRowText(page);
+  await terminalInput(page).focus();
+  await page.keyboard.press('ArrowUp');
+  await expect.poll(() => firstRowText(page)).not.toBe(lineBeforeScrolling);
+  const lineBeingRead = (await firstRowText(page)).slice(0, 'line 000'.length);
+
+  const wideWidth = await rowWidth(page);
+  await rightPanelToggle(page).click();
+  await waitForRewrappedTerminal(page, wideWidth);
+
+  await expect.poll(() => firstRowText(page)).toMatch(new RegExp(`^${lineBeingRead}`));
+});
+
 test('a terminal read deep inside a line longer than the screen keeps that text on screen as the right panel closes and opens', async ({ page, request }) => {
   const longLine = Array.from({ length: 2000 }, (_, index) => `s${String(index).padStart(4, '0')} `).join('');
   const session = await openScrollbackSession(page, request, { rightPanel: 'open', output: `${longLine}\r\n${numberedLines}` });
@@ -140,13 +159,70 @@ test('a terminal read deep inside a line longer than the screen keeps that text 
   const textBeingRead = async () => (await firstRowText(page)).match(/s\d{4} /)![0].trim();
   await expect.poll(async () => Number((await textBeingRead()).slice(1))).toBeGreaterThan(1000);
 
-  for (const action of ['close', 'open']) {
-    const readingText = await textBeingRead();
-    const previousWidth = await rowWidth(page);
-    await rightPanelToggle(page).click();
-    await waitForRewrappedTerminal(page, previousWidth);
-    await expect(terminalScreen(page), `after the panel ${action}s`).toContainText(readingText);
+  const rowReadWithThePanelOpen = await firstRowText(page);
+  const readingText = await textBeingRead();
+  const narrowWidth = await rowWidth(page);
+  await rightPanelToggle(page).click();
+  await waitForRewrappedTerminal(page, narrowWidth);
+  await expect(terminalScreen(page), 'after the panel closes').toContainText(readingText);
+
+  const wideWidth = await rowWidth(page);
+  await rightPanelToggle(page).click();
+  await waitForRewrappedTerminal(page, wideWidth);
+  await expect.poll(() => firstRowText(page), 'after the panel opens again').toBe(rowReadWithThePanelOpen);
+});
+
+test('a terminal read deep inside a long line shows the same row after the window narrows and widens back several times', async ({ page, request }) => {
+  const longLine = Array.from({ length: 2000 }, (_, index) => `s${String(index).padStart(4, '0')} `).join('');
+  await openScrollbackSession(page, request, { rightPanel: 'closed', output: `${longLine}\r\n${numberedLines}` });
+  await terminalInput(page).focus();
+  await expect.poll(async () => {
+    await page.keyboard.press('Shift+PageUp');
+    return terminalScreen(page).innerText();
+  }, { intervals: [50] }).toContain('s0000');
+  await page.keyboard.press('Shift+PageDown');
+  await expect(terminalScreen(page)).not.toContainText('s0000');
+  const readingAt = await firstRowText(page);
+
+  for (let roundTrip = 0; roundTrip < 3; roundTrip++) {
+    for (const width of [1270, 1280]) {
+      const previousWidth = await rowWidth(page);
+      await page.setViewportSize({ width, height: 720 });
+      await waitForRewrappedTerminal(page, previousWidth);
+    }
   }
+
+  await expect.poll(() => firstRowText(page)).toBe(readingAt);
+});
+
+for (const { height, action } of [
+  { height: 480, action: 'shrinks' },
+  { height: 1300, action: 'grows' },
+]) {
+  test(`a terminal following its output still follows new output after the window ${action}`, async ({ page, request }) => {
+    const session = await openScrollbackSession(page, request, { rightPanel: 'closed' });
+    const rowCount = await terminalRows(page).count();
+    await page.setViewportSize({ width: 1280, height });
+    await (height < 720 ? waitForShrunkTerminal : waitForGrownTerminal)(page, rowCount);
+
+    await writeOutput(request, session.id, `${'more\r\n'.repeat(100)}newest output`);
+
+    await expect(terminalScreen(page)).toContainText('newest output');
+  });
+}
+
+test('a terminal scrolled up follows the output again after a reconnect', async ({ page, request }) => {
+  const daemonSocket = await proxyDaemonSocket(page, { withheldTypes: ['daemon.issues'] });
+  await openScrollbackSession(page, request, { rightPanel: 'closed' });
+  await wheel(page, -600);
+  await expect(terminalScreen(page)).not.toContainText(lastLine);
+
+  await daemonSocket.closePageSocket();
+  const reconnectingNote = page.getByTestId('terminal-readonly');
+  await expect(reconnectingNote).toBeVisible();
+  await expect(reconnectingNote).toBeHidden();
+
+  await expect(terminalScreen(page)).toContainText(lastLine);
 });
 
 test('a terminal read from the middle of a wrapped line shows the same row when the window shrinks', async ({ page, request }) => {
@@ -275,6 +351,26 @@ test('a scroll region set by the program survives a refit that keeps the termina
 
   await expect(terminalScreen(page)).toContainText('end of region');
   await expect(terminalRows(page).nth(7)).toContainText('footer');
+});
+
+test('a terminal scrolled up follows new output again after the window grows until nothing is left to scroll', async ({ page, request }) => {
+  // More rows than the terminal shows at 720px high, fewer than at 1300px.
+  const output = `${'row\r\n'.repeat(50)}${lastLine}`;
+  const session = await openScrollbackSession(page, request, { rightPanel: 'closed', output });
+  await wheel(page, -100);
+  await expect(terminalScreen(page)).not.toContainText(lastLine);
+  const shortRowCount = await terminalRows(page).count();
+  await page.setViewportSize({ width: 1280, height: 1300 });
+  await waitForGrownTerminal(page, shortRowCount);
+  await expect(terminalScreen(page)).toContainText(lastLine);
+  // A further resize that still leaves nothing to scroll.
+  const grownRowCount = await terminalRows(page).count();
+  await page.setViewportSize({ width: 1280, height: 1400 });
+  await waitForGrownTerminal(page, grownRowCount);
+
+  await writeOutput(request, session.id, `${'\r\nmore'.repeat(100)}\r\nfirst batch end`);
+
+  await expect(terminalScreen(page)).toContainText('first batch end');
 });
 
 test('a terminal scrolled up does not follow new output after the window grows past the line being read', async ({ page, request }) => {

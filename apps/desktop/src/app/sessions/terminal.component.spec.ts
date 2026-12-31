@@ -1,7 +1,8 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/angular/zoneless';
 import { inputBinding, signal, type WritableSignal } from '@angular/core';
+import { FitAddon } from '@xterm/addon-fit';
 import type { Terminal } from '@xterm/xterm';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { TerminalComponent } from './terminal.component';
 import { FleetEventsService } from '../core/fleet-events.service';
 import { fakeFleetEvents } from '../testing/fleet-events.testing';
@@ -95,6 +96,28 @@ describe('TerminalComponent', () => {
     expect(pressIsLeftToBrowser()).toBe(false);
   });
 
+  it.each([
+    { keys: 'Tab', shiftKey: false },
+    { keys: 'Shift+Tab', shiftKey: true },
+  ])('leaves $keys to the browser while the connection is down', async ({ shiftKey }) => {
+    // Arrange
+    const connected = signal(true);
+    const { fixture } = await render(TerminalComponent, {
+      bindings: [inputBinding('sessionId', () => 's1')],
+      providers: [{ provide: FleetEventsService, useValue: fakeFleetEvents({ connected }) }],
+    });
+    const pressIsLeftToBrowser = () => fireEvent.keyDown(screen.getByRole('textbox', { name: 'Terminal input' }), { key: 'Tab', keyCode: 9, shiftKey });
+
+    // Act & Assert
+    connected.set(false);
+    await fixture.whenStable();
+    expect(pressIsLeftToBrowser()).toBe(true);
+
+    connected.set(true);
+    await fixture.whenStable();
+    expect(pressIsLeftToBrowser()).toBe(false);
+  });
+
   it('sends what is typed only while the session is not closed', async () => {
     // Arrange
     const isSessionClosed = signal(true);
@@ -129,6 +152,7 @@ describe('TerminalComponent', () => {
       observe() {}
       disconnect() {}
     });
+    onTestFinished(() => { vi.unstubAllGlobals(); });
     const nextFrames = () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
     const fake = fakeEventsService();
     const { fixture } = await render(TerminalComponent, {
@@ -147,7 +171,30 @@ describe('TerminalComponent', () => {
     // Assert
     expect(fake.sendResize).toHaveBeenCalled();
     expect(scrollLines).not.toHaveBeenCalled();
-    vi.unstubAllGlobals();
+  });
+
+  // A real fit measures the cell on the columns the terminal has, so what it proposes depends on them.
+  it.each([
+    { proposals: 'settle', proposedFrom: { 80: 114, 114: 115, 115: 115 } },
+    { proposals: 'alternate', proposedFrom: { 80: 114, 114: 115, 115: 114 } },
+  ])('sends the daemon one size, the one of the second fit, when the proposals $proposals', async ({ proposedFrom }) => {
+    // Arrange
+    const proposals: Record<number, number> = proposedFrom;
+    const fit = vi.spyOn(FitAddon.prototype, 'proposeDimensions').mockImplementation(function (this: FitAddon) {
+      const { cols, rows } = (this as unknown as { _terminal: Terminal })._terminal;
+      return { cols: proposals[cols]!, rows };
+    });
+    onTestFinished(() => { fit.mockRestore(); });
+    const fake = fakeEventsService();
+
+    // Act
+    await render(TerminalComponent, {
+      bindings: [inputBinding('sessionId', () => 's1')],
+      providers: [{ provide: FleetEventsService, useValue: fake }],
+    });
+
+    // Assert
+    expect(fake.sendResize.mock.calls).toEqual([['s1', 115, 24]]);
   });
 
   it('clears the terminal and re-attaches to the current session on reconnect', async () => {
