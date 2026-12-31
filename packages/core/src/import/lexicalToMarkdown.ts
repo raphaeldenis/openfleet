@@ -1,7 +1,7 @@
 import { visitCode, visitHeading, visitHorizontalRule, visitList, visitParagraph, visitQuote, visitTable } from './blockVisitors.js';
 import { joinInlinePieces } from './inlineJoin.js';
-import { isMentionOfUnimportedNote, visitLinebreak, visitLink, visitMention, visitMissionLawBound, visitTab, visitText } from './inlineVisitors.js';
-import { BLOCK_SEPARATOR, childrenOf, numberField, stringField,type LexicalNode, type NodeVisitor, type RenderContext } from './lexicalNode.js';
+import { isMentionOfUnimportedItem,visitLinebreak, visitLink, visitMention, visitMissionLawBound, visitTab, visitText } from './inlineVisitors.js';
+import { BLOCK_SEPARATOR, childrenOf, numberField, stringField,type LexicalNode, type MentionTarget, type NodeVisitor, type RenderContext } from './lexicalNode.js';
 import {
   visitMissionBody,
   visitMissionLaws,
@@ -16,8 +16,8 @@ export interface LexicalConversion {
 }
 
 export interface LexicalConversionOptions {
-  /** Whether a mention of this note can point at it; every note by default. */
-  isImportedNote?: (noteId: string) => boolean;
+  /** Whether a mention of this item can point at it; every item by default. */
+  isImportedTarget?: (target: MentionTarget) => boolean;
 }
 
 const VISITOR_BY_NODE_TYPE: Record<string, NodeVisitor> = {
@@ -68,7 +68,7 @@ const parseRoot = (input: string | object): LexicalNode => {
 };
 
 /** Converts a Scape lexical document (JSON string or parsed object) to OpenFleet markdown. */
-export function convertLexicalToMarkdown(input: string | object, { isImportedNote = () => true }: LexicalConversionOptions = {}): LexicalConversion {
+export function convertLexicalToMarkdown(input: string | object, { isImportedTarget = () => true }: LexicalConversionOptions = {}): LexicalConversion {
   const unconvertedTypes = new Set<string>();
 
   const reportLoss = (label: string): void => {
@@ -128,9 +128,9 @@ export function convertLexicalToMarkdown(input: string | object, { isImportedNot
     renderUnconverted,
     reportLoss,
     reportDroppedLayout,
-    isImportedNote,
+    isImportedTarget,
   };
-  const isWrittenAsReference = (node: LexicalNode): boolean => node.type === 'mention' && !isMentionOfUnimportedNote(node, context);
+  const isWrittenAsReference = (node: LexicalNode): boolean => node.type === 'mention' && !isMentionOfUnimportedItem(node, context);
 
   const markdown = context.renderBlocks(childrenOf(parseRoot(input)));
   return { markdown, unconvertedTypes: [...unconvertedTypes] };

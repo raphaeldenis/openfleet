@@ -775,10 +775,20 @@ describe('convertLexicalToMarkdown', () => {
     });
   });
 
-  describe('a mention of a note that is not imported', () => {
-    const isImportedNote = (noteId: string) => noteId === 'KEPT';
+  describe('a mention of an item that is not imported', () => {
+    const isImportedTarget = ({ id }: { id: string }) => id === 'KEPT';
     const noteMention = (noteId: string, label: string) => mention({ mentionKind: 'note', mentionNoteID: noteId, text: label });
-    const convert = (...blocks: Node[]) => convertLexicalToMarkdown(documentOf(...blocks), { isImportedNote });
+    const convert = (...blocks: Node[]) => convertLexicalToMarkdown(documentOf(...blocks), { isImportedTarget });
+
+    it.each([['dataStore', 'table'], ['playbook', 'playbook']])('keeps the label of a %s mention and reports it as a %s', (scapeKind, kind) => {
+      const result = convert(paragraph(mention({ mentionKind: scapeKind, mentionId: 'GONE', text: '@backlog' })));
+
+      expect(result).toEqual({ markdown: '@backlog', unconvertedTypes: [`mention:${kind}-not-imported`] });
+    });
+
+    it('keeps a repo mention, which the importer does not import', () => {
+      expect(convert(paragraph(mention({ mentionKind: 'repo', mentionId: 'R1', text: '@app' }))).markdown).toBe('@repo:R1');
+    });
 
     it('stays readable as its label and is reported', () => {
       const result = convert(paragraph(text('see '), noteMention('GONE', 'Old plan'), text('.')));
