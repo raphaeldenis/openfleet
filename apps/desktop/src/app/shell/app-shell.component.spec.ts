@@ -725,6 +725,33 @@ describe('AppShellComponent', () => {
     vi.unstubAllGlobals();
   });
 
+  describe('a held key on a button', () => {
+    /** The browser clicks a focused button on every Enter it receives, unless that keydown is cancelled. */
+    const isKeydownLeftToTheBrowser = (element: Element, init: KeyboardEventInit) =>
+      element.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init }));
+
+    it('leaves the first Enter to the browser and cancels its auto-repeat', async () => {
+      await setUp();
+      const button = screen.getByTestId('stub-home-opener');
+
+      expect(isKeydownLeftToTheBrowser(button, { key: 'Enter' })).toBe(true);
+      expect(isKeydownLeftToTheBrowser(button, { key: 'Enter', repeat: true })).toBe(false);
+      expect(isKeydownLeftToTheBrowser(button, { key: 'Enter' })).toBe(true);
+    });
+
+    it.each(['Tab', 'ArrowDown'])('leaves a held %s on a button to the browser', async (key) => {
+      await setUp();
+
+      expect(isKeydownLeftToTheBrowser(screen.getByTestId('stub-home-opener'), { key, repeat: true })).toBe(true);
+    });
+
+    it('leaves a held Enter outside a button to the browser', async () => {
+      const { root } = await setUp();
+
+      expect(isKeydownLeftToTheBrowser(root.querySelector('[data-testid="stub-home"]')!, { key: 'Enter', repeat: true })).toBe(true);
+    });
+  });
+
   it.each(['true', 'false'])('keeps the panel or its rail on every page, as the remembered open state (%s) left it', async (rememberedOpen) => {
     vi.stubGlobal('localStorage', { getItem: () => rememberedOpen, setItem: () => undefined });
     const { harness, root } = await setUp({}, '/session/s1');
