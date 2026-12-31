@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -56,11 +56,22 @@ describe('createWorktree when two repositories use the same branch name', () => 
     expect(existsSync(join(second.path, '.git'))).toBe(true);
   });
 
-  it('answers exists for a folder that is no worktree', async () => {
-    const worktreesRoot = aWorktreesRoot();
-    mkdirSync(join(worktreesRoot, 'task-plain'));
+  it('answers exists for a plain folder, also under a worktrees root inside another checkout', async () => {
+    const worktreesRoot = join(makeRepo(), 'worktrees');
+    mkdirSync(join(worktreesRoot, 'task-plain'), { recursive: true });
 
     const creation = createWorktree({ repoPath: makeRepo(), branchName: 'task/plain', worktreesRoot });
+
+    await expect(creation).rejects.toMatchObject({ code: 'exists' });
+  });
+
+  it('answers exists when git cannot read the worktree that holds the branch folder', async () => {
+    const worktreesRoot = aWorktreesRoot();
+    const holderRepo = makeRepo();
+    await createWorktree({ repoPath: holderRepo, branchName: 'task/unreadable', worktreesRoot });
+    writeFileSync(join(holderRepo, '.git', 'config'), '[unfinished\n');
+
+    const creation = createWorktree({ repoPath: makeRepo(), branchName: 'task/unreadable', worktreesRoot });
 
     await expect(creation).rejects.toMatchObject({ code: 'exists' });
   });

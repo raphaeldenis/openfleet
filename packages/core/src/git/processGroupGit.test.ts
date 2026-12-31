@@ -85,6 +85,16 @@ describe('stopping the running git groups', () => {
 });
 
 describe('a git that cannot be started', () => {
+  it('answers git_unavailable when git is gone at worktree add', async () => {
+    const binDirectory = temporaryDirectory('of-vanishing-git-');
+    // Answers the branch lookup with "no such revision", then is no longer on the PATH.
+    writeFileSync(join(binDirectory, 'git'), '#!/bin/sh\n/bin/mv "$0" "$0.used"\nexit 1\n', { mode: 0o755 });
+
+    const creation = createWorktree({ repoPath: makeRepo(), branchName: 'task/no-git', worktreesRoot: temporaryDirectory('of-wt-'), env: { PATH: binDirectory } });
+
+    await expect(creation).rejects.toMatchObject({ code: 'git_unavailable', message: 'git is not available to the daemon.' });
+  });
+
   it('keeps the cause in the failure', async () => {
     const directory = temporaryDirectory('of-path-');
     writeFileSync(join(directory, 'git'), 'not executable', { mode: 0o644 });

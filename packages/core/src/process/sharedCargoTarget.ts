@@ -29,7 +29,7 @@ function gitDirectoriesOf(directory: string): GitDirectories | undefined {
   }
 }
 
-const repositoryIdOf = (commonDirectory: string): string => createHash('sha256').update(commonDirectory).digest('hex').slice(0, REPOSITORY_ID_HEX_LENGTH);
+export const repositoryIdOf =(commonDirectory: string): string => createHash('sha256').update(commonDirectory).digest('hex').slice(0, REPOSITORY_ID_HEX_LENGTH);
 
 function tauriManifestDirectoriesOf(directory: string): string[] {
   try {

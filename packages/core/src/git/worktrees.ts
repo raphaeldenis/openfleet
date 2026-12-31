@@ -1,9 +1,9 @@
 import { execFile } from 'node:child_process';
-import { createHash } from 'node:crypto';
 import { existsSync, realpathSync, statSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
 import { childEnvironmentForGit } from '../process/childEnvironment.js';
+import { repositoryIdOf } from '../process/sharedCargoTarget.js';
 import { maskedSecrets } from '../redact.js';
 import { isLinkedWorktreeRoot } from './linkedWorktree.js';
 import { runGitInProcessGroup } from './processGroupGit.js';
@@ -120,7 +120,7 @@ const REPOSITORY_TAG_CHARS = 8;
 
 /** The branch's folder name plus a tag that only this repository has, cut to the filename limit. */
 const folderOfRepository = (branchFolderName: string, repoCommonDir: string): string => {
-  const repositoryTag = createHash('sha256').update(repoCommonDir).digest('hex').slice(0, REPOSITORY_TAG_CHARS);
+  const repositoryTag = repositoryIdOf(repoCommonDir).slice(0, REPOSITORY_TAG_CHARS);
   return `${branchFolderName.slice(0, MAX_FOLDER_NAME_CHARS - REPOSITORY_TAG_CHARS - 1)}-${repositoryTag}`;
 };
 
