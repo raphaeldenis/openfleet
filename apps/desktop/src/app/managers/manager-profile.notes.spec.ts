@@ -282,8 +282,8 @@ describe('the expertise and the pulse actions of the manager', () => {
 
       answerReload(profileOf({ profileRev: 5 }));
 
-      await waitFor(() => expect(expertiseField()).toHaveFocus());
-      expect(screen.queryByRole('button', { name: 'Reload profile' })).toBeNull();
+      await waitFor(() => expect(screen.queryByRole('button', { name: 'Reload profile' })).toBeNull());
+      expect(expertiseField()).toHaveFocus();
     });
 
     it('leaves the focus where the user moved it while the profile was read', async () => {
