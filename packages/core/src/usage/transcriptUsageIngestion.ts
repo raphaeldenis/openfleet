@@ -5,11 +5,11 @@ import type { UsageLedgerService } from './usageLedgerService.js';
 /** The most bytes of a transcript read at once; a larger backlog is caught up over several reads. */
 export const USAGE_INGESTION_CHUNK_BYTES = 1024 * 1024;
 
-/** The most chunks of a backlog read from the cursor when a session closes, before the read jumps to the last lines. */
-export const USAGE_INGESTION_CLOSE_MAX_CHUNKS = 8;
+/** The most chunks of a backlog read from the cursor when the session releases its transcript, before the read jumps to the last lines. */
+export const USAGE_INGESTION_RELEASE_MAX_CHUNKS = 8;
 
-/** A read of a closed session's transcript that lasts longer than this is logged when it ends. */
-const SLOW_CLOSE_INGESTION_MS = 2000;
+/** A read of a released transcript that lasts longer than this is logged when it ends. */
+const SLOW_RELEASE_INGESTION_MS = 2000;
 
 const WHOLE_FILE_FROM_THE_START = Number.MAX_SAFE_INTEGER;
 
@@ -28,8 +28,8 @@ export interface TranscriptUsageIngestionDeps {
   /** Epoch milliseconds; defaults to Date.now. */
   clock?: () => number;
   readChunk?: typeof readTranscriptChunk;
-  /** The read of a closing session's transcript; defaults to readTranscriptChunkAsync. */
-  readChunkAtClose?: typeof readTranscriptChunkAsync;
+  /** The read of a released transcript; defaults to readTranscriptChunkAsync. */
+  readChunkAtRelease?: typeof readTranscriptChunkAsync;
   /** Defaults to USAGE_INGESTION_CHUNK_BYTES. */
   chunkBytes?: number;
 }
@@ -83,8 +83,8 @@ const afterChunk = (path: string, cursor: Cursor | undefined, read: ChunkRead): 
 export class TranscriptUsageIngestion {
   private readonly cursors = new Map<string, Cursor>();
   private readonly fullSessions = new Set<string>();
-  private readonly closeIngestions = new Map<Promise<void>, string>();
-  private isAbandoningCloseIngestions = false;
+  private readonly releaseIngestions = new Map<Promise<void>, string>();
+  private isAbandoningReleaseIngestions = false;
 
   constructor(private readonly deps: TranscriptUsageIngestionDeps) {}
 
@@ -98,10 +98,10 @@ export class TranscriptUsageIngestion {
   }
 
   /**
-   * Starts recording what the transcript still holds when its session closes, and returns without waiting for the file.
+   * Starts recording what the transcript still holds when its session is about to release it (close, relaunch, new conversation), and returns without waiting for the file.
    * Never throws: a failed or slow read is logged.
    */
-  ingestAtClose(sessionId: string): void {
+  ingestAtRelease(sessionId: string): void {
     try {
       if (this.fullSessions.has(sessionId)) return;
       const source = this.sourceOf(sessionId);
@@ -110,25 +110,25 @@ export class TranscriptUsageIngestion {
       const ingestion = this.ingestRemainder(source, this.cursorFor(sessionId, source.path))
         .catch(() => this.logFailure(sessionId))
         .finally(() => {
-          this.closeIngestions.delete(ingestion);
+          this.releaseIngestions.delete(ingestion);
           const durationMs = Math.round(performance.now() - startedAt);
-          if (durationMs > SLOW_CLOSE_INGESTION_MS) log('warn', 'usage ingestion: reading the transcript of a closed session was slow', undefined, { code: 'usage_close_slow', sessionId, durationMs });
+          if (durationMs > SLOW_RELEASE_INGESTION_MS) log('warn', 'usage ingestion: reading a released transcript was slow', undefined, { code: 'usage_close_slow', sessionId, durationMs });
         });
-      this.closeIngestions.set(ingestion, sessionId);
+      this.releaseIngestions.set(ingestion, sessionId);
     } catch {
       this.logFailure(sessionId);
     }
   }
 
-  /** Resolves when every reading started by ingestAtClose has ended. Never rejects. */
-  async closeIngestionsSettled(): Promise<void> {
-    await Promise.all(this.closeIngestions.keys());
+  /** Resolves when every reading started by ingestAtRelease has ended. Never rejects. */
+  async releaseIngestionsSettled(): Promise<void> {
+    await Promise.all(this.releaseIngestions.keys());
   }
 
   /** Logs the sessions whose reading is still running and records nothing more from any of them. */
-  abandonCloseIngestions(): void {
-    this.isAbandoningCloseIngestions = true;
-    this.closeIngestions.forEach((sessionId) => log('warn', 'usage ingestion: the daemon stops before the transcript of a closed session is read, the rest of it is not recorded', undefined, { code: 'usage_close_abandoned', sessionId }));
+  abandonReleaseIngestions(): void {
+    this.isAbandoningReleaseIngestions = true;
+    this.releaseIngestions.forEach((sessionId) => log('warn', 'usage ingestion: the daemon stops before a released transcript is read, the rest of it is not recorded', undefined, { code: 'usage_close_abandoned', sessionId }));
   }
 
   forget(sessionId: string): void {
@@ -150,18 +150,18 @@ export class TranscriptUsageIngestion {
   }
 
   private async ingestRemainder(source: TranscriptSource, startCursor: Cursor | undefined): Promise<void> {
-    const readChunk = this.deps.readChunkAtClose ?? readTranscriptChunkAsync;
+    const readChunk = this.deps.readChunkAtRelease ?? readTranscriptChunkAsync;
     let cursor = startCursor;
-    for (let chunk = 0; chunk < USAGE_INGESTION_CLOSE_MAX_CHUNKS; chunk += 1) {
+    for (let chunk = 0; chunk < USAGE_INGESTION_RELEASE_MAX_CHUNKS; chunk += 1) {
       const read = await readChunk(source.path, this.requestFrom(cursor));
-      if (this.isAbandoningCloseIngestions) return;
+      if (this.isAbandoningReleaseIngestions) return;
       const after = afterChunk(source.path, cursor, read);
       const sessionIsFull = this.record(source, after.transcriptText);
       if (sessionIsFull || !after.hasAdvanced) return;
       cursor = after.cursor;
     }
     const lastLines = await readChunk(source.path, this.requestOfLastLines());
-    if (this.isAbandoningCloseIngestions || lastLines.kind !== 'chunk') return;
+    if (this.isAbandoningReleaseIngestions || lastLines.kind !== 'chunk') return;
     this.record(source, lastLines.text);
   }
 
@@ -195,7 +195,7 @@ export class TranscriptUsageIngestion {
   }
 
   private logFailure(sessionId: string): void {
-    log('warn', 'usage ingestion: the transcript of a closed session could not be ingested', undefined, { code: 'usage_ingestion_failed', sessionId });
+    log('warn', 'usage ingestion: a released transcript could not be ingested', undefined, { code: 'usage_ingestion_failed', sessionId });
   }
 
   private stopIngestingFullSession(sessionId: string): void {

@@ -1199,7 +1199,7 @@ export class SessionService {
   // Resolves false when the old process outlived the force kill: it may still be running.
   private async retireForRelaunch(sessionId: string): Promise<boolean> {
     this.disarmInterruptWatch(sessionId);
-    this.transcriptPaths.delete(sessionId);
+    this.releaseTranscript(sessionId);
     // Any approval still gating this session belonged to the process about to die: ApprovalService
     // listens for this to expire it and answer its waiting hook, rather than leave it pending forever
     // behind a relaunch it can never come back from (AUD-07).
@@ -1226,7 +1226,7 @@ export class SessionService {
       return;
     }
     if (input.kind === 'hook' && input.event.transcript_path && isTrustedTranscriptPath(input.event.transcript_path)) {
-      this.transcriptPaths.set(sessionId, input.event.transcript_path);
+      this.followTranscript(sessionId, input.event.transcript_path);
     }
     if (input.kind === 'hook' && input.event.hook_event_name === 'SessionStart') {
       this.adoptCliSessionId(sessionId, input.event.session_id);
@@ -1295,6 +1295,19 @@ export class SessionService {
     this.deps.bus.emit({ type: 'session.state', sessionId, state, stateSince: since });
     this.emitNotificationTrigger(notificationTriggerOf({ sessionId, input, to: state, at: since }));
     this.guarded(sessionId, () => this.advance(sessionId));
+  }
+
+  private followTranscript(sessionId: string, transcriptPath: string): void {
+    const previousPath = this.transcriptPaths.get(sessionId);
+    const leavesAnotherTranscript = previousPath !== undefined && previousPath !== transcriptPath;
+    if (leavesAnotherTranscript) this.releaseTranscript(sessionId);
+    this.transcriptPaths.set(sessionId, transcriptPath);
+  }
+
+  // Listeners run while the path is still the session's, under the CLI id that names it.
+  private releaseTranscript(sessionId: string): void {
+    this.transcriptReleaseListeners.forEach((listener) => listener(sessionId));
+    this.transcriptPaths.delete(sessionId);
   }
 
   private emitNotificationTrigger(trigger: NotificationTrigger | undefined): void {
@@ -1662,7 +1675,7 @@ export class SessionService {
 
 
   resize(sessionId: string, cols: number, rows: number): void { this.handles.get(sessionId)?.resize(cols, rows); }
-  /** Calls the listener when a session closes, while its transcript is still known; the listener must not throw. */
+  /** Calls the listener when a session is about to forget or replace its transcript path, while the path is still known; the listener must not throw. */
   onTranscriptRelease(listener: (sessionId: string) => void): () => void {
     this.transcriptReleaseListeners.add(listener);
     return () => { this.transcriptReleaseListeners.delete(listener); };
@@ -2455,8 +2468,7 @@ export class SessionService {
     this.clearLaunchWatchdog(sessionId);
     this.sessionsFailedToStart.delete(sessionId);
     this.disarmInterruptWatch(sessionId);
-    this.transcriptReleaseListeners.forEach((listener) => listener(sessionId));
-    this.transcriptPaths.delete(sessionId);
+    this.releaseTranscript(sessionId);
     this.dropPendingRecording(sessionId);
     this.modelSwitchesAwaitingRelaunch.delete(sessionId);
     this.resolvedModelBeforeSameAliasRelaunch.delete(sessionId);

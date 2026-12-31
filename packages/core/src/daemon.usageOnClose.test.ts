@@ -4,7 +4,37 @@ import { E2E_FLAG_ENV, E2E_FLAG_ON } from '@openfleet/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { loadConfig, type Config } from './config.js';
 import { startDaemon, type Daemon } from './daemon.js';
+import { recentLogLines } from './logger.js';
 import { createTempDirTracker } from './tempDirTracker.js';
+
+const heldReads = vi.hoisted(() => ({ until: undefined as Promise<void> | undefined, asked: 0 }));
+
+vi.mock('./todos/transcriptChunkReader.js', async (importOriginal) => {
+  const reader = await importOriginal<typeof import('./todos/transcriptChunkReader.js')>();
+  const readTranscriptChunkAsync: typeof reader.readTranscriptChunkAsync = async (path, request) => {
+    heldReads.asked += 1;
+    await heldReads.until;
+    return reader.readTranscriptChunkAsync(path, request);
+  };
+  return { ...reader, readTranscriptChunkAsync };
+});
+
+// An hour-long window keeps every Stop after the first waiting, however slow the machine is.
+vi.mock('./usage/perSessionTrailingThrottle.js', async (importOriginal) => {
+  const throttle = await importOriginal<typeof import('./usage/perSessionTrailingThrottle.js')>();
+  class HourLongWindowThrottle extends throttle.PerSessionTrailingThrottle {
+    constructor(options: ConstructorParameters<typeof throttle.PerSessionTrailingThrottle>[0]) {
+      super({ ...options, windowMs: 60 * 60 * 1000 });
+    }
+  }
+  return { ...throttle, PerSessionTrailingThrottle: HourLongWindowThrottle };
+});
+
+const holdTranscriptReads = (): (() => void) => {
+  let release!: () => void;
+  heldReads.until = new Promise<void>((resolve) => { release = resolve; });
+  return release;
+};
 
 const tempDirs = createTempDirTracker();
 let daemon: Daemon | undefined;
@@ -12,6 +42,8 @@ let config: Config;
 let projectDirectory: string;
 
 beforeEach(() => {
+  heldReads.until = undefined;
+  heldReads.asked = 0;
   const claudeConfigDirectory = tempDirs.make('of-usage-close-claude-');
   vi.stubEnv('CLAUDE_CONFIG_DIR', claudeConfigDirectory);
   projectDirectory = join(claudeConfigDirectory, 'projects', 'proj');
@@ -44,9 +76,9 @@ const transcriptOf = (id: string) => join(projectDirectory, `${id}.jsonl`);
 const writeAssistantLine = (sessionId: string, messageId: string) =>
   appendFileSync(transcriptOf(sessionId), `${JSON.stringify({ type: 'assistant', timestamp: new Date().toISOString(), message: { id: messageId, model: 'model-a', usage: { input_tokens: 100, output_tokens: 10 } } })}\n`);
 
-const postHook = async (sessionId: string, hookEventName: string) => {
+const postHook = async (sessionId: string, hookEventName: string, { cliSessionId = sessionId, ...payload }: { cliSessionId?: string; source?: string; reason?: string; stop_hook_active?: boolean } = {}) => {
   const { hook_token: hookToken } = daemon!.db.prepare('SELECT hook_token FROM sessions WHERE id = ?').get(sessionId) as { hook_token: string };
-  await fetch(`${daemon!.server.url}/hooks/${hookToken}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ session_id: sessionId, transcript_path: transcriptOf(sessionId), hook_event_name: hookEventName }) });
+  await fetch(`${daemon!.server.url}/hooks/${hookToken}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ session_id: cliSessionId, transcript_path: transcriptOf(cliSessionId), hook_event_name: hookEventName, ...payload }) });
 };
 
 const stopAndAwaitIngestion = async (sessionId: string, expectedInputTokens: number) => {
@@ -93,16 +125,105 @@ describe('the usage of the last transcript lines of a session', () => {
     expect(await usageOf(id)).toEqual(countedOnce(1));
   });
 
+  it('is counted when a permission mode switch asked mid-turn relaunches the session at its Stop', async () => {
+    await bootDaemon();
+    const id = await createSession();
+    await postHook(id, 'SessionStart');
+    await postHook(id, 'UserPromptSubmit');
+    writeAssistantLine(id, 'm1');
+    const switched = await api(`/api/sessions/${id}/permission-mode`, { method: 'POST', body: JSON.stringify({ mode: 'plan' }) });
+
+    await postHook(id, 'Stop', { stop_hook_active: true });
+    const afterStop = { switched, state: daemon!.db.prepare('SELECT state FROM sessions WHERE id = ?').get(id) };
+    expect(afterStop).toEqual({ switched: { status: 'deferred' }, state: { state: 'starting' } });
+    await closeSession(id);
+
+    await vi.waitFor(async () => expect(await usageOf(id)).toEqual(countedOnce(1)));
+  });
+
+  it('is counted when an interrupted turn is followed by /clear', async () => {
+    await bootDaemon();
+    const id = await createSession();
+    const clearedConversationId = '00000000-0000-4000-8000-000000000001';
+    await postHook(id, 'SessionStart');
+    await postHook(id, 'UserPromptSubmit');
+    writeAssistantLine(id, 'm1');
+
+    await postHook(id, 'SessionEnd', { reason: 'clear' });
+    await postHook(id, 'SessionStart', { cliSessionId: clearedConversationId, source: 'clear' });
+    await closeSession(id);
+
+    await vi.waitFor(async () => expect(await usageOf(id)).toEqual(countedOnce(1)));
+  });
+
+  it('is counted when the CLI exits by itself', async () => {
+    await bootDaemon();
+    const id = await createSession();
+    await postHook(id, 'UserPromptSubmit');
+    writeAssistantLine(id, 'm1');
+
+    await api(`/api/sessions/${id}/fake-exit`, { method: 'POST', body: JSON.stringify({ code: 0 }) });
+
+    await vi.waitFor(async () => expect(await usageOf(id)).toEqual(countedOnce(1)));
+  });
+
+  it('is read while the close is already answered', async () => {
+    await bootDaemon();
+    const id = await createSession();
+    await postHook(id, 'UserPromptSubmit');
+    writeAssistantLine(id, 'm1');
+    const releaseReads = holdTranscriptReads();
+
+    await closeSession(id);
+    const whileTheReadIsHeld = { readsAsked: heldReads.asked, usage: await usageOf(id) };
+    releaseReads();
+
+    expect(whileTheReadIsHeld).toEqual({ readsAsked: 1, usage: null });
+    await vi.waitFor(async () => expect(await usageOf(id)).toEqual(countedOnce(1)));
+  });
+
+  it('is waited for by a daemon shutdown', async () => {
+    await bootDaemon();
+    const id = await createSession();
+    await postHook(id, 'UserPromptSubmit');
+    writeAssistantLine(id, 'm1');
+    const releaseReads = holdTranscriptReads();
+    let hasStopped = false;
+
+    const stopping = stopDaemon().then(() => { hasStopped = true; });
+    await vi.waitFor(() => expect(heldReads.asked).toBe(1));
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    const hasStoppedWhileTheReadIsHeld = hasStopped;
+    releaseReads();
+    await stopping;
+    await bootDaemon();
+
+    expect(hasStoppedWhileTheReadIsHeld).toBe(false);
+    expect(await usageOf(id)).toEqual(countedOnce(1));
+  });
+
+  it('is given up, and logged, when its read outlasts the daemon shutdown', async () => {
+    await bootDaemon();
+    const id = await createSession();
+    await postHook(id, 'UserPromptSubmit');
+    writeAssistantLine(id, 'm1');
+    holdTranscriptReads();
+
+    await stopDaemon();
+
+    expect(recentLogLines().filter((line) => line.includes('usage_close_abandoned') && line.includes(id))).toHaveLength(1);
+  });
+
   it('is counted once across a close, a reopen, a daemon restart and another close', async () => {
     await bootDaemon();
     const id = await createSession();
     await postHook(id, 'UserPromptSubmit');
     writeAssistantLine(id, 'm1');
     await closeSession(id);
+    await vi.waitFor(async () => expect(await usageOf(id)).toEqual(countedOnce(1)));
     await reopenSession(id);
     await postHook(id, 'SessionStart');
     writeAssistantLine(id, 'm2');
-    await stopAndAwaitIngestion(id, 200);
 
     await stopDaemon();
     await bootDaemon();

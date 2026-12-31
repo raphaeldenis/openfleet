@@ -7,7 +7,7 @@ import { openDatabase } from '../db/database.js';
 import { recentLogLines } from '../logger.js';
 import { createTempDirTracker } from '../tempDirTracker.js';
 import { readTranscriptChunk, readTranscriptChunkAsync } from '../todos/transcriptChunkReader.js';
-import { TranscriptUsageIngestion, USAGE_INGESTION_CHUNK_BYTES, USAGE_INGESTION_CLOSE_MAX_CHUNKS } from './transcriptUsageIngestion.js';
+import { TranscriptUsageIngestion, USAGE_INGESTION_CHUNK_BYTES } from './transcriptUsageIngestion.js';
 import { UsageLedgerService, type UsageLedgerLimits } from './usageLedgerService.js';
 
 const tempDirs = createTempDirTracker();
@@ -41,7 +41,7 @@ interface NewIngestionOptions {
   parents?: Record<string, string>;
   chunkBytes?: number;
   readChunk?: typeof readTranscriptChunk;
-  readChunkAtClose?: typeof readTranscriptChunkAsync;
+  readChunkAtRelease?: typeof readTranscriptChunkAsync;
   ledgerLimits?: UsageLedgerLimits;
   createdAt?: string | undefined;
 }
@@ -59,7 +59,7 @@ function newIngestion(options: NewIngestionOptions = {}) {
     clock: () => NOW_MS,
     readChunk,
     chunkBytes: options.chunkBytes,
-    readChunkAtClose: options.readChunkAtClose,
+    readChunkAtRelease: options.readChunkAtRelease,
   });
   return { db, ledger, ingestion, readChunk };
 }
@@ -230,26 +230,40 @@ describe('TranscriptUsageIngestion', () => {
   describe('when the session closes', () => {
     const storedIds = (db: DatabaseSync) => (db.prepare('SELECT message_id FROM usage_messages').all() as { message_id: string }[]).map((row) => row.message_id);
 
-    it('records the last lines of a backlog larger than a close reads from the cursor, in a bounded number of reads', async () => {
-      const lines = Array.from({ length: 200 }, (_, index) => assistantLine(`m${index}`, 'x'.repeat(100)));
-      const readChunkAtClose = vi.fn(readTranscriptChunkAsync);
-      const { db, ingestion } = newIngestion({ transcriptFile: writeTranscript(lines), chunkBytes: SMALL_CHUNK_BYTES, readChunkAtClose });
+    const messageLines = (from: number, count: number) => Array.from({ length: count }, (_, index) => assistantLine(`m${from + index}`, 'x'.repeat(100)));
+    const idsUpTo = (count: number) => Array.from({ length: count }, (_, index) => `m${index}`).sort();
 
-      ingestion.ingestAtClose('s1');
-      await ingestion.closeIngestionsSettled();
+    it('records whole a backlog of fewer chunks than a release reads from the cursor', async () => {
+      const { db, ingestion } = newIngestion({ transcriptFile: writeTranscript(messageLines(0, 15)), chunkBytes: SMALL_CHUNK_BYTES });
 
-      expect(storedIds(db)).toContain('m199');
-      expect(readChunkAtClose.mock.calls.length).toBeLessThanOrEqual(USAGE_INGESTION_CLOSE_MAX_CHUNKS + 1);
+      ingestion.ingestAtRelease('s1');
+      await ingestion.releaseIngestionsSettled();
+
+      expect(storedIds(db).sort()).toEqual(idsUpTo(15));
     });
 
-    it('returns before the transcript is read, so the close never waits for the file', async () => {
-      const { db, ingestion } = newIngestion({ transcriptFile: writeTranscript([assistantLine('m1', 'a')]) });
+    it('reads 8 chunks from the cursor and then the last one of a larger backlog, skipping what lies between', async () => {
+      const readChunkAtRelease = vi.fn(readTranscriptChunkAsync);
+      const { db, ingestion } = newIngestion({ transcriptFile: writeTranscript(messageLines(0, 200)), chunkBytes: SMALL_CHUNK_BYTES, readChunkAtRelease });
 
-      ingestion.ingestAtClose('s1');
-      const idsWhenTheCloseGoesOn = storedIds(db);
-      await ingestion.closeIngestionsSettled();
+      ingestion.ingestAtRelease('s1');
+      await ingestion.releaseIngestionsSettled();
 
-      expect([idsWhenTheCloseGoesOn, storedIds(db)]).toEqual([[], ['m1']]);
+      expect(storedIds(db)).toEqual(expect.arrayContaining(['m0', 'm199']));
+      expect(storedIds(db)).not.toContain('m100');
+      expect(readChunkAtRelease).toHaveBeenCalledTimes(9);
+    });
+
+    it('reads from where the Stops left the cursor', async () => {
+      const transcriptFile = writeTranscript(messageLines(0, 60));
+      const { db, ingestion } = newIngestion({ transcriptFile, chunkBytes: SMALL_CHUNK_BYTES });
+      for (let stop = 0; stop < 40; stop += 1) ingestion.ingestAtStop('s1');
+      appendFileSync(transcriptFile, linesText(messageLines(60, 12)));
+
+      ingestion.ingestAtRelease('s1');
+      await ingestion.releaseIngestionsSettled();
+
+      expect(storedIds(db).sort()).toEqual(idsUpTo(72));
     });
 
     it('logs a read that is still running when abandoned, and records nothing when it answers later', async () => {
@@ -258,13 +272,13 @@ describe('TranscriptUsageIngestion', () => {
       const stalled = new Promise<void>((resolve) => { answer = resolve; });
       const { db, ingestion } = newIngestion({
         transcriptFile: writeTranscript([assistantLine('m1', 'a')]),
-        readChunkAtClose: async (path, request) => { await stalled; return readTranscriptChunkAsync(path, request); },
+        readChunkAtRelease: async (path, request) => { await stalled; return readTranscriptChunkAsync(path, request); },
       });
 
-      ingestion.ingestAtClose(sessionId);
-      ingestion.abandonCloseIngestions();
+      ingestion.ingestAtRelease(sessionId);
+      ingestion.abandonReleaseIngestions();
       answer();
-      await ingestion.closeIngestionsSettled();
+      await ingestion.releaseIngestionsSettled();
 
       expect(recentLogLines().filter((line) => line.includes('the daemon stops before') && line.includes(sessionId))).toHaveLength(1);
       expect(storedIds(db)).toEqual([]);
@@ -273,10 +287,10 @@ describe('TranscriptUsageIngestion', () => {
     it('logs a read that fails, without the error text', async () => {
       const sessionId = `s-failing-${randomUUID()}`;
       const canary = `canary-${randomUUID()}`;
-      const { ingestion } = newIngestion({ transcriptFile: '/trusted/transcript.jsonl', readChunkAtClose: () => Promise.reject(new Error(canary)) });
+      const { ingestion } = newIngestion({ transcriptFile: '/trusted/transcript.jsonl', readChunkAtRelease: () => Promise.reject(new Error(canary)) });
 
-      ingestion.ingestAtClose(sessionId);
-      await ingestion.closeIngestionsSettled();
+      ingestion.ingestAtRelease(sessionId);
+      await ingestion.releaseIngestionsSettled();
 
       expect(recentLogLines().filter((line) => line.includes('could not be ingested') && line.includes(sessionId))).toHaveLength(1);
       expect(recentLogLines().join('\n')).not.toContain(canary);
@@ -293,8 +307,8 @@ describe('TranscriptUsageIngestion', () => {
     ])('records nothing and does not throw for %s', async (_name, transcriptFileOf) => {
       const { db, ingestion } = newIngestion({ transcriptFile: transcriptFileOf() });
 
-      ingestion.ingestAtClose('s1');
-      await ingestion.closeIngestionsSettled();
+      ingestion.ingestAtRelease('s1');
+      await ingestion.releaseIngestionsSettled();
 
       expect(storedIds(db)).toEqual([]);
     });
