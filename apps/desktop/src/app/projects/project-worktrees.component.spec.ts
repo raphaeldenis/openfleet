@@ -435,6 +435,24 @@ describe('the worktrees of a project', () => {
       expect(screen.queryByRole('list')).not.toBeInTheDocument();
     });
 
+    it.each([
+      ['its answer is lost', new TypeError('Failed to fetch')],
+      ['it fails after deleting part', refusalError('constraint_violation', 'removal_refused')],
+    ])('keeps the focus on the failure message when %s and the worktree has left the list', async (_case, failure) => {
+      const api = fakeApi();
+      api.removeWorktree.mockRejectedValue(failure);
+      const { fixture } = await renderWorktrees({ api });
+      await userEvent.click(await screen.findByRole('button', { name: 'Remove worktree t1/api' }));
+      api.listWorktrees.mockResolvedValue(listOf([mainWorktree()]));
+
+      await userEvent.click(confirmButton());
+      await waitFor(() => expect(screen.queryByText('t1/api', { selector: 'li *' })).not.toBeInTheDocument());
+      await fixture.whenStable();
+
+      await waitFor(() => expect(document.activeElement).toContainElement(screen.getByRole('alert')));
+      expect(document.activeElement).not.toBe(document.body);
+    });
+
     it('lets the user retry when the daemon cannot be reached', async () => {
       const api = fakeApi();
       api.removeWorktree.mockRejectedValueOnce(new TypeError('Failed to fetch'));
@@ -482,6 +500,34 @@ describe('the worktrees of a project', () => {
       fixture.detectChanges();
 
       expect(within(confirmation()).getByRole('button', { name: 'Removing…' })).toHaveAttribute('aria-disabled', 'true');
+    });
+
+    it.each(['succeeds', 'fails'])('leaves a newer confirmation alone when a removal started before leaving the project %s', async (outcome) => {
+      const api = fakeApi({ [FLEET_ID]: [worktree(), worktree({ branch: 't2/web', path: '/w/t2' })], [ARMADA_ID]: [] });
+      let endFirstRemoval: () => void = () => undefined;
+      api.removeWorktree.mockImplementation((_projectId, path) =>
+        new Promise((resolve, reject) => {
+          if (path === '/w/t2') return;
+          endFirstRemoval = outcome === 'succeeds' ? () => resolve({ removed: path, branch: 't1/api' }) : () => reject(new TypeError('Failed to fetch'));
+        }),
+      );
+      const { projectId, fixture } = await renderWorktrees({ api });
+      await userEvent.click(await screen.findByRole('button', { name: 'Remove worktree t1/api' }));
+      await userEvent.click(confirmButton());
+      projectId.set(ARMADA_ID);
+      expect(await screen.findByText(/No worktrees yet/)).toBeInTheDocument();
+      projectId.set(FLEET_ID);
+      await userEvent.click(await screen.findByRole('button', { name: 'Remove worktree t2/web' }));
+      await userEvent.click(confirmButton());
+      api.listWorktrees.mockResolvedValue(listOf([worktree({ branch: 't2/web', path: '/w/t2' })]));
+
+      endFirstRemoval();
+      await waitFor(() => expect(screen.queryByText('t1/api', { selector: 'li *' })).not.toBeInTheDocument());
+      await fixture.whenStable();
+
+      expect(within(confirmation()).getByRole('button', { name: 'Removing…' })).toHaveAttribute('aria-disabled', 'true');
+      expect(screen.queryByRole('status', { name: 'Removal result' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     });
 
     it('ignores a late answer for the project the user left', async () => {

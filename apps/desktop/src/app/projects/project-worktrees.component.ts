@@ -36,7 +36,7 @@ const pluralFilesIgnored = (count: number): string => `${count} ignored ${count 
       </div>
 
       @if (removalFailure(); as failure) {
-        <div class="banner"><of-error-line role="alert">{{ failure.text }} <span class="path">{{ visible(failure.worktreePath) }}</span></of-error-line></div>
+        <div #failureBanner class="banner" tabindex="-1"><of-error-line role="alert">{{ failure.text }} <span class="path">{{ visible(failure.worktreePath) }}</span></of-error-line></div>
       }
       @if (removalResult(); as result) {
         <p #resultLine class="banner result" role="status" aria-label="Removal result" tabindex="-1">{{ result }}</p>
@@ -134,6 +134,7 @@ export class ProjectWorktreesComponent {
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly cancelButton = viewChild<ElementRef<HTMLButtonElement>>('cancelButton');
   private readonly resultLine = viewChild<ElementRef<HTMLElement>>('resultLine');
+  private readonly failureBanner = viewChild<ElementRef<HTMLElement>>('failureBanner');
   private loadSequence = 0;
 
   readonly projectId = input.required<string>();
@@ -249,16 +250,21 @@ export class ProjectWorktreesComponent {
       if (this.projectId() !== projectId) return;
       const resultText = this.resultTextOf(entry, removed.ignoredFileCount);
       this.dropFromList(entry.path);
+      if (this.awaitedRemoval() !== removal) return;
       this.confirming.set(undefined);
       this.removalResult.set(resultText);
       afterNextRender(() => this.resultLine()?.nativeElement.focus(), { injector: this.injector });
     } catch (error) {
       if (this.projectId() !== projectId) return;
+      if (this.awaitedRemoval() !== removal) {
+        void this.loadWorktrees({ projectId, isQuiet: true });
+        return;
+      }
       this.confirming.set(undefined);
       this.removalFailure.set({ text: copyFor(error, { action: 'remove_worktree' }).text, worktreePath: entry.path });
       afterNextRender(() => this.removeButtonOf(entry.path)?.focus(), { injector: this.injector });
       const isResultUnknown = !(error instanceof ApiError);
-      void this.loadWorktrees({ projectId, isQuiet: true, reportsFailure: isResultUnknown });
+      void this.loadWorktrees({ projectId, isQuiet: true, reportsFailure: isResultUnknown }).then(() => this.rescueFocusLostWithTheRow());
     } finally {
       const isStillAwaited = this.awaitedRemoval() === removal;
       if (isStillAwaited) this.awaitedRemoval.set(undefined);
@@ -272,6 +278,17 @@ export class ProjectWorktreesComponent {
 
   private dropFromList(removedPath: string): void {
     this.load.update((state) => (state.status === 'ready' ? { status: 'ready', items: state.items.filter((entry) => entry.path !== removedPath) } : state));
+  }
+
+  /** A row that leaves the list takes its focused button with it: the failure message takes the focus then. */
+  private rescueFocusLostWithTheRow(): void {
+    afterNextRender(
+      () => {
+        const isFocusLost = document.activeElement === document.body;
+        if (isFocusLost) this.failureBanner()?.nativeElement.focus();
+      },
+      { injector: this.injector },
+    );
   }
 
   private resetForNewProject(): void {
