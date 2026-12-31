@@ -34,7 +34,7 @@ The MCP tool contract of the OpenFleet server. One section per `contract_version
 
 - CORE-WS-CLOSING-PAGE-DEGRADED01 (core only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: closing or reloading a page while events are being sent no longer makes the other windows show the daemon as running degraded. A write that fails with `EPIPE`, `ECONNRESET`, `ERR_STREAM_DESTROYED` or `ECANCELED` is no longer counted as a failed broadcast; a send that throws and any other write error still are.
 
-- UI-XTERM-SCROLL-AFTER-RESIZE01 (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: after a terminal is resized (the window, the right panel or a session closing), PageDown reaches the last line again, and a terminal scrolled up stays on the text being read.
+- UI-XTERM-SCROLL-AFTER-RESIZE01 (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: after a terminal is resized (the window, the right panel or a session closing), PageDown reaches the last line again, and a terminal scrolled up stays on the line being read.
 
 - UI-RECONNECT-NOTE-UNDER-TOGGLE01 (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: when the daemon connection drops, the terminal's "Read-only — reconnecting…" note sits below the right panel button instead of under it, so both can be read.
 
