@@ -66,6 +66,18 @@ describe('the laws of a manager', () => {
     expect(within(await lawsSection()).queryByText('Old rule')).toBeNull();
   });
 
+  it('says nothing about the age of a law whose date cannot be read', async () => {
+    await renderSection([
+      law({ updatedAt: 'not-a-date' }),
+      law({ id: 'law-2', text: 'Old rule', status: 'withdrawn', revision: 2, withdrawnAt: 'not-a-date', withdrawnBy: 'admin' }),
+    ]);
+
+    const active = await lawsSection();
+    const withdrawn = await screen.findByTestId('manager-governance-withdrawn-laws');
+    expect(within(active).getByText('Revision 1 · Approved proposal')).toBeVisible();
+    expect(within(withdrawn).getByText('Revision 2 · Approved proposal · withdrawn')).toBeVisible();
+  });
+
   describe('editing', () => {
     it('saves the new text with the revision that was read, then shows the new text', async () => {
       const { api } = await renderSection([law()]);
