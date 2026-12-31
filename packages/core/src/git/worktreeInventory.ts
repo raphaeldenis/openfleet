@@ -192,7 +192,7 @@ const REFUSAL_TEXT: Record<Exclude<WorktreeRefusalReason, 'in_use'>, { message: 
   main: { message: 'the main worktree cannot be removed.', hint: 'Remove a linked worktree instead.' },
   outside_root: { message: 'only worktrees that OpenFleet created can be removed.', hint: 'Remove it with git, from its repository.' },
   // git lists a worktree as prunable both when its directory is gone and when the directory has lost its .git file; it refuses to remove the latter.
-  missing: { message: 'git finds no worktree in this directory, there is nothing to remove.', hint: 'Save any files left in it, delete the directory if it is still there, then run git worktree remove <path> in its repository: it drops that registration only.' },
+  missing: { message: 'git finds no worktree in this directory: it is gone or has lost its .git file.', hint: 'Save any files left in it, delete the directory if it is still there, then run git worktree remove <path> in its repository: it drops that registration only.' },
   locked: { message: 'the worktree is locked.', hint: 'Unlock it with git first.' },
   detached: { message: 'the worktree has a detached HEAD: its commits would be lost.', hint: 'Check out a branch in it first.' },
   status_failed: { message: 'the worktree state cannot be read.', hint: 'Retry; check the worktree with git status.' },

@@ -349,7 +349,7 @@ describe('removeWorktree', () => {
     const refusal = await removeWorktree({ ...fixture, worktreePath: broken }).then(() => undefined, (error: unknown) => error);
 
     expect(describeError(refusal)).toMatchObject({
-      message: 'git finds no worktree in this directory, there is nothing to remove.',
+      message: 'git finds no worktree in this directory: it is gone or has lost its .git file.',
       hint: 'Save any files left in it, delete the directory if it is still there, then run git worktree remove <path> in its repository: it drops that registration only.',
     });
     rmSync(broken, { recursive: true, force: true });
