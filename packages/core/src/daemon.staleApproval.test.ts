@@ -1,5 +1,6 @@
 import { E2E_FLAG_ENV, E2E_FLAG_ON } from '@openfleet/shared';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { LONG_WALL_CLOCK_WAIT_MS } from './__testing__/wallClockWait.js';
 import { loadConfig } from './config.js';
 import { startDaemon, type Daemon } from './daemon.js';
 import { createTempDirTracker } from './tempDirTracker.js';
@@ -82,6 +83,6 @@ describe('deciding a request that the terminal already answered, on a session at
     await approveStaleRequest();
     const lastPulseAtDecision = await lastPulseAt();
 
-    await vi.waitFor(async () => expect(await lastPulseAt()).not.toBe(lastPulseAtDecision), { timeout: 3_000, interval: 200 });
+    await vi.waitFor(async () => expect(await lastPulseAt()).not.toBe(lastPulseAtDecision), { timeout: LONG_WALL_CLOCK_WAIT_MS, interval: 200 });
   });
 });
