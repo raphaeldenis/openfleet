@@ -8,6 +8,7 @@ import { FILE_DOWNLOAD, type TextFile } from '../core/file-download';
 import type { ActivityQueryParams } from '../core/fleet-api.service';
 import { FleetApiService } from '../core/fleet-api.service';
 import { FleetEventsService } from '../core/fleet-events.service';
+import { expectActionable } from '../../testing/busy-control.testing';
 import { fakeFleetEvents } from '../testing/fleet-events.testing';
 import { AuditViewComponent } from './audit-view.component';
 
@@ -523,7 +524,7 @@ describe('AuditViewComponent', () => {
 
       failExport(new Error('boom'));
 
-      await vi.waitFor(() => expect(screen.getByRole('button', { name: 'Export CSV' })).toBeEnabled());
+      await vi.waitFor(() => expectActionable(screen.getByRole('button', { name: 'Export CSV' })));
       expect(screen.queryByTestId('audit-export-error')).toBeNull();
     });
 

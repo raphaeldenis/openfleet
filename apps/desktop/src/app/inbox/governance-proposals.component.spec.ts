@@ -9,6 +9,7 @@ import { ApiError, FleetApiService } from '../core/fleet-api.service';
 import { FleetEventsService } from '../core/fleet-events.service';
 import { connectToScriptedDaemon } from './governance-events-harness';
 import { GovernanceProposalsComponent } from './governance-proposals.component';
+import { expectActionable } from '../../testing/busy-control.testing';
 
 const MANAGER_ID = 'm1';
 const PROJECT_ID = 'p1';
@@ -146,7 +147,7 @@ describe('GovernanceProposalsComponent', () => {
       const { resolveOnDaemon } = await setup([proposal]);
 
       await userEvent.click(screen.getByRole('button', { name: /^Approve resource access proposal/ }));
-      await waitFor(() => expect(screen.getByRole('button', { name: /^Approve resource access proposal/ })).toBeEnabled());
+      await waitFor(() => expectActionable(screen.getByRole('button', { name: /^Approve resource access proposal/ })));
 
       expect(screen.getByTestId('governance-card')).toBeVisible();
       resolveOnDaemon(proposal);
@@ -285,7 +286,7 @@ describe('GovernanceProposalsComponent', () => {
 
       expect(await screen.findByText(/Can’t reach the OpenFleet daemon/)).toBeVisible();
       expect(screen.queryByText(/Failed to fetch/)).toBeNull();
-      expect(screen.getByRole('button', { name: lawName('Approve', 'Never deploy on Friday') })).toBeEnabled();
+      expectActionable(screen.getByRole('button', { name: lawName('Approve', 'Never deploy on Friday') }));
     });
   });
 

@@ -7,6 +7,7 @@ import { ApiError, FleetApiService } from '../core/fleet-api.service';
 import { OperatorNonceMinter } from '../core/operator-nonce-minter';
 import type { TriggerView } from '../core/playbook-trigger-views';
 import { TriggersViewComponent } from './triggers-view.component';
+import { expectActionable } from '../../testing/busy-control.testing';
 
 const PROJECT = { id: 'p1', name: 'Alpha' } as Project;
 const FIRST = 'Réveiller Capitaine';
@@ -318,7 +319,7 @@ describe('Triggers: answers that arrive after the user moved on', () => {
     const armAnswer = deferred<TriggerView>();
     await startArmingFirstTriggerThenChooseSecond(armAnswer);
 
-    expect(screen.getByRole('button', { name: 'Arm revision 5' })).toBeEnabled();
+    expectActionable(screen.getByRole('button', { name: 'Arm revision 5' }));
   });
 
   it('reads the list again for the first trigger armed late, so it shows armed when chosen again', async () => {
@@ -910,7 +911,7 @@ describe('Triggers: the state after a write whose confirmation could not be read
       await armFirstLateThenChooseSecond([unreadable]);
 
       expect(pill()).toHaveTextContent('Disarmed');
-      expect(armButtonOf(5)).toBeEnabled();
+      expectActionable(screen.getByRole('button', { name: 'Arm revision 5' }));
       expect(screen.queryByRole('button', { name: 'Reload' })).toBeNull();
 
       await choose(FIRST);

@@ -415,6 +415,7 @@ describe('SessionActionsComponent', () => {
       apiAnswering: (answer: (sessionId: string) => Promise<unknown>): Api => ({ closeSession: vi.fn(answer), sendInput: vi.fn() }),
       requestOf: (api: Api) => api.closeSession,
       requestArgsFor: (sessionId: string) => [sessionId],
+      busyMarker: { attribute: 'disabled', value: '' },
     },
     {
       action: 'interrupt',
@@ -425,12 +426,10 @@ describe('SessionActionsComponent', () => {
       apiAnswering: (answer: (sessionId: string) => Promise<unknown>): Api => ({ closeSession: vi.fn(), sendInput: vi.fn(answer) }),
       requestOf: (api: Api) => api.sendInput,
       requestArgsFor: (sessionId: string) => [sessionId, '\x1b'],
+      busyMarker: { attribute: 'aria-disabled', value: 'true' },
     },
-  ])('switching session while a $action request is pending', ({ buttonTestId, startOnCurrentSession, apiAnswering, requestOf, requestArgsFor }) => {
-    const isInactive = () => {
-      const button = screen.getByTestId(buttonTestId);
-      return button.hasAttribute('disabled') || button.getAttribute('aria-disabled') === 'true';
-    };
+  ])('switching session while a $action request is pending', ({ buttonTestId, startOnCurrentSession, apiAnswering, requestOf, requestArgsFor, busyMarker }) => {
+    const isInactive = () => screen.getByTestId(buttonTestId).getAttribute(busyMarker.attribute) === busyMarker.value;
 
     async function renderSwitchable(api: Api) {
       const sessionId = signal('s1');
@@ -600,6 +599,18 @@ describe('SessionActionsComponent', () => {
       await waitFor(() => expect(api.sendInput).toHaveBeenCalled());
 
       expect(api.sendInput).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps Interrupt focusable, and marks it busy, while its request runs', async () => {
+      const api = { closeSession: vi.fn(), sendInput: vi.fn(() => new Promise<never>(() => undefined)) };
+      await render(SessionActionsComponent, { bindings: bindingsFor('generating'), providers: [{ provide: FleetApiService, useValue: api }] });
+      const interruptButton = screen.getByTestId('session-interrupt');
+
+      await userEvent.click(interruptButton);
+
+      expect(interruptButton).toHaveAttribute('aria-disabled', 'true');
+      expect(interruptButton).toBeEnabled();
+      expect(interruptButton).toHaveFocus();
     });
 
     it('shows an inline error when interrupting fails', async () => {

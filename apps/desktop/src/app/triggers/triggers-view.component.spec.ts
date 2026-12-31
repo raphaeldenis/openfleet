@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { ApiError, FleetApiService } from '../core/fleet-api.service';
 import type { PlaybookVersionContent, PlaybookVersionList, PlaybookView, TriggerView } from '../core/playbook-trigger-views';
 import { TriggersViewComponent } from './triggers-view.component';
+import { expectActionable } from '../../testing/busy-control.testing';
 
 const PROJECT = { id: 'p1', name: 'Alpha' } as Project;
 
@@ -166,7 +167,7 @@ describe('TriggersViewComponent: playbooks', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Restore revision 2' }));
 
     expect(await screen.findByTestId('restore-error')).toHaveTextContent('This playbook changed since you opened it');
-    expect(screen.getByRole('button', { name: 'Restore revision 2' })).toBeEnabled();
+    expectActionable(screen.getByRole('button', { name: 'Restore revision 2' }));
   });
 
   it('shows the detail of the last playbook chosen when an earlier answer arrives late', async () => {
@@ -425,7 +426,7 @@ describe('TriggersViewComponent: answers that arrive after the user moved on', (
 
       expect(await screen.findByRole('button', { name: 'Read revision 4' })).toBeInTheDocument();
       expect(screen.getByRole('button', { name: /Déployer/ })).toHaveTextContent('rev. 4');
-      expect(screen.getByRole('button', { name: 'Restore revision 3' })).toBeEnabled();
+      expectActionable(screen.getByRole('button', { name: 'Restore revision 3' }));
       expect(screen.queryByTestId('restore-error')).toBeNull();
       expect(api.listPlaybookVersions).toHaveBeenCalledTimes(2);
     });
