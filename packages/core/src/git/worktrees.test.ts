@@ -364,6 +364,20 @@ describe('createWorktree when git is found but fails', () => {
     expect(logged).not.toMatch(/[^~]\/widgets\//);
   });
 
+  it('says how much git output is left out of the log when its last line is too long to keep', async () => {
+    const repoPath = makeRepo();
+    const hookPath = join(repoPath, '.git', 'hooks', 'post-checkout');
+    writeFileSync(hookPath, `#!/bin/sh\nawk 'BEGIN { for (i = 0; i < 3000; i++) printf "x"; print "" }' >&2\nexit 1\n`);
+    chmodSync(hookPath, 0o755);
+
+    const failure = await createWorktree({ repoPath, branchName: 'task/long-line', worktreesRoot: mkdtempSync(join(tmpdir(), 'of-wt-')) }).then(() => undefined, (error: unknown) => error);
+    describeError(failure);
+
+    const logged = recentLogLines().at(-1)!;
+    expect(logged).toContain('Command failed: git worktree add -b task/long-line');
+    expect(logged).toMatch(/\[3\d{3} characters of output left out: its last line is too long to keep\]/);
+  });
+
   function tagOf(repoPath: string, object: string): string {
     execFileSync('git', ['tag', 'not-a-commit', object], { cwd: repoPath, env: childEnvironmentForGit(process.env) });
     return 'not-a-commit';

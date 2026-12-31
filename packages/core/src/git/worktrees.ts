@@ -74,8 +74,8 @@ const isDirectory = (path: string): boolean => existsSync(path) && statSync(path
 
 // The log keeps the start of an error, and git says why it failed at the end of its output, after anything a hook prints.
 const LOGGED_GIT_OUTPUT_CHARS = 2000;
-// Far wider than what is kept, so a credential cut by the start of this window is not part of the kept end.
-const MASKED_GIT_OUTPUT_CHARS = 16_000;
+// How far from the end secrets are looked for: far wider than what is kept, so a credential cut by the start of this window is not part of the kept end.
+const SCANNED_GIT_OUTPUT_CHARS = 16_000;
 
 /** A cut inside a line could leave part of a home path or of a credential, which the logger no longer recognises. */
 const lastWholeLines = (text: string, maxChars: number): string => {
@@ -89,8 +89,11 @@ const lastWholeLines = (text: string, maxChars: number): string => {
 const shortenedGitFailure = (message: string): string => {
   if (message.length <= LOGGED_GIT_OUTPUT_CHARS) return message;
   const [commandLine = '', ...outputLines] = message.split('\n');
-  const maskedOutput = maskedSecrets(lastWholeLines(outputLines.join('\n'), MASKED_GIT_OUTPUT_CHARS));
-  return [maskedSecrets(commandLine), '…', lastWholeLines(maskedOutput, LOGGED_GIT_OUTPUT_CHARS)].join('\n');
+  const output = outputLines.join('\n').trimEnd();
+  const maskedOutput = maskedSecrets(lastWholeLines(output, SCANNED_GIT_OUTPUT_CHARS));
+  const keptEnd = lastWholeLines(maskedOutput, LOGGED_GIT_OUTPUT_CHARS);
+  const end = keptEnd || `[${output.length} characters of output left out: its last line is too long to keep]`;
+  return [maskedSecrets(commandLine), '…', end].join('\n');
 };
 
 const INVALID_BASE_REF_MESSAGE = 'base_ref must be the name of a branch or tag, or a commit sha, that already exists in this repository.';
