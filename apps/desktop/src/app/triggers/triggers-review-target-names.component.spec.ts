@@ -1,7 +1,8 @@
 import { screen } from '@testing-library/angular/zoneless';
+import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../core/fleet-api.service';
-import { FIRST, choose, managerOf, renderTriggers, sessionOf, trigger } from './triggers-spec-support';
+import { FIRST, choose, deferred, managerOf, openEditor, renderTriggers, sessionOf, trigger } from './triggers-spec-support';
 
 const reviewText = () => screen.getByTestId('review-fields');
 const sessions = [managerOf('m1', 'Capitaine'), managerOf('m2', 'Éclaireur'), sessionOf({ id: 's1', name: 'Worker A' })];
@@ -46,6 +47,41 @@ describe('Triggers: the review names the targets it knows', () => {
 
     expect(reviewText()).toHaveTextContent('s1');
     expect(reviewText()).not.toHaveTextContent('Worker A');
+  });
+});
+
+describe('Triggers: the detail names the session a trigger acts on', () => {
+  it.each([
+    ['Prompts manager Éclaireur', { kind: 'prompt_manager', managerId: 'm2', prompt: 'x' }],
+    ['Prompts session Worker A', { kind: 'prompt_session', sessionId: 's1', prompt: 'x' }],
+    ['Closes session Worker A', { kind: 'close_session', sessionId: 's1' }],
+  ] as const)('reads "%s"', async (sentence, run) => {
+    await renderTriggers({ triggers: [trigger({ run })], sessions });
+
+    await choose(FIRST);
+
+    expect(await screen.findByText(sentence)).toBeVisible();
+  });
+
+  it('reads the id of a session the project does not have', async () => {
+    await renderTriggers({ triggers: [trigger({ run: { kind: 'close_session', sessionId: 'gone-5' } })], sessions });
+
+    await choose(FIRST);
+
+    expect(await screen.findByText('Closes session gone-5')).toBeVisible();
+  });
+
+  it('still names the session when the edit form is cancelled before the sessions are listed', async () => {
+    const listed = deferred<typeof sessions>();
+    const listSessions = vi.fn(() => listed.promise);
+    await renderTriggers({ triggers: [trigger({ run: { kind: 'close_session', sessionId: 's1' } })], api: { listSessions } });
+    await choose(FIRST);
+    await openEditor();
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+
+    listed.resolve(sessions);
+
+    expect(await screen.findByText('Closes session Worker A')).toBeVisible();
   });
 });
 

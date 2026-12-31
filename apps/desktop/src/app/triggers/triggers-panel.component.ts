@@ -298,8 +298,8 @@ export class TriggersPanelComponent {
   protected readonly managers = computed<Load<OwnerChoice[]>>(() => mapLoad(this.projectTargets(), (targets) => targets.managers));
   protected readonly sessionChoices = computed<Load<OwnerChoice[]>>(() => mapLoad(this.projectTargets(), (targets) => targets.sessions));
   protected readonly playbooks = signal<Load<PlaybookChoice[]>>(LOADING);
-  /** Kept apart from the choices of the editor, so closing a form loses no name. */
-  private readonly playbookNameById = signal<ReadonlyMap<string, string>>(new Map());
+  /** The names of the sessions and playbooks read so far, kept apart from the choices of the editor, so closing a form loses none. */
+  private readonly targetNameById = signal<ReadonlyMap<string, string>>(new Map());
   protected readonly isCreating = signal(false);
   private readonly isCreationInFlight = signal(false);
   private readonly savedTriggerId =signal<string | undefined>(undefined);
@@ -339,8 +339,7 @@ export class TriggersPanelComponent {
   });
   private readonly review = computed(() => {
     const trigger = this.selected();
-    const nameById = new Map([...(loadedValueOf(this.projectTargets())?.nameById ?? []), ...this.playbookNameById()]);
-    return trigger === undefined ? { fields: [], unreadable: [] } : approvalReviewOf(trigger, nameById);
+    return trigger === undefined ? { fields: [], unreadable: [] } : approvalReviewOf(trigger, this.targetNameById());
   });
   protected readonly reviewRows = computed(() => {
     const readInFull = this.readInFullFieldIds();
@@ -363,7 +362,7 @@ export class TriggersPanelComponent {
 
   protected readonly whenText = whenText;
   protected runTextOf(trigger: TriggerView): string {
-    return runText(trigger.run, { nameById: this.playbookNameById() });
+    return runText(trigger.run, { nameById: this.targetNameById() });
   }
   protected readonly conditionText = conditionText;
 
@@ -480,7 +479,9 @@ export class TriggersPanelComponent {
     this.projectTargets.set(LOADING);
     try {
       const sessions = await this.api.listSessions();
-      if (request === this.latestManagersRequest) this.projectTargets.set({ status: 'loaded', value: projectTargetsOf({ sessions, projectId: this.projectId() }) });
+      const targets = projectTargetsOf({ sessions, projectId: this.projectId() });
+      this.rememberTargetNames(targets.nameById);
+      if (request === this.latestManagersRequest) this.projectTargets.set({ status: 'loaded', value: targets });
     } catch (error) {
       if (request === this.latestManagersRequest) this.projectTargets.set(failedLoadOf(error));
     }
@@ -493,11 +494,15 @@ export class TriggersPanelComponent {
     try {
       const playbooks = await this.api.listPlaybooks(this.projectId());
       const choices = playbookChoicesOf({ playbooks, projectId: this.projectId() });
-      this.playbookNameById.update((names) => new Map([...names, ...choices.map((choice) => [choice.id, choice.label] as const)]));
+      this.rememberTargetNames(choices.map((choice) => [choice.id, choice.label] as const));
       if (request === this.latestPlaybooksRequest) this.playbooks.set({ status: 'loaded', value: choices });
     } catch (error) {
       if (request === this.latestPlaybooksRequest) this.playbooks.set(failedLoadOf(error));
     }
+  }
+
+  private rememberTargetNames(read: Iterable<readonly [string, string]>): void {
+    this.targetNameById.update((names) => new Map([...names, ...read]));
   }
 
   protected arm(reviewed: TriggerView): Promise<void> {
