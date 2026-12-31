@@ -137,6 +137,30 @@ describe('AppRoot', () => {
       expect(isKeydownLeftToTheBrowser(element, { key: 'Enter', repeat: true })).toBe(true);
     });
 
+    it.each([
+      ['a textarea', '<textarea data-target></textarea>'],
+      ['an editable text', '<div contenteditable="true"><p data-target>Line</p></div>'],
+    ])('cancels the auto-repeat on %s of an Enter pressed on another control', async (_, markup) => {
+      const element = await showElement(`<button type="button">Edit</button>${markup}`);
+      const opener = element.closest('[data-testid="held-key-fixture"]')!.querySelector('button')!;
+
+      isKeydownLeftToTheBrowser(opener, { key: 'Enter' });
+
+      expect(isKeydownLeftToTheBrowser(element, { key: 'Enter', repeat: true })).toBe(false);
+      isKeydownLeftToTheBrowser(element, { key: 'Enter' });
+      expect(isKeydownLeftToTheBrowser(element, { key: 'Enter', repeat: true })).toBe(true);
+    });
+
+    it('cancels the auto-repeat on a textarea when another key is pressed there while Enter stays down', async () => {
+      const textarea = await showElement('<button type="button">Edit</button><textarea data-target></textarea>');
+      const opener = textarea.closest('[data-testid="held-key-fixture"]')!.querySelector('button')!;
+
+      isKeydownLeftToTheBrowser(opener, { key: 'Enter' });
+      isKeydownLeftToTheBrowser(textarea, { key: 'Shift' });
+
+      expect(isKeydownLeftToTheBrowser(textarea, { key: 'Enter', repeat: true })).toBe(false);
+    });
+
     it('keeps the auto-repeat of Enter away from the handlers of the element and of the document', async () => {
       const input = await showElement('<input data-target type="text">');
       const onElement = vi.fn();
