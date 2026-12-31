@@ -5,7 +5,7 @@ export interface GitFailure {
   /** The time limit ran out while git was still running: git and every process of its group are killed. */
   isTimedOut: boolean;
   isGitMissing: boolean;
-  /** The command line followed by everything git and its hooks printed on stderr. */
+  /** The command line followed by everything git and its hooks printed on stderr, or by why git could not be started. */
   message: string;
 }
 
@@ -18,7 +18,9 @@ export function runGitInProcessGroup(args: string[], options: { cwd: string; env
   return new Promise((resolve) => {
     const stderrChunks: Buffer[] = [];
     let isTimedOut = false;
-    const child = spawn('git', args, { cwd: options.cwd, env: options.env, detached: true, stdio: ['ignore', 'ignore', 'pipe'] });
+    const child = spawn('git', args, { cwd: options.cwd, env: options.env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    // stdout stays a drained pipe: a git that outlives the daemon then dies writing to it and removes its unfinished worktree.
+    child.stdout?.resume();
     child.stderr?.on('data', (chunk: Buffer) => stderrChunks.push(chunk));
 
     const timer = setTimeout(() => {
@@ -27,6 +29,7 @@ export function runGitInProcessGroup(args: string[], options: { cwd: string; env
         isTimedOut = true;
         killProcessGroup(child.pid, 'SIGKILL');
       }
+      child.stdout?.destroy();
       child.stderr?.destroy();
     }, options.timeoutMs);
 
@@ -34,10 +37,11 @@ export function runGitInProcessGroup(args: string[], options: { cwd: string; env
       clearTimeout(timer);
       resolve(failure);
     };
-    const failureWith = (isGitMissing: boolean): GitFailure => ({
-      isTimedOut, isGitMissing, message: `Command failed: git ${args.join(' ')}\n${Buffer.concat(stderrChunks).toString('utf8')}`,
+    const failureWith = (output: string, { isGitMissing }: { isGitMissing: boolean }): GitFailure => ({
+      isTimedOut, isGitMissing, message: `Command failed: git ${args.join(' ')}\n${output}`,
     });
-    child.on('error', (error: NodeJS.ErrnoException) => finish(failureWith(error.code === 'ENOENT')));
-    child.on('close', (code) => finish(code === 0 ? undefined : failureWith(false)));
+    const printedOutput = () => Buffer.concat(stderrChunks).toString('utf8');
+    child.on('error', (error: NodeJS.ErrnoException) => finish(failureWith(error.message, { isGitMissing: error.code === 'ENOENT' })));
+    child.on('close', (code) => finish(code === 0 ? undefined : failureWith(printedOutput(), { isGitMissing: false })));
   });
 }
