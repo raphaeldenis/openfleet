@@ -216,8 +216,13 @@ Retry rules: `never` means fix the input; `after_refresh` means reload what move
 
 ## Default messages of describeError
 
+These are the answers of `describeError`, as REST and WebSocket send them. MCP tools reword some errors and answer other codes:
+`note_not_found`, `store_not_found` and `row_not_found` instead of `not_found`, and messages of their own
+(`packages/core/src/mcp/toolResults.ts`).
+
 A word between angle brackets stands for a value of the case. The hint of an internal error also ends with
-`Report ref <id> if it happens again.`, left out here.
+`Report ref <id> if it happens again.`, left out here. The hint shown for a `git_unavailable` `WorktreeError` is the default one: the
+place that raises it can give its own.
 
 A code raised with `new OpenFleetError(code, message)` has no rule of its own, so no message is listed for it: the message is given where
 the error is raised (an internal code answers a generic sentence instead). A route or a tool can also answer words of its own without
@@ -321,8 +326,10 @@ going through `describeError`.
 
 ## Desktop: generic copy by code
 
-The words the desktop app holds for each code, before it adds an ending that follows the retry rule. Texts proper to an action or to a
-refusal reason are not listed, and replace these where they apply. `stale_revision` is rewritten from the detail when it names what moved.
+The words the desktop app holds for each code. On screen an ending follows the retry rule: for `never` and `later` it comes after
+"What to do", and for `after_refresh` "reload, then try again" replaces "What to do", which is then not shown. Texts proper to an action
+or to a refusal reason are not listed, and replace these where they apply. `stale_revision` is rewritten from the detail when it names
+what moved.
 
 | Code | What happened | What to do |
 | --- | --- | --- |

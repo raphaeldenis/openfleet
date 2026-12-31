@@ -17,8 +17,7 @@ const REFERENCE_SENTENCE = `Report ref ${SAMPLE_REF} if it happens again.`;
 
 const classNameOf = (error: unknown): string => `\`${(error as Error).constructor.name}\``;
 
-function describedDefaultOf({ make, raisedBy, codeLabel }: ErrorSample): DescribedDefault {
-  const error = make();
+function describedDefaultOf({ error, raisedBy, codeLabel }: ErrorSample): DescribedDefault {
   rememberLoggedRef(error, SAMPLE_REF);
   const envelope = describeError(error);
   const hint = envelope.hint?.replace(REFERENCE_SENTENCE, '').trim();

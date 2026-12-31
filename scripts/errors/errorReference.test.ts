@@ -43,9 +43,9 @@ describe('docs/errors.md', () => {
   });
 
   it('lists every code of the registry', () => {
-    const rendered = renderErrorReference();
+    const section = sectionOf(renderErrorReference(), 'Codes');
 
-    const missingCodes = Object.keys(ERROR_CODES).filter((code) => !rendered.includes(`| \`${code}\` |`));
+    const missingCodes = Object.keys(ERROR_CODES).filter((code) => !section.includes(`| \`${code}\` |`));
 
     expect(missingCodes).toEqual([]);
   });
@@ -59,8 +59,10 @@ describe('docs/errors.md', () => {
   it('lists every class that a describeError rule answers, subclasses included', () => {
     const section = sectionOf(renderErrorReference(), 'Default messages of describeError');
 
-    const missingClasses = classesAnsweredByARule().filter((name) => !section.includes(`\`${name}\``));
+    const answeredClasses = classesAnsweredByARule();
+    const missingClasses = answeredClasses.filter((name) => !section.includes(`\`${name}\``));
 
+    expect(answeredClasses.length).toBeGreaterThan(40);
     expect(missingClasses).toEqual([]);
   });
 
