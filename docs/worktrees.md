@@ -101,7 +101,7 @@ It refuses when the worktree is in one of these states. Every refusal leaves eve
 
 `constraint_violation` answers carry `detail.reason`; the MCP error text names it as `(reason: dirty)`. A path that is not a worktree of the project's repositories answers `not_found` and nothing is deleted.
 
-The hint depends on who asks: an agent (`remove_worktree`) refused for `outside_root`, `missing`, `locked`, `detached`, `dirty`, `submodules` or a partial removal is told to leave the worktree as it is and tell a human, while a human (REST, the desktop app) gets the steps described here.
+The hint depends on who asks: an agent (`remove_worktree`) refused for `outside_root`, `missing`, `locked`, `detached`, `dirty`, `submodules` or a partial removal is told to leave the worktree as it is and tell a human (for `main`, to leave it; for `in_use`, to close the session only if it is its own child), while a human gets the steps described here over REST. The "Leftover files" row of the desktop app has its own wording.
 
 **When the push state cannot be read.** A single removal does not read it. The stale cleanup and the automatic removal do, and report a failed read as follows:
 

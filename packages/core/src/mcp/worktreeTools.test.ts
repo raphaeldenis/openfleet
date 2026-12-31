@@ -3,7 +3,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, w
 import { basename, delimiter, join } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-import { MANAGER_ROLE, type RemovedWorktree, type WorktreeList } from '@openfleet/shared';
+import { MANAGER_ROLE, WORKTREE_REFUSAL_REASONS, type RemovedWorktree, type WorktreeList, type WorktreeRefusalReason } from '@openfleet/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { startServer } from '../api/server.js';
 import { openDatabase } from '../db/database.js';
@@ -522,9 +522,15 @@ describe('what a refused remove_worktree tells an agent', () => {
     for (const folder of readOnlyFolders.splice(0)) if (existsSync(folder)) chmodSync(folder, 0o755);
   });
 
-  const expectLeftToAHuman = (text: string, message: string, reason: string) => {
-    expect(text).toContain(`${message} (reason: ${reason}) ${LEAVE_IT}`);
-    expect(text).not.toMatch(DESTRUCTIVE_ADVICE);
+  const errorLine = (message: string, reason: WorktreeRefusalReason, advice: string, code = 'constraint_violation') =>
+    `error ${code}: ${message} (reason: ${reason}) ${advice} (retry: never)`;
+  const adviceOf = (text: string): string => text.slice(text.indexOf('(reason: ')).replace(/^\(reason: \w+\) /, '');
+  const stubGitWhoseRemovalRuns = (command: string) => {
+    const realGit = execFileSync('/bin/sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
+    const binDirectory = tempDirs.make('of-mcp-failing-removal-');
+    const script = ['#!/bin/sh', 'if [ "$1 $2" = "worktree remove" ]; then', `  ${command}`, 'fi', `exec "${realGit}" "$@"`, ''].join('\n');
+    writeFileSync(join(binDirectory, 'git'), script, { mode: 0o755 });
+    vi.stubEnv('PATH', `${binDirectory}${delimiter}${process.env['PATH']}`);
   };
 
   const aWorktreeOutsideTheRoot = (): string => {
@@ -545,33 +551,74 @@ describe('what a refused remove_worktree tells an agent', () => {
     return linked;
   };
 
-  it.each([
-    ['dirty', 'the worktree has uncommitted or untracked files.', () => afterChange('task/zorbulax-dirty', (linked) => writeFileSync(join(linked, 'wip.txt'), 'x'))],
-    ['detached', 'the worktree has a detached HEAD: its commits would be lost.', () => afterChange('task/zorbulax-detached', (linked) => git(linked, 'checkout', '--detach'))],
-    ['locked', 'the worktree is locked.', () => afterChange('task/zorbulax-locked', (linked) => git(repoPath, 'worktree', 'lock', linked))],
-    ['missing', 'git finds no worktree in this directory: it is gone or has lost its .git file.', () => afterChange('task/zorbulax-missing', (linked) => rmSync(linked, { recursive: true }))],
-    ['outside_root', 'only worktrees that OpenFleet created can be removed.', async () => aWorktreeOutsideTheRoot()],
-    ['submodules', 'the worktree has initialized submodules.', () => addSubmoduleTo('task/zorbulax-submodules')],
-  ])('leaves a %s worktree to a human', async (reason, message, arrange) => {
-    const path = await arrange();
+  const refusals: Record<WorktreeRefusalReason, { arrange: () => Promise<string>; line: string }> = {
+    main: {
+      arrange: async () => repoPath,
+      line: errorLine('the main worktree cannot be removed.', 'main', 'This is the main checkout of the repository: leave it.'),
+    },
+    outside_root: {
+      arrange: async () => aWorktreeOutsideTheRoot(),
+      line: errorLine('only worktrees that OpenFleet created can be removed.', 'outside_root', LEAVE_IT),
+    },
+    missing: {
+      arrange: () => afterChange('task/zorbulax-missing', (linked) => rmSync(linked, { recursive: true })),
+      line: errorLine('git finds no worktree in this directory: it is gone or has lost its .git file.', 'missing', LEAVE_IT),
+    },
+    locked: {
+      arrange: () => afterChange('task/zorbulax-locked', (linked) => git(repoPath, 'worktree', 'lock', linked)),
+      line: errorLine('the worktree is locked.', 'locked', LEAVE_IT),
+    },
+    detached: {
+      arrange: () => afterChange('task/zorbulax-detached', (linked) => git(linked, 'checkout', '--detach')),
+      line: errorLine('the worktree has a detached HEAD: its commits would be lost.', 'detached', LEAVE_IT),
+    },
+    in_use: {
+      arrange: () => afterChange('task/zorbulax-busy', (linked) => startSession({ directory: linked })),
+      line: errorLine('a live session works in this worktree.', 'in_use', 'A live session works there. Close it only if it is your own child; otherwise leave it and tell a human.', 'directory_in_use'),
+    },
+    status_failed: {
+      arrange: () => afterChange('task/zorbulax-unreadable', (linked) => writeFileSync(join(repoPath, '.git', 'worktrees', basename(linked), 'index'), 'zorbulax')),
+      line: errorLine('the worktree state cannot be read.', 'status_failed', 'Retry; check the worktree with git status.'),
+    },
+    dirty: {
+      arrange: () => afterChange('task/zorbulax-dirty', (linked) => writeFileSync(join(linked, 'wip.txt'), 'x')),
+      line: errorLine('the worktree has uncommitted or untracked files.', 'dirty', LEAVE_IT),
+    },
+    submodules: {
+      arrange: () => addSubmoduleTo('task/zorbulax-submodules'),
+      line: errorLine('the worktree has initialized submodules.', 'submodules', LEAVE_IT),
+    },
+    removal_refused: {
+      arrange: () => afterChange('task/zorbulax-refused', () => stubGitWhoseRemovalRuns('exit 1')),
+      line: errorLine('git refused to remove the worktree.', 'removal_refused', 'Check it with git status.'),
+    },
+  };
+
+  it.each(WORKTREE_REFUSAL_REASONS)('answers the whole %s refusal line', async (reason) => {
+    const path = await refusals[reason].arrange();
 
     const text = await refusalTextFor(path);
 
-    expectLeftToAHuman(text, message, reason);
+    expect(text).toBe(refusals[reason].line);
+  });
+
+  it.each(WORKTREE_REFUSAL_REASONS)('advises nothing destructive for %s', async (reason) => {
+    const path = await refusals[reason].arrange();
+
+    const text = await refusalTextFor(path);
+
+    expect(text).toContain(`(reason: ${reason})`);
+    expect(adviceOf(text)).not.toMatch(DESTRUCTIVE_ADVICE);
   });
 
   it('leaves a worktree to a human when git is stopped part way through the removal', async () => {
     const linked = await aWorktree('task/zorbulax-stopped');
-    const realGit = execFileSync('/bin/sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
-    const binDirectory = tempDirs.make('of-mcp-stopped-git-');
-    const script = ['#!/bin/sh', 'if [ "$1 $2" = "worktree remove" ]; then', '  kill -TERM $$', 'fi', `exec "${realGit}" "$@"`, ''].join('\n');
-    writeFileSync(join(binDirectory, 'git'), script, { mode: 0o755 });
-    vi.stubEnv('PATH', `${binDirectory}${delimiter}${process.env['PATH']}`);
+    stubGitWhoseRemovalRuns('kill -TERM $$');
 
     const text = await refusalTextFor(linked);
 
-    expect(text).toContain('half removed');
-    expectLeftToAHuman(text, 'the missing files would be committed as deletions.', 'removal_refused');
+    expect(text).toBe(errorLine('do not commit what is left: git was stopped while removing the worktree, which may be half removed, and the missing files would be committed as deletions.', 'removal_refused', LEAVE_IT));
+    expect(adviceOf(text)).not.toMatch(DESTRUCTIVE_ADVICE);
   });
 
   it('leaves a worktree to a human when git removes only part of it', async () => {
@@ -585,7 +632,8 @@ describe('what a refused remove_worktree tells an agent', () => {
 
     const text = await refusalTextFor(linked);
 
-    expectLeftToAHuman(text, 'git removed only part of the worktree, files remain, and git no longer lists it as a worktree.', 'removal_refused');
+    expect(text).toBe(errorLine('do not commit what is left: git removed only part of the worktree, files remain, and git no longer lists it as a worktree.', 'removal_refused', LEAVE_IT));
+    expect(adviceOf(text)).not.toMatch(DESTRUCTIVE_ADVICE);
   });
 });
 

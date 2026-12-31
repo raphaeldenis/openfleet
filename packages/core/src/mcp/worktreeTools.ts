@@ -15,12 +15,12 @@ const LEAVE_IT_TO_A_HUMAN = 'Do not commit, remove or change anything there. Lea
 
 /** The hint an agent reads for each refusal reason; undefined keeps the hint of the error. */
 const AGENT_HINT_BY_REASON: Record<WorktreeRefusalReason, string | undefined> = {
-  main: undefined,
+  main: 'This is the main checkout of the repository: leave it.',
   outside_root: LEAVE_IT_TO_A_HUMAN,
   missing: LEAVE_IT_TO_A_HUMAN,
   locked: LEAVE_IT_TO_A_HUMAN,
   detached: LEAVE_IT_TO_A_HUMAN,
-  in_use: undefined,
+  in_use: 'A live session works there. Close it only if it is your own child; otherwise leave it and tell a human.',
   status_failed: undefined,
   dirty: LEAVE_IT_TO_A_HUMAN,
   submodules: LEAVE_IT_TO_A_HUMAN,
