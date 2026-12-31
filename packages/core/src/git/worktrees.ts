@@ -1,9 +1,9 @@
 import { execFile } from 'node:child_process';
-import { createHash } from 'node:crypto';
 import { existsSync, realpathSync, statSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
 import { childEnvironmentForGit } from '../process/childEnvironment.js';
+import { repositoryIdOf } from '../process/sharedCargoTarget.js';
 import { maskedSecrets } from '../redact.js';
 import { isLinkedWorktreeRoot } from './linkedWorktree.js';
 import { runGitInProcessGroup } from './processGroupGit.js';
@@ -61,13 +61,13 @@ const GIT_WORKTREE_ADD_TIMEOUT_MS = 10 * 60_000;
 
 // The instruction comes first: the caller's answer is cut to a length that a long branch or path exceeds.
 // The answer shortens the OpenFleet home to "~", which reads as the user home: the directory is named relative to the OpenFleet home instead.
-const unfinishedWorktreeAdd = ({ worktreePath, createsBranch }: { worktreePath: string; createsBranch: boolean }) => {
+const unfinishedWorktreeAdd = ({ cause, worktreePath, createsBranch }: { cause: 'git timed out' | 'the daemon stopped git'; worktreePath: string; createsBranch: boolean }) => {
   const directoryInOpenFleetHome = `${basename(dirname(worktreePath))}/${basename(worktreePath)}`;
   // The directory name already spells the branch: naming the branch again would push both past the cut.
   const leftoverBranch = createsBranch ? ' and its new branch' : '';
   return new WorktreeError(
     'git_unavailable',
-    `Check what it left before retrying: git timed out. Do not work or push there: hooks, overlay and post-create setup are missing. A hook may still be running. It may have left ${directoryInOpenFleetHome} in the OpenFleet home${leftoverBranch}.`,
+    `Check what it left before retrying: ${cause}. Do not work or push there: hooks, overlay and post-create setup are missing. A hook may still be running. It may have left ${directoryInOpenFleetHome} in the OpenFleet home${leftoverBranch}.`,
     'Get its path with git worktree list in the repository. Save files to keep, run git worktree remove -f -f <path> there, then create it again without base_ref.',
   );
 };
@@ -120,7 +120,7 @@ const REPOSITORY_TAG_CHARS = 8;
 
 /** The branch's folder name plus a tag that only this repository has, cut to the filename limit. */
 const folderOfRepository = (branchFolderName: string, repoCommonDir: string): string => {
-  const repositoryTag = createHash('sha256').update(repoCommonDir).digest('hex').slice(0, REPOSITORY_TAG_CHARS);
+  const repositoryTag = repositoryIdOf(repoCommonDir).slice(0, REPOSITORY_TAG_CHARS);
   return `${branchFolderName.slice(0, MAX_FOLDER_NAME_CHARS - REPOSITORY_TAG_CHARS - 1)}-${repositoryTag}`;
 };
 
@@ -165,7 +165,8 @@ export async function createWorktree(input: { repoPath: string; branchName: stri
     : newBranchArgs;
   const failure = await runGitInProcessGroup(args, { cwd: input.repoPath, env: childEnvironmentForGit(input.env ?? process.env), timeoutMs: worktreeAddTimeoutMs });
   if (failure?.isGitMissing) throw gitMissing();
-  if (failure?.isTimedOut) throw unfinishedWorktreeAdd({ worktreePath, createsBranch: !branchExists });
+  if (failure?.isTimedOut) throw unfinishedWorktreeAdd({ cause: 'git timed out', worktreePath, createsBranch: !branchExists });
+  if (failure?.isStoppedByDaemon) throw unfinishedWorktreeAdd({ cause: 'the daemon stopped git', worktreePath, createsBranch: !branchExists });
   if (failure) throw new WorktreeError('git_failed', shortenedGitFailure(failure.message));
   return { path: worktreePath, branch: input.branchName };
 }

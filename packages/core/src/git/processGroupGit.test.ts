@@ -1,10 +1,10 @@
 import { execFileSync, type ChildProcess } from 'node:child_process';
-import { chmodSync, existsSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { childEnvironmentForGit } from '../process/childEnvironment.js';
-import { runGitInProcessGroup } from './processGroupGit.js';
+import { runGitInProcessGroup, terminateRunningGitGroups } from './processGroupGit.js';
 import { makeRepo } from './testRepo.js';
 import { createWorktree } from './worktrees.js';
 
@@ -65,7 +65,54 @@ describe('a git worktree add whose daemon stops reading', () => {
   }, TEST_TIMEOUT_MS);
 });
 
+describe('stopping the running git groups', () => {
+  it('answers a stopped worktree add as an unfinished one, not to be worked in', async () => {
+    const repoPath = makeRepo();
+    const started = join(temporaryDirectory('of-hook-'), 'started');
+    const hookPath = join(repoPath, '.git', 'hooks', 'post-checkout');
+    writeFileSync(hookPath, `#!/bin/sh\ntouch "${started}"\nexec sleep 30\n`);
+    chmodSync(hookPath, 0o755);
+    const creation = createWorktree({ repoPath, branchName: 'task/stopped', worktreesRoot: temporaryDirectory('of-wt-') }).catch((error: unknown) => error);
+    await vi.waitFor(() => expect(existsSync(started)).toBe(true), { timeout: 20_000 });
+
+    terminateRunningGitGroups();
+
+    expect(await creation).toMatchObject({
+      code: 'git_unavailable',
+      message: expect.stringContaining('the daemon stopped git. Do not work or push there: hooks, overlay and post-create setup are missing.'),
+      hint: expect.stringContaining('git worktree remove'),
+    });
+  }, TEST_TIMEOUT_MS);
+
+  it('leaves alone a process a hook left behind once git has exited', async () => {
+    const repoPath = makeRepo();
+    const pidFile = join(temporaryDirectory('of-hook-pid-'), 'pid');
+    const hookPath = join(repoPath, '.git', 'hooks', 'post-checkout');
+    writeFileSync(hookPath, `#!/bin/sh\nsleep 30 &\necho $! > "${pidFile}"\n`);
+    chmodSync(hookPath, 0o755);
+    const addition = runGitInProcessGroup(['worktree', 'add', '-b', 'task/lingering', '--', join(temporaryDirectory('of-wt-'), 'lingering')], { cwd: repoPath, env: childEnvironmentForGit(process.env), timeoutMs: 45_000 });
+    await vi.waitFor(() => expect(startedChildren.at(-1)!.exitCode).toBe(0), { timeout: 20_000 });
+    const leftBehind = Number(readFileSync(pidFile, 'utf8'));
+    releases.push(() => process.kill(leftBehind, 'SIGKILL'));
+
+    terminateRunningGitGroups();
+    const stoppedWithin = await Promise.race([addition.then(() => true), new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 500))]);
+
+    expect(stoppedWithin).toBe(false);
+  }, TEST_TIMEOUT_MS);
+});
+
 describe('a git that cannot be started', () => {
+  it('answers git_unavailable when git is gone at worktree add', async () => {
+    const binDirectory = temporaryDirectory('of-vanishing-git-');
+    // Answers the branch lookup with "no such revision", then is no longer on the PATH.
+    writeFileSync(join(binDirectory, 'git'), '#!/bin/sh\n/bin/mv "$0" "$0.used"\nexit 1\n', { mode: 0o755 });
+
+    const creation = createWorktree({ repoPath: makeRepo(), branchName: 'task/no-git', worktreesRoot: temporaryDirectory('of-wt-'), env: { PATH: binDirectory } });
+
+    await expect(creation).rejects.toMatchObject({ code: 'git_unavailable', message: 'git is not available to the daemon.' });
+  });
+
   it('keeps the cause in the failure', async () => {
     const directory = temporaryDirectory('of-path-');
     writeFileSync(join(directory, 'git'), 'not executable', { mode: 0o644 });

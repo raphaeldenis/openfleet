@@ -74,6 +74,7 @@ import { loadCargoTargetSettings } from './harness/claudeCli/cargoTargetSettings
 import type { Harness } from './harness/harness.js';
 import { newId } from './ids.js';
 import { createNodeGitPort } from './git/nodeGitPort.js';
+import { terminateRunningGitGroups } from './git/processGroupGit.js';
 import { log } from './logger.js';
 import { createPtyUsageWarning, probeSystemPtyUsage } from './process/ptyUsageWarning.js';
 import { CaffeinatePowerApi } from './power/caffeinatePowerApi.js';
@@ -657,7 +658,7 @@ export async function startDaemon(config: Config, options: DaemonOptions = {}): 
   // An issue that clears by itself (hook_fail_open after five clean minutes) is announced on time, not at the next /health.
   const expirySweep = setInterval(() => degraded.list(), ISSUE_EXPIRY_SWEEP_MS);
   expirySweep.unref();
-  const close = async () => {
+  const closeServices = async () => {
     const leftoverListingEnded = leftoverProcesses.stop();
     server.beginShutdown();
     clearInterval(expirySweep);
@@ -695,6 +696,15 @@ export async function startDaemon(config: Config, options: DaemonOptions = {}): 
     todos.stop();
     await leftoverListingEnded;
     await server.close();
+  };
+  const close = async () => {
+    // At once, in case the close never reaches its end, and again after it for a `git worktree add` started meanwhile.
+    terminateRunningGitGroups();
+    try {
+      await closeServices();
+    } finally {
+      terminateRunningGitGroups();
+    }
   };
   try {
     // A launch dir a crashed or killed daemon never cleaned up would otherwise sit on disk carrying a live
