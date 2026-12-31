@@ -121,6 +121,27 @@ describe('PermissionGateCardComponent', () => {
     expect(api.decide).toHaveBeenCalledTimes(1);
   });
 
+  it.each([
+    ['Approve', 'gate-approve'],
+    ['Deny', 'gate-deny'],
+  ])('keeps %s busy and ignores a second activation while the decision is in flight', async (_label, testId) => {
+    // Arrange
+    const api = { decide: vi.fn(() => new Promise(() => undefined)) };
+    await render(PermissionGateCardComponent, {
+      bindings: [inputBinding('approval', () => approval())],
+      providers: [{ provide: FleetApiService, useValue: api }],
+    });
+    const button = screen.getByTestId(testId);
+
+    // Act
+    await userEvent.click(button);
+    await waitFor(() => expect(button).toHaveAttribute('aria-disabled', 'true'));
+    await userEvent.click(button);
+
+    // Assert
+    expect(api.decide).toHaveBeenCalledTimes(1);
+  });
+
   it('resets a stale pending/error state when the shown approval changes, instead of leaking it onto the new one', async () => {
     // Arrange — session is still waiting_permission, so the gate card's approval input switches
     // straight from one pending approval to the next without the component ever being destroyed.

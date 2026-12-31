@@ -427,6 +427,11 @@ describe('SessionActionsComponent', () => {
       requestArgsFor: (sessionId: string) => [sessionId, '\x1b'],
     },
   ])('switching session while a $action request is pending', ({ buttonTestId, startOnCurrentSession, apiAnswering, requestOf, requestArgsFor }) => {
+    const isInactive = () => {
+      const button = screen.getByTestId(buttonTestId);
+      return button.hasAttribute('disabled') || button.getAttribute('aria-disabled') === 'true';
+    };
+
     async function renderSwitchable(api: Api) {
       const sessionId = signal('s1');
       const { fixture } = await render(SessionActionsComponent, {
@@ -457,7 +462,7 @@ describe('SessionActionsComponent', () => {
       await switchTo('s2');
       await switchTo('s1');
 
-      expect(screen.getByTestId(buttonTestId)).toHaveAttribute('disabled');
+      expect(isInactive()).toBe(true);
       fireEvent.click(screen.getByTestId(buttonTestId));
       expect(requestOf(api)).toHaveBeenCalledTimes(1);
       requestOnS1.resolve({});
@@ -474,7 +479,7 @@ describe('SessionActionsComponent', () => {
       requestOnS1.resolve({});
       await settleRequests(fixture);
 
-      expect(screen.getByTestId(buttonTestId)).not.toHaveAttribute('disabled');
+      expect(isInactive()).toBe(false);
     });
 
     it('shows the failure of the first request on A when it fails after A → B → A', async () => {
@@ -489,7 +494,7 @@ describe('SessionActionsComponent', () => {
       await settleRequests(fixture);
 
       expect(screen.getByTestId('session-action-error')).toBeTruthy();
-      expect(screen.getByTestId(buttonTestId)).not.toHaveAttribute('disabled');
+      expect(isInactive()).toBe(false);
     });
 
     it.each([
@@ -506,7 +511,7 @@ describe('SessionActionsComponent', () => {
       await settleRequests(fixture);
 
       expect(screen.queryByTestId('session-action-error')).toBeNull();
-      expect(screen.getByTestId(buttonTestId)).not.toHaveAttribute('disabled');
+      expect(isInactive()).toBe(false);
     });
 
     it.each([
@@ -524,7 +529,7 @@ describe('SessionActionsComponent', () => {
       settle(requestOnS1);
       await settleRequests(fixture);
 
-      expect(screen.getByTestId(buttonTestId)).toHaveAttribute('disabled');
+      expect(isInactive()).toBe(true);
       expect(screen.queryByTestId('session-action-error')).toBeNull();
       requestOnS2.resolve({});
     });
@@ -534,11 +539,11 @@ describe('SessionActionsComponent', () => {
       const api = apiAnswering(() => requestOnS1.promise);
       const { switchTo } = await renderSwitchable(api);
       await startOnCurrentSession();
-      await waitFor(() => expect(screen.getByTestId(buttonTestId)).toHaveAttribute('disabled'));
+      await waitFor(() => expect(isInactive()).toBe(true));
 
       await switchTo('s2');
 
-      expect(screen.getByTestId(buttonTestId)).not.toHaveAttribute('disabled');
+      expect(isInactive()).toBe(false);
     });
 
     it('does not show the previous session error on the new session', async () => {
@@ -569,7 +574,7 @@ describe('SessionActionsComponent', () => {
       await requestOnS1.promise;
       await settle();
 
-      expect(screen.getByTestId(buttonTestId)).toHaveAttribute('disabled');
+      expect(isInactive()).toBe(true);
     });
   });
 
