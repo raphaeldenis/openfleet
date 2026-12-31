@@ -104,14 +104,15 @@ async function createProject(request: APIRequestContext) {
   return (await created.json()) as { id: string; name: string };
 }
 
-async function openTriggersOfNewProject(page: Page, request: APIRequestContext) {
+/** Creates a project and serves it as the only one, so the screens that pick the first project pick it. */
+async function serveOnlyNewProject(page: Page, request: APIRequestContext) {
   const project = await createProject(request);
   await interceptDaemonGet(page, '/api/projects', (route) => fulfillWithJson(route, 200, { items: [project], total: 1, limit: 200, offset: 0 }));
   return project;
 }
 
 async function openNewTrigger(page: Page, request: APIRequestContext, { isArmed = false } = {}) {
-  const project = await openTriggersOfNewProject(page, request);
+  const project = await serveOnlyNewProject(page, request);
   const title = uniqueName('Trigger');
   const created = await request.post(`${api}/api/triggers`, { headers: adminHeaders, data: { projectId: project.id, ownerManagerId: null, title } });
   expect(created.ok(), await created.text()).toBe(true);
@@ -143,7 +144,7 @@ test('triggers: Save an edit', async ({ page, request }) => {
 });
 
 test('triggers: Create', async ({ page, request }) => {
-  await openTriggersOfNewProject(page, request);
+  await serveOnlyNewProject(page, request);
   await page.goto('/triggers');
   await page.getByRole('button', { name: 'New trigger' }).click();
   const detail = page.getByTestId('trigger-detail');
@@ -163,7 +164,7 @@ test('triggers: a policy option', async ({ page, request }) => {
 });
 
 async function openPlaybook(page: Page, request: APIRequestContext, { inputs = [] as object[], olderRevision = false } = {}) {
-  const project = await openTriggersOfNewProject(page, request);
+  const project = await serveOnlyNewProject(page, request);
   const name = uniqueName('Playbook');
   const created = await request.post(`${api}/api/playbooks`, { headers: adminHeaders, data: { projectId: project.id, name } });
   expect(created.ok(), await created.text()).toBe(true);
@@ -202,7 +203,7 @@ test('playbooks: Start run', async ({ page, request }) => {
 });
 
 test('playbooks: Create', async ({ page, request }) => {
-  await openTriggersOfNewProject(page, request);
+  await serveOnlyNewProject(page, request);
   await page.goto('/triggers');
   await page.getByRole('tab', { name: 'Playbooks' }).click();
   await page.getByRole('button', { name: 'New playbook' }).click();
@@ -220,6 +221,22 @@ test('project settings: an escalation class checkbox', async ({ page, request })
   const checkbox = page.getByRole('region', { name: 'Escalation policy' }).locator('input[type="checkbox"]:enabled').first();
   const fieldId = await checkbox.getAttribute('id');
   await expectFocusKeptWhileInFlight(page, page.locator(`[id="${fieldId}"]`), { method: 'PATCH', path: /^\/api\/projects\/[^/]+$/ }, 'Space');
+});
+
+test('project settings: a busy escalation box looks like a locked one', async ({ page, request }) => {
+  const project = await createProject(request);
+  await page.goto(`/project/${project.id}`);
+  const policy = page.getByRole('region', { name: 'Escalation policy' });
+  const lockedOpacity = await policy.getByRole('checkbox', { name: 'contract' }).evaluate((box) => getComputedStyle(box).opacity);
+  const busyBox = policy.getByRole('checkbox', { name: 'deployment' });
+  const held = await holdRequests(page, { method: 'PATCH', path: /^\/api\/projects\/[^/]+$/ });
+  try {
+    await policy.getByRole('checkbox', { name: 'spend' }).click();
+    await expect(busyBox).toHaveAttribute('aria-disabled', 'true');
+    await expect(busyBox).toHaveCSS('opacity', lockedOpacity);
+  } finally {
+    held.release();
+  }
 });
 
 test('settings diagnostics: Copy', async ({ page }) => {
@@ -263,7 +280,7 @@ for (const picker of [
   { name: 'permission mode', trigger: 'permission-mode-trigger', option: '[role="option"][aria-selected="false"]', path: /^\/api\/sessions\/[^/]+\/permission-mode$/ },
 ]) {
   test(`session: the ${picker.name} picker`, async ({ page, request }) => {
-    await page.addInitScript(() => localStorage.setItem('openfleet.rightPanel.open', 'true'));
+    await signInAsAdmin(page, { rightPanel: 'open' });
     const session = await fakeSessions.create(request, { name: uniqueName('Picker') });
     await session.hooks.announceIdle();
     await page.goto(`/session/${session.id}`);
