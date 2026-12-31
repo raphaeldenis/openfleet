@@ -56,17 +56,18 @@ interface RenderOptions {
   connected?: boolean;
   snapshotReceived?: boolean;
   sessions?: Signal<Session[]>;
+  reconnectCount?: Signal<number>;
   getDailyUsage?: (range: DayRange) => Promise<UsageDailyRow[]>;
 }
 
-async function renderUsageTab({ itemsNeedingYou = 0, connected = true, snapshotReceived = true, sessions = signal<Session[]>([]), getDailyUsage =(_range: DayRange) => Promise.resolve([] as UsageDailyRow[]) }: RenderOptions = {}) {
+async function renderUsageTab({ itemsNeedingYou = 0, connected = true, snapshotReceived = true, sessions = signal<Session[]>([]), reconnectCount = signal(0), getDailyUsage =(_range: DayRange) => Promise.resolve([] as UsageDailyRow[]) }: RenderOptions = {}) {
   const api = { getDailyUsage: vi.fn(getDailyUsage) };
   await render(UsageTabComponent, {
     providers: [
       provideRouter([{ path: 'inbox', component: StubPageComponent }, { path: 'usage', component: StubPageComponent }]),
       { provide: FleetApiService, useValue: api },
       { provide: InboxNeedingYou, useValue: { count: signal(itemsNeedingYou) } },
-      { provide: FleetEventsService, useValue: fakeFleetEvents({ connected: signal(connected), snapshotReceived: signal(snapshotReceived), sessions }) },
+      { provide: FleetEventsService, useValue: fakeFleetEvents({ connected: signal(connected), snapshotReceived: signal(snapshotReceived), sessions, reconnectCount }) },
     ],
   });
   return api;
@@ -195,37 +196,63 @@ describe('UsageTabComponent', () => {
       await screen.findByTestId('usage-tab-week-total');
 
       await TestBed.inject(Router).navigateByUrl('/inbox');
+      await TestBed.inject(ApplicationRef).whenStable();
 
       expect(screen.getByTestId('usage-tab-week-total')).toHaveTextContent('100');
       expect(screen.queryByRole('status', { name: 'Loading usage' })).toBeNull();
     });
 
-    it.each([
-      { lateOutcome: 'answer', settle: (late: ReturnType<typeof pendingRead>) => late.resolve([bucket({ inputTokens: 100, outputTokens: 0 })]) },
-      { lateOutcome: 'failure', settle: (late: ReturnType<typeof pendingRead>) => late.reject(new Error('boom')) },
-    ])('ignores the late $lateOutcome of an older read', async ({ settle }) => {
+    it('ignores the late answer of an older read', async () => {
       const older = pendingRead();
       let reads = 0;
       await renderUsageTab({ getDailyUsage: () => (++reads === 1 ? older.promise : Promise.resolve([bucket({ inputTokens: 700, outputTokens: 0 })])) });
       await TestBed.inject(Router).navigateByUrl('/inbox');
       expect(await screen.findByTestId('usage-tab-week-total')).toHaveTextContent('700');
 
-      settle(older);
-      await older.promise.catch(() => undefined);
+      older.resolve([bucket({ inputTokens: 100, outputTokens: 0 })]);
+      await older.promise;
       await TestBed.inject(ApplicationRef).whenStable();
 
       expect(screen.getByTestId('usage-tab-week-total')).toHaveTextContent('700');
+    });
+
+    it('ignores the late failure of an older read while the newer one is still awaited', async () => {
+      const older = pendingRead();
+      let reads = 0;
+      await renderUsageTab({ getDailyUsage: () => (++reads === 1 ? older.promise : pendingRead().promise) });
+      await TestBed.inject(Router).navigateByUrl('/inbox');
+
+      older.reject(new Error('boom'));
+      await older.promise.catch(() => undefined);
+      await TestBed.inject(ApplicationRef).whenStable();
+
+      expect(screen.getByRole('status', { name: 'Loading usage' })).toBeInTheDocument();
       expect(screen.queryByRole('alert')).toBeNull();
     });
 
-    it('says usage is unavailable when reading again fails', async () => {
+    it('keeps the shown figures when reading again fails', async () => {
+      const again = pendingRead();
       let reads = 0;
-      await renderUsageTab({ getDailyUsage: () => (++reads === 1 ? Promise.resolve([bucket()]) : Promise.reject(new Error('boom'))) });
+      await renderUsageTab({ getDailyUsage: () => (++reads === 1 ? Promise.resolve([bucket({ inputTokens: 100, outputTokens: 0 })]) : again.promise) });
       await screen.findByTestId('usage-tab-week-total');
-
       await TestBed.inject(Router).navigateByUrl('/inbox');
 
-      expect(await screen.findByRole('alert')).toHaveTextContent('Usage unavailable');
+      again.reject(new Error('boom'));
+      await again.promise.catch(() => undefined);
+      await TestBed.inject(ApplicationRef).whenStable();
+
+      expect(screen.getByTestId('usage-tab-week-total')).toHaveTextContent('100');
+      expect(screen.queryByRole('alert')).toBeNull();
+    });
+
+    it('reads the ledger again when the daemon connection comes back', async () => {
+      const reconnectCount = signal(0);
+      await renderUsageTab({ reconnectCount, getDailyUsage: answersInTurn([bucket({ inputTokens: 100, outputTokens: 0 })], [bucket({ inputTokens: 700, outputTokens: 0 })]) });
+      expect(await screen.findByTestId('usage-tab-week-total')).toHaveTextContent('100');
+
+      reconnectCount.set(1);
+
+      await waitFor(() => expect(screen.getByTestId('usage-tab-week-total')).toHaveTextContent('700'));
     });
   });
 

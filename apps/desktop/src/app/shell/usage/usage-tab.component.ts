@@ -166,6 +166,7 @@ export class UsageTabComponent {
       takeUntilDestroyed(),
     ).subscribe(() => void this.reload());
     this.reloadWhenASessionEnds();
+    this.reloadWhenTheDaemonConnectionComesBack();
   }
 
   protected async reload(): Promise<void> {
@@ -174,7 +175,9 @@ export class UsageTabComponent {
     if (!isShowingFigures) this.load.set({ status: 'loading' });
     const answer = await this.readLedger();
     const isSupersededByANewerRead = readNumber !== this.latestReadNumber;
-    if (!isSupersededByANewerRead) this.load.set(answer);
+    if (isSupersededByANewerRead) return;
+    const wouldHideShownFigures = answer.status === 'failed' && this.load().status === 'loaded';
+    if (!wouldHideShownFigures) this.load.set(answer);
   }
 
   private async readLedger(): Promise<LedgerLoad> {
@@ -185,6 +188,14 @@ export class UsageTabComponent {
     } catch {
       return { status: 'failed' };
     }
+  }
+
+  private reloadWhenTheDaemonConnectionComesBack(): void {
+    const reconnectCountAtOpening = this.events.reconnectCount();
+    effect(() => {
+      const hasReconnected = this.events.reconnectCount() !== reconnectCountAtOpening;
+      if (hasReconnected) untracked(() => void this.reload());
+    });
   }
 
   /** A session ends when it closes or leaves the fleet. */
