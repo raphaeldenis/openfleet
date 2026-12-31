@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { exitFakeCli, fulfillWithJson, interceptDaemonGet, sessionStateLabel, signInAsAdmin, useFakeSessions } from './support/daemon';
+import { recordAgentInput, terminalInput } from './support/terminal';
 
 const fakeSessions = useFakeSessions();
 
@@ -54,18 +55,6 @@ test('Reopen fresh asks for confirmation, then starts the closed session again o
   await expect(sessionStateLabel(page)).not.toContainText('closed');
   await expect(closedCard(page)).toHaveCount(0);
 });
-
-const terminalInput = (page: Page) => page.getByRole('textbox', { name: 'Terminal input' });
-
-/** Records every input frame the page sends to the agent. */
-function recordAgentInput(page: Page): string[] {
-  const inputs: string[] = [];
-  page.on('websocket', (socket) => socket.on('framesent', ({ payload }) => {
-    const frame = JSON.parse(String(payload)) as { type: string; data?: string };
-    if (frame.type === 'input') inputs.push(frame.data!);
-  }));
-  return inputs;
-}
 
 async function expectTerminalKeepsTabForTheAgent(page: Page, agentInput: string[]): Promise<void> {
   agentInput.length = 0;

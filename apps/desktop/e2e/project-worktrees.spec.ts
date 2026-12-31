@@ -101,7 +101,7 @@ test('removing a clean worktree asks for a confirmation that names the loss of i
 
 test('a branch name of two hundred characters without a space stays inside the card, in the confirmation and in the result banner', async ({ page, request }) => {
   await withProjectWorktrees(request, async ({ projectId, startSession, closeSession }) => {
-    const longBranch = `long-${'x'.repeat(195)}`;
+    const longBranch = `long-${randomUUID().slice(0, 8)}`.padEnd(200, 'x');
     const { id } = await startSession(uniqueName('Worker'), longBranch);
     await closeSession(id);
     await signInAsAdmin(page);

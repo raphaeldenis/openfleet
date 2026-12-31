@@ -118,8 +118,9 @@ async function openNewTrigger(page: Page, request: APIRequestContext, { isArmed 
   expect(created.ok(), await created.text()).toBe(true);
   if (isArmed) {
     await interceptDaemonGet(page, '/api/triggers', async (route) => {
-      const listed = await (await route.fetch()).json();
-      await route.fulfill({ response: await route.fetch(), json: listed.map((trigger: object) => ({ ...trigger, armedAt: '2026-01-01T10:00:00.000Z', approvedRev: 1 })) });
+      const response = await route.fetch();
+      const listed = await response.json();
+      await route.fulfill({ response, json: listed.map((trigger: object) => ({ ...trigger, armedAt: '2026-01-01T10:00:00.000Z', approvedRev: 1 })) });
     });
   }
   await page.goto('/triggers');

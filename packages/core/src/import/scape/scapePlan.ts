@@ -1,7 +1,8 @@
 import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { columnsByCellKey, hasConvertibleColumnType, mapChange, mapColumn, mapNote, mapRow, mapVersions, mapView, type MappedColumn, type SelectedOption } from './scapeMappers.js';
-import type { RecordValues, StoredPlaybookInputs } from './scapeTarget.js';
+import type { MentionTargetIds, RecordValues, StoredPlanInputs, StoredPlaybookInputs } from './scapeTarget.js';
+import type { MentionTarget } from '../lexicalNode.js';
 import { withValidDisplayColumns } from './scapeColumnSettings.js';
 import { ScapeImportError } from './scapeImportError.js';
 import { planManagers, type PlannedManager } from './scapeManagers.js';
@@ -26,8 +27,8 @@ export interface ImportPlan {
   scapePlaybookIds: string[];
   playbookImport: PlaybookImportTally;
   projects: PlannedRecord<{ projectName: string; hasDocsFolder: boolean }>[];
-  notes: PlannedRecord<{ unconvertedTypes: string[]; currentVersionId: string }>[];
-  noteVersions: PlannedRecord<{ unconvertedTypes: string[] }>[];
+  notes: PlannedRecord<{ unconvertedContent: string[]; currentVersionId: string }>[];
+  noteVersions: PlannedRecord<{ unconvertedContent: string[] }>[];
   dataStores: PlannedRecord[];
   columns: PlannedRecord<{ hasUnconvertedPart: boolean }>[];
   views: PlannedRecord<{ hasDroppedFields: boolean }>[];
@@ -45,7 +46,7 @@ export interface ImportPlan {
   memories: PlannedMemory[] | undefined;
 }
 
-export interface PlanOptions { projectName: string | undefined; superpowersRoot: string; managersRoot: string; stateDir: string | undefined; stateRoot: string | undefined; memorySource?: MemorySource; isArchivingPlaybooks: boolean; storedPlaybookInputs: StoredPlaybookInputs; storedNoteIds: ReadonlySet<string>; deletedNoteIds: ReadonlySet<string> }
+export interface PlanOptions extends StoredPlanInputs { projectName: string | undefined; superpowersRoot: string; managersRoot: string; stateDir: string | undefined; stateRoot: string | undefined; memorySource?: MemorySource; isArchivingPlaybooks: boolean }
 
 const directoryNamesIn = (root: string): string[] =>
   existsSync(root) ? readdirSync(root, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name) : [];
@@ -66,30 +67,47 @@ function selectProjects(source: ScapeSource, projectName: string | undefined): S
   return selected;
 }
 
-export const playbookIdsToPlan = (source: ScapeSource, projectName: string | undefined): string[] =>
-  selectProjects(source, projectName).flatMap((project) => source.playbooksOf(project.id).map((playbook) => playbook.id));
+/** Every playbook id, whatever the run is limited to: a note can mention a playbook of any project. */
+export const playbookIdsOf = (source: ScapeSource): string[] =>
+  source.projects().flatMap((project) => source.playbooksOf(project.id).map((playbook) => playbook.id));
 
 const emptyPlan = (): ImportPlan => ({ sourceLosses: emptySourceLosses(), playbookArchives: [], nativePlaybooks: [], scapePlaybookIds: [], playbookImport: emptyPlaybookImportTally(), projects: [], notes: [], noteVersions: [], dataStores: [], columns: [], views: [], skippedViewCount: 0, rows: [], history: [], skippedHistoryCount: 0, managers: [], skippedManagerCount: 0, workingStates: [], laws: [], lawsReport: emptyLawsReport(), memories: undefined });
 
-/**
- * A mention can point at a note the home holds or a full import carries, so a run limited to one project writes the same bodies as a full one.
- * A note deleted in OpenFleet is never written again, so nothing can point at it.
- */
-function importedNoteLookup(source: ScapeSource, { storedNoteIds, deletedNoteIds }: Pick<PlanOptions, 'storedNoteIds' | 'deletedNoteIds'>): (noteId: string) => boolean {
-  const carriedNoteIds = new Set(source.projects().flatMap((project) => source.notesOf(project.id).map((note) => note.id)));
-  return (noteId) => !deletedNoteIds.has(noteId) && (carriedNoteIds.has(noteId) || storedNoteIds.has(noteId));
+const convertibleTablesOf = (source: ScapeSource, projectId: string): ImportedTables =>
+  new Map(source.storesOf(projectId).map((store) => [store.id, new Set(source.columnsOf(store.id).filter(hasConvertibleColumnType).map((column) => column.id))]));
+
+/** The items a run over every project brings over, by mention kind. */
+function carriedTargetIdsOf(source: ScapeSource, storedPlaybookInputs: StoredPlaybookInputs): MentionTargetIds {
+  const projects = source.projects();
+  const nativePlaybooks = projects.flatMap((project) =>
+    planNativePlaybooks({ project, playbooks: source.playbooksOf(project.id), tables: convertibleTablesOf(source, project.id), storedInputs: storedPlaybookInputs, tally: emptyPlaybookImportTally() }));
+  return {
+    note: new Set(projects.flatMap((project) => source.notesOf(project.id).map((note) => note.id))),
+    table: new Set(projects.flatMap((project) => source.storesOf(project.id).map((store) => store.id))),
+    playbook: new Set(nativePlaybooks.map((playbook) => playbook.id)),
+  };
 }
 
-function planNotes(input: { plan: ImportPlan; source: ScapeSource; project: ScapeProject; isImportedNote: (noteId: string) => boolean }): void {
-  const { plan, source, project, isImportedNote } = input;
+/**
+ * A mention can point at an item the home holds or a full import carries, so a run limited to one project writes the same bodies as a full one.
+ * An item deleted in OpenFleet is never written again, so nothing can point at it.
+ */
+function importedTargetLookup(source: ScapeSource, options: PlanOptions): (target: MentionTarget) => boolean {
+  const carriedTargetIds = carriedTargetIdsOf(source, options.storedPlaybookInputs);
+  const { storedTargetIds, deletedTargetIds } = options;
+  return ({ kind, id }) => !deletedTargetIds[kind].has(id) && (carriedTargetIds[kind].has(id) || storedTargetIds[kind].has(id));
+}
+
+function planNotes(input: { plan: ImportPlan; source: ScapeSource; project: ScapeProject; isImportedTarget: (target: MentionTarget) => boolean }): void {
+  const { plan, source, project, isImportedTarget } = input;
   for (const note of source.notesOf(project.id)) {
-    const versions = mapVersions(source.versionsOf(note.id), { isImportedNote });
-    const mapped = mapNote(note, { versionCount: versions.length, isImportedNote });
-    plan.notes.push({ id: note.id, record: mapped.record, extra: { unconvertedTypes: mapped.unconvertedTypes, currentVersionId: mapped.currentVersion.id } });
+    const versions = mapVersions(source.versionsOf(note.id), { isImportedTarget });
+    const mapped = mapNote(note, { versionCount: versions.length, isImportedTarget });
+    plan.notes.push({ id: note.id, record: mapped.record, extra: { unconvertedContent: mapped.unconvertedContent, currentVersionId: mapped.currentVersion.id } });
     for (const version of versions) {
-      plan.noteVersions.push({ id: version.id, record: version.record, extra: { unconvertedTypes: version.unconvertedTypes } });
+      plan.noteVersions.push({ id: version.id, record: version.record, extra: { unconvertedContent: version.unconvertedContent } });
     }
-    plan.noteVersions.push({ id: mapped.currentVersion.id, record: mapped.currentVersion.record, extra: { unconvertedTypes: mapped.unconvertedTypes } });
+    plan.noteVersions.push({ id: mapped.currentVersion.id, record: mapped.currentVersion.record, extra: { unconvertedContent: mapped.unconvertedContent } });
   }
 }
 
@@ -179,7 +197,7 @@ function planPlaybooks(input: { plan: ImportPlan; source: ScapeSource; project: 
 export function buildImportPlan(source: ScapeSource, options: PlanOptions): ImportPlan {
   const plan = emptyPlan();
   plan.sourceLosses.orphanDatastoreFiles = source.orphanDatastoreFiles();
-  const isImportedNote = importedNoteLookup(source, options);
+  const isImportedTarget = importedTargetLookup(source, options);
   for (const project of selectProjects(source, options.projectName)) {
     const docsFolder = resolveDocsFolder({ superpowersRoot: options.superpowersRoot, projectName: project.name });
     plan.projects.push({
@@ -187,7 +205,7 @@ export function buildImportPlan(source: ScapeSource, options: PlanOptions): Impo
       record: { name: project.name, docs_folder_path: docsFolder ?? null, created_at: scapeNotesDateToIso(project.createdAt) },
       extra: { projectName: project.name, hasDocsFolder: docsFolder !== undefined },
     });
-    planNotes({ plan, source, project, isImportedNote });
+    planNotes({ plan, source, project, isImportedTarget });
     planStores(plan, source, project);
     planPlaybooks({ plan, source, project, storedInputs: options.storedPlaybookInputs });
   }

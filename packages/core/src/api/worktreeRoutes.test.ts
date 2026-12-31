@@ -134,6 +134,42 @@ describe('GET /api/projects/:id/worktrees', () => {
     expect(entries.find((entry) => entry.path === repoPath)).toMatchObject({ prState: null, decision: null, reason: null });
   });
 
+  describe('when the only session of the project works in a worktree that is then removed', () => {
+    async function removedLastSessionWorktree() {
+      const projectId = await createProject();
+      const repoPath = aRepository();
+      const worktree = await aWorktreeOf(repoPath, 'task/last');
+      const session = await sessionIn(worktree, projectId);
+      await sessions.close(session.id);
+      expect((await removeWorktreeAt(projectId, worktree)).status).toBe(200);
+      return { projectId, repoPath, worktree };
+    }
+
+    it('keeps the repository of the project listed', async () => {
+      const { projectId, repoPath } = await removedLastSessionWorktree();
+
+      expect((await listedOf(projectId)).map((entry) => entry.path)).toEqual([repoPath]);
+    });
+
+    it('keeps it listed when the removed worktree folder is there again without git', async () => {
+      const { projectId, repoPath, worktree } = await removedLastSessionWorktree();
+      mkdirSync(worktree);
+
+      expect((await listedOf(projectId)).map((entry) => entry.path)).toEqual([repoPath]);
+    });
+
+    it('forgets the repository once its folder is gone, and answers an empty list', async () => {
+      const { projectId, repoPath } = await removedLastSessionWorktree();
+      await listedOf(projectId);
+      rmSync(repoPath, { recursive: true });
+
+      const res = await listWorktrees(projectId);
+
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ items: [], total: 0 });
+    });
+  });
+
   it('lists nothing from the repositories of another project', async () => {
     const projectId = await createProject('Fleet');
     const otherProjectId = await createProject('Other');

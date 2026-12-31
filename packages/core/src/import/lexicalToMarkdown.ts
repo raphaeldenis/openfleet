@@ -1,7 +1,7 @@
 import { visitCode, visitHeading, visitHorizontalRule, visitList, visitParagraph, visitQuote, visitTable } from './blockVisitors.js';
 import { joinInlinePieces } from './inlineJoin.js';
-import { isMentionOfUnimportedNote, visitLinebreak, visitLink, visitMention, visitMissionLawBound, visitTab, visitText } from './inlineVisitors.js';
-import { BLOCK_SEPARATOR, childrenOf, numberField, stringField,type LexicalNode, type NodeVisitor, type RenderContext } from './lexicalNode.js';
+import { isMentionOfUnimportedItem, visitLinebreak, visitLink, visitMention, visitMissionLawBound, visitTab, visitText } from './inlineVisitors.js';
+import { BLOCK_SEPARATOR, childrenOf, numberField, stringField, type LexicalNode, type MentionTarget, type NodeVisitor, type RenderContext } from './lexicalNode.js';
 import {
   visitMissionBody,
   visitMissionLaws,
@@ -12,12 +12,12 @@ import {
 
 export interface LexicalConversion {
   markdown: string;
-  unconvertedTypes: string[];
+  unconvertedContent: string[];
 }
 
 export interface LexicalConversionOptions {
-  /** Whether a mention of this note can point at it; every note by default. */
-  isImportedNote?: (noteId: string) => boolean;
+  /** Whether a mention of this item can point at it; every item by default. */
+  isImportedTarget?: (target: MentionTarget) => boolean;
 }
 
 const VISITOR_BY_NODE_TYPE: Record<string, NodeVisitor> = {
@@ -45,13 +45,15 @@ const VISITOR_BY_NODE_TYPE: Record<string, NodeVisitor> = {
 const INLINE_NODE_TYPES = new Set(['text', 'tab', 'link', 'autolink', 'linebreak', 'mention', 'mission-law-bound']);
 const LEADING_LINE_BREAK = /^(?: {2})?\n+/;
 const MAX_NESTING_DEPTH = 100;
+const LIST_ITEM_NODE_TYPES = new Set(['listitem', 'collapsible-listitem']);
+const DROPPED_ALIGNMENTS = new Set(['center', 'right', 'justify', 'end']);
 const NESTING_TOO_DEEP_LABEL = 'nesting-too-deep';
 const NO_TYPE_LABEL = '(sans type)';
 
 /** The type label as it reads inside a marker: one line, its backslashes turned into slashes and its brackets into parentheses so the marker keeps its own brackets paired. */
 const markerTextOf = (typeLabel: string): string => typeLabel.replace(/\s+/g, ' ').replace(/\\/g, '/').replace(/\[/g, '(').replace(/\]/g, ')');
 
-const typeLabelOf =(node: LexicalNode): string => {
+const typeLabelOf = (node: LexicalNode): string => {
   const type: unknown = node.type;
   if (typeof type === 'string' && type !== '') return type;
   if (typeof type === 'number' || typeof type === 'boolean') return String(type);
@@ -67,17 +69,19 @@ const parseRoot = (input: string | object): LexicalNode => {
 };
 
 /** Converts a Scape lexical document (JSON string or parsed object) to OpenFleet markdown. */
-export function convertLexicalToMarkdown(input: string | object, { isImportedNote = () => true }: LexicalConversionOptions = {}): LexicalConversion {
-  const unconvertedTypes = new Set<string>();
+export function convertLexicalToMarkdown(input: string | object, { isImportedTarget = () => true }: LexicalConversionOptions = {}): LexicalConversion {
+  const unconvertedContent = new Set<string>();
 
   const reportLoss = (label: string): void => {
-    unconvertedTypes.add(label);
+    unconvertedContent.add(label);
   };
 
-  const reportDroppedIndent = (node: LexicalNode): void => {
+  const reportDroppedLayout = (node: LexicalNode): void => {
     // A list item holds its depth in the nested list around it.
-    const isDroppingIndent = node.type !== 'listitem' && numberField(node, 'indent', 0) > 0;
+    const isDroppingIndent = !LIST_ITEM_NODE_TYPES.has(node.type) && numberField(node, 'indent', 0) > 0;
     if (isDroppingIndent) reportLoss('indent');
+    const isDroppingAlignment = DROPPED_ALIGNMENTS.has(stringField(node, 'format'));
+    if (isDroppingAlignment) reportLoss('alignment');
   };
 
   const renderUnconverted = (typeLabel: string): string => {
@@ -107,7 +111,7 @@ export function convertLexicalToMarkdown(input: string | object, { isImportedNot
   const renderNode = (node: LexicalNode): string => {
     const isTooDeep = nestingDepth >= MAX_NESTING_DEPTH;
     if (isTooDeep) return renderUnconverted(NESTING_TOO_DEEP_LABEL);
-    reportDroppedIndent(node);
+    reportDroppedLayout(node);
     nestingDepth += 1;
     try {
       return renderKnownOrUnknownNode(node);
@@ -119,16 +123,18 @@ export function convertLexicalToMarkdown(input: string | object, { isImportedNot
   const context: RenderContext = {
     renderBlocks: (nodes) => nodes.map(renderNode).filter((block) => block !== '').join(BLOCK_SEPARATOR),
     renderInline: (nodes) => {
-      const pieces = nodes.map((node) => ({ markdown: renderNode(node), isMentionReference: isWrittenAsReference(node) }));
+      const pieces = nodes.map((node) => ({
+        markdown: renderNode(node),
+        isMentionReference: node.type === 'mention' && !isMentionOfUnimportedItem(node, context),
+      }));
       return joinInlinePieces(pieces).replace(LEADING_LINE_BREAK, '');
     },
     renderUnconverted,
     reportLoss,
-    reportDroppedIndent,
-    isImportedNote,
+    reportDroppedLayout,
+    isImportedTarget,
   };
-  const isWrittenAsReference = (node: LexicalNode): boolean => node.type === 'mention' && !isMentionOfUnimportedNote(node, context);
 
   const markdown = context.renderBlocks(childrenOf(parseRoot(input)));
-  return { markdown, unconvertedTypes: [...unconvertedTypes] };
+  return { markdown, unconvertedContent: [...unconvertedContent] };
 }

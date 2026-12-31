@@ -1,5 +1,5 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
-import { adminHeaders, api, exitFakeCli, interceptDaemonGet, sessionStateLabel,signInAsAdmin, uniqueName, useFakeSessions } from './support/daemon';
+import { adminHeaders, api, enactLaw, exitFakeCli, interceptDaemonGet, sessionStateLabel, signInAsAdmin, uniqueName, useFakeSessions } from './support/daemon';
 import { expectFocusKeptWhileInFlight } from './support/inFlightFocus';
 
 /** The manager screens: a button keeps the keyboard focus while its own request is in flight, and sends one request. */
@@ -81,10 +81,7 @@ for (const control of ['reopen', 'resume']) {
 async function openManagerWithLaw(page: Page, request: APIRequestContext) {
   const law = uniqueName('Law');
   const manager = await openManager(page, request);
-  await request.post(`${api}/api/managers/${manager.id}/fake-propose-law`, { headers: adminHeaders, data: { text: law, incident: `Incident for ${law}` } });
-  const pending = (await (await request.get(`${api}/api/governance/proposals`, { headers: adminHeaders })).json()) as { id: string; payload: { text: string } }[];
-  const proposal = pending.find((candidate) => candidate.payload.text === law)!;
-  await request.post(`${api}/api/governance/proposals/${proposal.id}/decide`, { headers: adminHeaders, data: { decision: 'approve' } });
+  await enactLaw(request, manager.id, law);
   await page.reload();
   return { law, laws: page.getByTestId('manager-governance-laws') };
 }

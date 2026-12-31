@@ -32,7 +32,7 @@ describe('convertLexicalToMarkdown', () => {
     });
 
     it('returns an empty markdown and no unconverted type for an empty document', () => {
-      expect(convertLexicalToMarkdown(documentOf())).toEqual({ markdown: '', unconvertedTypes: [] });
+      expect(convertLexicalToMarkdown(documentOf())).toEqual({ markdown: '', unconvertedContent: [] });
     });
   });
 
@@ -223,7 +223,7 @@ describe('convertLexicalToMarkdown', () => {
         documentOf(paragraph(mention({ mentionKind: 'calendar', mentionId: 'C1', text: '@cal' }))),
       );
 
-      expect(result).toEqual({ markdown: '[non converti: mention:calendar]', unconvertedTypes: ['mention:calendar'] });
+      expect(result).toEqual({ markdown: '[non converti: mention:calendar]', unconvertedContent: ['mention:calendar'] });
     });
 
     it('reports a mention whose id the OpenFleet syntax cannot carry', () => {
@@ -231,7 +231,7 @@ describe('convertLexicalToMarkdown', () => {
         documentOf(paragraph(mention({ mentionKind: 'note', mentionNoteID: 'has space', text: '@x' }))),
       );
 
-      expect(result.unconvertedTypes).toEqual(['mention:note']);
+      expect(result.unconvertedContent).toEqual(['mention:note']);
     });
   });
 
@@ -293,7 +293,7 @@ describe('convertLexicalToMarkdown', () => {
         documentOf({ type: 'mission-profile' }, { type: 'mission-pulse-actions' }, { type: 'mission-laws' }, { type: 'mission-resources' }),
       );
 
-      expect(result.unconvertedTypes).toEqual([]);
+      expect(result.unconvertedContent).toEqual([]);
     });
   });
 
@@ -353,7 +353,7 @@ describe('convertLexicalToMarkdown', () => {
 
       const result = convertLexicalToMarkdown(documentOf(paragraph(text('u', underline))));
 
-      expect(result).toEqual({ markdown: 'u[non converti: text-format:8]', unconvertedTypes: ['text-format:8'] });
+      expect(result).toEqual({ markdown: 'u[non converti: text-format:8]', unconvertedContent: ['text-format:8'] });
     });
 
     it('still applies the known bits of a run that also carries an unknown one', () => {
@@ -367,7 +367,7 @@ describe('convertLexicalToMarkdown', () => {
     it('treats a node type named like an Object.prototype key as unknown', () => {
       const result = convertLexicalToMarkdown(documentOf({ type: 'constructor' }));
 
-      expect(result).toEqual({ markdown: '[non converti: constructor]', unconvertedTypes: ['constructor'] });
+      expect(result).toEqual({ markdown: '[non converti: constructor]', unconvertedContent: ['constructor'] });
     });
 
     it('renders a mission body whose section is named like an Object.prototype key without heading', () => {
@@ -412,7 +412,7 @@ describe('convertLexicalToMarkdown', () => {
     it('converts a link to a markdown link', () => {
       const result = convertLexicalToMarkdown(documentOf(paragraph(text('see '), link('link', 'https://example.test/a', text('docs')))));
 
-      expect(result).toEqual({ markdown: 'see [docs](https://example.test/a)', unconvertedTypes: [] });
+      expect(result).toEqual({ markdown: 'see [docs](https://example.test/a)', unconvertedContent: [] });
     });
 
     it('converts an autolink and a mailto link', () => {
@@ -424,26 +424,26 @@ describe('convertLexicalToMarkdown', () => {
     it.each(['javascript:alert(1)', 'javascript:void0','https://example.test/a b', 'https://example.test/a)b', '', 'relative/path'])('keeps the marker and the text of a link to %j', (url) => {
       const result = convertLexicalToMarkdown(documentOf(paragraph(link('link', url, text('docs')))));
 
-      expect(result).toEqual({ markdown: '[non converti: link]docs', unconvertedTypes: ['link'] });
+      expect(result).toEqual({ markdown: '[non converti: link]docs', unconvertedContent: ['link'] });
     });
 
     it('keeps the marker and the text of a link whose text would break the markdown link', () => {
       const result = convertLexicalToMarkdown(documentOf(paragraph(link('link', 'https://example.test', text('a]b')))));
 
-      expect(result.unconvertedTypes).toEqual(['link']);
+      expect(result.unconvertedContent).toEqual(['link']);
       expect(result.markdown).toContain('a]b');
     });
 
     it('converts a horizontal rule to a markdown rule', () => {
       const result = convertLexicalToMarkdown(documentOf(paragraph(text('a')), { type: 'horizontalrule' }, paragraph(text('b'))));
 
-      expect(result).toEqual({ markdown: 'a\n\n---\n\nb', unconvertedTypes: [] });
+      expect(result).toEqual({ markdown: 'a\n\n---\n\nb', unconvertedContent: [] });
     });
 
     it('converts a tab node to a tab', () => {
       const result = convertLexicalToMarkdown(documentOf(paragraph(text('a'), { type: 'tab', text: '\t' }, text('b'))));
 
-      expect(result).toEqual({ markdown: 'a\tb', unconvertedTypes: [] });
+      expect(result).toEqual({ markdown: 'a\tb', unconvertedContent: [] });
     });
 
     it('renders the checked state of a checklist item', () => {
@@ -485,7 +485,7 @@ describe('convertLexicalToMarkdown', () => {
 
       const result = convertLexicalToMarkdown(documentOf(paragraph(link('link', url, text('t')))));
 
-      expect(result).toEqual({ markdown: '[non converti: link]t', unconvertedTypes: ['link'] });
+      expect(result).toEqual({ markdown: '[non converti: link]t', unconvertedContent: ['link'] });
       expect(performance.now() - startedAt).toBeLessThan(500);
     });
 
@@ -497,14 +497,14 @@ describe('convertLexicalToMarkdown', () => {
       const underlined = convertLexicalToMarkdown(documentOf(paragraph(link('link', 'https://example.test', text('u', 8)))));
       const withUnknownMention = convertLexicalToMarkdown(documentOf(paragraph(link('link', 'https://example.test', mention({ mentionKind: 'calendar', text: '@x' })))));
 
-      expect(underlined).toEqual({ markdown: '[u[non converti: text-format:8]](https://example.test)', unconvertedTypes: ['text-format:8'] });
+      expect(underlined).toEqual({ markdown: '[u[non converti: text-format:8]](https://example.test)', unconvertedContent: ['text-format:8'] });
       expect(withUnknownMention.markdown).toBe('[[non converti: mention:calendar]](https://example.test)');
     });
 
     it('keeps the marker of a link whose text holds a line break', () => {
       const result = convertLexicalToMarkdown(documentOf(paragraph(link('link', 'https://example.test', text('a'), { type: 'linebreak' }, text('b')))));
 
-      expect(result.unconvertedTypes).toEqual(['link']);
+      expect(result.unconvertedContent).toEqual(['link']);
     });
 
     it.each([
@@ -515,7 +515,7 @@ describe('convertLexicalToMarkdown', () => {
     ])('keeps the marker and the text of a link whose text has %s', (_reason, linkText) => {
       const result = convertLexicalToMarkdown(documentOf(paragraph(link('link', 'https://example.test', text(linkText)))));
 
-      expect(result.unconvertedTypes).toEqual(['link']);
+      expect(result.unconvertedContent).toEqual(['link']);
       expect(result.markdown).toBe(`[non converti: link]${linkText}`);
     });
 
@@ -561,13 +561,13 @@ describe('convertLexicalToMarkdown', () => {
     it('labels a numeric type with its digits', () => {
       const result = convertLexicalToMarkdown(documentOf({ type: 5 } as unknown as Node));
 
-      expect(result).toEqual({ markdown: '[non converti: 5]', unconvertedTypes: ['5'] });
+      expect(result).toEqual({ markdown: '[non converti: 5]', unconvertedContent: ['5'] });
     });
 
     it.each([[{}], [{ type: '' }], [{ type: null }], [{ type: { nested: true } }]])('labels the node %j as having no type', (node) => {
       const result = convertLexicalToMarkdown(documentOf(node as Node));
 
-      expect(result).toEqual({ markdown: '[non converti: (sans type)]', unconvertedTypes: ['(sans type)'] });
+      expect(result).toEqual({ markdown: '[non converti: (sans type)]', unconvertedContent: ['(sans type)'] });
     });
   });
 
@@ -587,7 +587,7 @@ describe('convertLexicalToMarkdown', () => {
       it.each(NOT_NODES)('names %s as a node without type and does not fail', (_notNode, notNode) => {
         const result = convertLexicalToMarkdown(documentOf(containerOf(notNode)));
 
-        expect(result.unconvertedTypes).toContain('(sans type)');
+        expect(result.unconvertedContent).toContain('(sans type)');
         expect(result.markdown).toContain('[non converti: (sans type)]');
       });
     });
@@ -595,13 +595,13 @@ describe('convertLexicalToMarkdown', () => {
     it.each(NOT_NODES)('names %s at the root as a node without type', (_notNode, notNode) => {
       const result = convertLexicalToMarkdown({ root: { type: 'root', children: [notNode] } });
 
-      expect(result).toEqual({ markdown: '[non converti: (sans type)]', unconvertedTypes: ['(sans type)'] });
+      expect(result).toEqual({ markdown: '[non converti: (sans type)]', unconvertedContent: ['(sans type)'] });
     });
 
     it('reads a children field that is not an array as no children', () => {
       const result = convertLexicalToMarkdown(documentOf({ type: 'paragraph', children: 'text' } as unknown as Node));
 
-      expect(result).toEqual({ markdown: '', unconvertedTypes: [] });
+      expect(result).toEqual({ markdown: '', unconvertedContent: [] });
     });
   });
 
@@ -622,14 +622,14 @@ describe('convertLexicalToMarkdown', () => {
     it('renders the text of a node at the 100th level', () => {
       const result = convertLexicalToMarkdown(documentOf(nestUnknownBlocks(99)));
 
-      expect(result.unconvertedTypes).toEqual(['callout']);
+      expect(result.unconvertedContent).toEqual(['callout']);
       expect(result.markdown).toContain('core');
     });
 
     it('cuts the node below the 100th level with the nesting marker', () => {
       const result = convertLexicalToMarkdown(documentOf(nestUnknownBlocks(100)));
 
-      expect(result.unconvertedTypes).toEqual(['callout', 'nesting-too-deep']);
+      expect(result.unconvertedContent).toEqual(['callout', 'nesting-too-deep']);
       expect(result.markdown).not.toContain('core');
     });
 
@@ -641,7 +641,7 @@ describe('convertLexicalToMarkdown', () => {
     ])('marks the nesting limit instead of failing on %s', (_kind, wrap) => {
       const result = convertLexicalToMarkdown(documentOf(nest(wrap)));
 
-      expect(result.unconvertedTypes).toContain('nesting-too-deep');
+      expect(result.unconvertedContent).toContain('nesting-too-deep');
       expect(result.markdown).toContain('[non converti: nesting-too-deep]');
     });
   });
@@ -652,13 +652,13 @@ describe('convertLexicalToMarkdown', () => {
 
       const result = convertLexicalToMarkdown(documentOf(paragraph(text('see '), badge)));
 
-      expect(result).toEqual({ markdown: 'see [non converti: badge]docs', unconvertedTypes: ['badge'] });
+      expect(result).toEqual({ markdown: 'see [non converti: badge]docs', unconvertedContent: ['badge'] });
     });
 
     it('keeps the text of an unknown leaf node after its marker', () => {
       const result = convertLexicalToMarkdown(documentOf(paragraph({ type: 'sticker', text: 'kept words' })));
 
-      expect(result).toEqual({ markdown: '[non converti: sticker]kept words', unconvertedTypes: ['sticker'] });
+      expect(result).toEqual({ markdown: '[non converti: sticker]kept words', unconvertedContent: ['sticker'] });
     });
 
     it('keeps the block children of an unknown node after its marker', () => {
@@ -666,13 +666,13 @@ describe('convertLexicalToMarkdown', () => {
 
       const result = convertLexicalToMarkdown(documentOf(callout));
 
-      expect(result).toEqual({ markdown: '[non converti: callout]\n\ninside', unconvertedTypes: ['callout'] });
+      expect(result).toEqual({ markdown: '[non converti: callout]\n\ninside', unconvertedContent: ['callout'] });
     });
 
     it('replaces an unknown block by a marker and reports its type once', () => {
       const result = convertLexicalToMarkdown(documentOf({ type: 'widget' }, paragraph(text('ok')), { type: 'widget' }));
 
-      expect(result).toEqual({ markdown: '[non converti: widget]\n\nok\n\n[non converti: widget]', unconvertedTypes: ['widget'] });
+      expect(result).toEqual({ markdown: '[non converti: widget]\n\nok\n\n[non converti: widget]', unconvertedContent: ['widget'] });
     });
 
     it('marks an unknown inline node in place and keeps the reported types in first-seen order', () => {
@@ -682,7 +682,7 @@ describe('convertLexicalToMarkdown', () => {
 
       expect(result).toEqual({
         markdown: 'a [non converti: sticker] b\n\n[non converti: gizmo]',
-        unconvertedTypes: ['sticker', 'gizmo'],
+        unconvertedContent: ['sticker', 'gizmo'],
       });
     });
   });
@@ -695,7 +695,7 @@ describe('convertLexicalToMarkdown', () => {
     it('reports a styled text and keeps only its words', () => {
       const result = convertLexicalToMarkdown(documentOf(paragraph(styled('red', 'color: #ff0000;'))));
 
-      expect(result).toEqual({ markdown: 'red', unconvertedTypes: ['text-style'] });
+      expect(result).toEqual({ markdown: 'red', unconvertedContent: ['text-style'] });
     });
 
     it.each([
@@ -704,36 +704,102 @@ describe('convertLexicalToMarkdown', () => {
       ['a quote', { type: 'quote', indent: 1, children: [text('in')] }],
       ['a heading inside a table cell', { type: 'table', children: [tableRow(tableCell({ ...heading('h2', text('in')), indent: 1 }))] }],
     ])('reports the indentation of %s', (_block, node) => {
-      expect(convertLexicalToMarkdown(documentOf(node)).unconvertedTypes).toEqual(['indent']);
+      expect(convertLexicalToMarkdown(documentOf(node)).unconvertedContent).toEqual(['indent']);
     });
 
-    it('reports no indentation for a nested list, which keeps its depth', () => {
-      const nested = { ...listItem(bulletList({ ...listItem(text('child')), indent: 1 })), indent: 0 };
-      const result = convertLexicalToMarkdown(documentOf(bulletList(listItem(text('parent')), nested)));
+    it.each([['list item', listItem], ['collapsible list item', collapsibleListItem]])('reports no indentation for a nested %s, which keeps its depth', (_type, itemOf) => {
+      const nested = { ...itemOf(bulletList({ ...itemOf(text('child')), indent: 1 })), indent: 0 };
+      const result = convertLexicalToMarkdown(documentOf(bulletList(itemOf(text('parent')), nested)));
 
-      expect(result).toEqual({ markdown: '- parent\n  - child', unconvertedTypes: [] });
+      expect(result).toEqual({ markdown: '- parent\n  - child', unconvertedContent: [] });
+    });
+
+    it('reports the alignment of a collapsible list item', () => {
+      const item = { ...collapsibleListItem(text('x')), format: 'center' };
+
+      expect(convertLexicalToMarkdown(documentOf(bulletList(item))).unconvertedContent).toEqual(['alignment']);
     });
 
     it.each([['columns', { colSpan: 2 }], ['rows', { rowSpan: 2 }]])('reports a cell merged over several %s', (_axis, spans) => {
-      expect(convertLexicalToMarkdown(documentOf(table(cell('wide', spans), cell('b')))).unconvertedTypes).toEqual(['merged-table-cell']);
+      expect(convertLexicalToMarkdown(documentOf(table(cell('wide', spans), cell('b')))).unconvertedContent).toEqual(['merged-table-cell']);
+    });
+
+    it.each([
+      ['a paragraph', { ...paragraph(text('x')), format: 'center' }],
+      ['a heading', { ...heading('h2', text('x')), format: 'right' }],
+      ['a quote', { type: 'quote', format: 'justify', children: [text('x')] }],
+      ['a list item', bulletList({ ...listItem(text('x')), format: 'end' })],
+      ['a table cell', table({ ...cell('x'), format: 'center' })],
+      ['a heading inside a table cell', table(tableCell({ ...heading('h2', text('x')), format: 'center' }))],
+    ])('reports the alignment of %s', (_block, node) => {
+      expect(convertLexicalToMarkdown(documentOf(node)).unconvertedContent).toEqual(['alignment']);
+    });
+
+    it.each(['', 'left', 'start'])('reports no alignment for the reading-side format %j', (format) => {
+      expect(convertLexicalToMarkdown(documentOf({ ...paragraph(text('x')), format })).unconvertedContent).toEqual([]);
+    });
+
+    it('reports the background color of a table cell', () => {
+      const result = convertLexicalToMarkdown(documentOf(table({ ...cell('x'), backgroundColor: '#ff0000' })));
+
+      expect(result.unconvertedContent).toEqual(['table-cell-background']);
+    });
+
+    const headerCell = (headerState: number): Node => ({ ...cell('x'), headerState });
+    const rows = (...cellsByRow: Node[][]): Node => ({ type: 'table', children: cellsByRow.map((cells) => tableRow(...cells)) });
+
+    it.each([
+      ['a header column', rows([headerCell(3), headerCell(1)], [headerCell(2), headerCell(0)])],
+      ['a second header row', rows([headerCell(1)], [headerCell(1)])],
+    ])('reports %s, which markdown cannot mark', (_header, node) => {
+      expect(convertLexicalToMarkdown(documentOf(node)).unconvertedContent).toEqual(['table-header']);
+    });
+
+    it('reports no header loss for a header first row', () => {
+      expect(convertLexicalToMarkdown(documentOf(rows([headerCell(1)], [headerCell(0)]))).unconvertedContent).toEqual([]);
+    });
+
+    it.each([
+      ['a style', { style: 'color: #ff0000;' }],
+      ['a format', { format: 1 }],
+    ])('reports %s on a code token', (_loss, attributes) => {
+      const code: Node = { type: 'code', children: [{ type: 'code-highlight', text: 'const', highlightType: 'keyword', ...attributes }] };
+
+      expect(convertLexicalToMarkdown(documentOf(code))).toEqual({ markdown: '```\nconst\n```', unconvertedContent: ['text-style'] });
+    });
+
+    it('reports no loss for the syntax colors of code tokens', () => {
+      const code: Node = { type: 'code', children: [{ type: 'code-highlight', text: 'const', highlightType: 'keyword', style: '', format: 0 }] };
+
+      expect(convertLexicalToMarkdown(documentOf(code)).unconvertedContent).toEqual([]);
     });
 
     it('reports nothing for plain text, no indentation and single cells', () => {
       const plain = [{ ...paragraph(styled('a', '')), indent: 0 }, table(cell('b', { colSpan: 1, rowSpan: 1 }))];
 
-      expect(convertLexicalToMarkdown(documentOf(...plain)).unconvertedTypes).toEqual([]);
+      expect(convertLexicalToMarkdown(documentOf(...plain)).unconvertedContent).toEqual([]);
     });
   });
 
-  describe('a mention of a note that is not imported', () => {
-    const isImportedNote = (noteId: string) => noteId === 'KEPT';
+  describe('a mention of an item that is not imported', () => {
+    const isImportedTarget = ({ id }: { id: string }) => id === 'KEPT';
     const noteMention = (noteId: string, label: string) => mention({ mentionKind: 'note', mentionNoteID: noteId, text: label });
-    const convert = (...blocks: Node[]) => convertLexicalToMarkdown(documentOf(...blocks), { isImportedNote });
+    const convert = (...blocks: Node[]) => convertLexicalToMarkdown(documentOf(...blocks), { isImportedTarget });
+
+    it.each([['dataStore', 'table'], ['playbook', 'playbook']])('keeps the label of a %s mention and reports it as a %s', (scapeKind, kind) => {
+      const result = convert(paragraph(mention({ mentionKind: scapeKind, mentionId: 'GONE', text: '@backlog' })));
+
+      expect(result).toEqual({ markdown: '@backlog', unconvertedContent: [`mention:${kind}-not-imported`] });
+    });
+
+    it('keeps a repo mention, which the importer does not import', () => {
+      expect(convert(paragraph(mention({ mentionKind: 'repo', mentionId: 'R1', text: '@app' }))).markdown).toBe('@repo:R1');
+    });
 
     it('stays readable as its label and is reported', () => {
       const result = convert(paragraph(text('see '), noteMention('GONE', 'Old plan'), text('.')));
 
-      expect(result).toEqual({ markdown: 'see Old plan.', unconvertedTypes: ['mention:note-not-imported'] });
+      expect(result).toEqual({ markdown: 'see Old plan.', unconvertedContent: ['mention:note-not-imported'] });
     });
 
     it('is left as written next to a word', () => {
@@ -743,7 +809,7 @@ describe('convertLexicalToMarkdown', () => {
     it('keeps the reference of an imported note', () => {
       const result = convert(paragraph(noteMention('KEPT', 'Kept note')));
 
-      expect(result).toEqual({ markdown: '@note:KEPT', unconvertedTypes: [] });
+      expect(result).toEqual({ markdown: '@note:KEPT', unconvertedContent: [] });
     });
 
     it('marks a mention that has no label to show', () => {
