@@ -12,11 +12,11 @@ export interface GitFailure {
 }
 
 // ponytail: one list per process, which is one daemon; hand each daemon its own if two ever share a process.
-const runningGroups = new Map<number, { markStopped: () => void }>();
+const runningGroups = new Map<number, () => void>();
 
 /** Sends SIGTERM to every group whose git is running: a detached group gets no signal of the daemon's own. */
 export function terminateRunningGitGroups(): void {
-  runningGroups.forEach(({ markStopped }, pid) => {
+  runningGroups.forEach((markStopped, pid) => {
     markStopped();
     killProcessGroup(pid, 'SIGTERM');
   });
@@ -36,7 +36,7 @@ export function runGitInProcessGroup(args: string[], options: { cwd: string; env
     // stdout stays a drained pipe: a git that outlives the daemon then dies writing to it and removes its unfinished worktree.
     child.stdout?.resume();
     child.stderr?.on('data', (chunk: Buffer) => stderrChunks.push(chunk));
-    if (child.pid !== undefined) runningGroups.set(child.pid, { markStopped: () => { isStoppedByDaemon = true; } });
+    if (child.pid !== undefined) runningGroups.set(child.pid, () => { isStoppedByDaemon = true; });
     // Listed only while git runs: what a hook leaves behind after that is not stopped.
     child.on('exit', () => runningGroups.delete(child.pid!));
 
