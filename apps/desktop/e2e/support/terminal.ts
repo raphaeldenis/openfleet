@@ -1,6 +1,24 @@
 import { expect, type Page } from '@playwright/test';
 
 export const terminalRows = (page: Page) => page.locator('[data-testid="terminal"] .xterm-rows > div');
+export const terminalScreen = (page: Page) => page.getByTestId('terminal');
+export const terminalInput = (page: Page) => page.getByRole('textbox', { name: 'Terminal input' });
+
+interface SentFrame { type: string; data?: string; cols?: number; rows?: number }
+
+/** Calls `onFrame` with each frame the page sends on a socket it opens after this call. */
+export function watchSentFrames(page: Page, onFrame: (frame: SentFrame) => void): void {
+  page.on('websocket', (socket) => socket.on('framesent', ({ payload }) => onFrame(JSON.parse(String(payload)) as SentFrame)));
+}
+
+/** Records every input frame the page sends to the agent. Call it before opening the page. */
+export function recordAgentInput(page: Page): string[] {
+  const inputs: string[] = [];
+  watchSentFrames(page, ({ type, data }) => {
+    if (type === 'input') inputs.push(data!);
+  });
+  return inputs;
+}
 
 // The scroll position follows a resize on the next animation frame, so keys pressed before it scroll from the old one.
 export const waitForTwoFrames = (page: Page) =>

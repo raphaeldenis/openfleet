@@ -1,6 +1,6 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import { adminHeaders, api, exitFakeCli, proxyDaemonSocket, sessionStateLabel, signInAsAdmin, uniqueName, useFakeSessions } from './support/daemon';
-import { terminalRows, waitForGrownTerminal, waitForRewrappedTerminal, waitForShrunkTerminal, waitForTwoFrames } from './support/terminal';
+import { terminalInput, terminalRows, terminalScreen, waitForGrownTerminal, waitForRewrappedTerminal, waitForShrunkTerminal, waitForTwoFrames, watchSentFrames } from './support/terminal';
 
 const fakeSessions = useFakeSessions();
 
@@ -13,7 +13,6 @@ const LINES = 200;
 const lineNumber = (index: number) => String(index + 1).padStart(3, '0');
 // Each line fits on one row with the right panel closed and wraps with it open, where its number ends the second row.
 const numberedLines = Array.from({ length: LINES }, (_, index) => `${`line ${lineNumber(index)} `.padEnd(102, '.')} end ${lineNumber(index)}\r\n`).join('');
-const terminalScreen = (page: Page) => page.getByTestId('terminal');
 const lastLine = `line ${LINES}`;
 const rightPanelToggle = (page: Page) => page.getByTestId('right-panel-session-toggle');
 const firstRowText = async (page: Page) => (await terminalRows(page).first().innerText()).trim();
@@ -25,7 +24,7 @@ async function openScrollbackSession(page: Page, request: APIRequestContext, { r
   await signInAsAdmin(page, { rightPanel });
   await session.hooks.announceIdle();
   await page.goto(`/session/${session.id}`);
-  await expect(page.getByRole('textbox', { name: 'Terminal input' })).toBeAttached();
+  await expect(terminalInput(page)).toBeAttached();
   await writeOutput(request, session.id, output);
   await expect(terminalScreen(page)).toContainText(lastLine);
   return session;
@@ -49,7 +48,7 @@ async function wheelUpAndBackDown(page: Page): Promise<void> {
 
 async function expectPageUpThenPageDownToEndOnTheLastLine(page: Page): Promise<void> {
   await expect(terminalScreen(page)).toContainText(lastLine);
-  await page.getByRole('textbox', { name: 'Terminal input' }).focus();
+  await terminalInput(page).focus();
   // A live terminal sends PageUp to the agent; Shift+PageUp scrolls it, as it does a closed one.
   await page.keyboard.press('Shift+PageUp');
   await expect(terminalScreen(page)).not.toContainText(lastLine);
@@ -68,7 +67,7 @@ async function openClosedSessionScrolledUp(page: Page, request: APIRequestContex
 
 /** Scrolls up, one row at a time, to a view that starts on the second row of a wrapped line. */
 async function scrollToAContinuationRow(page: Page): Promise<void> {
-  await page.getByRole('textbox', { name: 'Terminal input' }).focus();
+  await terminalInput(page).focus();
   await expect.poll(async () => {
     const startsALine = (await firstRowText(page)).startsWith('line ');
     if (startsALine) await page.keyboard.press('ArrowUp');
@@ -113,7 +112,7 @@ test('a terminal scrolled up stays on the same line when the right panel opens',
 test('a terminal read from the middle of a wrapped line stays on that line when the right panel closes', async ({ page, request }) => {
   await openClosedSessionScrolledUp(page, request, { rightPanel: 'open' });
   // Far enough from the end for the line read to be the first one of the wider terminal too.
-  await page.getByRole('textbox', { name: 'Terminal input' }).focus();
+  await terminalInput(page).focus();
   for (const key of ['PageUp', 'PageUp', 'PageUp']) await page.keyboard.press(key);
   await expect.poll(async () => Number((await firstRowText(page)).match(/\d{3}/)?.[0])).toBeLessThan(140);
   await scrollToAContinuationRow(page);
@@ -132,7 +131,7 @@ test('a terminal read deep inside a line longer than the screen keeps that text 
   const liveRowCount = await terminalRows(page).count();
   await exitFakeCli(request, session.id, { code: 0 });
   await waitForShrunkTerminal(page, liveRowCount);
-  await page.getByRole('textbox', { name: 'Terminal input' }).focus();
+  await terminalInput(page).focus();
   await expect.poll(async () => {
     await page.keyboard.press('PageUp');
     return terminalScreen(page).innerText();
@@ -150,7 +149,7 @@ test('a terminal read deep inside a line longer than the screen keeps that text 
   }
 });
 
-test('a terminal read from the middle of a wrapped line shows the same row when the window shrinks',async ({ page, request }) => {
+test('a terminal read from the middle of a wrapped line shows the same row when the window shrinks', async ({ page, request }) => {
   await openClosedSessionScrolledUp(page, request, { rightPanel: 'open' });
   await scrollToAContinuationRow(page);
   const readingAt = await firstRowText(page);
@@ -172,7 +171,7 @@ test('a terminal scrolled up stays on the same line when the window shrinks, and
   await waitForShrunkTerminal(page, tallRowCount);
 
   await expect.poll(firstLine).toBe(readingAt);
-  await page.getByRole('textbox', { name: 'Terminal input' }).focus();
+  await terminalInput(page).focus();
   await page.keyboard.press('ArrowDown');
   await expect.poll(firstLine).toBe(readingAt + 1);
 });
@@ -188,7 +187,7 @@ for (const { panel, action } of [
 ] as const) {
   test(`a terminal with a full scrollback stays on the line being read when the right panel ${action}`, async ({ page, request }) => {
     await openScrollbackSession(page, request, { rightPanel: panel, output: `${fullScrollbackLines}${lastLine}` });
-    await page.getByRole('textbox', { name: 'Terminal input' }).focus();
+    await terminalInput(page).focus();
     for (const key of ['Shift+PageUp', 'Shift+PageUp']) await page.keyboard.press(key);
     await expect(terminalScreen(page)).not.toContainText(lastLine);
     await waitForTwoFrames(page);
@@ -208,10 +207,9 @@ for (const { panel, action } of [
 /** The sizes the page reports to the daemon, one per refit, the latest last. Call it before opening the page. */
 function watchTerminalSizes(page: Page): { cols: number; rows: number }[] {
   const sizes: { cols: number; rows: number }[] = [];
-  page.on('websocket', (socket) => socket.on('framesent', ({ payload }) => {
-    const { type, cols, rows } = JSON.parse(String(payload)) as { type: string; cols: number; rows: number };
-    if (type === 'resize') sizes.push({ cols, rows });
-  }));
+  watchSentFrames(page, ({ type, cols, rows }) => {
+    if (type === 'resize') sizes.push({ cols: cols!, rows: rows! });
+  });
   return sizes;
 }
 
@@ -235,9 +233,11 @@ test('a terminal whose line being read starts above the kept scrollback shows th
   const shortLineCount = 5000 + wide.rows - longLineRows - freeRows;
   const shortLines = 'row\r\n'.repeat(shortLineCount - 1);
   await writeOutput(request, session.id, `\x1bc${longLine}\r\n${shortLines}${lastLine}`);
+  // The last line is on screen before this write too: the rows are what only the new output holds.
+  await expect(terminalScreen(page)).toContainText('row');
   await expect(terminalScreen(page)).toContainText(lastLine);
 
-  await page.getByRole('textbox', { name: 'Terminal input' }).focus();
+  await terminalInput(page).focus();
   const pageUpToTheTop = async () => {
     for (let rowsAbove = 5000; rowsAbove > 0; rowsAbove -= wide.rows - 1) await page.keyboard.press('Shift+PageUp');
     await waitForTwoFrames(page);
@@ -254,7 +254,7 @@ test('a terminal whose line being read starts above the kept scrollback shows th
   await expect(terminalScreen(page)).toContainText(readingText);
   const shownFirst = await firstRowText(page);
 
-  await page.getByRole('textbox', { name: 'Terminal input' }).focus();
+  await terminalInput(page).focus();
   await pageUpToTheTop();
   expect(await firstRowText(page), 'nothing older to scroll to').toBe(shownFirst);
 });
