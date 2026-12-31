@@ -31,7 +31,8 @@ import { PAUSED_COUNTDOWN_PLACEHOLDER, PULSES_PAUSED_HEADER, PulsePauseAction, p
         type="button"
         class="of-btn of-btn--secondary of-btn--compact"
         [attr.data-testid]="'manager-' + manager().sessionId + '-pulse'"
-        [disabled]="pulse.pending() || isSessionClosed() || isPaused()"
+        [disabled]="isSessionClosed() || isPaused()"
+        [attr.aria-disabled]="pulse.pending() ? 'true' : null"
         (click)="pulseNow()"
       >Pulse now</button>
       <button
@@ -41,7 +42,8 @@ import { PAUSED_COUNTDOWN_PLACEHOLDER, PULSES_PAUSED_HEADER, PulsePauseAction, p
         [attr.data-testid]="'manager-' + manager().sessionId + '-pause'"
         [attr.aria-label]="pauseButtonName()"
         [attr.aria-pressed]="isPaused()"
-        [disabled]="pauseAction.pending() || isSessionClosed()"
+        [disabled]="isSessionClosed()"
+        [attr.aria-disabled]="pauseAction.pending() ? 'true' : null"
         (click)="togglePause()"
       ><span aria-hidden="true">{{ pauseGlyph() }}</span> {{ pauseButtonLabel() }}</button>
       <of-manager-links [manager]="manager()" [projectId]="session()?.projectId" [managerName]="session()?.name" />

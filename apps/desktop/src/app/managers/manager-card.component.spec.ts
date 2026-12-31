@@ -192,6 +192,18 @@ describe('ManagerCardComponent pause control', () => {
     expect(resumeButton).toHaveAttribute('aria-pressed', 'true');
   });
 
+  it('user cannot trigger the pause twice while it is in progress', async () => {
+    const api = { updateManager: vi.fn(() => new Promise<void>(() => undefined)) };
+    await renderCard({ pulseEnabled: true }, api);
+    const pauseButton = screen.getByTestId('manager-m1-pause');
+
+    await userEvent.click(pauseButton);
+    expect(pauseButton).toHaveAttribute('aria-disabled', 'true');
+    await userEvent.click(pauseButton);
+
+    expect(api.updateManager).toHaveBeenCalledTimes(1);
+  });
+
   it('disables the pause button of a closed session', async () => {
     await renderCard({ pulseEnabled: true }, {}, session({ state: 'closed' }));
 
@@ -314,8 +326,10 @@ describe('ManagerCardComponent', () => {
     });
 
     await userEvent.click(screen.getByTestId('manager-m1-pulse'));
-    expect(screen.getByTestId('manager-m1-pulse')).toBeDisabled();
+    expect(screen.getByTestId('manager-m1-pulse')).toHaveAttribute('aria-disabled', 'true');
+    await userEvent.click(screen.getByTestId('manager-m1-pulse'));
 
+    expect(api.pulseNow).toHaveBeenCalledTimes(1);
     resolvePulse();
   });
 
