@@ -124,9 +124,9 @@ export class ManagerProfileEditorComponent {
       const isButtonHoldingFocus = reloadButton.ownerDocument.activeElement === reloadButton;
       this.revisionEditedFrom.set(reloaded.manager.profileRev ?? NO_REVISION);
       this.isStaleReportedByDaemon.set(false);
-      this.reloaded.emit(reloaded);
-      // The button leaves with the stale notice.
+      // The button leaves with the stale notice, and the host keeps in view whatever holds the focus when it hears of the reload.
       if (isButtonHoldingFocus) this.pulseProfileFields()?.focusExpertise();
+      this.reloaded.emit(reloaded);
     } catch (error) {
       this.saveError.set(copyFor(error, { action: 'save_manager' }).text);
     } finally {

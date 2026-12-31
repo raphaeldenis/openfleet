@@ -1,5 +1,5 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
-import { adminHeaders, api, exitFakeCli, sessionStateLabel, signInAsAdmin, uniqueName, useFakeSessions } from './support/daemon';
+import { adminHeaders, api, exitFakeCli, interceptDaemonGet, sessionStateLabel,signInAsAdmin, uniqueName, useFakeSessions } from './support/daemon';
 import { expectFocusKeptWhileInFlight } from './support/inFlightFocus';
 
 /** The manager screens: a button keeps the keyboard focus while its own request is in flight, and sends one request. */
@@ -31,6 +31,30 @@ test('manager profile: Reload profile, then the focus lands on the expertise fie
 
   await expect(reload).toHaveCount(0);
   await expect(expertise).toBeFocused();
+});
+
+test('manager profile: the expertise field stays on screen when the reloaded profile grows above it', async ({ page, request }) => {
+  const manager = await openManager(page, request);
+  // The desktop webview may not anchor the scroll, where Chromium does and hides a lost keep-in-view.
+  await page.addStyleTag({ content: '* { overflow-anchor: none !important; }' });
+  const expertise = page.getByRole('textbox', { name: 'Expertise' });
+  await expertise.fill('Typed by the user');
+  await request.patch(`${api}/api/managers/${manager.id}`, { headers: adminHeaders, data: { expertise: 'Written by the manager' } });
+  const reload = page.getByRole('button', { name: 'Reload profile' });
+  await reload.focus();
+  const longMission = Array.from({ length: 40 }, (_, index) => `Step ${index + 1} of the launch.`).join('\n\n');
+  await interceptDaemonGet(page, `/api/managers/${manager.id}`, async (route) => {
+    const response = await route.fetch();
+    const profile = await response.json();
+    await route.fulfill({ response, json: { ...profile, manager: { ...profile.manager, missionText: longMission } } });
+  });
+
+  await page.keyboard.press('Enter');
+
+  await expect(page.getByText('Step 40 of the launch.').first()).toBeAttached();
+  await expect(reload).toHaveCount(0);
+  await expect(expertise).toBeFocused();
+  await expect(expertise).toBeInViewport();
 });
 
 for (const [control, held] of [['pause', PAUSE_REQUEST], ['pulse', PULSE_REQUEST]] as const) {
