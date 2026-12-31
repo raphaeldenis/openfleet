@@ -107,6 +107,20 @@ describe('the laws of a manager', () => {
       expect(api.editLaw).not.toHaveBeenCalled();
     });
 
+    it('user cannot save a law twice while the save is in progress', async () => {
+      const editLaw = vi.fn().mockReturnValue(new Promise(() => undefined));
+      await renderSection([law()], { editLaw });
+      await lawsSection();
+      await userEvent.click(editButton('Never force-push'));
+      const saveButton = screen.getByRole('button', { name: 'Save law' });
+
+      await userEvent.click(saveButton);
+      expect(saveButton).toHaveAttribute('aria-disabled', 'true');
+      await userEvent.click(saveButton);
+
+      expect(editLaw).toHaveBeenCalledTimes(1);
+    });
+
     it('drops the edit and keeps the text when Cancel is pressed', async () => {
       const { api } = await renderSection([law()]);
       await lawsSection();
@@ -189,6 +203,20 @@ describe('the laws of a manager', () => {
 
       expect(screen.queryByRole('button', { name: 'Confirm withdrawal' })).toBeNull();
       expect(api.withdrawLaw).not.toHaveBeenCalled();
+    });
+
+    it('user cannot confirm a withdrawal twice while it is in progress', async () => {
+      const withdrawLaw = vi.fn().mockReturnValue(new Promise(() => undefined));
+      await renderSection([law()], { withdrawLaw });
+      await lawsSection();
+      await userEvent.click(withdrawButton('Never force-push'));
+      const confirmButton = screen.getByRole('button', { name: 'Confirm withdrawal' });
+
+      await userEvent.click(confirmButton);
+      expect(confirmButton).toHaveAttribute('aria-disabled', 'true');
+      await userEvent.click(confirmButton);
+
+      expect(withdrawLaw).toHaveBeenCalledTimes(1);
     });
 
     it('withdraws the law at the revision that was read and moves it to the withdrawn laws', async () => {
