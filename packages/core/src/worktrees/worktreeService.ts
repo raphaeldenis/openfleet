@@ -23,12 +23,6 @@ export function leftoversOf(records: WorktreeGcRecord[], listed: Pick<RepoWorktr
   return records.filter(({ worktreePath, reason }) => reason === 'removal_refused' && !listedPaths.has(worktreePath) && existsSync(worktreePath));
 }
 
-/** A leftover reads as dirty, like any folder whose state git cannot tell. */
-const leftoverEntryOf = ({ repoPath, worktreePath, branch, pullRequest, decision, reason }: WorktreeGcRecord): WorktreeEntry => ({
-  repoPath, path: worktreePath, branch, head: '', isMain: false, isDetached: false, isLocked: false, isPrunable: false, isDirty: true, isInUse: false,
-  isUnderWorktreesRoot: true, removable: false, notRemovableReason: 'removal_refused', prState: pullRequest?.state ?? null, decision, reason,
-});
-
 const realPathOrSelf = (path: string): string => {
   try {
     return realpathSync.native(path);
@@ -41,12 +35,12 @@ const isSameOrInside = (candidate: string, directory: string): boolean => candid
 
 /**
  * Lists and removes the worktrees of the git repositories a project works in. A project's repositories are the ones its sessions
- * run in (any state): the project row holds no repository list. A session directory that is no longer in a repository, such as a
- * removed worktree, keeps the one it was last seen in, until the daemon restarts or that repository's folder is gone. A worktree
- * is in use while a session that is not closed works in it or in one of its subdirectories.
+ * run in (any state): the project row holds no repository list. A session directory stays with the first repository the daemon
+ * sees it in, until the daemon restarts: it survives the removal of the directory, and another repository that reuses the path
+ * does not join the project. A worktree is in use while a session that is not closed works in it or in one of its subdirectories.
  */
 export class WorktreeService {
-  private readonly lastRepositoryOfDirectory = new Map<string, string>();
+  private readonly firstRepositoryOfDirectory = new Map<string, string>();
 
   constructor(private readonly deps: WorktreeServiceDeps) {}
 
@@ -171,34 +165,42 @@ export class WorktreeService {
   }
 
   private async repositoryOf(directory: string): Promise<string | undefined> {
+    const firstSeen = this.firstRepositoryOfDirectory.get(directory);
+    if (firstSeen !== undefined) return mainWorktreeOf(firstSeen, this.deps.env);
     const current = await mainWorktreeOf(directory, this.deps.env);
-    if (current !== undefined) {
-      this.lastRepositoryOfDirectory.set(directory, current);
-      return current;
-    }
-    const lastSeen = this.lastRepositoryOfDirectory.get(directory);
-    if (lastSeen === undefined) return undefined;
-    if (!existsSync(lastSeen)) {
-      this.lastRepositoryOfDirectory.delete(directory);
-      return undefined;
-    }
-    return mainWorktreeOf(lastSeen, this.deps.env);
+    if (current !== undefined) this.firstRepositoryOfDirectory.set(directory, current);
+    return current;
   }
 
   private async entriesOf(repoPath: string): Promise<WorktreeEntry[]> {
     const worktrees = await listRepoWorktrees({ repoPath, worktreesRoot: this.deps.worktreesRoot, env: this.deps.env });
-    const leftovers = leftoversOf(this.deps.gcState?.listOfRepository(repoPath) ?? [], worktrees);
-    return [...worktrees.map((worktree) => this.entryOf(worktree)), ...leftovers.map(leftoverEntryOf)];
+    const mainPath = worktrees[0]?.repoPath ?? repoPath;
+    const leftovers = leftoversOf(this.deps.gcState?.listOfRepository(mainPath) ?? [], worktrees);
+    return [...worktrees.map((worktree) => this.entryOf(worktree)), ...leftovers.map((record) => this.leftoverEntryOf(record))];
+  }
+
+  /** A leftover reads as dirty, like any folder whose state git cannot tell. */
+  private leftoverEntryOf({ repoPath, worktreePath, branch, pullRequest, decision, reason }: WorktreeGcRecord): WorktreeEntry {
+    return {
+      repoPath, path: worktreePath, branch, head: '', isMain: false, isDetached: false, isLocked: false, isPrunable: false, isDirty: true, ...this.usageOf(worktreePath),
+      isUnderWorktreesRoot: true, removable: false, notRemovableReason: 'removal_refused', prState: pullRequest?.state ?? null, decision, reason,
+    };
+  }
+
+  private usageOf(worktreePath: string): Pick<WorktreeEntry, 'isInUse' | 'inUseBySessionId'> {
+    const liveSessionId = this.liveSessionIn(worktreePath);
+    const isInUse = liveSessionId !== undefined;
+    return { isInUse, ...(isInUse && { inUseBySessionId: liveSessionId }) };
   }
 
   private entryOf(worktree: RepoWorktree): WorktreeEntry {
-    const liveSessionId = this.liveSessionIn(worktree.path);
-    const isInUse = liveSessionId !== undefined;
+    const usage = this.usageOf(worktree.path);
+    const { isInUse } = usage;
     const notRemovableReason = notRemovableReasonOf({ ...worktree, isInUse });
     const recorded = this.deps.gcState?.get(worktree.path);
     return {
       repoPath: worktree.repoPath, path: worktree.path, branch: worktree.branch, head: worktree.head, isMain: worktree.isMain, isDetached: worktree.isDetached,
-      isLocked: worktree.isLocked, isPrunable: worktree.isPrunable, isDirty: worktree.isDirty, isInUse, ...(isInUse && { inUseBySessionId: liveSessionId }),
+      isLocked: worktree.isLocked, isPrunable: worktree.isPrunable, isDirty: worktree.isDirty, ...usage,
       isUnderWorktreesRoot: worktree.isUnderWorktreesRoot, removable: notRemovableReason === undefined, ...(notRemovableReason && { notRemovableReason }),
       prState: recorded?.pullRequest?.state ?? null, decision: recorded?.decision ?? null, reason: recorded?.reason ?? null,
     };

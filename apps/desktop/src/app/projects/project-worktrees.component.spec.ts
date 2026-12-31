@@ -198,6 +198,24 @@ describe('the worktrees of a project', () => {
       expect(within((await screen.findByText('gone')).closest('li')!).getByText('Missing')).toBeInTheDocument();
     });
 
+    const leftover = (overrides: Partial<WorktreeEntry> = {}) => refused('removal_refused', { branch: 'half', path: '/w/half', isDirty: true, ...overrides });
+    const rowOfLeftover = async () => (await screen.findByText('half')).closest('li')!;
+
+    it('user sees the folder of an incomplete removal as leftover files, with what to do and no Remove button', async () => {
+      await renderWorktrees({ api: fakeApi({ [FLEET_ID]: [leftover()] }) });
+
+      const row = await rowOfLeftover();
+      expect(within(row).getByText('Leftover files')).toBeInTheDocument();
+      expect(row).toHaveTextContent('Do not commit what is left: Git no longer tracks this folder. First save any files to keep, then run chmod -R u+w on it and delete it. The branch is kept.');
+      expect(within(row).queryByRole('button')).toBeNull();
+    });
+
+    it('asks to close the session first when one works in the leftover folder', async () => {
+      await renderWorktrees({ api: fakeApi({ [FLEET_ID]: [leftover({ isInUse: true, inUseBySessionId: 's-gimli' })] }) });
+
+      expect(await rowOfLeftover()).toHaveTextContent('Do not commit what is left: Git no longer tracks this folder. Close the session working in it, save any files to keep, then run chmod -R u+w on it and delete it. The branch is kept.');
+    });
+
     it('shows a branch name made of markup as plain text', async () => {
       const hostile = '<img src=x onerror=alert(1)>';
       await renderWorktrees({ api: fakeApi({ [FLEET_ID]: [worktree({ branch: hostile })] }) });
@@ -217,7 +235,9 @@ describe('the worktrees of a project', () => {
   });
 
   describe('a worktree that cannot be removed', () => {
-    it.each(WORKTREE_REFUSAL_REASONS)('user reads why in words when the reason is %s', async (reason) => {
+    const reasonsOfATrackedWorktree = WORKTREE_REFUSAL_REASONS.filter((reason) => reason !== 'removal_refused');
+
+    it.each(reasonsOfATrackedWorktree)('user reads why in words when the reason is %s', async (reason) => {
       const api = fakeApi({ [FLEET_ID]: [refused(reason, { branch: 'kept' })] });
       await renderWorktrees({ api });
 
@@ -485,6 +505,24 @@ describe('the worktrees of a project', () => {
 
       await waitFor(() => expect(document.activeElement).toContainElement(screen.getByRole('alert')));
       expect(document.activeElement).not.toBe(document.body);
+    });
+
+    it('keeps the focus on the failure message when the row becomes leftover files and loses its Remove button', async () => {
+      const api = fakeApi();
+      api.removeWorktree.mockRejectedValue(new TypeError('Failed to fetch'));
+      const { fixture } = await renderWorktrees({ api });
+      await userEvent.click(await screen.findByRole('button', { name: 'Remove worktree t1/api' }));
+      let listTheLeftover: () => void = () => undefined;
+      const leftoverList = listOf([mainWorktree(), refused('removal_refused', { isDirty: true })]);
+      api.listWorktrees.mockImplementationOnce(() => new Promise((resolve) => (listTheLeftover = () => resolve(leftoverList))));
+      await userEvent.click(confirmButton());
+      await waitFor(() => expect(removeButtonOf('t1/api')).toHaveFocus());
+
+      listTheLeftover();
+      await screen.findByText('Leftover files');
+      await fixture.whenStable();
+
+      await waitFor(() => expect(document.activeElement).toContainElement(screen.getByRole('alert')));
     });
 
     it('lets the user retry when the daemon cannot be reached', async () => {

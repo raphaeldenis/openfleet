@@ -393,12 +393,19 @@ export class WorktreeGcService {
       });
     } catch (error) {
       if (!(error instanceof OpenFleetError)) throw error;
-      const wasTurnedOff = !this.isRemovalOn(projectId);
-      return wasTurnedOff ? false : this.recordStopped(entry, { decision: 'to_triage', reason: 'removal_refused' });
+      // git has already run when files are left behind, so the refusal is a fact even once removals are off.
+      const isWithdrawn = !this.isRemovalOn(projectId) && !(await this.isLeftBehind(repoPath, record));
+      return isWithdrawn ? false : this.recordStopped(entry, { decision: 'to_triage', reason: 'removal_refused' });
     }
     this.deps.state.forget(worktreePath);
     this.countRemoval();
     return true;
+  }
+
+  /** Whether git no longer lists the worktree while its folder is still there. */
+  private async isLeftBehind(repoPath: string, record: WorktreeGcRecord): Promise<boolean> {
+    const asRefused: WorktreeGcRecord = { ...record, reason: 'removal_refused' };
+    return leftoversOf([asRefused], await this.candidatesOf(repoPath)).length > 0;
   }
 
   /** Writes why the removal did not happen as the decision of the worktree; always false: nothing was removed. */

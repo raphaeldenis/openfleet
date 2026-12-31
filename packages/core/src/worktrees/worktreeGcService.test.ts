@@ -318,7 +318,7 @@ describe('the worktree pass with the project setting on', () => {
 
 describe('a removal that leaves files behind, once git no longer lists the worktree', () => {
   /** An ignored folder git cannot empty: the removal drops the registration and leaves the files. */
-  async function aPartlyRemovedWorktree(): Promise<LinkedWorktree> {
+  async function aWorktreeGitCannotEmpty(): Promise<LinkedWorktree> {
     writeFileSync(join(repoPath, '.git', 'info', 'exclude'), 'cache/\n');
     const worktree = await aWorktree('feat-a');
     mkdirSync(join(worktree.path, 'cache'));
@@ -326,9 +326,68 @@ describe('a removal that leaves files behind, once git no longer lists the workt
     chmodSync(join(worktree.path, 'cache'), 0o555);
     ghListsPullRequests(mergedFor(worktree));
     turnAutoRemovalOn();
+    return worktree;
+  }
+
+  async function aPartlyRemovedWorktree(): Promise<LinkedWorktree> {
+    const worktree = await aWorktreeGitCannotEmpty();
     await service.runAllProjects();
     return worktree;
   }
+
+  /** A pass whose removal is followed, while git runs, by `whileGitRemoves`. */
+  const aServiceWhere = (whileGitRemoves: () => void): WorktreeGcService => {
+    const gc: WorktreeGcService = buildService({
+      worktrees: {
+        repositoriesOf: (projectId) => worktrees.repositoriesOf(projectId),
+        listWorktreesOf: (path) => worktrees.listWorktreesOf(path),
+        liveSessionIn: (path) => worktrees.liveSessionIn(path),
+        removeFromRepository: async (...removal) => {
+          try {
+            return await worktrees.removeFromRepository(...removal);
+          } finally {
+            whileGitRemoves();
+          }
+        },
+      },
+    });
+    return gc;
+  };
+
+  it('records the refusal when auto removal is turned off while git removes', async () => {
+    const worktree = await aWorktreeGitCannotEmpty();
+
+    await aServiceWhere(() => projects.update(PROJECT_ID, { worktreeAutoRemoval: false })).runAllProjects();
+
+    expect(state.get(worktree.path)).toMatchObject({ decision: 'to_triage', reason: 'removal_refused' });
+  });
+
+  it('records the refusal when the daemon stops while git removes', async () => {
+    const worktree = await aWorktreeGitCannotEmpty();
+    let stopping: Promise<void> | undefined;
+    const stoppable: WorktreeGcService = aServiceWhere(() => { stopping = stoppable.stop(); });
+
+    await stoppable.runAllProjects();
+    await stopping;
+
+    expect(state.get(worktree.path)).toMatchObject({ decision: 'to_triage', reason: 'removal_refused' });
+  });
+
+  it('lists it to a caller that asks from a linked worktree of the repository', async () => {
+    const worktree = await aPartlyRemovedWorktree();
+    const other = await aWorktree('feat-other');
+
+    const { items } = await worktrees.listForRepository(other.path);
+
+    expect(items.map((entry) => entry.path)).toContain(worktree.path);
+  });
+
+  it('lists it as in use by a session that works in its folder', async () => {
+    const worktree = await aPartlyRemovedWorktree();
+    sessionList.push({ id: 'reopened', projectId: PROJECT_ID, directory: worktree.path, state: 'idle' });
+
+    expect(await inventoryOf(worktree.path)).toMatchObject({ isInUse: true, inUseBySessionId: 'reopened', removable: false });
+  });
 
   it('keeps the decision to triage on the passes after, and counts it in the daily line', async () => {
     const worktree = await aPartlyRemovedWorktree();
@@ -364,6 +423,31 @@ describe('a removal that leaves files behind, once git no longer lists the workt
     await service.runAllProjects();
 
     expect(state.get(worktree.path)).toBeUndefined();
+  });
+});
+
+describe('a session directory that another repository reuses', () => {
+  it('leaves the worktrees of that repository alone', async () => {
+    const own = await aWorktree('feat-a');
+    ghListsPullRequests(mergedFor(own));
+    sessionList = [{ id: 'in-own-worktree', projectId: PROJECT_ID, directory: own.path, state: 'closed' }];
+    turnAutoRemovalOn();
+    await service.runAllProjects();
+    expect(existsSync(own.path)).toBe(false);
+
+    const otherRemote = realpathSync(tempDirs.make('of-gc-other-remote-'));
+    git(otherRemote, 'init', '--bare', '-b', 'main');
+    repoPath = realpathSync(makeRepo());
+    git(repoPath, 'remote', 'add', 'origin', otherRemote);
+    git(repoPath, 'push', '-u', 'origin', 'main');
+    const foreign = await aWorktree('feat-a');
+    expect(foreign.path).toBe(own.path);
+    ghListsPullRequests(mergedFor(foreign));
+
+    await service.runAllProjects();
+
+    expect(existsSync(foreign.path)).toBe(true);
+    expect(state.listOfRepository(repoPath)).toEqual([]);
   });
 });
 
