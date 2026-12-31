@@ -143,6 +143,8 @@ export function notRemovableReasonOf(worktree: RepoWorktree & { isInUse?: boolea
 }
 
 const REMOTE_TRACKING_REF_PREFIX = 'refs/remotes/';
+/** `symbolic-ref --quiet` exits with this status when the name is not a symbolic ref. */
+const NOT_A_SYMBOLIC_REF_STATUS = 1;
 
 export type UpstreamState = 'fully_pushed' | 'unpushed_commits' | 'no_upstream' | 'upstream_gone';
 
@@ -153,8 +155,27 @@ const asReadFailure = (error: unknown): never => {
 };
 
 /**
+ * True only when nothing is stored under the ref name. `rev-parse` answers the same for a ref it cannot read: `for-each-ref` warns about
+ * that one or lists it, and `symbolic-ref` answers for a symbolic ref whose target is missing.
+ */
+async function isAbsentRef(ref: string, gitOptions: Parameters<typeof run>[1]): Promise<boolean> {
+  const { stdout, stderr } = await run(['for-each-ref', '--format=%(refname)', '--', ref], gitOptions).catch(asReadFailure);
+  const isListed = stdout.split('\n').includes(ref);
+  const hasWarning = stderr.trim() !== '';
+  if (isListed || hasWarning) return false;
+  try {
+    await run(['symbolic-ref', '--quiet', ref], gitOptions);
+    return false;
+  } catch (error) {
+    const isNotSymbolic = (error as { code?: unknown }).code === NOT_A_SYMBOLIC_REF_STATUS;
+    return isNotSymbolic ? true : asReadFailure(error);
+  }
+}
+
+/**
  * Where the commits of the worktree branch stand against its remote upstream, judged on the remote-tracking ref as last fetched. A local
- * upstream counts as none; a remote one that vanished is `upstream_gone`. Throws `git_unavailable` when git fails to answer.
+ * upstream counts as none; a remote one that vanished is `upstream_gone`. Throws `git_unavailable` when git fails to answer, including
+ * for a remote-tracking ref that is there and cannot be read.
  */
 export async function upstreamStateOf(worktree: RepoWorktree, env?: NodeJS.ProcessEnv): Promise<UpstreamState> {
   if (worktree.branch === null) return 'no_upstream';
@@ -168,7 +189,8 @@ export async function upstreamStateOf(worktree: RepoWorktree, env?: NodeJS.Proce
     await run(['rev-parse', '--verify', '--quiet', `${upstreamRef}^{commit}`], gitOptions);
   } catch (error) {
     const isMissingRef = (error as { code?: unknown }).code === NO_SUCH_REVISION_STATUS;
-    return isMissingRef ? 'upstream_gone' : asReadFailure(error);
+    const isUpstreamGone = isMissingRef && await isAbsentRef(upstreamRef, gitOptions);
+    return isUpstreamGone ? 'upstream_gone' : asReadFailure(error);
   }
   const { stdout: unpushedCount } = await run(['rev-list', '--count', `${upstreamRef}..${branchRef}`], gitOptions).catch(asReadFailure);
   return unpushedCount.trim() === '0' ? 'fully_pushed' : 'unpushed_commits';

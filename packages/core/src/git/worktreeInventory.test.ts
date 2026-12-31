@@ -65,9 +65,17 @@ describe('upstreamStateOf', () => {
     expect(await upstreamStateOf(worktree)).toBe('upstream_gone');
   });
 
-  it('answers upstream_gone for a broken remote-tracking ref file, which git reports like a missing one', async () => {
+  it('throws git_unavailable for a broken remote-tracking ref file, which is not a vanished upstream', async () => {
     const { fixture, worktree } = await aPushedWorktree();
     writeFileSync(join(fixture.repoPath, '.git', 'refs', 'remotes', 'origin', 'task', 'pushed'), 'not a sha\n');
+
+    await expect(upstreamStateOf(worktree)).rejects.toMatchObject({ code: 'git_unavailable' });
+  });
+
+  it('answers upstream_gone when other remote-tracking branches live under the vanished name', async () => {
+    const { fixture, worktree } = await aPushedWorktree();
+    git(fixture.repoPath, 'update-ref', '-d', 'refs/remotes/origin/task/pushed');
+    git(fixture.repoPath, 'update-ref', 'refs/remotes/origin/task/pushed/follow-up', 'HEAD');
 
     expect(await upstreamStateOf(worktree)).toBe('upstream_gone');
   });
