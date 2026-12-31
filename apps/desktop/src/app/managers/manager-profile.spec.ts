@@ -491,7 +491,13 @@ describe('the manager profile', () => {
     it('user is told what Reopen and Resume each do', async () => {
       await openProfile();
 
-      expect(await screen.findByTestId('manager-dashboard-reopen-explanation')).toHaveTextContent('Reopen starts a fresh conversation seeded with the mission; Resume continues the previous one.');
+      expect(await screen.findByTestId('manager-dashboard-reopen-explanation')).toHaveTextContent('Reopen starts a fresh conversation seeded with the mission; Resume goes back to the previous one, if it still exists.');
+    });
+
+    it('user is promised prior context from Resume only if the conversation still exists', async () => {
+      await openProfile();
+
+      expect(await screen.findByRole('button', { name: 'Resume' })).toHaveAttribute('title', 'Resume the manager, with prior context if the conversation still exists');
     });
 
     it('user reopens it fresh, from its mission', async () => {

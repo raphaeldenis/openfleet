@@ -63,6 +63,15 @@ describe('ManagerDashboardComponent children table, read with the keyboard', () 
     expect(childRow.getByText('The zorbulax mirror is down')).toBeTruthy();
   });
 
+  it('keeps a blocker reason out of the reading order after the cost, the row already naming it in its last turn', async () => {
+    await renderDashboard({ blockers: ['Disk is full'] });
+
+    const row = within(screen.getByTestId('manager-dashboard-child-c1'));
+    expect(row.getByRole('group', { name: 'quenthira, blocked: Disk is full' })).toBeTruthy();
+    const readASecondTime = row.queryAllByText('Disk is full').filter((copy) => copy.closest('[aria-hidden="true"]') === null);
+    expect(readASecondTime).toEqual([]);
+  });
+
   it('user tabs to each pending question of a child and reads whose it is and the whole text', async () => {
     await renderDashboard({ questionsForHuman: ['Block or dismiss the banner?', 'Which cap?'] });
 

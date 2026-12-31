@@ -103,7 +103,7 @@ export interface LastProcessExit {
 }
 const SIGNAL_EXIT_CODE_BASE = 128;
 const CLI_NOT_FOUND_HINT = 'Check that the claude CLI is installed and on the PATH the daemon runs with.';
-const REOPEN_HINT = 'reopen the session to resume the conversation.';
+const REOPEN_HINT = 'reopen the session to resume, with prior context if the conversation still exists.';
 
 export class SessionClosedError extends Error {
   constructor(sessionId: string) {

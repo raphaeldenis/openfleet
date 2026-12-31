@@ -8,7 +8,7 @@ import { FleetApiService } from '../core/fleet-api.service';
 import { PendingSwitchesService } from '../core/pending-switches.service';
 import { SessionRequestsService } from '../core/session-requests';
 
-const closeConfirmBodyKeeping = (kept: string): string => `The process stops. ${kept} kept; you can reopen it later with its history.`;
+const closeConfirmBodyKeeping = (kept: string): string => `The process stops. ${kept} kept; you can reopen it later, with prior context if the conversation still exists.`;
 const CLOSE_CONFIRM_BODY_WITH_WORKTREE = closeConfirmBodyKeeping('The worktree, branch and transcript are');
 const CLOSE_CONFIRM_BODY_WITHOUT_WORKTREE = closeConfirmBodyKeeping('The transcript is');
 const CLOSE_CONFIRM_RUNNING_TURN_WARNING = 'A turn is running. Closing interrupts it.';
