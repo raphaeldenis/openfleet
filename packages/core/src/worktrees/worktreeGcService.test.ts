@@ -8,6 +8,7 @@ import { createFakeGh, listedPullRequest, type FakeGh } from '../github/fakeGh.t
 import { createGhRepositoryPullRequestsPort } from '../github/ghPullRequestPort.js';
 import { pathWithFailingCommand, pathWithFailingListing } from '../git/failingListingGit.testkit.js';
 import { makeRepo } from '../git/testRepo.js';
+import { writeProjectMarker } from '../git/worktreeProjectMarker.js';
 import { createWorktree } from '../git/worktrees.js';
 import { childEnvironmentForGit } from '../process/childEnvironment.js';
 import { ProjectRepository } from '../projects/projectRepository.js';
@@ -105,8 +106,9 @@ const buildService = (overrides: Partial<WorktreeGcDeps> = {}): WorktreeGcServic
 interface LinkedWorktree { path: string; branch: string; head: string }
 
 /** A linked worktree with one commit of its own, pushed to the remote unless told otherwise. */
-async function aWorktree(branch: string, { push = true }: { push?: boolean } = {}): Promise<LinkedWorktree> {
+async function aWorktree(branch: string, { push = true, projectId = PROJECT_ID }: { push?: boolean; projectId?: string } = {}): Promise<LinkedWorktree> {
   const path = realpathSync((await createWorktree({ repoPath, branchName: branch, worktreesRoot })).path);
+  await writeProjectMarker({ projectId, worktreePath: path });
   writeFileSync(join(path, `${branch}.txt`), branch);
   git(path, 'add', '.');
   git(path, 'commit', '-m', `work on ${branch}`);
@@ -604,7 +606,7 @@ describe('a session of another project on a reused worktree path', () => {
     repoPath = realpathSync(makeRepo());
     git(repoPath, 'remote', 'add', 'origin', otherRemote);
     git(repoPath, 'push', '-u', 'origin', 'main');
-    const reusing = await aWorktree('feat-a');
+    const reusing = await aWorktree('feat-a', { projectId: 'project-2' });
     expect(reusing.path).toBe(first.path);
     projects.insert({ id: 'project-2', name: 'Other', docsFolderPath: null, createdAt: 'now' });
     projects.update('project-2', { worktreeAutoRemoval: true });
@@ -981,6 +983,7 @@ describe('the sweep of every project', () => {
     const second = anotherRepository();
     sessionList.push({ id: 'second-main', projectId: PROJECT_ID, directory: second, state: 'closed' });
     const path = realpathSync((await createWorktree({ repoPath: second, branchName: 'feat-b', worktreesRoot })).path);
+    await writeProjectMarker({ projectId: PROJECT_ID, worktreePath: path });
     writeFileSync(join(path, 'b.txt'), 'b');
     git(path, 'add', '.');
     git(path, 'commit', '-m', 'b');

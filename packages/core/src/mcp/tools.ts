@@ -256,7 +256,7 @@ export function registerTools(server: McpServer, deps: RegisterToolsDeps): void 
     const growthWarning = await sessions.judgeWorktreeGrowth({ projectId: caller.projectId, directory: repo_path });
     const hook = postCreateHookOf(project);
     const overlay = overlayOf(project, deps.worktreesRoot);
-    const created = await createWorktreeWithHook({ repoPath: repo_path, branchName: branch_name, baseRef: base_ref, worktreesRoot: deps.worktreesRoot, hook, overlay });
+    const created = await createWorktreeWithHook({ repoPath: repo_path, branchName: branch_name, baseRef: base_ref, worktreesRoot: deps.worktreesRoot, projectId: project?.id, hook, overlay });
     return ok(growthWarning ? { ...created, growthWarning } : created);
   });
 

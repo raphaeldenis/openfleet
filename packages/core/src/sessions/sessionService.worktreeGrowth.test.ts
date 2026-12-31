@@ -32,7 +32,7 @@ function bootDaemon({ isRemovalOn }: { isRemovalOn: boolean }) {
   const growth = { removableCount: 0 };
   const worktreeGrowth = new WorktreeGrowthGuard({
     state: { listOfRepository: () => Array.from({ length: growth.removableCount }, (_, index) => ({ decision: 'removable', worktreePath: `/worktree-${index}` }) as WorktreeGcRecord) },
-    projects, heal: async () => {}, repositoryRootOf: async (directory) => directory, limit: LIMIT, announce: () => {},
+    projects, heal: async () => {}, repositoryRootOf: async (directory) => directory, limit: LIMIT, announce: () => {}, creatingProjectOf: async () => PROJECT_ID,
     listedWorktreePathsOf: async () => Array.from({ length: growth.removableCount }, (_, index) => `/worktree-${index}`),
   });
   const harness = new FakeHarness();

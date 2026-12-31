@@ -164,6 +164,7 @@ import { WorktreeGrowthGuard } from './worktrees/worktreeGrowthGuard.js';
 import { announceWorktreeGrowth } from './worktrees/worktreeGrowthAnnouncer.js';
 import { loadWorktreeGrowthLimit } from './worktrees/worktreeGrowthSettings.js';
 import { mainWorktreeOf } from './git/worktreeInventory.js';
+import { creatingProjectOf } from './git/worktreeProjectMarker.js';
 import { WorktreeGcDailyRepository } from './worktrees/worktreeGcDailyRepository.js';
 import { WorktreeGcStateRepository } from './worktrees/worktreeGcStateRepository.js';
 import { WorktreeService } from './worktrees/worktreeService.js';
@@ -549,6 +550,7 @@ export async function startDaemon(config: Config, options: DaemonOptions = {}): 
     state: worktreeGcState, projects, limit: loadWorktreeGrowthLimit(join(config.home, 'config.json')),
     heal: (target) => worktreeGc.passOfRepository(target), repositoryRootOf: async (directory) => (await mainWorktreeOf(directory)) ?? directory,
     listedWorktreePathsOf: async (repoPath) => (await worktrees.listWorktreesOf(repoPath)).map(({ path }) => path),
+    creatingProjectOf: (worktreePath) => creatingProjectOf({ worktreePath }).catch(() => undefined),
     announce: (warning) => announceWorktreeGrowth({ bus, activity: systemActivity, warning }),
   });
   const scheduledEvents = new ScheduledEventService({ repository: new ScheduledEventRepository(db), sessions, managers: managerRepository, bus });
