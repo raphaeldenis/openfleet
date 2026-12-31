@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { chmodSync, existsSync, mkdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { basename, dirname, join } from 'node:path';
 import type { ErrorEnvelope, RemovedWorktree, WorktreeEntry, WorktreeList } from '@openfleet/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { pathWithFailingListing } from '../git/failingListingGit.testkit.js';
@@ -385,6 +385,67 @@ describe('DELETE /api/projects/:id/worktrees', () => {
     expect(listed).toMatchObject({ notRemovableReason: 'in_use', inUseBySessionId: session.id });
     expect(res.status).toBe(409);
     expect(await res.json()).toMatchObject({ error: 'directory_in_use', detail: { reason: 'in_use', sessionId: session.id } });
+  });
+
+  describe('when the folder of a worktree is gone and the path goes through a symlinked parent', () => {
+    const throughALinkTo = (folder: string): string => {
+      const link = join(tempDirs.make('of-wt-link-'), 'link');
+      symlinkSync(folder, link, 'dir');
+      return link;
+    };
+
+    async function aDeletedWorktreeWithALiveSession() {
+      const project = await projectWithAWorktree('task/gone');
+      const session = await sessionIn(project.worktree, project.projectId);
+      rmSync(project.worktree, { recursive: true });
+      return { ...project, session };
+    }
+
+    it('refuses it with 409 directory_in_use while a session is live', async () => {
+      const { projectId, worktree, session } = await aDeletedWorktreeWithALiveSession();
+
+      const res = await removeWorktreeAt(projectId, join(throughALinkTo(dirname(worktree)), basename(worktree)));
+
+      expect(res.status).toBe(409);
+      expect(await res.json()).toMatchObject({ error: 'directory_in_use', detail: { reason: 'in_use', sessionId: session.id } });
+    });
+
+    it('says it is gone once the session is closed, when more than the last folder is missing', async () => {
+      const { projectId, repoPath } = await projectWithAWorktree('task/beside');
+      const worktree = join(worktreesRoot, 'group', 'grouped');
+      git(repoPath, 'worktree', 'add', '-b', 'grouped', worktree);
+      const session = await sessionIn(worktree, projectId);
+      await sessions.close(session.id);
+      rmSync(dirname(worktree), { recursive: true });
+
+      const res = await removeWorktreeAt(projectId, join(throughALinkTo(worktreesRoot), 'group', 'grouped'));
+
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({ error: 'constraint_violation', detail: { reason: 'missing' }, message: expect.stringContaining('it is gone or has lost its .git file') });
+      expect(git(repoPath, 'worktree', 'list')).toContain(worktree);
+    });
+
+    it.each([
+      ['the same folder name under another parent', (worktree: string) => join(throughALinkTo(tempDirs.make('of-wt-elsewhere-')), basename(worktree))],
+      ['a longer folder name under the same parent', (worktree: string) => join(throughALinkTo(dirname(worktree)), `${basename(worktree)}-other`)],
+    ])('answers 404 for %s', async (_name, lookalikeOf) => {
+      const { projectId, worktree } = await aDeletedWorktreeWithALiveSession();
+
+      const res = await removeWorktreeAt(projectId, lookalikeOf(worktree));
+
+      expect(res.status).toBe(404);
+      expect(await res.json()).toMatchObject({ error: 'not_found' });
+    });
+
+    it('keeps a worktree that is still there when the path only climbs back to it from a missing folder through a link', async () => {
+      const { projectId, worktree } = await projectWithAWorktree('task/still-there');
+      const lookalike = `${throughALinkTo(dirname(worktree))}/${basename(worktree)}/nothing/..`;
+
+      const res = await removeWorktreeAt(projectId, lookalike);
+
+      expect(res.status).toBe(404);
+      expect(existsSync(worktree)).toBe(true);
+    });
   });
 
   it('refuses a worktree a session works in a subdirectory of', async () => {

@@ -6,6 +6,8 @@ The MCP tool contract of the OpenFleet server. One section per `contract_version
 
 - UI-FOCUS-DISABLED-INFLIGHT01 (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: a button or checkbox that waits for its own request keeps the keyboard focus, and activating it again does nothing, in the Inbox, the session permission card and Interrupt, Triggers and Playbooks, the project escalation policy, the diagnostics "Copy" button, the Toolkit activity list, the Audit log, the manager dashboard and card (Pause, Pulse now, Reopen, Resume) and the manager laws.
 
+- CORE-WORKTREE-DELETE-NONCANONICAL-PATH01 (core only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: removing a worktree whose folder is deleted, asked with a path that goes through a symlinked parent, gets the same answer as the listed path (in use, or gone) instead of `not_found`.
+
 - UI-MANAGER-SAVE-FOCUS-BODY01 (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: on a manager's profile, focus stays on Save while the profile saves and after it, whether the save succeeds or fails. A Save button that has nothing to send now takes the keyboard focus, and is announced as unavailable.
 
 - TEST-DISKGUARD-STATFS-RACE01 (core tests only; no production, tool, route, input schema, migration, error code or `contract_version` change): Fixed: `freeBytesOfFilesystem.test.ts` mocks `stat` as well as `statfs`, so a slow disk no longer lets the faked deadline fire before the measurement reaches `statfs`.
