@@ -403,7 +403,11 @@ function copyOfFailure(failure: Failure, { action }: ErrorContext): ErrorCopy {
   const code = isKnownCode(failure.code) ? failure.code : undefined;
   const retry = retryOfFailure(failure, code);
   const isRemovalGitDidNotComplete = action === 'remove_worktree' && refusalReasonOf(envelope) === 'removal_refused';
-  if (envelope && isRemovalGitDidNotComplete) return withRef(copyOfDaemonWords(envelope), envelope);
+  // A git failure covers an unreadable repository as well as a stopped worktree creation: only the daemon's words tell them apart.
+  // They carry no retry ending, so they stand only where the envelope asks for none.
+  const isFinalGitFailure = code === 'git_unavailable' && retry === 'never';
+  const areDaemonWordsNeeded = isRemovalGitDidNotComplete || isFinalGitFailure;
+  if (envelope && areDaemonWordsNeeded) return withRef(copyOfDaemonWords(envelope), envelope);
   if (code) return withRef(WORDS_OF_RETRY[retry](copyOfKnownCode({ action, code, envelope })), envelope);
   if (envelope) return withRef(copyOfDaemonWords(envelope), envelope);
   const copyOfBareStatus = COPY_BY_BARE_STATUS.get(failure.status);

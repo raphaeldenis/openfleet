@@ -43,14 +43,36 @@ describe('copyFor', () => {
       expect(text).not.toContain('_');
     });
 
-    it('never leaks the daemon message or a status number', () => {
-      expect(text).not.toContain('raw daemon message');
+    it('never leaks a status number, and shows the daemon message only for a git failure', () => {
+      // The daemon words its git failures for the user, each with its own instruction.
+      expect(text.includes('Raw daemon message')).toBe(code === 'git_unavailable');
       expect(text).not.toMatch(/\b[45]\d\d\b/);
     });
 
     it('says "try again" exactly when a retry can help', () => {
       const canRetry = envelope.retry !== 'never';
       expect(/try again/i.test(text)).toBe(canRetry);
+    });
+  });
+
+  describe('a git failure', () => {
+    const textOf = (patch: Partial<ErrorEnvelope>) => copyFor(apiErrorOf(envelopeOf('git_unavailable', patch)), { action: 'create_session' }).text;
+
+    it.each(['git timed out', 'the daemon stopped git'])('keeps what the daemon says to do when a worktree creation ends because %s', (cause) => {
+      const text = textOf({
+        message: `Check what it left before retrying: ${cause}. Do not work or push there: hooks, overlay and post-create setup are missing.`,
+        hint: 'Get its path with git worktree list in the repository.',
+      });
+
+      expect(text).toBe(
+        `Check what it left before retrying: ${cause}. Do not work or push there: hooks, overlay and post-create setup are missing. Get its path with git worktree list in the repository.`,
+      );
+    });
+
+    it('says the daemon cannot use git when the failure comes without the daemon’s words', () => {
+      const { text } = copyFor(new ApiError(503, 'POST → 503', 'git_unavailable'), { action: 'generic' });
+
+      expect(text).toBe('The daemon cannot use git — check that git is installed and runs on this repository.');
     });
   });
 
