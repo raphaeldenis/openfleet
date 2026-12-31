@@ -118,12 +118,12 @@ describe('a session that is closed', () => {
   it('releases its transcript before the closure is announced, so a listener still reads under the live session', async () => {
     const { service, events } = bootDaemon(openDatabase(':memory:'));
     const { id } = await service.create(spec);
-    const announcedAtRelease: number[] = [];
-    service.onTranscriptRelease(() => announcedAtRelease.push(events.filter((event) => event.type === 'session.closed').length));
+    const announcedAtRelease: (ServerEvent | undefined)[] = [];
+    service.onTranscriptRelease(() => announcedAtRelease.push(lastClosedEventOf(events)));
 
     await service.close(id);
 
-    expect(announcedAtRelease).toEqual([0]);
+    expect(announcedAtRelease).toStrictEqual([undefined]);
     expect(lastClosedEventOf(events)).toBeDefined();
   });
 });

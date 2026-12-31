@@ -77,7 +77,7 @@ const classesLabelOf = ({ effectiveClasses, reason }: EscalationQuestionView): s
           @if (card.handoverRefusal; as refusal) {
             <p class="refusal" data-testid="escalation-handover-refusal">Not listed in the manager's questions ({{ refusal.reason }}): {{ refusal.refusal }}</p>
             <div class="actions">
-              <button type="button" class="of-btn" data-retry-handover [attr.aria-label]="'Retry hand-over for ' + card.ticket" [attr.aria-disabled]="card.isRetrying ? 'true' : null" (click)="retryHandover(card.id, $event.currentTarget!)">Retry hand-over</button>
+              <button type="button" class="of-btn" [attr.aria-label]="'Retry hand-over for ' + card.ticket" [attr.aria-disabled]="card.isRetrying ? 'true' : null" (click)="retryHandover(card.id, $event.currentTarget!)">Retry hand-over</button>
             </div>
           }
           <p class="hint" [id]="'escalation-hint-' + card.id">Answer every question to send.</p>

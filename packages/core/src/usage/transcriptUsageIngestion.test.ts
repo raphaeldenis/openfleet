@@ -33,8 +33,6 @@ const everyStoredValue = (db: DatabaseSync): string => {
 
 const storedIds = (db: DatabaseSync) => (db.prepare('SELECT message_id FROM usage_messages ORDER BY message_id').all() as { message_id: string }[]).map((row) => row.message_id);
 
-const storedMessageCount =(db: DatabaseSync): number => (db.prepare('SELECT COUNT(*) AS total FROM usage_messages').get() as { total: number }).total;
-
 const SESSION_CREATED_AT = '2026-10-29T00:00:00.000Z';
 const NOW_MS = Date.parse('2026-10-30T12:00:00.000Z');
 
@@ -150,12 +148,12 @@ describe('TranscriptUsageIngestion', () => {
       const { db, ingestion } = newIngestion({ transcriptFile: writeTranscript(manyMessages(40)), chunkBytes: SMALL_CHUNK_BYTES });
 
       ingestion.ingestAtStop('s1');
-      const countAfterFirstStop = storedMessageCount(db);
+      const countAfterFirstStop = storedIds(db).length;
       for (let stop = 0; stop < 40; stop += 1) ingestion.ingestAtStop('s1');
 
       expect(countAfterFirstStop).toBeGreaterThan(0);
       expect(countAfterFirstStop).toBeLessThan(40);
-      expect(storedMessageCount(db)).toBe(40);
+      expect(storedIds(db).length).toBe(40);
     });
 
     it('resumes from the cursor: a second Stop reads only the lines appended since', () => {
@@ -166,7 +164,7 @@ describe('TranscriptUsageIngestion', () => {
       appendFileSync(transcriptFile, linesText([assistantLine('m2', 'b')]));
       ingestion.ingestAtStop('s1');
 
-      expect(storedMessageCount(db)).toBe(2);
+      expect(storedIds(db).length).toBe(2);
       expect(readChunk.mock.calls[1]?.[1].offset).toBeGreaterThan(0);
     });
 
@@ -176,11 +174,11 @@ describe('TranscriptUsageIngestion', () => {
       const { db, ingestion } = newIngestion({ transcriptFile });
 
       ingestion.ingestAtStop('s1');
-      const countWithPartialLine = storedMessageCount(db);
+      const countWithPartialLine = storedIds(db).length;
       appendFileSync(transcriptFile, '\n');
       ingestion.ingestAtStop('s1');
 
-      expect([countWithPartialLine, storedMessageCount(db)]).toEqual([1, 2]);
+      expect([countWithPartialLine, storedIds(db).length]).toEqual([1, 2]);
     });
 
     it('skips a line longer than the chunk and keeps ingesting the lines after it', () => {
@@ -189,7 +187,7 @@ describe('TranscriptUsageIngestion', () => {
 
       for (let stop = 0; stop < 10; stop += 1) ingestion.ingestAtStop('s1');
 
-      expect((db.prepare("SELECT message_id FROM usage_messages ORDER BY message_id").all() as { message_id: string }[]).map((row) => row.message_id)).toEqual(['m2']);
+      expect(storedIds(db)).toEqual(['m2']);
     });
 
     it('does not parse the tail of a skipped oversized line as a line of its own', () => {
@@ -199,7 +197,7 @@ describe('TranscriptUsageIngestion', () => {
 
       for (let stop = 0; stop < 10; stop += 1) ingestion.ingestAtStop('s1');
 
-      expect((db.prepare('SELECT message_id FROM usage_messages ORDER BY message_id').all() as { message_id: string }[]).map((row) => row.message_id)).toEqual(['m2']);
+      expect(storedIds(db)).toEqual(['m2']);
     });
 
     it('starts over from the beginning of a file that replaced the transcript', () => {
@@ -213,7 +211,7 @@ describe('TranscriptUsageIngestion', () => {
       ingestion.ingestAtStop('s1');
       ingestion.ingestAtStop('s1');
 
-      expect(storedMessageCount(db)).toBe(3);
+      expect(storedIds(db).length).toBe(3);
     });
 
     it('does not follow a symbolic link planted in place of the transcript', () => {
@@ -224,7 +222,7 @@ describe('TranscriptUsageIngestion', () => {
 
       const outcome = (() => { try { ingestion.ingestAtStop('s1'); return 'returned'; } catch { return 'failed'; } })();
 
-      expect(storedMessageCount(db)).toBe(0);
+      expect(storedIds(db).length).toBe(0);
       expect(outcome).toBe('failed');
     });
   });
@@ -239,7 +237,7 @@ describe('TranscriptUsageIngestion', () => {
       ingestion.ingestAtRelease('s1');
       await ingestion.releaseIngestionsSettled();
 
-      expect(storedIds(db).sort()).toEqual(idsUpTo(15));
+      expect(storedIds(db)).toEqual(idsUpTo(15));
     });
 
     it('reads 8 chunks from the cursor and then the last one of a larger backlog, skipping what lies between', async () => {
@@ -263,7 +261,7 @@ describe('TranscriptUsageIngestion', () => {
       ingestion.ingestAtRelease('s1');
       await ingestion.releaseIngestionsSettled();
 
-      expect(storedIds(db).sort()).toEqual(idsUpTo(72));
+      expect(storedIds(db)).toEqual(idsUpTo(72));
     });
 
     it('logs a read that is still running when abandoned, and records nothing when it answers later', async () => {
@@ -313,7 +311,7 @@ describe('TranscriptUsageIngestion', () => {
       await answerEveryReadUntilSettled(ingestion, held);
 
       expect(readsStartedAtOnce).toBe(1);
-      expect(storedIds(db).sort()).toEqual(['m0', 'm29']);
+      expect(storedIds(db)).toEqual(['m0', 'm29']);
     });
 
     it('is not settled while the read of another session is still running', async () => {
@@ -391,6 +389,18 @@ describe('TranscriptUsageIngestion', () => {
       await ingestion.releaseIngestionsSettled();
 
       expect(storedIds(db)).toEqual(idsUpTo(4));
+    });
+
+    it('starts again from the beginning of a transcript rewritten shorter than the cursor, block after block', async () => {
+      const transcriptFile = writeTranscript(messageLines(0, 20));
+      const { db, ingestion } = newIngestion({ transcriptFile, chunkBytes: SMALL_CHUNK_BYTES });
+      for (let stop = 0; stop < 40; stop += 1) ingestion.ingestAtStop('s1');
+      writeFileSync(transcriptFile, linesText(messageLines(20, 12)));
+
+      ingestion.ingestAtRelease('s1');
+      await ingestion.releaseIngestionsSettled();
+
+      expect(storedIds(db)).toEqual(idsUpTo(32));
     });
 
     it.each([
@@ -483,7 +493,7 @@ describe('TranscriptUsageIngestion', () => {
       for (let stop = 0; stop < 10; stop += 1) ingestion.ingestAtStop(sessionId);
 
       const warningsForTheSession = recentLogLines().filter((line) => line.includes(SHARED_LOG_MESSAGE_WHEN_FULL) && line.includes(sessionId));
-      expect(storedMessageCount(db)).toBe(3);
+      expect(storedIds(db).length).toBe(3);
       expect(warningsForTheSession).toHaveLength(1);
       expect(readChunk.mock.calls.length).toBeLessThanOrEqual(2);
     });
@@ -514,7 +524,7 @@ describe('TranscriptUsageIngestion', () => {
           const startedAt = performance.now();
           ingestion.ingestAtStop('s-forged');
           durations.push(performance.now() - startedAt);
-          storedMessages = storedMessageCount(db);
+          storedMessages = storedIds(db).length;
         }
         return { bestMs: Math.min(...durations), storedMessages };
       };

@@ -365,6 +365,17 @@ describe('EscalationCardsComponent', () => {
       await waitFor(() => expect(answerField('Question q1?')).toHaveFocus());
     });
 
+    it('hands the focus to the answer field when the button leaves before the daemon answers the retry', async () => {
+      const retryEscalationHandover = vi.fn(() => new Promise<void>(() => undefined));
+      const escalation = escalationOf({ questions: [questionOf('q1')], handoverRefusal: refused() });
+      const { raiseEscalationOnDaemon } = await setup([escalation], { apiPatch: { retryEscalationHandover } });
+      await userEvent.click(screen.getByRole('button', { name: /^Retry hand-over/ }));
+
+      raiseEscalationOnDaemon({ ...escalation, handoverRefusal: undefined });
+
+      await waitFor(() => expect(answerField('Question q1?')).toHaveFocus());
+    });
+
     it('hands the focus to the card when a later refusal puts a retry button that was never pressed and it leaves', async () => {
       const escalation = escalationOf({ questions: [questionOf('q1')], handoverRefusal: refused() });
       const { raiseEscalationOnDaemon } = await setup([escalation]);
@@ -401,6 +412,21 @@ describe('EscalationCardsComponent', () => {
       resolveEscalationOnDaemon(second!);
 
       await waitFor(() => expect(card('CCM-3')).toHaveFocus());
+    });
+
+    it('tells its host once when the focused card leaves together with the only other one', async () => {
+      const onNoCardLeft = vi.fn();
+      const [first, second] = [10, 5].map((minutesAgo, index) =>
+        escalationOf({ id: `e${index + 1}`, ticket: `CCM-${index + 1}`, createdAt: createdMinutesAgo(minutesAgo), questions: [questionOf('q1', { text: `Question of CCM-${index + 1}?` })] }));
+      const { resolveEscalationOnDaemon, fixture } = await setup([first!, second!], { onNoCardLeft });
+      await userEvent.type(answerField('Question of CCM-1?'), 'Typing');
+
+      resolveEscalationOnDaemon(first!);
+      resolveEscalationOnDaemon(second!);
+
+      await waitFor(() => expect(screen.queryByTestId('escalation-card')).toBeNull());
+      await fixture.whenStable();
+      expect(onNoCardLeft).toHaveBeenCalledTimes(1);
     });
 
     it('does not take the focus back when the user pressed elsewhere before the retry button left', async () => {
