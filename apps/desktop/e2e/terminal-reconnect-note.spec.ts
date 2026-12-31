@@ -10,6 +10,25 @@ async function areApart(first: Locator, second: Locator): Promise<boolean> {
   return a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y;
 }
 
+for (const keys of ['Tab', 'Shift+Tab']) {
+  test(`${keys} moves the focus out of a terminal that is reconnecting`, async ({ page, request }) => {
+    const daemonSocket = await proxyDaemonSocket(page, { withheldTypes: ['daemon.issues'] });
+    const session = await fakeSessions.create(request, { name: uniqueName('Offline keys') });
+    await signInAsAdmin(page, { rightPanel: 'closed' });
+    await session.hooks.announceIdle();
+    await page.goto(`/session/${session.id}`);
+    await expect(terminalInput(page)).toBeAttached();
+    await interceptDaemonPost(page, '/api/ws-ticket', (route) => fulfillWithJson(route, 503, {}));
+    await daemonSocket.closePageSocket();
+    await expect(page.getByTestId('terminal-readonly')).toBeVisible();
+
+    await terminalInput(page).focus();
+    await page.keyboard.press(keys);
+
+    await expect(terminalInput(page)).not.toBeFocused();
+  });
+}
+
 for (const rightPanel of ['open', 'closed'] as const) {
   test(`with the right panel ${rightPanel}, the reconnecting note of a terminal is clear of the right panel toggle`, async ({ page, request }) => {
     const daemonSocket = await proxyDaemonSocket(page, { withheldTypes: ['daemon.issues'] });

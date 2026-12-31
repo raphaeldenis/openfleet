@@ -95,6 +95,28 @@ describe('TerminalComponent', () => {
     expect(pressIsLeftToBrowser()).toBe(false);
   });
 
+  it.each([
+    { keys: 'Tab', shiftKey: false },
+    { keys: 'Shift+Tab', shiftKey: true },
+  ])('leaves $keys to the browser while the connection is down', async ({ shiftKey }) => {
+    // Arrange
+    const connected = signal(true);
+    const { fixture } = await render(TerminalComponent, {
+      bindings: [inputBinding('sessionId', () => 's1')],
+      providers: [{ provide: FleetEventsService, useValue: fakeFleetEvents({ connected }) }],
+    });
+    const pressIsLeftToBrowser = () => fireEvent.keyDown(screen.getByRole('textbox', { name: 'Terminal input' }), { key: 'Tab', keyCode: 9, shiftKey });
+
+    // Act & Assert
+    connected.set(false);
+    await fixture.whenStable();
+    expect(pressIsLeftToBrowser()).toBe(true);
+
+    connected.set(true);
+    await fixture.whenStable();
+    expect(pressIsLeftToBrowser()).toBe(false);
+  });
+
   it('sends what is typed only while the session is not closed', async () => {
     // Arrange
     const isSessionClosed = signal(true);

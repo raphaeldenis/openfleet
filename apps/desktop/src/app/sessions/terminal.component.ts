@@ -76,7 +76,10 @@ function lineToShowAfterResize(terminal: Terminal, readingPosition: ReadingPosit
 })
 export class TerminalComponent implements OnDestroy {
   readonly sessionId = input.required<string>();
-  /** The terminal of a closed session is read-only: it sends nothing, its keys scroll the scrollback, and Tab moves past it. */
+  /**
+   * The terminal of a closed session is read-only: it sends nothing, its keys scroll the scrollback, and Tab moves past it,
+   * as it also does while the connection is down.
+   */
   readonly isSessionClosed = input(false);
   private readonly host = viewChild.required<ElementRef<HTMLDivElement>>('host');
   private readonly events = inject(FleetEventsService);
@@ -87,6 +90,9 @@ export class TerminalComponent implements OnDestroy {
   private readonly fit = new FitAddon();
   private pendingRefitFrame?: number;
   private pendingRestoreFrame?: number;
+  private pendingFollowFrame?: number;
+  /** A resize that leaves a scrolled-up terminal with no scrollback: it shows the end while xterm still holds it scrolled. */
+  private isFollowLost = false;
   // Resizing the terminal from inside the ResizeObserver callback that reported the resize is what
   // the browser's "ResizeObserver loop completed with undelivered notifications" warning is about:
   // deferring the actual fit to the next frame, and coalescing bursts of notifications into the single
@@ -138,8 +144,9 @@ export class TerminalComponent implements OnDestroy {
     terminal.open(this.host().nativeElement);
     // Returning false makes xterm ignore the key, leaving the browser's default action.
     terminal.attachCustomKeyEventHandler((event) => {
+      const isReadOnly = this.isSessionClosed() || !this.events.connected();
+      if (isReadOnly && event.key === 'Tab') return false;
       if (!this.isSessionClosed()) return true;
-      if (event.key === 'Tab') return false;
       const scroll = this.scrollbackScrollOf(event);
       if (!scroll) return true;
       event.preventDefault();
@@ -157,7 +164,7 @@ export class TerminalComponent implements OnDestroy {
     // terminal (the bug this replaced: a REST fetch for replay, raced against the effect re-running).
     this.outputSub = this.events.output(sessionId).subscribe((data) => {
       if (this.sessionId() !== sessionId) return;
-      terminal.write(data);
+      terminal.write(data, () => this.followOutputAgain(terminal));
     });
     this.events.sendAttach(sessionId);
   }
@@ -217,7 +224,21 @@ export class TerminalComponent implements OnDestroy {
       readingPosition?.marker.dispose();
       terminal.scrollLines(-terminal.buffer.active.length);
       terminal.scrollLines(line);
+      const hasNoScrollback = terminal.buffer.active.baseY === 0;
+      const wasScrolledUp = readingPosition !== undefined || this.isFollowLost;
+      this.isFollowLost = hasNoScrollback && wasScrolledUp;
     });
+  }
+
+  /**
+   * xterm follows new output again only once a scroll reaches the end, and there is nothing to scroll until output
+   * recreates the scrollback. It waits one frame: until then xterm has not measured the new scroll height.
+   */
+  private followOutputAgain(terminal: Terminal): void {
+    const hasScrollback = terminal.buffer.active.baseY > 0;
+    if (!this.isFollowLost || !hasScrollback) return;
+    this.isFollowLost = false;
+    this.pendingFollowFrame = requestAnimationFrame(() => terminal.scrollToBottom());
   }
 
   private detach(sessionId: string): void {
@@ -226,6 +247,9 @@ export class TerminalComponent implements OnDestroy {
     this.pendingRefitFrame = undefined;
     if (this.pendingRestoreFrame !== undefined) cancelAnimationFrame(this.pendingRestoreFrame);
     this.pendingRestoreFrame = undefined;
+    if (this.pendingFollowFrame !== undefined) cancelAnimationFrame(this.pendingFollowFrame);
+    this.pendingFollowFrame = undefined;
+    this.isFollowLost = false;
     this.outputSub?.unsubscribe();
     this.events.dropQueuedSendsFor(sessionId);
     this.terminal?.dispose();

@@ -277,6 +277,22 @@ test('a scroll region set by the program survives a refit that keeps the termina
   await expect(terminalRows(page).nth(7)).toContainText('footer');
 });
 
+test('a terminal scrolled up follows new output again after the window grows until nothing is left to scroll', async ({ page, request }) => {
+  // More rows than the terminal shows at 720px high, fewer than at 1300px.
+  const output = `${'row\r\n'.repeat(50)}${lastLine}`;
+  const session = await openScrollbackSession(page, request, { rightPanel: 'closed', output });
+  await wheel(page, -100);
+  await expect(terminalScreen(page)).not.toContainText(lastLine);
+  const shortRowCount = await terminalRows(page).count();
+  await page.setViewportSize({ width: 1280, height: 1300 });
+  await waitForGrownTerminal(page, shortRowCount);
+  await expect(terminalScreen(page)).toContainText(lastLine);
+
+  await writeOutput(request, session.id, `${'\r\nmore'.repeat(100)}\r\nfirst batch end`);
+
+  await expect(terminalScreen(page)).toContainText('first batch end');
+});
+
 test('a terminal scrolled up does not follow new output after the window grows past the line being read', async ({ page, request }) => {
   const received: string[] = [];
   page.on('websocket', (socket) => socket.on('framereceived', ({ payload }) => received.push(String(payload))));
