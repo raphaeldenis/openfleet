@@ -103,7 +103,7 @@ It refuses when the worktree is in one of these states. Every refusal leaves eve
 
 **A removal git cannot finish leaves files behind.** When git fails to delete a file (a read-only folder, for instance), it still drops the worktree from its list: the answer carries `removal_refused` with a message that says not to commit what is left, and that files remain. Save the files to keep, run `chmod -R u+w` on the directory and delete it. The branch is kept.
 
-These messages about a partly deleted worktree are the answer of a single removal (REST, `remove_worktree`, the desktop app). The stale cleanup reports only the reason `removal_refused`, and the automatic removal records `to_triage` with that reason until its next pass forgets the unlisted worktree: neither says that files remain.
+These messages about a partly deleted worktree are the answer of a single removal (REST, `remove_worktree`, the desktop app). The stale cleanup reports only the reason `removal_refused`, and the automatic removal records `to_triage` with that reason: neither says that files remain.
 
 **Ignored files are not protected.** Files git ignores (`node_modules`, `.env`, build output) do not make a worktree dirty and are deleted with it. `ignoredFileCount` in the result says how many went.
 

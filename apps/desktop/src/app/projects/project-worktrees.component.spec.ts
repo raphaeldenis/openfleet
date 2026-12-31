@@ -353,7 +353,7 @@ describe('the worktrees of a project', () => {
       expect(alert).toHaveTextContent('Git refused to remove the worktree. It changed while it was being removed; check it with git status.');
     });
 
-    it('names the directory of the worktree that was not removed, even once its row is gone', async () => {
+    it('names the directory of the worktree that was not removed, in the failure message itself', async () => {
       const api = fakeApi();
       api.removeWorktree.mockRejectedValue(refusalError('constraint_violation', 'removal_refused', { message: 'do not commit what is left.', hint: 'Delete the directory.' }));
       await renderWorktrees({ api });
