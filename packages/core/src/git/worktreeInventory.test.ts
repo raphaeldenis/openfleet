@@ -72,6 +72,15 @@ describe('upstreamStateOf', () => {
     await expect(upstreamStateOf(worktree)).rejects.toMatchObject({ code: 'git_unavailable' });
   });
 
+  it('throws git_unavailable when the remote-tracking ref file cannot be opened', async () => {
+    const { fixture, worktree } = await aPushedWorktree();
+    const refFile = join(fixture.repoPath, '.git', 'refs', 'remotes', 'origin', 'task', 'pushed');
+    rmSync(refFile);
+    symlinkSync('pushed', refFile);
+
+    await expect(upstreamStateOf(worktree)).rejects.toMatchObject({ code: 'git_unavailable' });
+  });
+
   it('answers upstream_gone when other remote-tracking branches live under the vanished name', async () => {
     const { fixture, worktree } = await aPushedWorktree();
     git(fixture.repoPath, 'update-ref', '-d', 'refs/remotes/origin/task/pushed');
