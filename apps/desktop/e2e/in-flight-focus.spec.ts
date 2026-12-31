@@ -1,6 +1,7 @@
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 import type { EscalationView } from '../../../packages/shared/src/escalation';
 import { adminHeaders, api, fulfillWithJson, interceptDaemonGet, proxyDaemonSocket, signInAsAdmin, uniqueName, useFakeSessions } from './support/daemon';
+import { expectFocusKeptWhileInFlight, holdRequests, type HeldRequest } from './support/inFlightFocus';
 
 /**
  * A button keeps the keyboard focus while its own request is in flight, and a second activation sends nothing.
@@ -13,37 +14,6 @@ const ANY_PULSE_SECONDS = 3600;
 test.beforeEach(async ({ page }) => {
   await signInAsAdmin(page);
 });
-
-/** Holds every `method` request whose path matches until the spec ends, then lets the daemon answer it. */
-async function holdRequests(page: Page, { method, path }: { method: 'GET' | 'POST' | 'PUT' | 'PATCH'; path: RegExp }) {
-  let held = 0;
-  let release: () => void = () => {};
-  const released = new Promise<void>((resolve) => { release = resolve; });
-  await page.route((url) => url.origin === api && path.test(url.pathname), async (route) => {
-    if (route.request().method() !== method) return route.fallback();
-    held += 1;
-    await released;
-    await route.fallback().catch(() => undefined);
-  });
-  return { count: () => held, release };
-}
-
-async function expectFocusKeptWhileInFlight(page: Page, control: Locator, request: { method: 'GET' | 'POST' | 'PUT' | 'PATCH'; path: RegExp }, key: 'Enter' | 'Space' = 'Enter') {
-  await control.focus();
-  await expect(control).toBeFocused();
-  const held = await holdRequests(page, request);
-  try {
-    await page.keyboard.press(key);
-    await expect.poll(held.count).toBe(1);
-    await expect(control).toBeDisabled();
-    await expect(control).toBeFocused();
-    await page.keyboard.press(key);
-    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve))));
-    expect(held.count()).toBe(1);
-  } finally {
-    held.release();
-  }
-}
 
 async function openInboxWithGate(page: Page, request: APIRequestContext) {
   const name = uniqueName('Gate');
@@ -266,7 +236,7 @@ test('settings command policy: Try it', async ({ page }) => {
 });
 
 /** Activates `option` of the open popover and holds the save: the focus is back on the trigger and stays there. */
-async function expectTriggerKeepsFocusWhileSaving(page: Page, { trigger, option, request }: { trigger: Locator; option: Locator; request: Parameters<typeof holdRequests>[1] }) {
+async function expectTriggerKeepsFocusWhileSaving(page: Page, { trigger, option, request }: { trigger: Locator; option: Locator; request: HeldRequest }) {
   await trigger.focus();
   await page.keyboard.press('Enter');
   await option.focus();

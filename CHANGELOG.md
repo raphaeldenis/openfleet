@@ -4,7 +4,7 @@ The MCP tool contract of the OpenFleet server. One section per `contract_version
 
 ## Unreleased — no contract_version change
 
-- UI-FOCUS-DISABLED-INFLIGHT01 (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: a button or checkbox that waits for its own request keeps the keyboard focus, and activating it again does nothing, in the Inbox, the session permission card and Interrupt, Triggers and Playbooks, the project escalation policy, the diagnostics "Copy" button, the Toolkit activity list and the Audit log.
+- UI-FOCUS-DISABLED-INFLIGHT01 (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: a button or checkbox that waits for its own request keeps the keyboard focus, and activating it again does nothing, in the Inbox, the session permission card and Interrupt, Triggers and Playbooks, the project escalation policy, the diagnostics "Copy" button, the Toolkit activity list, the Audit log, the manager dashboard and card (Pause, Pulse now, Reopen, Resume) and the manager laws.
 
 - UI-MANAGER-PROFILE-LATE-SHIFT01 (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: on the manager screen, when the profile arrives late or changes, a focused element that is on screen at that moment stays on screen; the page scrolls just enough to show it.
 
