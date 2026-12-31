@@ -56,14 +56,19 @@ describe('Settings → Diagnostics → export bundle', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
-  it('shows Exporting… and a busy, disabled button while the dialog is open', async () => {
+  it('keeps the focus on a busy Exporting… button while the dialog is open, and exports once', async () => {
     const exporter = fakeExport({ saveBundle: vi.fn(() => new Promise<SaveBundleOutcome>(() => {})) });
     await renderDiagnostics(exporter);
 
     await userEvent.click(exportButton());
 
-    expect(await screen.findByRole('button', { name: 'Exporting…' })).toBeDisabled();
-    expect(exportButton()).toHaveAttribute('aria-busy', 'true');
+    const busyButton = await screen.findByRole('button', { name: 'Exporting…' });
+    expect(busyButton).toBeEnabled();
+    expect(busyButton).toHaveAttribute('aria-disabled', 'true');
+    expect(busyButton).toHaveAttribute('aria-busy', 'true');
+    expect(busyButton).toHaveFocus();
+    await userEvent.keyboard('{Enter}');
+    expect(exporter.readDesktopLog).toHaveBeenCalledOnce();
   });
 
   it('saves a zip holding the daemon document and the desktop log, then says what was saved and offers Reveal', async () => {

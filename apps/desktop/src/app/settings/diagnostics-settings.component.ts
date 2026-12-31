@@ -52,8 +52,9 @@ const COPY_FAILURE_TEXT = {
             type="button"
             class="of-btn of-btn--secondary"
             data-testid="diagnostics-export"
-            [disabled]="isExportDisabled()"
-            [attr.aria-busy]="exportState().kind === 'exporting' ? 'true' : null"
+            [disabled]="!exporter.isAvailable"
+            [attr.aria-disabled]="isExporting() ? 'true' : null"
+            [attr.aria-busy]="isExporting() ? 'true' : null"
             [attr.title]="exporter.isAvailable ? null : unavailableTooltip"
             (click)="onExportButton()"
           >{{ exportButtonLabel() }}</button>
@@ -101,7 +102,7 @@ export class DiagnosticsSettingsComponent {
   protected readonly isCopying = signal(false);
   protected readonly revealError = signal(false);
 
-  protected readonly isExportDisabled = computed(() => !this.exporter.isAvailable || this.exportState().kind === 'exporting');
+  protected readonly isExporting = computed(() => this.exportState().kind === 'exporting');
   protected readonly exportButtonLabel = computed(() => {
     const state = this.exportState();
     if (state.kind === 'exporting') return 'Exporting…';
@@ -129,6 +130,7 @@ export class DiagnosticsSettingsComponent {
   });
 
   protected onExportButton(): void {
+    if (this.isExporting()) return;
     if (this.exportState().kind === 'saved') void this.revealSavedBundle();
     else void this.exportBundle();
   }

@@ -339,11 +339,8 @@ export class GovernanceProposalsComponent {
     if (!hasFocusedCardLeft) return;
     this.cardKeepingFocusId = undefined;
     const indexOfLeftCard = idsBefore.indexOf(focusedId);
-    this.focusWhenRendered(() => {
-      const cardElements = this.host.nativeElement.querySelectorAll<HTMLElement>('[data-proposal-id]');
-      const nextCard = cardElements[indexOfLeftCard];
-      return nextCard?.querySelector<HTMLElement>('[data-testid="governance-approve"], [data-testid="governance-confirm-deny"]') ?? nextCard ?? null;
-    });
+    // The next card itself, never its Approve: a second or held Enter must decide nothing unread.
+    this.focusWhenRendered(() => this.host.nativeElement.querySelectorAll<HTMLElement>('[data-proposal-id]')[indexOfLeftCard] ?? null);
   }
 
   private rememberApprovedText(proposal: GovernanceProposalView): void {

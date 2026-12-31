@@ -318,7 +318,7 @@ describe('rich cell editing', () => {
     await userEvent.keyboard('{Control>}{Enter}{/Control}{Escape}');
     expect(api.updateRows).toHaveBeenCalledOnce();
     expect(screen.getByRole('dialog')).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toHaveAttribute('aria-disabled', 'true');
     write.resolve({ items: [{ ...richRow, data: { ...richRow.data, rich: 'Original draft' } }] });
     await vi.waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });

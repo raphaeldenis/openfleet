@@ -7,6 +7,7 @@ import { FleetEventsService } from '../core/fleet-events.service';
 import { compactElapsedLabel, elapsedSecondsSince } from '../design/elapsed-time';
 import { ErrorLineComponent } from '../design/error-line.component';
 import { KindBadgeComponent } from '../design/kind-badge.component';
+import { passFocusOnWhenControlLeaves } from '../design/pass-focus-on';
 import { tickingNow } from '../design/shared-clock';
 
 const UNKNOWN_MANAGER_NAME = 'Unknown manager';
@@ -77,7 +78,7 @@ const classesLabelOf = ({ effectiveClasses, reason }: EscalationQuestionView): s
           @if (card.handoverRefusal; as refusal) {
             <p class="refusal" data-testid="escalation-handover-refusal">Not listed in the manager's questions ({{ refusal.reason }}): {{ refusal.refusal }}</p>
             <div class="actions">
-              <button type="button" class="of-btn" [attr.aria-label]="'Retry hand-over for ' + card.ticket" [attr.aria-disabled]="card.isRetrying ? 'true' : null" (click)="retryHandover(card.id)">Retry hand-over</button>
+              <button type="button" class="of-btn" data-retry-handover [attr.aria-label]="'Retry hand-over for ' + card.ticket" [attr.aria-disabled]="card.isRetrying ? 'true' : null" (click)="retryHandover(card.id)">Retry hand-over</button>
             </div>
           }
           <p class="hint" [id]="'escalation-hint-' + card.id">Answer every question to send.</p>
@@ -132,6 +133,11 @@ export class EscalationCardsComponent {
   private cardLastHoldingFocusId: string | undefined;
 
   constructor() {
+    passFocusOnWhenControlLeaves((control) => {
+      if (!control.hasAttribute('data-retry-handover')) return undefined;
+      const card = control.closest('[data-escalation-id]');
+      return () => card?.querySelector('textarea');
+    });
     const document = this.host.nativeElement.ownerDocument;
     const rememberCardWhereFocusLands = (event: FocusEvent): void => {
       this.cardLastHoldingFocusId = idOfCardContaining(event.target as Element | null);

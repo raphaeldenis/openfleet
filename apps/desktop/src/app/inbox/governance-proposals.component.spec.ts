@@ -687,15 +687,17 @@ describe('GovernanceProposalsComponent', () => {
       await waitFor(() => expect(liveRegion).toHaveTextContent('1 governance proposal needs you'));
     });
 
-    it('moves the focus to the action button of the next card when the card in use leaves', async () => {
+    it('moves the focus to the next card itself when the card in use leaves, so a second Enter decides nothing', async () => {
       const lawA = lawProposal({ id: 'a', payload: { text: 'Law A' }, createdAt: '2026-10-14T10:00:00.000Z' });
       const lawB = lawProposal({ id: 'b', payload: { text: 'Law B' }, createdAt: '2026-10-14T10:01:00.000Z' });
-      const { resolveOnDaemon } = await setup([lawA, lawB]);
+      const { resolveOnDaemon, api } = await setup([lawA, lawB]);
 
       await userEvent.click(screen.getByRole('button', { name: lawName('Approve', 'Law A') }));
       resolveOnDaemon(lawA);
 
-      await waitFor(() => expect(screen.getByRole('button', { name: lawName('Approve', 'Law B') })).toHaveFocus());
+      await waitFor(() => expect(screen.getByRole('article', { name: /Law B/ })).toHaveFocus());
+      await userEvent.keyboard('{Enter}');
+      expect(api.decideProposal).toHaveBeenCalledOnce();
     });
 
     describe('cancelling a denial', () => {

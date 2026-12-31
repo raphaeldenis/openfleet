@@ -1,4 +1,4 @@
-import { afterNextRender, ChangeDetectionStrategy, Component, computed, effect, ElementRef, inject, Injector, input, output, signal, viewChild } from '@angular/core';
+import { afterNextRender, ChangeDetectionStrategy, Component, computed, ElementRef, input, output, signal, viewChild } from '@angular/core';
 import type { DsColumn } from '@openfleet/shared';
 import { displayValue } from './table-cells';
 import { editedCellValue } from './table-cell-editor-values';
@@ -13,9 +13,9 @@ import { editedCellValue } from './table-cell-editor-values';
         <form novalidate (submit)="$event.preventDefault(); save()">
           <label for="cell-editor-input">{{ column().displayName }}</label>
           @if (column().format === 'longText') {
-            <textarea id="cell-editor-input" [value]="draft()" [disabled]="saving()" [attr.aria-invalid]="validationError() ? 'true' : null" aria-describedby="cell-editor-help cell-editor-error" (input)="changeDraft($any($event.target).value)"></textarea>
+            <textarea id="cell-editor-input" [value]="draft()" [readOnly]="saving()" [attr.aria-invalid]="validationError() ? 'true' : null" aria-describedby="cell-editor-help cell-editor-error" (input)="changeDraft($any($event.target).value)"></textarea>
           } @else {
-            <input id="cell-editor-input" [type]="inputType()" step="any" [value]="draft()" [disabled]="saving()" [attr.aria-invalid]="validationError() ? 'true' : null" aria-describedby="cell-editor-help cell-editor-error" (input)="changeDraft($any($event.target).value)" />
+            <input id="cell-editor-input" [type]="inputType()" step="any" [value]="draft()" [readOnly]="saving()" [attr.aria-invalid]="validationError() ? 'true' : null" aria-describedby="cell-editor-help cell-editor-error" (input)="changeDraft($any($event.target).value)" />
           }
           <p id="cell-editor-help">{{ help() }}</p>
           @if (column().format === 'datetime' && localPreview()) { <p>Local time: {{ localPreview() }}</p> }
@@ -23,11 +23,11 @@ import { editedCellValue } from './table-cell-editor-values';
           <p id="cell-editor-error" role="alert">{{ validationError() || error() }}</p>
           <div class="actions">
             @if (canReload()) {
-              <button type="button" class="of-btn of-btn--secondary" [disabled]="saving()" (click)="reloadRequested.emit()">Reload row</button>
+              <button type="button" class="of-btn of-btn--secondary" [attr.aria-disabled]="saving() ? 'true' : null" (click)="requestReload()">Reload row</button>
             }
-            <button type="button" class="of-btn of-btn--secondary" [disabled]="saving()" (click)="clearValue()">Clear value</button>
-            <button type="button" class="of-btn of-btn--secondary" [disabled]="saving()" (click)="cancelled.emit()">Cancel</button>
-            <button type="submit" class="of-btn of-btn--primary" [disabled]="saving()">{{ saving() ? 'Saving…' : 'Save' }}</button>
+            <button type="button" class="of-btn of-btn--secondary" [attr.aria-disabled]="saving() ? 'true' : null" (click)="clearValue()">Clear value</button>
+            <button type="button" class="of-btn of-btn--secondary" [attr.aria-disabled]="saving() ? 'true' : null" (click)="cancel()">Cancel</button>
+            <button type="submit" class="of-btn of-btn--primary" [attr.aria-disabled]="saving() ? 'true' : null">{{ saving() ? 'Saving…' : 'Save' }}</button>
           </div>
           @if (saving()) { <span role="status">Saving…</span> }
         </form>
@@ -60,9 +60,7 @@ export class TableCellEditorComponent {
   private readonly dialog = viewChild.required<ElementRef<HTMLElement>>('dialog');
   protected readonly draft = signal('');
   protected readonly clearsValue = signal(false);
-  private readonly injector = inject(Injector);
   private hasEditedDraft = false;
-  private wasSaving = false;
   protected readonly validationError = signal<string | null>(null);
   protected readonly inputType = computed(() => this.column().format === 'rank' ? 'number' : this.column().format === 'url' ? 'url' : 'text');
   protected readonly help = computed(() => {
@@ -80,29 +78,8 @@ export class TableCellEditorComponent {
     afterNextRender(() => {
       const value = this.initialValue();
       this.draft.set(value === null || value === undefined ? '' : String(value));
-      this.focusDraftField();
+      this.dialog().nativeElement.querySelector<HTMLElement>('input, textarea')?.focus();
     });
-    effect(() => {
-      const isSaving = this.saving();
-      const hasJustFinishedSaving = this.wasSaving && !isSaving;
-      this.wasSaving = isSaving;
-      if (hasJustFinishedSaving) this.restoreFocusAfterRender();
-    });
-  }
-
-  private focusDraftField(): void {
-    this.dialog().nativeElement.querySelector<HTMLElement>('input, textarea')?.focus();
-  }
-
-  /** The fields are disabled while saving, which drops the focus on the page body, out of reach of Escape and Tab containment. */
-  private restoreFocusAfterRender(): void {
-    afterNextRender(
-      () => {
-        const isFocusInsideDialog = this.dialog().nativeElement.contains(document.activeElement);
-        if (!isFocusInsideDialog) this.focusDraftField();
-      },
-      { injector: this.injector },
-    );
   }
 
   protected changeDraft(value: string): void {
@@ -112,7 +89,16 @@ export class TableCellEditorComponent {
     this.validationError.set(null);
   }
 
+  protected requestReload(): void {
+    if (!this.saving()) this.reloadRequested.emit();
+  }
+
+  protected cancel(): void {
+    if (!this.saving()) this.cancelled.emit();
+  }
+
   protected clearValue(): void {
+    if (this.saving()) return;
     this.clearsValue.set(true);
     this.validationError.set(null);
   }
@@ -136,7 +122,7 @@ export class TableCellEditorComponent {
     if (event.isComposing) return;
     if (event.key === 'Escape') {
       event.preventDefault();
-      if (!this.saving()) this.cancelled.emit();
+      this.cancel();
       return;
     }
     if (this.isSaveShortcut(event)) {
@@ -155,12 +141,7 @@ export class TableCellEditorComponent {
   }
 
   private containTabFocus(event: KeyboardEvent): void {
-    const controls = Array.from(this.dialog().nativeElement.querySelectorAll<HTMLElement>('input:not(:disabled), textarea:not(:disabled), button:not(:disabled)'));
-    if (controls.length === 0) {
-      event.preventDefault();
-      this.dialog().nativeElement.focus();
-      return;
-    }
+    const controls = Array.from(this.dialog().nativeElement.querySelectorAll<HTMLElement>('input, textarea, button'));
     const targetIndex = controls.indexOf(document.activeElement as HTMLElement);
     if (targetIndex === -1) {
       event.preventDefault();

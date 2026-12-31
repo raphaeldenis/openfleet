@@ -415,7 +415,7 @@ describe('SessionActionsComponent', () => {
       apiAnswering: (answer: (sessionId: string) => Promise<unknown>): Api => ({ closeSession: vi.fn(answer), sendInput: vi.fn() }),
       requestOf: (api: Api) => api.closeSession,
       requestArgsFor: (sessionId: string) => [sessionId],
-      busyMarker: { attribute: 'disabled', value: '' },
+      busyMarker: { attribute: 'aria-disabled', value: 'true' },
     },
     {
       action: 'interrupt',
@@ -700,7 +700,7 @@ describe('SessionActionsComponent', () => {
       sessionId.set('s1');
       await flush();
 
-      expect(screen.getByTestId('session-close')).toHaveAttribute('disabled');
+      expect(screen.getByTestId('session-close')).toHaveAttribute('aria-disabled', 'true');
     });
 
     it('dismisses the dialog on Escape after a click on its text moved focus off the buttons', async () => {
@@ -783,7 +783,7 @@ describe('SessionActionsComponent', () => {
       await confirmClose();
       sessionId.set('s2');
       await flush();
-      fireEvent.click(screen.getByTestId('session-interrupt'));
+      await userEvent.click(screen.getByTestId('session-interrupt'));
       await flush();
       expect(screen.getByTestId('session-action-error')).toHaveTextContent(/could not interrupt/i);
       expect(screen.getByTestId('session-close')).not.toHaveFocus();
@@ -835,7 +835,7 @@ describe('SessionActionsComponent', () => {
       interrupt.resolve({});
       await flush();
 
-      expect(screen.getByTestId('session-close')).toHaveAttribute('disabled');
+      expect(screen.getByTestId('session-close')).toHaveAttribute('aria-disabled', 'true');
       expect(screen.getByTestId('session-interrupt')).toHaveAttribute('disabled');
     });
 
