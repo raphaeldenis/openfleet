@@ -110,7 +110,38 @@ test('a held Enter in a single-line field submits once', async ({ page, request 
   expect(creationCount).toBe(1);
 });
 
-test('a held Enter keeps adding lines to a textarea', async ({ page }) => {
+test('a held Enter on the Edit of a table cell opens the editor without adding lines to the draft', async ({ page }) => {
+  await signInAsAdmin(page);
+  const project = { id: 'held-project', name: 'Held', directory: '/tmp', createdAt: '2026-10-06T08:00:00Z' };
+  const store = { id: 'held-store', projectId: project.id, displayName: 'Held', createdAt: project.createdAt, updatedAt: project.createdAt };
+  const columns = [{ id: 'details', storeId: store.id, displayName: 'Details', columnType: 'text', format: 'longText', sortOrder: 0, options: null }];
+  const row = { id: 'held-row', storeId: store.id, createdAt: store.createdAt, updatedAt: store.updatedAt, data: { details: 'Original' } };
+  const paged = (items: unknown[]) => ({ items, total: items.length, limit: 1000, offset: 0 });
+  await interceptDaemonGet(page, '/api/projects', (route) => fulfillWithJson(route, 200, paged([project])));
+  await interceptDaemonGet(page, '/api/data-stores', (route) => fulfillWithJson(route, 200, paged([store])));
+  await interceptDaemonGet(page, `/api/data-stores/${store.id}`, (route) => fulfillWithJson(route, 200, { ...store, columns }));
+  await interceptDaemonGet(page, `/api/data-stores/${store.id}/rows`, (route) => fulfillWithJson(route, 200, paged([row])));
+  await interceptDaemonGet(page, `/api/data-stores/${store.id}/views`, (route) => fulfillWithJson(route, 200, { items: [] }));
+  await interceptDaemonGet(page, `/api/data-stores/${store.id}/rows/${row.id}/changes`, (route) => fulfillWithJson(route, 200, paged([])));
+  await page.goto(`/tables?projectId=${project.id}`);
+  await page.getByTestId(`grid-row-${row.id}`).focus();
+  await page.keyboard.press('Enter');
+  await page.getByRole('region', { name: 'Row details' }).getByRole('button', { name: 'Edit Details' }).focus();
+
+  await page.keyboard.down('Enter');
+  const draft = page.getByRole('dialog', { name: /Edit Details/ }).getByLabel('Details', { exact: true });
+  await expect(draft).toBeFocused();
+  await expect(draft).toHaveValue('Original');
+  await holdOnAndRelease(page);
+
+  await expect(draft).toHaveValue('Original');
+
+  await page.keyboard.press('Enter');
+
+  await expect(draft).toHaveValue(/\n/);
+});
+
+test('a held Enter keeps adding lines to a textarea',async ({ page }) => {
   await signInAsAdmin(page);
   await page.goto('/new');
   const prompt = page.getByTestId('new-session-prompt');
