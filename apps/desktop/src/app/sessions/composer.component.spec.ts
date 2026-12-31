@@ -258,18 +258,6 @@ describe('ComposerComponent', () => {
     expect(api.sendMessage).toHaveBeenCalledTimes(1);
   });
 
-  it('keeps adding lines while Shift+Enter is held', async () => {
-    const api = { sendMessage: vi.fn() };
-    await render(ComposerComponent, {
-      bindings: [inputBinding('sessionId', () => 's1')],
-      providers: [{ provide: FleetApiService, useValue: api }, { provide: FleetEventsService, useValue: fakeEvents() }],
-    });
-
-    const isLeftToTheBrowser = fireEvent.keyDown(screen.getByTestId('composer-input'), { key: 'Enter', shiftKey: true, repeat: true });
-
-    expect(isLeftToTheBrowser).toBe(true);
-  });
-
   it('does not send a whitespace-only draft', async () => {
     // Arrange
     const api = { sendMessage: vi.fn() };

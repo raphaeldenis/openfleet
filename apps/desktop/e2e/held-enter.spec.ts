@@ -1,5 +1,6 @@
-import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { adminHeaders, api, fulfillWithJson, interceptDaemonGet, interceptDaemonPost, signInAsAdmin, uniqueName, useFakeSessions } from './support/daemon';
+import { serveOnlyNewProject } from './support/projects';
 
 const fakeSessions = useFakeSessions();
 
@@ -31,13 +32,6 @@ test('a held Enter sends one pulse, and a second press sends another', async ({ 
   await expect.poll(() => pulseCount).toBe(2);
 });
 
-async function serveOnlyNewProject(page: Page, request: APIRequestContext) {
-  const project = await (await request.post(`${api}/api/projects`, { headers: adminHeaders, data: { name: uniqueName('Held') } })).json() as { id: string };
-  await interceptDaemonGet(page, '/api/projects', (route) => fulfillWithJson(route, 200, { items: [project], total: 1, limit: 200, offset: 0 }));
-  await signInAsAdmin(page);
-  return project;
-}
-
 /** Sends the auto-repeat of an Enter that is still down, then releases it. */
 async function holdOnAndRelease(page: Page) {
   await page.keyboard.down('Enter');
@@ -47,6 +41,7 @@ async function holdOnAndRelease(page: Page) {
 
 test('a held Enter on the Edit of a trigger opens the form without saving, so the trigger stays armed', async ({ page, request }) => {
   const project = await serveOnlyNewProject(page, request);
+  await signInAsAdmin(page);
   const title = uniqueName('Armed');
   const created = await request.post(`${api}/api/triggers`, { headers: adminHeaders, data: { projectId: project.id, ownerManagerId: null, title } });
   expect(created.ok(), await created.text()).toBe(true);
@@ -74,6 +69,7 @@ test('a held Enter on the Edit of a trigger opens the form without saving, so th
 
 test('a held Enter on New playbook opens the form without creating a playbook', async ({ page, request }) => {
   await serveOnlyNewProject(page, request);
+  await signInAsAdmin(page);
   let creationCount = 0;
   await interceptDaemonPost(page, '/api/playbooks', (route) => {
     creationCount += 1;
@@ -94,6 +90,7 @@ test('a held Enter on New playbook opens the form without creating a playbook', 
 
 test('a held Enter in a single-line field submits once', async ({ page, request }) => {
   await serveOnlyNewProject(page, request);
+  await signInAsAdmin(page);
   let creationCount = 0;
   await interceptDaemonPost(page, '/api/playbooks', (route) => {
     creationCount += 1;

@@ -49,15 +49,18 @@ test('a stale edit keeps the draft, and a second Enter leaves the newer law alon
   const [law] = await lawsOf(request, manager.id);
   await request.patch(`${api}/api/governance/laws/${law!.id}`, { headers: adminHeaders, data: { text: 'Changed elsewhere', expectedRevision: 1 } });
   const save = laws.getByRole('button', { name: 'Save law' });
+  const conflictSentence = laws.getByText('This law changed since you opened it. Change your draft to save over it.');
 
   await save.focus();
   await page.keyboard.press('Enter');
   await expect(laws.getByTestId('manager-law-current')).toContainText('Changed elsewhere');
+  // The law can reload before the refusal arrives, while Save still ignores Enter because it is saving.
+  await expect(conflictSentence).toBeVisible();
   await page.keyboard.press('Enter');
 
   await expect(save).toBeFocused();
   await expect(save).toHaveAttribute('aria-disabled', 'true');
-  await expect(laws.getByText('This law changed since you opened it. Change your draft to save over it.')).toBeVisible();
+  await expect(conflictSentence).toBeVisible();
   await expect(field).toHaveValue('My own wording');
   expect(await lawsOf(request, manager.id)).toMatchObject([{ text: 'Changed elsewhere' }]);
 

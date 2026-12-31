@@ -1,14 +1,9 @@
-import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
-import { adminHeaders, api, fulfillWithJson, interceptDaemonGet, signInAsAdmin, uniqueName, useFakeSessions } from './support/daemon';
+import { expect, test, type APIRequestContext } from '@playwright/test';
+import { adminHeaders, api, signInAsAdmin, uniqueName, useFakeSessions } from './support/daemon';
+import { serveOnlyNewProject } from './support/projects';
 
 const fakeSessions = useFakeSessions();
 const UNBROKEN_NAME = `release_${'candidate_'.repeat(12)}`;
-
-async function createProjectAlone(page: Page, request: APIRequestContext) {
-  const project = await (await request.post(`${api}/api/projects`, { headers: adminHeaders, data: { name: uniqueName('Fits') } })).json();
-  await interceptDaemonGet(page, '/api/projects', (route) => fulfillWithJson(route, 200, { items: [project], total: 1, limit: 200, offset: 0 }));
-  return project as { id: string };
-}
 
 async function createPlaybook(request: APIRequestContext, projectId: string, name: string) {
   const created = await request.post(`${api}/api/playbooks`, {
@@ -24,7 +19,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 test('a playbook with a very long name stays on one truncated line of the list', async ({ page, request }) => {
-  const project = await createProjectAlone(page, request);
+  const project = await serveOnlyNewProject(page, request);
   const longName = uniqueName(UNBROKEN_NAME);
   const shortName = uniqueName('Short');
   await createPlaybook(request, project.id, longName);
@@ -44,7 +39,7 @@ test('a playbook with a very long name stays on one truncated line of the list',
 });
 
 test('the edit form of a trigger stays inside its pane when names are very long', async ({ page, request }) => {
-  const project = await createProjectAlone(page, request);
+  const project = await serveOnlyNewProject(page, request);
   const playbook = await createPlaybook(request, project.id, uniqueName(UNBROKEN_NAME));
   const managerName = uniqueName(UNBROKEN_NAME);
   const manager = await fakeSessions.create(request, { name: managerName, projectId: project.id, manager: { pulseSeconds: 3600, childrenCap: 1, mission: 'Govern' } });
