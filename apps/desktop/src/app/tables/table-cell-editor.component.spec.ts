@@ -18,13 +18,6 @@ async function openEditor(format: ColumnFormat, value: unknown = '') {
   return { input, submitted, cancelled };
 }
 
-/** A browser moves the focus of a field that becomes disabled onto the body; jsdom keeps it, so the same state is built by hand. */
-function dropFocusOnBody(): void {
-  const stray = document.body.appendChild(document.createElement('button'));
-  stray.focus();
-  stray.remove();
-}
-
 describe('rich cell editor', () => {
   it('names the dialog, contains focus, cancels with Escape and preserves multiline input', async () => {
     const { input, submitted, cancelled } = await openEditor('longText', 'Original');
@@ -41,25 +34,38 @@ describe('rich cell editor', () => {
     expect(cancelled).toHaveBeenCalledOnce();
   });
 
-  it('brings the focus back to the field when a refused save ends, so Escape still cancels', async () => {
+  it('keeps the focused Save button reachable while it saves, and ignores every action meanwhile', async () => {
     const saving = signal(false);
+    const submitted = vi.fn();
     const cancelled = vi.fn();
     await render(TableCellEditorComponent, { bindings: [
       inputBinding('column', () => column('longText')), inputBinding('initialValue', () => 'Original'), inputBinding('rowTitle', () => 'Task'),
-      inputBinding('saving', saving), outputBinding('cancelled', cancelled),
+      inputBinding('saving', saving), outputBinding('submitted', submitted), outputBinding('cancelled', cancelled),
     ] });
     const input = screen.getByLabelText('Value');
     await vi.waitFor(() => expect(input).toHaveFocus());
+    const save = screen.getByRole('button', { name: 'Save' });
+    save.focus();
+
     saving.set(true);
-    await vi.waitFor(() => expect(input).toBeDisabled());
-    dropFocusOnBody();
-    expect(document.body).toHaveFocus();
+    await vi.waitFor(() => expect(save).toHaveTextContent('Saving…'));
+
+    expect(save).toBeEnabled();
+    expect(save).toHaveAttribute('aria-disabled', 'true');
+    expect(save).toHaveFocus();
+    expect(input).toBeEnabled();
+    expect(input).toHaveAttribute('readonly');
+    await userEvent.keyboard('{Enter}');
+    await userEvent.keyboard('{Escape}');
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Clear value' }));
+    expect(submitted).not.toHaveBeenCalled();
+    expect(cancelled).not.toHaveBeenCalled();
+    expect(screen.queryByText('The value will be cleared.')).toBeNull();
 
     saving.set(false);
-
-    await vi.waitFor(() => expect(input).toHaveFocus());
-    await userEvent.keyboard('{Escape}');
-    expect(cancelled).toHaveBeenCalledOnce();
+    await vi.waitFor(() => expect(save).not.toHaveAttribute('aria-disabled'));
+    expect(input).not.toHaveAttribute('readonly');
   });
 
   it('saves textarea with Command+Enter and does not save during IME composition', async () => {

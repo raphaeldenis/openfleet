@@ -285,9 +285,12 @@ export class GovernanceProposalsComponent {
     this.alreadyDecidedNotice.set(undefined);
   }
 
-  private focusWhenRendered(findTarget: () => HTMLElement | null): void {
+  private focusWhenRendered(findTarget: () => HTMLElement | null, { onlyIfFocusIsFree = false } = {}): void {
     afterNextRender(
       () => {
+        const { activeElement, body } = this.host.nativeElement.ownerDocument;
+        const hasPersonMovedOn = activeElement !== null && activeElement !== body;
+        if (onlyIfFocusIsFree && hasPersonMovedOn) return;
         const target = findTarget();
         if (target) target.focus();
         else this.noCardLeft.emit();
@@ -323,7 +326,7 @@ export class GovernanceProposalsComponent {
     if (this.denyingId() === proposalId) this.denyingId.set(undefined);
     const isStillShown = this.events.proposals().some((candidate) => candidate.id === proposalId);
     const hadFocus = this.cardKeepingFocusId === proposalId;
-    if (isStillShown && hadFocus) this.focusWhenRendered(() => this.host.nativeElement.querySelector<HTMLElement>(`[data-proposal-id="${proposalId}"]`));
+    if (isStillShown && hadFocus) this.focusWhenRendered(() => this.host.nativeElement.querySelector<HTMLElement>(`[data-proposal-id="${proposalId}"]`), { onlyIfFocusIsFree: true });
   }
 
   private idOfCardHoldingFocus(): string | undefined {
@@ -339,11 +342,8 @@ export class GovernanceProposalsComponent {
     if (!hasFocusedCardLeft) return;
     this.cardKeepingFocusId = undefined;
     const indexOfLeftCard = idsBefore.indexOf(focusedId);
-    this.focusWhenRendered(() => {
-      const cardElements = this.host.nativeElement.querySelectorAll<HTMLElement>('[data-proposal-id]');
-      const nextCard = cardElements[indexOfLeftCard];
-      return nextCard?.querySelector<HTMLElement>('[data-testid="governance-approve"], [data-testid="governance-confirm-deny"]') ?? nextCard ?? null;
-    });
+    // The next card itself, never its Approve: a second or held Enter must decide nothing unread.
+    this.focusWhenRendered(() => this.host.nativeElement.querySelectorAll<HTMLElement>('[data-proposal-id]')[indexOfLeftCard] ?? null, { onlyIfFocusIsFree: true });
   }
 
   private rememberApprovedText(proposal: GovernanceProposalView): void {

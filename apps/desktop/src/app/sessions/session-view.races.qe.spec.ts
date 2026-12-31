@@ -420,7 +420,7 @@ describe('Close and Interrupt of a session across A → B → A', () => {
     expect(screen.getByTestId('session-close')).toBeEnabled();
     expect(screen.getByTestId('session-interrupt')).toBeEnabled();
     await goTo('s1');
-    expect(screen.getByTestId('session-close')).toBeDisabled();
+    expect(screen.getByTestId('session-close')).toHaveAttribute('aria-disabled', 'true');
     expect(screen.getByTestId('session-interrupt')).toBeDisabled();
     closeReply.resolve({});
   });
@@ -703,7 +703,7 @@ describe('leaving the session view and coming back with a switch request in flig
     await leaveTheSessionView();
     await comeBackToTheSessionView();
 
-    expect(screen.getByTestId('session-close')).toBeDisabled();
+    expect(screen.getByTestId('session-close')).toHaveAttribute('aria-disabled', 'true');
     closeReply.resolve({});
   });
 });

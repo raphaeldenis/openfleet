@@ -60,7 +60,7 @@ test.beforeEach(async ({ page }) => {
   await signInAsAdmin(page);
 });
 
-test('after the last card is answered and gone, the focus is on the card above', async ({ page }) => {
+test('after the last card is answered and gone, the focus is on the Inbox heading', async ({ page }) => {
   const socket = await openInboxWithCards(page, [OLDEST, NEWEST]);
   expect(await displayedCardIds(page)).toEqual([OLDEST.id, NEWEST.id]);
   let releaseAnswer: () => void = () => {};
@@ -79,7 +79,7 @@ test('after the last card is answered and gone, the focus is on the card above',
     await socket.pushToPage({ type: 'escalation.resolved', escalation: answeredCopyOf(NEWEST) });
 
     await expect(cardOf(page, NEWEST)).toHaveCount(0);
-    await expect(answerFieldOf(page, OLDEST)).toBeFocused();
+    await expect(page.getByTestId('inbox-title')).toBeFocused();
   } finally {
     releaseAnswer();
   }
@@ -95,10 +95,12 @@ test('a middle card resolved elsewhere while it holds the focus passes the focus
   await socket.pushToPage({ type: 'escalation.resolved', escalation: answeredCopyOf(middle!) });
 
   await expect(cardOf(page, middle!)).toHaveCount(0);
-  await expect(answerFieldOf(page, successor!)).toBeFocused();
+  await expect(cardOf(page, successor!)).toBeFocused();
+  await page.keyboard.type('typed on');
+  await expect(answerFieldOf(page, successor!)).toHaveValue('');
 });
 
-test('the only card resolved elsewhere while it holds the focus leaves the focus on the Escalations filter', async ({ page }) => {
+test('the only card resolved elsewhere while it holds the focus leaves the focus on the Inbox heading', async ({ page }) => {
   const socket = await openInboxWithCards(page, [OLDEST]);
   await answerFieldOf(page, OLDEST).focus();
   await expect(answerFieldOf(page, OLDEST)).toBeFocused();
@@ -106,7 +108,7 @@ test('the only card resolved elsewhere while it holds the focus leaves the focus
   await socket.pushToPage({ type: 'escalation.resolved', escalation: answeredCopyOf(OLDEST) });
 
   await expect(cardOf(page, OLDEST)).toHaveCount(0);
-  await expect(page.getByTestId('inbox-filter-escalations')).toBeFocused();
+  await expect(page.getByTestId('inbox-title')).toBeFocused();
 });
 
 test('a card whose answer is still being sent keeps the focus in the other card when it disappears', async ({ page }) => {

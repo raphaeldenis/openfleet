@@ -12,6 +12,7 @@ import { FleetApiService } from '../core/fleet-api.service';
 import { FleetEventsService, silentBlockKey } from '../core/fleet-events.service';
 import { VersionsService } from '../core/versions.service';
 import { ErrorLineComponent } from '../design/error-line.component';
+import { passFocusOnWhenControlLeaves } from '../design/pass-focus-on';
 import { KindBadgeComponent } from '../design/kind-badge.component';
 import { REPLY_DELIVERED_COPY } from '../sessions/reply-delivered-copy';
 import { AnsweredRepliesStore } from '../working-state/answered-replies.store';
@@ -62,6 +63,9 @@ interface IssueItem {
   readonly sessionRoute: readonly string[] | undefined;
   readonly dismiss: () => void;
 }
+
+const GATE_CARD = '[data-testid="inbox-gate-card"]';
+const QUESTION_CARD = '[data-testid="inbox-attention-card"]';
 
 const SILENT_BLOCK_CODE = 'permission_silent_block';
 
@@ -139,15 +143,15 @@ function formatInput(toolInput: unknown): FormattedInput {
       <div class="gate-list" data-testid="inbox-list">
           @if (activeFilter().showsGates) {
             @for (item of items(); track item.id) {
-              <article class="gate-card" data-testid="inbox-gate-card">
+              <article class="gate-card" data-testid="inbox-gate-card" tabindex="-1" [attr.aria-labelledby]="'gate-session-' + item.id + ' gate-sentence-' + item.id">
                 <span class="avatar" data-testid="inbox-gate-avatar">{{ item.sessionEmoji }}</span>
                 <div class="gate-body">
                   <div class="gate-meta" data-testid="inbox-gate-meta">
                     <of-kind-badge kind="gate" />
-                    <span class="session-label" data-testid="inbox-gate-session">{{ item.sessionName }}</span>
+                    <span class="session-label" data-testid="inbox-gate-session" [id]="'gate-session-' + item.id">{{ item.sessionName }}</span>
                     <span class="age" data-testid="inbox-gate-age">{{ item.ageLabel }}</span>
                   </div>
-                  <p class="gate-sentence" data-testid="inbox-gate-sentence">Wants to run <code class="tool-name" data-testid="inbox-gate-tool">{{ item.toolName }}</code>.</p>
+                  <p class="gate-sentence" data-testid="inbox-gate-sentence" [id]="'gate-sentence-' + item.id">Wants to run <code class="tool-name" data-testid="inbox-gate-tool">{{ item.toolName }}</code>.</p>
                   <pre class="tool-args" data-testid="inbox-gate-args">{{ item.formattedInput }}</pre>
                   <div class="actions">
                     <button type="button" class="of-btn of-btn--primary" data-testid="inbox-allow" [attr.aria-disabled]="item.pending ? 'true' : null" (click)="decide(item.id, 'allow')">Approve</button>
@@ -166,10 +170,10 @@ function formatInput(toolInput: unknown): FormattedInput {
             }
           }
           @if (activeFilter().showsProposals) {
-            <of-governance-proposals (noCardLeft)="focusGovernanceFilter()" />
+            <of-governance-proposals (noCardLeft)="focusHeading()" />
           }
           @if (activeFilter().showsEscalations) {
-            <of-escalation-cards (noCardLeft)="focusEscalationsFilter()" />
+            <of-escalation-cards (noCardLeft)="focusHeading()" />
           }
           @if (isListEmpty()) {
             <div class="empty" data-testid="inbox-empty">
@@ -239,6 +243,7 @@ function formatInput(toolInput: unknown): FormattedInput {
     .filter-count { color: var(--mut); }
     .gate-list { display: flex; flex-direction: column; gap: .5rem; min-width: 0; }
     .gate-card { display: flex; gap: .75rem; min-width: 0; padding: .875rem 1rem; border: 1px solid var(--line); border-radius: .625rem; background: var(--panel); }
+    .gate-card:focus-visible { outline: .125rem solid var(--accent); outline-offset: .125rem; }
     .avatar { display: flex; align-items: center; justify-content: center; flex: none; width: 2rem; height: 2rem; border-radius: .5rem; border: 1px solid var(--line); background: var(--sunk); }
     .gate-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: .5rem; }
     .gate-meta { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
@@ -271,6 +276,7 @@ export class InboxComponent {
   private readonly errorsById = signal<Readonly<Record<string, string>>>({});
 
   constructor() {
+    passFocusOnWhenControlLeaves((control) => this.cardTakingThePlaceOf(control));
     inject(DestroyRef).onDestroy(() => {
       this.deliveredReplyTimers.forEach((timer) => clearTimeout(timer));
     });
@@ -440,11 +446,23 @@ export class InboxComponent {
     afterNextRender(() => this.focusNextIssueOrHeading(), { injector: this.injector });
   }
 
+  /**
+   * A gate or question card that leaves hands its focus to the card of its kind that follows it, else to the heading.
+   * The card itself takes it, never its Approve or its message field: what the person is typing or pressing must reach no other session.
+   */
+  private cardTakingThePlaceOf(control: HTMLElement): (() => HTMLElement | null) | undefined {
+    const card = control.closest<HTMLElement>(`${GATE_CARD}, ${QUESTION_CARD}`);
+    if (!card) return undefined;
+    const cardSelector = card.matches(GATE_CARD) ? GATE_CARD : QUESTION_CARD;
+    const cardsOfItsKind = Array.from<HTMLElement>(this.host.nativeElement.querySelectorAll(cardSelector));
+    const cardAndFollowing = cardsOfItsKind.slice(cardsOfItsKind.indexOf(card));
+    return () => cardAndFollowing.find((candidate) => candidate.isConnected) ?? this.heading();
+  }
+
   private focusNextIssueOrHeading(): void {
     const host: HTMLElement = this.host.nativeElement;
     const nextDismiss = host.querySelector<HTMLElement>('[data-testid="inbox-issue-dismiss"]');
-    const heading = host.querySelector<HTMLElement>('[data-testid="inbox-title"]');
-    (nextDismiss ?? heading)?.focus();
+    (nextDismiss ?? this.heading())?.focus();
   }
 
   private focusNextAfterDismiss(): void {
@@ -460,12 +478,12 @@ export class InboxComponent {
     return waitingTotal > 0 ? waitingCountLabelOf(waitingTotal) : '';
   });
 
-  protected focusEscalationsFilter(): void {
-    this.host.nativeElement.querySelector<HTMLElement>('[data-testid="inbox-filter-escalations"]')?.focus();
+  protected focusHeading(): void {
+    this.heading()?.focus();
   }
 
-  protected focusGovernanceFilter(): void {
-    this.host.nativeElement.querySelector<HTMLElement>('[data-testid="inbox-filter-governance"]')?.focus();
+  private heading(): HTMLElement | null {
+    return this.host.nativeElement.querySelector<HTMLElement>('[data-testid="inbox-title"]');
   }
 
   readonly items = computed(() =>

@@ -264,7 +264,22 @@ describe('EscalationCardsComponent', () => {
   describe('focus', () => {
     const createdMinutesAgo = (minutes: number): string => new Date(Date.now() - minutes * MINUTE_MS).toISOString();
 
-    it('hands the focus to the answer field of the card that takes the place of the answered card', async () => {
+    const card = (ticket: string) => screen.getByRole('article', { name: `Lloyd ${ticket}` });
+
+    it('keeps what the person types in a leaving card out of the next escalation', async () => {
+      const second = escalationOf({ id: 'e2', ticket: 'CCM-2', createdAt: createdMinutesAgo(5), questions: [questionOf('q1', { text: 'Other question?' })] });
+      const first = escalationOf({ createdAt: createdMinutesAgo(10), questions: [questionOf('q1')] });
+      const { resolveEscalationOnDaemon } = await setup([first, second]);
+      await userEvent.type(answerField('Question q1?'), 'Half an');
+
+      resolveEscalationOnDaemon(first);
+      await waitFor(() => expect(card('CCM-2')).toHaveFocus());
+      await userEvent.keyboard(' answer');
+
+      expect(answerField('Other question?')).toHaveValue('');
+    });
+
+    it('hands the focus to the next card itself once a card is answered', async () => {
       const second = escalationOf({ id: 'e2', ticket: 'CCM-2', createdAt: createdMinutesAgo(5), questions: [questionOf('q1', { text: 'Other question?' })] });
       const first = escalationOf({ createdAt: createdMinutesAgo(10), questions: [questionOf('q1')] });
       const { resolveEscalationOnDaemon } = await setup([first, second]);
@@ -273,10 +288,10 @@ describe('EscalationCardsComponent', () => {
 
       resolveEscalationOnDaemon(escalationOf({ questions: [questionOf('q1')] }));
 
-      await waitFor(() => expect(answerField('Other question?')).toHaveFocus());
+      await waitFor(() => expect(card('CCM-2')).toHaveFocus());
     });
 
-    it('hands the focus to the card above when the answered card was the last one', async () => {
+    it('tells its host when the answered card was the last one', async () => {
       const onNoCardLeft = vi.fn();
       const older = escalationOf({ createdAt: createdMinutesAgo(10), questions: [questionOf('q1', { text: 'Older question?' })] });
       const newer = escalationOf({ id: 'e2', ticket: 'CCM-2', createdAt: createdMinutesAgo(5), questions: [questionOf('q1')] });
@@ -286,8 +301,7 @@ describe('EscalationCardsComponent', () => {
 
       resolveEscalationOnDaemon(newer);
 
-      await waitFor(() => expect(answerField('Older question?')).toHaveFocus());
-      expect(onNoCardLeft).not.toHaveBeenCalled();
+      await waitFor(() => expect(onNoCardLeft).toHaveBeenCalledTimes(1));
     });
 
     it('hands the focus to the card that takes the place of a card resolved from another client', async () => {
@@ -298,7 +312,7 @@ describe('EscalationCardsComponent', () => {
 
       resolveEscalationOnDaemon(first);
 
-      await waitFor(() => expect(answerField('Other question?')).toHaveFocus());
+      await waitFor(() => expect(card('CCM-2')).toHaveFocus());
     });
 
     it('tells its host when the card resolved from another client was the only one', async () => {
@@ -327,17 +341,41 @@ describe('EscalationCardsComponent', () => {
       expect(answerField('Worked second?')).toHaveFocus();
     });
 
+    it('hands the focus to the answer field of the card when the retry succeeds and its button leaves', async () => {
+      const escalation = escalationOf({ questions: [questionOf('q1')], handoverRefusal: refusedByArbiter });
+      const { raiseEscalationOnDaemon } = await setup([escalation]);
+      await userEvent.click(screen.getByRole('button', { name: /^Retry hand-over/ }));
+
+      raiseEscalationOnDaemon({ ...escalation, handoverRefusal: undefined });
+
+      await waitFor(() => expect(answerField('Question q1?')).toHaveFocus());
+    });
+
+    it('does not take the focus back when the user pressed elsewhere before the retry button left', async () => {
+      const escalation = escalationOf({ questions: [questionOf('q1')], handoverRefusal: refusedByArbiter });
+      const { raiseEscalationOnDaemon, fixture } = await setup([escalation]);
+      await userEvent.click(screen.getByRole('button', { name: /^Retry hand-over/ }));
+      (document.activeElement as HTMLElement).blur();
+      await userEvent.click(document.body);
+
+      raiseEscalationOnDaemon({ ...escalation, handoverRefusal: undefined });
+
+      await waitFor(() => expect(screen.queryByRole('button', { name: /^Retry hand-over/ })).toBeNull());
+      await fixture.whenStable();
+      expect(document.body).toHaveFocus();
+    });
+
     it('hands the focus on when the retry button that held it left the card before the card did', async () => {
       const second = escalationOf({ id: 'e2', ticket: 'CCM-2', createdAt: createdMinutesAgo(5), questions: [questionOf('q1', { text: 'Other question?' })] });
       const first = escalationOf({ createdAt: createdMinutesAgo(10), questions: [questionOf('q1')], handoverRefusal: refused() });
       const { raiseEscalationOnDaemon, resolveEscalationOnDaemon } = await setup([first, second]);
       await userEvent.click(screen.getByRole('button', { name: /^Retry hand-over/ }));
       raiseEscalationOnDaemon({ ...first, handoverRefusal: undefined });
-      await waitFor(() => expect(document.activeElement).toBe(document.body));
+      await waitFor(() => expect(answerField('Question q1?')).toHaveFocus());
 
       resolveEscalationOnDaemon(first);
 
-      await waitFor(() => expect(answerField('Other question?')).toHaveFocus());
+      await waitFor(() => expect(card('CCM-2')).toHaveFocus());
     });
 
     it('tells its host when the only card left after its retry button took the focus with it', async () => {
@@ -346,7 +384,7 @@ describe('EscalationCardsComponent', () => {
       const { raiseEscalationOnDaemon, resolveEscalationOnDaemon } = await setup([only], { onNoCardLeft });
       await userEvent.click(screen.getByRole('button', { name: /^Retry hand-over/ }));
       raiseEscalationOnDaemon({ ...only, handoverRefusal: undefined });
-      await waitFor(() => expect(document.activeElement).toBe(document.body));
+      await waitFor(() => expect(answerField('Question q1?')).toHaveFocus());
 
       resolveEscalationOnDaemon(only);
 

@@ -52,10 +52,12 @@ const COPY_FAILURE_TEXT = {
             type="button"
             class="of-btn of-btn--secondary"
             data-testid="diagnostics-export"
-            [disabled]="isExportDisabled()"
-            [attr.aria-busy]="exportState().kind === 'exporting' ? 'true' : null"
+            [disabled]="!exporter.isAvailable"
+            [attr.aria-disabled]="isExporting() ? 'true' : null"
+            [attr.aria-busy]="isExporting() ? 'true' : null"
             [attr.title]="exporter.isAvailable ? null : unavailableTooltip"
             (click)="onExportButton()"
+            (keydown.enter)="ignoreRepeatedPress($event)"
           >{{ exportButtonLabel() }}</button>
         </div>
         <div class="row">
@@ -101,7 +103,7 @@ export class DiagnosticsSettingsComponent {
   protected readonly isCopying = signal(false);
   protected readonly revealError = signal(false);
 
-  protected readonly isExportDisabled = computed(() => !this.exporter.isAvailable || this.exportState().kind === 'exporting');
+  protected readonly isExporting = computed(() => this.exportState().kind === 'exporting');
   protected readonly exportButtonLabel = computed(() => {
     const state = this.exportState();
     if (state.kind === 'exporting') return 'Exporting…';
@@ -128,7 +130,13 @@ export class DiagnosticsSettingsComponent {
     return outcome.kind === 'failed' ? COPY_FAILURE_TEXT[outcome.cause] : null;
   });
 
+  /** A held Enter repeats the click, which would go on to Reveal or Try again as soon as the export ends. */
+  protected ignoreRepeatedPress(event: Event): void {
+    if ((event as KeyboardEvent).repeat) event.preventDefault();
+  }
+
   protected onExportButton(): void {
+    if (this.isExporting()) return;
     if (this.exportState().kind === 'saved') void this.revealSavedBundle();
     else void this.exportBundle();
   }
