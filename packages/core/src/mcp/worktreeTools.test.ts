@@ -610,24 +610,15 @@ describe('when git is found but fails', () => {
     expect(textOf(result)).toContain('error outside_own_repository');
   });
 
-  it('keeps directory_not_in_project for a directory outside any repository when a neighbour repository is broken', async () => {
+  it.each([
+    ['outside any repository', () => {}],
+    ['of an unrelated repository', (directory: string) => { git(directory, 'init', '--quiet'); }],
+  ])('keeps directory_not_in_project for a directory %s when a neighbour repository is broken', async (_case, prepare) => {
     const brokenRepo = realpathSync(makeRepo());
     const token = await aProjectWithSessionsIn([brokenRepo, repoPath]);
-    const directory = join(worktreesRoot, 'plain-folder');
+    const directory = join(worktreesRoot, 'stranger');
     mkdirSync(directory, { recursive: true });
-    corruptConfigOf(brokenRepo);
-
-    const result = await callAs(token, 'create_session', { directory, name: 'Zorbulax' });
-
-    expect(textOf(result)).toContain('error directory_not_in_project');
-  });
-
-  it('keeps directory_not_in_project for a directory of an unrelated repository when a neighbour repository is broken', async () => {
-    const brokenRepo = realpathSync(makeRepo());
-    const token = await aProjectWithSessionsIn([brokenRepo, repoPath]);
-    const directory = join(worktreesRoot, 'unrelated-repository');
-    mkdirSync(directory, { recursive: true });
-    execFileSync('git', ['init', '--quiet'], { cwd: directory });
+    prepare(directory);
     corruptConfigOf(brokenRepo);
     const launchesBefore = harness.launches.length;
 
@@ -641,7 +632,7 @@ describe('when git is found but fails', () => {
     const token = await aProjectWithSessionsIn([repoPath]);
     const directory = join(worktreesRoot, 'broken-repository');
     mkdirSync(directory, { recursive: true });
-    execFileSync('git', ['init', '--quiet'], { cwd: directory });
+    git(directory, 'init', '--quiet');
     corruptConfigOf(directory);
 
     const result = await callAs(token, 'create_session', { directory, name: 'Zorbulax' });
