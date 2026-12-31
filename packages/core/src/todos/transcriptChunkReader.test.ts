@@ -44,7 +44,7 @@ describe('reading a transcript without holding the event loop', () => {
     execFileSync('mkfifo', [path]);
 
     await expect(readTranscriptChunkAsync(path, request)).resolves.toEqual({ kind: 'nothing' });
-  }, 5_000);
+  });
 });
 
 describe('reading a transcript by position', () => {

@@ -220,12 +220,13 @@ describe('the usage of the last transcript lines of a session', () => {
     const id = await createSession();
     await postHook(id, 'SessionStart');
     await postHook(id, 'UserPromptSubmit');
+    const DYING_CLI_DELAY_MS = 200;
     const kill = FakeHandle.prototype.kill;
     const dyingCli = vi.spyOn(FakeHandle.prototype, 'kill').mockImplementationOnce(function (this: FakeHandle, options) {
       setTimeout(() => {
         writeAssistantLine(id, 'm1');
         kill.call(this, options);
-      }, 200);
+      }, DYING_CLI_DELAY_MS);
     });
     await api(`/api/sessions/${id}/permission-mode`, { method: 'POST', body: JSON.stringify({ mode: 'plan' }) });
 
@@ -269,7 +270,8 @@ describe('the usage of the last transcript lines of a session', () => {
     const shutdownMs = performance.now() - startedAt;
 
     expect(shutdownMs).toBeGreaterThanOrEqual(1900);
-    expect(shutdownMs).toBeLessThan(3000);
+    // A wait for the reads after the power release, instead of beside it, takes about 3500 ms.
+    expect(shutdownMs).toBeLessThan(3400);
   });
 
   it('is counted once across a close, a reopen, a daemon restart and another close', async () => {

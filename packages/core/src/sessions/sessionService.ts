@@ -1208,7 +1208,7 @@ export class SessionService {
     this.handles.delete(sessionId);
     activeHandleBySessionId.delete(sessionId);
     const hasExited = handle ? await this.killWithEscalation({ handle, escalateAfterMs: DEFAULT_CLOSE_ESCALATE_MS, sessionId }) : true;
-    // Released once the old process has had its last write; its revoked tokens keep any hook from renaming the path meanwhile.
+    // Released after the wait for the old process, which catches what it writes while dying; its revoked tokens keep any hook from renaming the path meanwhile.
     this.releaseTranscript(sessionId);
     return hasExited;
   }
@@ -1677,7 +1677,10 @@ export class SessionService {
 
 
   resize(sessionId: string, cols: number, rows: number): void { this.handles.get(sessionId)?.resize(cols, rows); }
-  /** Calls the listener when a session is about to forget or replace its transcript path, while the path is still known; the listener must not throw. */
+  /**
+   * Calls the listener while the path is still known, before a close, a relaunch or a SessionStart naming another transcript
+   * drops it. Another hook that names another transcript replaces the path without a call. The listener must not throw.
+   */
   onTranscriptRelease(listener: (sessionId: string) => void): () => void {
     this.transcriptReleaseListeners.add(listener);
     return () => { this.transcriptReleaseListeners.delete(listener); };
