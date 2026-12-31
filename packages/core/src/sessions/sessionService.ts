@@ -545,6 +545,7 @@ export class SessionService {
   private readonly idsClosingByParent = new Set<string>();
   private readonly closeRequestListeners = new Set<(sessionId: string) => void>();
   private readonly agentMessageListeners = new Set<(message: AgentMessageSent) => void>();
+  private readonly transcriptReleaseListeners = new Set<(sessionId: string) => void>();
   // The prompt the daemon handed each session at launch (a brief or a mission), for the process lifetime: a resume never replays it.
   private readonly seededPromptBySessionId = new Map<string, string>();
 
@@ -1661,6 +1662,11 @@ export class SessionService {
 
 
   resize(sessionId: string, cols: number, rows: number): void { this.handles.get(sessionId)?.resize(cols, rows); }
+  /** Calls the listener when a session closes, while its transcript is still known; the listener must not throw. */
+  onTranscriptRelease(listener: (sessionId: string) => void): () => void {
+    this.transcriptReleaseListeners.add(listener);
+    return () => { this.transcriptReleaseListeners.delete(listener); };
+  }
   /** Calls the listener each time a close is requested for a session, including one already closed, which emits no session.closed. */
   onCloseRequested(listener: (sessionId: string) => void): () => void {
     this.closeRequestListeners.add(listener);
@@ -2449,6 +2455,7 @@ export class SessionService {
     this.clearLaunchWatchdog(sessionId);
     this.sessionsFailedToStart.delete(sessionId);
     this.disarmInterruptWatch(sessionId);
+    this.transcriptReleaseListeners.forEach((listener) => listener(sessionId));
     this.transcriptPaths.delete(sessionId);
     this.dropPendingRecording(sessionId);
     this.modelSwitchesAwaitingRelaunch.delete(sessionId);

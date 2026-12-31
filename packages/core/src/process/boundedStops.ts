@@ -6,6 +6,12 @@ import { log } from '../logger.js';
  */
 export const AWAITED_STOPS_CEILING_MS = 2200;
 
+/**
+ * The time the daemon shutdown gives the transcript reads of the sessions it has just closed, all together.
+ * It is waited for beside the power release, and is no longer than it, so the worst case of the shutdown is unchanged.
+ */
+export const CLOSED_SESSION_READS_CEILING_MS = 2000;
+
 export interface BoundedStops {
   ceilingMs: number;
   /** Every stop by name; they all start together. */

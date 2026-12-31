@@ -143,7 +143,7 @@ import { nodeDocsFolderFs } from './notes/nodeDocsFolderFs.js';
 import { NoteRepository } from './notes/noteRepository.js';
 import { NoteService } from './notes/noteService.js';
 import { closeWithin } from './process/boundedClose.js';
-import { AWAITED_STOPS_CEILING_MS, stopsWithin } from './process/boundedStops.js';
+import { AWAITED_STOPS_CEILING_MS, CLOSED_SESSION_READS_CEILING_MS, stopsWithin } from './process/boundedStops.js';
 import { createDegradedRegistry, type DegradedRegistry } from './process/degradedRegistry.js';
 import { watchDatabaseHealth } from './process/watchDatabaseHealth.js';
 import { DocsFolderSupervisor } from './projects/docsFolderSupervisor.js';
@@ -497,6 +497,7 @@ export async function startDaemon(config: Config, options: DaemonOptions = {}): 
   const usageIngestion = options.usageIngestion === true
     ? new TranscriptUsageIngestion({ ledger: usageLedger, trustedTranscriptFileOf: (sessionId) => sessions.trustedTranscriptFileOf(sessionId), parentOf: (sessionId) => sessions.get(sessionId)?.parentId, createdAtOf: (sessionId) => sessions.get(sessionId)?.createdAt })
     : undefined;
+  sessions.onTranscriptRelease((sessionId) => usageIngestion?.ingestAtClose(sessionId));
   bus.subscribe((event) => {
     if (event.type === 'session.closed') usageIngestion?.forget(event.sessionId);
   });
@@ -690,7 +691,15 @@ export async function startDaemon(config: Config, options: DaemonOptions = {}): 
       await sessions.closeAll();
     } finally {
       sleepGuard.stop();
-      await powerApi.close?.();
+      // Both wait side by side, so the reads of the closed sessions' transcripts add nothing to the shutdown's worst case.
+      await Promise.all([
+        powerApi.close?.(),
+        stopsWithin({
+          ceilingMs: CLOSED_SESSION_READS_CEILING_MS,
+          stops: { usageIngestion: async () => usageIngestion?.closeIngestionsSettled() },
+          onUnfinished: () => usageIngestion?.abandonCloseIngestions(),
+        }),
+      ]);
     }
     todos.stop();
     await leftoverListingEnded;
