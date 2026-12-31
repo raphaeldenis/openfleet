@@ -469,6 +469,37 @@ describe('the laws of a manager', () => {
         await waitFor(() => expect(withdrawButton('Always open a pull request')).toHaveFocus());
       });
 
+      it.each([
+        ['Cancel', '{Enter}'],
+        ['Escape', '{Escape}'],
+      ])('returns to the Withdraw of the second law when %s leaves its confirmation', async (_, key) => {
+        await renderSection([FIRST_LAW, SECOND_LAW]);
+        await lawsSection();
+        withdrawButton('Always open a pull request').focus();
+        await userEvent.keyboard('{Enter}');
+        await waitFor(() => expect(cancelButton()).toHaveFocus());
+
+        await userEvent.keyboard(key);
+
+        await waitFor(() => expect(withdrawButton('Always open a pull request')).toHaveFocus());
+      });
+
+      it('goes to the Withdraw of the law before once the last of three leaves', async () => {
+        const lastLaw = law({ id: 'law-3', text: 'Ask before a release' });
+        const { api } = await renderSection([FIRST_LAW, SECOND_LAW, lastLaw]);
+        await lawsSection();
+        api.getManagerGovernance.mockResolvedValue(withdrawnViewOf(lastLaw, [FIRST_LAW, SECOND_LAW]));
+        withdrawButton('Ask before a release').focus();
+        await userEvent.keyboard('{Enter}');
+        await waitFor(() => expect(cancelButton()).toHaveFocus());
+
+        confirmButton().focus();
+        await userEvent.keyboard('{Enter}');
+
+        await screen.findByTestId('manager-governance-withdrawn-laws');
+        await waitFor(() => expect(withdrawButton('Always open a pull request')).toHaveFocus());
+      });
+
       it('goes to the Laws heading once the only law leaves', async () => {
         const { api } = await openConfirmation([FIRST_LAW]);
         api.getManagerGovernance.mockResolvedValue(withdrawnViewOf(FIRST_LAW, []));

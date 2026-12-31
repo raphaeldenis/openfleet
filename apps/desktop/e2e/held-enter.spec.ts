@@ -141,7 +141,7 @@ test('a held Enter on the Edit of a table cell opens the editor without adding l
   await expect(draft).toHaveValue(/\n/);
 });
 
-test('a held Enter keeps adding lines to a textarea',async ({ page }) => {
+test('a held Enter keeps adding lines to a textarea', async ({ page }) => {
   await signInAsAdmin(page);
   await page.goto('/new');
   const prompt = page.getByTestId('new-session-prompt');

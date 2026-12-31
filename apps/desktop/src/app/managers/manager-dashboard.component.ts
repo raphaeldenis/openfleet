@@ -230,7 +230,7 @@ const STATES_NEEDING_ATTENTION: readonly Session['state'][] = ['waiting_permissi
                         <span class="col-turn" data-testid="child-last-turn">
                           @if (waits.blockers.length > 0) {
                             <span class="blocked" tabindex="0" role="group" [attr.aria-label]="visibleNameOf(child) + ', blocked: ' + waits.blockers.join('; ')" (keyup.tab)="revealReached($event)" (keyup.shift.tab)="revealReached($event)">
-                              <span class="blocked-chip mono" aria-hidden="true" [title]="waits.blockers.join('\\n')"><span class="blocked-dot" aria-hidden="true"></span>blocked</span>
+                              <span class="blocked-chip mono" aria-hidden="true" [title]="waits.blockers.join('\\n')"><span class="blocked-dot"></span>blocked</span>
                             </span>
                           } @else {
                             —

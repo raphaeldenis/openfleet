@@ -196,9 +196,8 @@ export class ManagerLawsComponent {
     return [...ids.slice(position + 1), ...ids.slice(0, position).reverse()];
   }
 
-  private buttonOf(action: 'withdraws' | 'cancels', lawId: string): HTMLButtonElement | undefined {
-    const buttons = this.host.querySelectorAll<HTMLButtonElement>(`[data-${action}]`);
-    return Array.from(buttons).find((button) => button.dataset[action] === lawId);
+  private buttonOf(action: 'withdraws' | 'cancels', lawId: string): HTMLButtonElement | null {
+    return this.host.querySelector<HTMLButtonElement>(`[data-${action}="${lawId}"]`);
   }
 
   /** After a conflict, the reloaded law is the one the draft is saved against: the human sees what it now reads. */

@@ -145,6 +145,16 @@ describe('AppRoot', () => {
       expect(isKeydownLeftToTheBrowser(element, { key: 'Enter', repeat: true })).toBe(true);
     });
 
+    it('cancels the auto-repeat on a textarea when another key is pressed there while Enter stays down', async () => {
+      const textarea = await showElement('<button type="button">Edit</button><textarea data-target></textarea>');
+      const opener = textarea.closest('[data-testid="held-key-fixture"]')!.querySelector('button')!;
+
+      isKeydownLeftToTheBrowser(opener, { key: 'Enter' });
+      isKeydownLeftToTheBrowser(textarea, { key: 'Shift' });
+
+      expect(isKeydownLeftToTheBrowser(textarea, { key: 'Enter', repeat: true })).toBe(false);
+    });
+
     it('keeps the auto-repeat of Enter away from the handlers of the element and of the document', async () => {
       const input = await showElement('<input data-target type="text">');
       const onElement = vi.fn();

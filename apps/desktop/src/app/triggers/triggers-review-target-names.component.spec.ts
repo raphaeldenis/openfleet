@@ -155,6 +155,45 @@ describe('Triggers: the names follow what the daemon lists now', () => {
   });
 });
 
+describe('Triggers: the names beside each other, after a cancelled form, and with hidden characters', () => {
+  const playbookNamed = (name: string) => ({ id: 'pb-1', name, projectId: 'p1', contentRev: 1, flow: { cells: [] } });
+  const runsPlaybook = { kind: 'run_playbook', playbookId: 'pb-1', inputs: {} } as const;
+
+  it('names both the owner and the playbook in the review', async () => {
+    await renderTriggers({ triggers: [trigger({ run: runsPlaybook })], sessions, api: { listPlaybooks: vi.fn(() => Promise.resolve([playbookNamed('Nightly sweep')])) } });
+
+    await choose(FIRST);
+
+    await vi.waitFor(() => expect(reviewText()).toHaveTextContent('Nightly sweep (pb-1)'));
+    expect(reviewText()).toHaveTextContent('Capitaine (m1)');
+  });
+
+  it('still names the playbook when the edit form is cancelled before the playbooks are listed', async () => {
+    const listed = deferred<ReturnType<typeof playbookNamed>[]>();
+    await renderTriggers({ triggers: [trigger({ run: runsPlaybook })], api: { listPlaybooks: vi.fn(() => listed.promise) } });
+    await choose(FIRST);
+    await openEditor();
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+
+    listed.resolve([playbookNamed('Nightly sweep')]);
+
+    expect(await screen.findByText('Runs playbook Nightly sweep')).toBeVisible();
+  });
+
+  it.each([
+    ['playbook', runsPlaybook, 'Runs playbook Net\\u202etoyage'],
+    ['session', { kind: 'close_session', sessionId: 's9' } as const, 'Closes session Net\\u202etoyage'],
+  ])('writes a hidden direction character of a %s name as its code', async (_, run, sentence) => {
+    const listPlaybooks = vi.fn(() => Promise.resolve([playbookNamed('Net\u202Etoyage')]));
+    await renderTriggers({ triggers: [trigger({ run })], sessions: [sessionOf({ id: 's9', name: 'Net\u202Etoyage' })], api: { listPlaybooks } });
+
+    await choose(FIRST);
+
+    expect(await screen.findByText(sentence)).toBeVisible();
+    expect(reviewText().textContent).not.toContain('\u202E');
+  });
+});
+
 describe('Triggers: the detail names the playbook a trigger runs', () => {
   const PLAYBOOK_ID = 'pb-7f3a';
   const runsPlaybook = trigger({ run: { kind: 'run_playbook', playbookId: PLAYBOOK_ID, inputs: {} } });

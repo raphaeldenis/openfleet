@@ -107,7 +107,7 @@ test('the keyboard focus stays on the laws when a withdrawal is left and when it
   await expect(laws.getByRole('button', { name: 'Withdraw law: Always open a pull request' })).toBeFocused();
 });
 
-test('a law changed through the API shows without a reload',async ({ page, request }) => {
+test('a law changed through the API shows without a reload', async ({ page, request }) => {
   const manager = await createManager(request, GOVERNOR);
   await enactLaw(request, manager.id, 'Never deploy on Friday');
   const laws = await openLaws(page, manager.id);
