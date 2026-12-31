@@ -864,6 +864,25 @@ describe('GovernanceProposalsComponent', () => {
         await waitFor(() => expect(lawCard('C')).toHaveFocus());
       });
 
+      it('hands the focus to the card that follows a middle one, not to the first card', async () => {
+        const { resolveOnDaemon } = await setup([...fourLaws]);
+        screen.getByRole('button', { name: lawName('Approve', 'Law B') }).focus();
+
+        resolveOnDaemon(fourLaws[1], 'withdrawn');
+
+        await waitFor(() => expect(lawCard('C')).toHaveFocus());
+      });
+
+      it('tells its host when the last of several cards leaves with the focus', async () => {
+        const onNoCardLeft = vi.fn();
+        const { resolveOnDaemon } = await setup([...fourLaws], { onNoCardLeft });
+        screen.getByRole('button', { name: lawName('Approve', 'Law D') }).focus();
+
+        resolveOnDaemon(fourLaws[3], 'withdrawn');
+
+        await waitFor(() => expect(onNoCardLeft).toHaveBeenCalledTimes(1));
+      });
+
       it('hands the focus on when the denial reason holding it leaves', async () => {
         const { resolveOnDaemon } = await setup([...fourLaws]);
         await userEvent.click(screen.getByRole('button', { name: lawName('Deny', 'Law A') }));

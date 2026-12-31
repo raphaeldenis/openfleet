@@ -126,15 +126,17 @@ export class EscalationCardsComponent {
   private readonly drafts = signal<Readonly<Record<string, string>>>({});
   private readonly pendingIds = signal<ReadonlySet<string>>(new Set());
   private readonly retryingIds = signal<ReadonlySet<string>>(new Set());
+  private readonly pressedRetryIds = new Set<string>();
   private readonly errorsById = signal<Readonly<Record<string, string>>>({});
 
   constructor() {
-    passFocusOnWhenControlLeaves((control) => this.focusTargetAfter(control), {
-      keepsHoldOnPressWithin: (control) => control.closest(CARD_SELECTOR) ?? control,
-    });
+    passFocusOnWhenControlLeaves((control) => this.focusTargetAfter(control));
   }
 
-  /** A card that stays takes the focus itself and one that left hands it to a following card: never to a field the person did not aim at. */
+  /**
+   * A card that stays takes the focus itself and one that left hands it to a following card.
+   * An answer field takes it only from a Retry hand-over the person pressed: otherwise they did not aim at that card's fields.
+   */
   private focusTargetAfter(control: HTMLElement): (() => HTMLElement | null | undefined) | undefined {
     const card = control.closest<HTMLElement>(CARD_SELECTOR);
     if (!card) return undefined;
@@ -142,7 +144,8 @@ export class EscalationCardsComponent {
     const followingCards = cards.slice(cards.indexOf(card) + 1);
     const isRetryButton = control.hasAttribute('data-retry-handover');
     return () => {
-      if (card.isConnected) return isRetryButton ? card.querySelector('textarea') : card;
+      const wasRetryPressed = isRetryButton && this.pressedRetryIds.has(card.dataset['escalationId'] ?? '');
+      if (card.isConnected) return wasRetryPressed ? card.querySelector('textarea') : card;
       const nextCard = followingCards.find((following) => following.isConnected);
       if (!nextCard) this.noCardLeft.emit();
       return nextCard;
@@ -220,10 +223,12 @@ export class EscalationCardsComponent {
   protected async retryHandover(escalationId: string): Promise<void> {
     if (this.retryingIds().has(escalationId)) return;
     this.retryingIds.update((ids) => new Set(ids).add(escalationId));
+    this.pressedRetryIds.add(escalationId);
     this.errorsById.update((errors) => Object.fromEntries(Object.entries(errors).filter(([id]) => id !== escalationId)));
     try {
       await this.api.retryEscalationHandover(escalationId);
     } catch (error) {
+      this.pressedRetryIds.delete(escalationId);
       this.errorsById.update((errors) => ({ ...errors, [escalationId]: copyFor(error, { action: 'retry_escalation_handover' }).text }));
     } finally {
       this.retryingIds.update((ids) => new Set([...ids].filter((id) => id !== escalationId)));

@@ -442,6 +442,43 @@ describe('EscalationCardsComponent', () => {
       await waitFor(() => expect(card('CCM-1')).toHaveFocus());
     });
 
+    const threeEscalations = () => [1, 2, 3].map((rank) =>
+      escalationOf({ id: `e${rank}`, ticket: `CCM-${rank}`, createdAt: createdMinutesAgo(10 - rank), questions: [questionOf('q1', { text: `Question of CCM-${rank}?` })] }));
+
+    it('hands the focus on after a press outside the card that left the focus where it was', async () => {
+      const [first, second] = threeEscalations();
+      const { resolveEscalationOnDaemon } = await setup([first!, second!]);
+      answerField('Question of CCM-1?').focus();
+      document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+      await new Promise((resolve) => setTimeout(resolve));
+
+      resolveEscalationOnDaemon(first!);
+
+      await waitFor(() => expect(card('CCM-2')).toHaveFocus());
+    });
+
+    it('hands the focus on again when the card that took it leaves too', async () => {
+      const [first, second, third] = threeEscalations();
+      const { resolveEscalationOnDaemon } = await setup([first!, second!, third!]);
+      answerField('Question of CCM-1?').focus();
+      resolveEscalationOnDaemon(first!);
+      await waitFor(() => expect(card('CCM-2')).toHaveFocus());
+
+      resolveEscalationOnDaemon(second!);
+
+      await waitFor(() => expect(card('CCM-3')).toHaveFocus());
+    });
+
+    it('hands the focus to the card, not to an answer field, when a retry button nobody pressed leaves', async () => {
+      const escalation = escalationOf({ questions: [questionOf('q1')], handoverRefusal: refused() });
+      const { raiseEscalationOnDaemon } = await setup([escalation]);
+      screen.getByRole('button', { name: /^Retry hand-over/ }).focus();
+
+      raiseEscalationOnDaemon({ ...escalation, handoverRefusal: undefined });
+
+      await waitFor(() => expect(card('CCM-1')).toHaveFocus());
+    });
+
     it('tells its host when no card is left to take the focus', async () => {
       const onNoCardLeft = vi.fn();
       const { resolveEscalationOnDaemon } = await setup([escalationOf({ questions: [questionOf('q1')] })], { onNoCardLeft });
