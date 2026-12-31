@@ -70,7 +70,7 @@ A project can name one script that runs in every worktree created for one of its
 
 ## Listing
 
-`GET /api/projects/:id/worktrees[?q=text]` lists the worktrees of the project's repositories, the main one first. A project has no repository list of its own yet: its repositories are the git repositories its sessions (in any state) work in. A project with no session lists nothing. The daemon remembers, in memory, the first repository it sees for each session directory: the repository stays listed after the directory is removed, until the daemon restarts, and only if the daemon looked at it since it started. `q` keeps the worktrees whose repository, branch or path contains the text, in any case.
+`GET /api/projects/:id/worktrees[?q=text]` lists the worktrees of the project's repositories, the main one first. A project has no repository list of its own yet: its repositories are the git repositories its sessions (in any state) work in. A project with no session lists nothing. A session keeps its repository only while the daemon that has seen it keeps running: the repository stays listed after the session's directory is removed. A session the daemon has not looked at before its directory is reused reads the repository now there. `q` keeps the worktrees whose repository, branch or path contains the text, in any case.
 
 Each entry: `repoPath`, `path`, `branch` (`null` when detached), `head`, `isMain`, `isDetached`, `isLocked`, `isPrunable`, `isDirty`, `isInUse`, `inUseBySessionId`, `isUnderWorktreesRoot`, `removable` and, when it is not removable, `notRemovableReason`.
 

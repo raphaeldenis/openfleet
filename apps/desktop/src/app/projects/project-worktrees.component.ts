@@ -27,10 +27,10 @@ const folderNameOf = (path: string): string => path.split('/').filter(Boolean).a
 
 const pluralFilesIgnored = (count: number): string => `${count} ignored ${count === 1 ? 'file' : 'files'} deleted`;
 
-/** The worktrees of one project's repositories: why each one stays or goes, and a confirmed removal that never forces. */
 /** git stopped tracking the folder and files remain in it: the listing marks no other worktree `removal_refused`. */
 const isLeftover = ({ notRemovableReason }: WorktreeEntry): boolean => notRemovableReason === 'removal_refused';
 
+/** The worktrees of one project's repositories: why each one stays or goes, and a confirmed removal that never forces. */
 @Component({
   selector: 'of-project-worktrees',
   changeDetection: ChangeDetectionStrategy.OnPush,

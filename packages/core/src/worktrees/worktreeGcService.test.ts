@@ -373,6 +373,40 @@ describe('a removal that leaves files behind, once git no longer lists the workt
     expect(state.get(worktree.path)).toMatchObject({ decision: 'to_triage', reason: 'removal_refused' });
   });
 
+  it('has the refusal recorded by the time git is asked, for a removal the daemon does not outlive', async () => {
+    const worktree = await aWorktreeGitCannotEmpty();
+    let recordedWhenGitIsAsked: ReturnType<typeof state.get>;
+    const gc = buildService({
+      worktrees: {
+        repositoriesOf: (projectId) => worktrees.repositoriesOf(projectId),
+        listWorktreesOf: (path) => worktrees.listWorktreesOf(path),
+        liveSessionIn: (path) => worktrees.liveSessionIn(path),
+        removeFromRepository: (repository, path, guards) => worktrees.removeFromRepository(repository, path, {
+          ...guards,
+          isStillAllowed: () => {
+            const isAllowed = guards?.isStillAllowed?.() ?? true;
+            recordedWhenGitIsAsked = state.get(path);
+            return isAllowed;
+          },
+        }),
+      },
+    });
+
+    await gc.runAllProjects();
+
+    expect(recordedWhenGitIsAsked).toMatchObject({ decision: 'to_triage', reason: 'removal_refused' });
+  });
+
+  it('does not list the folder once it is the worktree of another repository', async () => {
+    const worktree = await aPartlyRemovedWorktree();
+    chmodSync(join(worktree.path, 'cache'), 0o755);
+    rmSync(worktree.path, { recursive: true });
+    const otherRepository = realpathSync(makeRepo());
+    git(otherRepository, 'worktree', 'add', '-b', 'elsewhere', worktree.path);
+
+    expect(await inventoryOf(worktree.path)).toBeUndefined();
+  });
+
   it('lists it to a caller that asks from a linked worktree of the repository', async () => {
     const worktree = await aPartlyRemovedWorktree();
     const other = await aWorktree('feat-other');
@@ -448,6 +482,32 @@ describe('a session directory that another repository reuses', () => {
 
     expect(existsSync(foreign.path)).toBe(true);
     expect(state.listOfRepository(repoPath)).toEqual([]);
+  });
+});
+
+describe('a session of another project on a reused worktree path', () => {
+  it('does not let that project remove the worktrees of the repository first seen there', async () => {
+    const first = await aWorktree('feat-a');
+    sessionList = [{ id: 'first-project-session', projectId: PROJECT_ID, directory: first.path, state: 'closed' }, { id: 'main-session', projectId: PROJECT_ID, directory: repoPath, state: 'closed' }];
+    await service.runAllProjects();
+    git(repoPath, 'worktree', 'remove', first.path);
+    const kept = await aWorktree('feat-keep');
+
+    const otherRemote = realpathSync(tempDirs.make('of-gc-other-remote-'));
+    git(otherRemote, 'init', '--bare', '-b', 'main');
+    repoPath = realpathSync(makeRepo());
+    git(repoPath, 'remote', 'add', 'origin', otherRemote);
+    git(repoPath, 'push', '-u', 'origin', 'main');
+    const reusing = await aWorktree('feat-a');
+    expect(reusing.path).toBe(first.path);
+    projects.insert({ id: 'project-2', name: 'Other', docsFolderPath: null, createdAt: 'now' });
+    projects.update('project-2', { worktreeAutoRemoval: true });
+    sessionList.push({ id: 'second-project-session', projectId: 'project-2', directory: reusing.path, state: 'closed' });
+    ghListsPullRequests(mergedFor(kept, 8), mergedFor(reusing, 9));
+
+    await service.runAllProjects();
+
+    expect(existsSync(kept.path)).toBe(true);
   });
 });
 

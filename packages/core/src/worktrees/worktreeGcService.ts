@@ -386,26 +386,26 @@ export class WorktreeGcService {
     if (!current || !record.pullRequest) return this.recordStopped(entry, { decision: 'kept', reason: 'missing' });
     const judgedAgain = await this.decisionOf({ worktree: current, knowledge: { kind: 'known', pullRequest: knownOf(record.pullRequest) }, cwds: this.memoizedProcessCwds() });
     if (judgedAgain.decision !== 'removable') return this.recordStopped(entry, judgedAgain);
+    const refusal: WorktreeRemovalDecision = { decision: 'to_triage', reason: 'removal_refused' };
+    let isGitAsked = false;
     try {
       await this.deps.worktrees.removeFromRepository(repoPath, worktreePath, {
         afterChecks: () => this.deps.afterRemovalChecks?.(worktreePath),
-        isStillAllowed: () => this.isRemovalOn(projectId),
+        // Recorded as refused before git runs: the daemon may not outlive the removal.
+        isStillAllowed: () => {
+          isGitAsked = this.isRemovalOn(projectId);
+          if (isGitAsked) this.deps.state.save({ ...record, ...refusal, decidedAt: this.deps.clock() });
+          return isGitAsked;
+        },
       });
     } catch (error) {
       if (!(error instanceof OpenFleetError)) throw error;
-      // git has already run when files are left behind, so the refusal is a fact even once removals are off.
-      const isWithdrawn = !this.isRemovalOn(projectId) && !(await this.isLeftBehind(repoPath, record));
-      return isWithdrawn ? false : this.recordStopped(entry, { decision: 'to_triage', reason: 'removal_refused' });
+      const isWithdrawn = !isGitAsked && !this.isRemovalOn(projectId);
+      return isWithdrawn ? false : this.recordStopped(entry, refusal);
     }
     this.deps.state.forget(worktreePath);
     this.countRemoval();
     return true;
-  }
-
-  /** Whether git no longer lists the worktree while its folder is still there. */
-  private async isLeftBehind(repoPath: string, record: WorktreeGcRecord): Promise<boolean> {
-    const asRefused: WorktreeGcRecord = { ...record, reason: 'removal_refused' };
-    return leftoversOf([asRefused], await this.candidatesOf(repoPath)).length > 0;
   }
 
   /** Writes why the removal did not happen as the decision of the worktree; always false: nothing was removed. */
