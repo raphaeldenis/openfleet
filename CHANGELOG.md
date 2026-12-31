@@ -14,6 +14,8 @@ The MCP tool contract of the OpenFleet server. One section per `contract_version
 
 - CORE-WORKTREE-STOPPED-ADD-CHILD-PROCESSES01 (core only; no tool, route, input schema, migration, error code or `contract_version` change; behaviour change): Fixed: when `git worktree add` reaches its time limit, the hooks and checkout helpers git started are stopped with it, so nothing keeps writing into the folder after the refusal. A process that opens its own session is not stopped. `git worktree add` now runs in its own process group, so a signal sent to the daemon's group no longer reaches it.
 
+- NOTE-MENTION-TABLE-PLAYBOOK-UNRESOLVED01 (core only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: expanding a note that mentions `@table:<id>` or `@playbook:<id>` names the table or playbook of the reader's project and the call that reads it. A target of another project, or a deleted one, stays "not resolved". `mentionsIndex` is unchanged.
+
 - UI-MANAGER-SAVE-FOCUS-BODY01 (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: on a manager's profile, focus stays on Save while the profile saves and after it, whether the save succeeds or fails. A Save button that has nothing to send now takes the keyboard focus, and is announced as unavailable.
 
 - TEST-DISKGUARD-STATFS-RACE01 (core tests only; no production, tool, route, input schema, migration, error code or `contract_version` change): Fixed: `freeBytesOfFilesystem.test.ts` mocks `stat` as well as `statfs`, so a slow disk no longer lets the faked deadline fire before the measurement reaches `statfs`.
