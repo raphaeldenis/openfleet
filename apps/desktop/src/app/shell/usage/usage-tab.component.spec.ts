@@ -1,6 +1,7 @@
-import { Component, signal } from '@angular/core';
+import { ApplicationRef, Component, signal, type Signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
+import type { Session } from '@openfleet/shared';
 import { render, screen, waitFor } from '@testing-library/angular/zoneless';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
@@ -32,21 +33,40 @@ const bucket = (overrides: Partial<UsageDailyRow> = {}): UsageDailyRow => ({
 
 interface DayRange { fromDayUtc: string; toDayUtc: string }
 
+const session = (id: string, state: Session['state']) => ({ id, state }) as Session;
+
+const pendingRead = () => {
+  let resolve!: (rows: UsageDailyRow[]) => void;
+  let reject!: (error: Error) => void;
+  const promise = new Promise<UsageDailyRow[]>((onResolve, onReject) => {
+    resolve = onResolve;
+    reject = onReject;
+  });
+  return { promise, resolve, reject };
+};
+
+/** Answers the first read with the first rows, the next with the next, and repeats the last. */
+const answersInTurn = (...answers: UsageDailyRow[][]) => {
+  let reads = 0;
+  return () => Promise.resolve(answers[Math.min(reads++, answers.length - 1)]!);
+};
+
 interface RenderOptions {
   itemsNeedingYou?: number;
   connected?: boolean;
   snapshotReceived?: boolean;
+  sessions?: Signal<Session[]>;
   getDailyUsage?: (range: DayRange) => Promise<UsageDailyRow[]>;
 }
 
-async function renderUsageTab({ itemsNeedingYou = 0, connected = true, snapshotReceived = true, getDailyUsage = (_range: DayRange) => Promise.resolve([] as UsageDailyRow[]) }: RenderOptions = {}) {
+async function renderUsageTab({ itemsNeedingYou = 0, connected = true, snapshotReceived = true, sessions = signal<Session[]>([]), getDailyUsage =(_range: DayRange) => Promise.resolve([] as UsageDailyRow[]) }: RenderOptions = {}) {
   const api = { getDailyUsage: vi.fn(getDailyUsage) };
   await render(UsageTabComponent, {
     providers: [
       provideRouter([{ path: 'inbox', component: StubPageComponent }, { path: 'usage', component: StubPageComponent }]),
       { provide: FleetApiService, useValue: api },
       { provide: InboxNeedingYou, useValue: { count: signal(itemsNeedingYou) } },
-      { provide: FleetEventsService, useValue: fakeFleetEvents({ connected: signal(connected), snapshotReceived: signal(snapshotReceived) }) },
+      { provide: FleetEventsService, useValue: fakeFleetEvents({ connected: signal(connected), snapshotReceived: signal(snapshotReceived), sessions }) },
     ],
   });
   return api;
@@ -129,6 +149,83 @@ describe('UsageTabComponent', () => {
 
       const { fromDayUtc, toDayUtc } = api.getDailyUsage.mock.calls[0]![0];
       expect((Date.parse(toDayUtc) - Date.parse(fromDayUtc)) / 86_400_000).toBe(6);
+    });
+  });
+
+  describe('while the tab stays shown', () => {
+    it('reads the ledger again when the user changes page', async () => {
+      const api = await renderUsageTab({ getDailyUsage: answersInTurn([bucket({ inputTokens: 100, outputTokens: 0 })], [bucket({ inputTokens: 700, outputTokens: 0 })]) });
+      expect(await screen.findByTestId('usage-tab-week-total')).toHaveTextContent('100');
+
+      await TestBed.inject(Router).navigateByUrl('/inbox');
+
+      await waitFor(() => expect(screen.getByTestId('usage-tab-week-total')).toHaveTextContent('700'));
+      expect(api.getDailyUsage).toHaveBeenCalledTimes(2);
+    });
+
+    it.each([
+      { ending: 'closes', sessionsAfterwards: [session('s1', 'closed'), session('s2', 'idle')] },
+      { ending: 'leaves the fleet', sessionsAfterwards: [session('s2', 'idle')] },
+    ])('reads the ledger again when a session $ending', async ({ sessionsAfterwards }) => {
+      const sessions = signal([session('s1', 'generating'), session('s2', 'idle')]);
+      await renderUsageTab({ sessions, getDailyUsage: answersInTurn([bucket({ inputTokens: 100, outputTokens: 0 })], [bucket({ inputTokens: 700, outputTokens: 0 })]) });
+      expect(await screen.findByTestId('usage-tab-week-total')).toHaveTextContent('100');
+
+      sessions.set(sessionsAfterwards);
+
+      await waitFor(() => expect(screen.getByTestId('usage-tab-week-total')).toHaveTextContent('700'));
+    });
+
+    it('does not read again when sessions only arrive or change state without ending', async () => {
+      const sessions = signal<Session[]>([]);
+      const api = await renderUsageTab({ sessions });
+      await screen.findByTestId('usage-tab-empty');
+
+      sessions.set([session('s1', 'generating'), session('s2', 'closed')]);
+      await TestBed.inject(ApplicationRef).whenStable();
+      sessions.set([session('s1', 'idle'), session('s2', 'closed')]);
+      await TestBed.inject(ApplicationRef).whenStable();
+
+      expect(api.getDailyUsage).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps the shown figures while it reads again', async () => {
+      let reads = 0;
+      await renderUsageTab({ getDailyUsage: () => (++reads === 1 ? Promise.resolve([bucket({ inputTokens: 100, outputTokens: 0 })]) : new Promise(() => undefined)) });
+      await screen.findByTestId('usage-tab-week-total');
+
+      await TestBed.inject(Router).navigateByUrl('/inbox');
+
+      expect(screen.getByTestId('usage-tab-week-total')).toHaveTextContent('100');
+      expect(screen.queryByRole('status', { name: 'Loading usage' })).toBeNull();
+    });
+
+    it.each([
+      { lateOutcome: 'answer', settle: (late: ReturnType<typeof pendingRead>) => late.resolve([bucket({ inputTokens: 100, outputTokens: 0 })]) },
+      { lateOutcome: 'failure', settle: (late: ReturnType<typeof pendingRead>) => late.reject(new Error('boom')) },
+    ])('ignores the late $lateOutcome of an older read', async ({ settle }) => {
+      const older = pendingRead();
+      let reads = 0;
+      await renderUsageTab({ getDailyUsage: () => (++reads === 1 ? older.promise : Promise.resolve([bucket({ inputTokens: 700, outputTokens: 0 })])) });
+      await TestBed.inject(Router).navigateByUrl('/inbox');
+      expect(await screen.findByTestId('usage-tab-week-total')).toHaveTextContent('700');
+
+      settle(older);
+      await older.promise.catch(() => undefined);
+      await TestBed.inject(ApplicationRef).whenStable();
+
+      expect(screen.getByTestId('usage-tab-week-total')).toHaveTextContent('700');
+      expect(screen.queryByRole('alert')).toBeNull();
+    });
+
+    it('says usage is unavailable when reading again fails', async () => {
+      let reads = 0;
+      await renderUsageTab({ getDailyUsage: () => (++reads === 1 ? Promise.resolve([bucket()]) : Promise.reject(new Error('boom'))) });
+      await screen.findByTestId('usage-tab-week-total');
+
+      await TestBed.inject(Router).navigateByUrl('/inbox');
+
+      expect(await screen.findByRole('alert')).toHaveTextContent('Usage unavailable');
     });
   });
 

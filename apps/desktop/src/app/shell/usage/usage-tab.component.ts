@@ -1,5 +1,7 @@
-import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
-import { RouterLink } from '@angular/router';
+import { ChangeDetectionStrategy, Component, computed, effect, inject, signal, untracked } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { NavigationEnd, Router, RouterLink } from '@angular/router';
+import { filter } from 'rxjs';
 import { FleetApiService } from '../../core/fleet-api.service';
 import { FleetEventsService } from '../../core/fleet-events.service';
 import type { UsageDailyRow } from '../../core/usage-daily-parser';
@@ -155,18 +157,44 @@ export class UsageTabComponent {
     return hasNoRows ? undefined : weekViewOf(weekSummaryOf(load.rows, load.requestedAt));
   });
 
+  private latestReadNumber = 0;
+
   constructor() {
     void this.reload();
+    inject(Router).events.pipe(
+      filter((event) => event instanceof NavigationEnd),
+      takeUntilDestroyed(),
+    ).subscribe(() => void this.reload());
+    this.reloadWhenASessionEnds();
   }
 
   protected async reload(): Promise<void> {
-    this.load.set({ status: 'loading' });
+    const readNumber = ++this.latestReadNumber;
+    const isShowingFigures = this.load().status === 'loaded';
+    if (!isShowingFigures) this.load.set({ status: 'loading' });
+    const answer = await this.readLedger();
+    const isSupersededByANewerRead = readNumber !== this.latestReadNumber;
+    if (!isSupersededByANewerRead) this.load.set(answer);
+  }
+
+  private async readLedger(): Promise<LedgerLoad> {
     try {
       const requestedAt = new Date();
       const rows = await this.api.getDailyUsage(usageRangeOf('last7Days', requestedAt));
-      this.load.set({ status: 'loaded', rows, requestedAt });
+      return { status: 'loaded', rows, requestedAt };
     } catch {
-      this.load.set({ status: 'failed' });
+      return { status: 'failed' };
     }
+  }
+
+  /** A session ends when it closes or leaves the fleet. */
+  private reloadWhenASessionEnds(): void {
+    let previousLiveIds: readonly string[] = [];
+    effect(() => {
+      const liveIds = new Set(this.events.sessions().filter((session) => session.state !== 'closed').map((session) => session.id));
+      const hasASessionEnded = previousLiveIds.some((id) => !liveIds.has(id));
+      previousLiveIds = [...liveIds];
+      if (hasASessionEnded) untracked(() => void this.reload());
+    });
   }
 }
