@@ -143,8 +143,16 @@ export class EscalationCardsComponent {
     const rememberCardWhereFocusLands = (event: FocusEvent): void => {
       this.cardLastHoldingFocusId = idOfCardContaining(event.target as Element | null);
     };
+    const forgetCardOnPressOutsideIt = (event: Event): void => {
+      const isPressOutsideTheHeldCard = idOfCardContaining(event.target as Element) !== this.cardLastHoldingFocusId;
+      if (isPressOutsideTheHeldCard) this.cardLastHoldingFocusId = undefined;
+    };
     document.addEventListener('focusin', rememberCardWhereFocusLands);
-    inject(DestroyRef).onDestroy(() => document.removeEventListener('focusin', rememberCardWhereFocusLands));
+    document.addEventListener('pointerdown', forgetCardOnPressOutsideIt, true);
+    inject(DestroyRef).onDestroy(() => {
+      document.removeEventListener('focusin', rememberCardWhereFocusLands);
+      document.removeEventListener('pointerdown', forgetCardOnPressOutsideIt, true);
+    });
     effect(() => {
       const cardIds = this.cards().map((card) => card.id);
       untracked(() => this.passFocusOnWhenItsCardLeft(cardIds));

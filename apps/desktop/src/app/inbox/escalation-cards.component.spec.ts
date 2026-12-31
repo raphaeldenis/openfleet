@@ -326,6 +326,20 @@ describe('EscalationCardsComponent', () => {
       await waitFor(() => expect(onNoCardLeft).toHaveBeenCalledTimes(1));
     });
 
+    it('leaves the focus on the page when the person pressed blank space before the card left', async () => {
+      const second = escalationOf({ id: 'e2', ticket: 'CCM-2', createdAt: createdMinutesAgo(5), questions: [questionOf('q1', { text: 'Other question?' })] });
+      const first = escalationOf({ createdAt: createdMinutesAgo(10), questions: [questionOf('q1')] });
+      const { resolveEscalationOnDaemon, fixture } = await setup([first, second]);
+      await userEvent.type(answerField('Question q1?'), 'Typing');
+      await userEvent.click(document.body);
+
+      resolveEscalationOnDaemon(first);
+
+      await waitFor(() => expect(screen.queryByRole('textbox', { name: 'Question q1?' })).toBeNull());
+      await fixture.whenStable();
+      expect(document.body).toHaveFocus();
+    });
+
     it('leaves the focus where it is when a card resolved while the human works in another card', async () => {
       const sent = escalationOf({ createdAt: createdMinutesAgo(10), questions: [questionOf('q1', { text: 'Sent question?' })] });
       const worked = escalationOf({ id: 'e2', ticket: 'CCM-2', createdAt: createdMinutesAgo(5), questions: [questionOf('q1', { text: 'Worked first?' }), questionOf('q2', { text: 'Worked second?' })] });

@@ -139,7 +139,6 @@ describe('probe: signal while the sessions are still resuming', () => {
         virtualNow = pauseEndsAt;
       };
       const endOfClose = () => {
-        console.log('close ended ' + (virtualNow - clockStartsAt) + ' ms after SIGTERM');
         Object.assign(globalThis, realTimers);
       };
   `;
@@ -254,7 +253,7 @@ describe('probe: signal while the sessions are still resuming', () => {
   }, 40_000);
 
   it('a close that outlasts the total cap after a late resume exits 3', async () => {
-    const closeOutlastingTheTotalCapMs = 3_100;
+    const closeOutlastingTheTotalCapMs = 2_900;
 
     const { code } = await terminateDuringLateResume({ closeMs: closeOutlastingTheTotalCapMs });
 

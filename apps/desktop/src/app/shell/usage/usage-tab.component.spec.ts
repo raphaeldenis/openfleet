@@ -33,7 +33,9 @@ const bucket = (overrides: Partial<UsageDailyRow> = {}): UsageDailyRow => ({
 
 interface DayRange { fromDayUtc: string; toDayUtc: string }
 
-const session = (id: string, state: Session['state']) => ({ id, state }) as Session;
+const flush = () => new Promise((resolve) => setTimeout(resolve));
+
+const session = (id: string, state: Session['state'])=> ({ id, state }) as Session;
 
 const pendingRead = () => {
   let resolve!: (rows: UsageDailyRow[]) => void;
@@ -210,10 +212,25 @@ describe('UsageTabComponent', () => {
       expect(await screen.findByTestId('usage-tab-week-total')).toHaveTextContent('700');
 
       older.resolve([bucket({ inputTokens: 100, outputTokens: 0 })]);
-      await older.promise;
+      await flush();
       await TestBed.inject(ApplicationRef).whenStable();
 
       expect(screen.getByTestId('usage-tab-week-total')).toHaveTextContent('700');
+    });
+
+    it('keeps the failed view, and the focus on Try again, while it reads again', async () => {
+      let reads = 0;
+      const api = await renderUsageTab({ getDailyUsage: () => (++reads === 1 ? Promise.reject(new Error('boom')) : pendingRead().promise) });
+      const tryAgain = await screen.findByRole('button', { name: 'Try again' });
+      tryAgain.focus();
+
+      await TestBed.inject(Router).navigateByUrl('/inbox');
+      await flush();
+      await TestBed.inject(ApplicationRef).whenStable();
+
+      expect(api.getDailyUsage).toHaveBeenCalledTimes(2);
+      expect(screen.getByRole('alert')).toHaveTextContent('Usage unavailable');
+      expect(tryAgain).toHaveFocus();
     });
 
     it('ignores the late failure of an older read while the newer one is still awaited', async () => {

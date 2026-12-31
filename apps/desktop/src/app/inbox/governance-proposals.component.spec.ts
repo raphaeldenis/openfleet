@@ -716,6 +716,21 @@ describe('GovernanceProposalsComponent', () => {
       expect(reason).toHaveFocus();
     });
 
+    it('leaves the focus on the page when the person pressed blank space while their decision was on its way', async () => {
+      const lawA = lawProposal({ id: 'a', payload: { text: 'Law A' }, createdAt: '2026-10-14T10:00:00.000Z' });
+      const lawB = lawProposal({ id: 'b', payload: { text: 'Law B' }, createdAt: '2026-10-14T10:01:00.000Z' });
+      const { resolveOnDaemon, fixture } = await setup([lawA, lawB]);
+      await userEvent.click(screen.getByRole('button', { name: lawName('Approve', 'Law A') }));
+      (document.activeElement as HTMLElement).blur();
+      await userEvent.click(document.body);
+
+      resolveOnDaemon(lawA);
+
+      await waitFor(() => expect(screen.getAllByTestId('governance-card')).toHaveLength(1));
+      await fixture.whenStable();
+      expect(document.body).toHaveFocus();
+    });
+
     it('leaves the focus in the field the person moved to when their decision was already taken elsewhere', async () => {
       const lawA = lawProposal({ id: 'a', payload: { text: 'Law A' }, createdAt: '2026-10-14T10:00:00.000Z' });
       const lawB = lawProposal({ id: 'b', payload: { text: 'Law B' }, createdAt: '2026-10-14T10:01:00.000Z' });

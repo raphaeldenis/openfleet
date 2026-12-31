@@ -61,7 +61,7 @@ function needsYouLabelOf(itemCount: number): string {
         @case ('failed') {
           <div class="message" role="alert">
             <p>Usage unavailable — the daemon could not read the usage ledger.</p>
-            <button type="button" class="of-btn of-btn--secondary of-btn--compact" (click)="reload()">Try again</button>
+            <button type="button" class="of-btn of-btn--secondary of-btn--compact" (click)="tryAgain()">Try again</button>
           </div>
         }
         @default {
@@ -169,10 +169,13 @@ export class UsageTabComponent {
     this.reloadWhenTheDaemonConnectionComesBack();
   }
 
-  protected async reload(): Promise<void> {
+  protected tryAgain(): void {
+    this.load.set({ status: 'loading' });
+    void this.reload();
+  }
+
+  private async reload(): Promise<void> {
     const readNumber = ++this.latestReadNumber;
-    const isShowingFigures = this.load().status === 'loaded';
-    if (!isShowingFigures) this.load.set({ status: 'loading' });
     const answer = await this.readLedger();
     const isSupersededByANewerRead = readNumber !== this.latestReadNumber;
     if (isSupersededByANewerRead) return;

@@ -173,6 +173,14 @@ export class GovernanceProposalsComponent {
 
   constructor() {
     inject(DestroyRef).onDestroy(() => clearTimeout(this.alreadyDecidedNoticeTimer));
+    const document = this.host.nativeElement.ownerDocument;
+    const forgetCardOnPressOutsideIt = (event: Event): void => {
+      const pressedCard = (event.target as Element).closest<HTMLElement>('[data-proposal-id]');
+      const isPressOutsideTheHeldCard = pressedCard?.dataset['proposalId'] !== this.cardKeepingFocusId;
+      if (isPressOutsideTheHeldCard) this.cardKeepingFocusId = undefined;
+    };
+    document.addEventListener('pointerdown', forgetCardOnPressOutsideIt, true);
+    inject(DestroyRef).onDestroy(() => document.removeEventListener('pointerdown', forgetCardOnPressOutsideIt, true));
     effect(() => this.reasonField()?.nativeElement.focus());
     effect(() => {
       const proposals = this.events.proposals();
