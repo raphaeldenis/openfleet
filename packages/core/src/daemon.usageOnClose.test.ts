@@ -96,7 +96,7 @@ const spawnChildWithConfigDir = async (configDir: string) => {
 };
 
 const writeAssistantLine = (sessionId: string, messageId: string) =>
-  appendFileSync(transcriptOf(sessionId),`${JSON.stringify({ type: 'assistant', timestamp: new Date().toISOString(), message: { id: messageId, model: 'model-a', usage: { input_tokens: 100, output_tokens: 10 } } })}\n`);
+  appendFileSync(transcriptOf(sessionId), `${JSON.stringify({ type: 'assistant', timestamp: new Date().toISOString(), message: { id: messageId, model: 'model-a', usage: { input_tokens: 100, output_tokens: 10 } } })}\n`);
 
 const postHook = async (sessionId: string, hookEventName: string, { cliSessionId = sessionId, ...payload }: { cliSessionId?: string; source?: string; reason?: string; stop_hook_active?: boolean } = {}) => {
   const { hook_token: hookToken } = daemon!.db.prepare('SELECT hook_token FROM sessions WHERE id = ?').get(sessionId) as { hook_token: string };

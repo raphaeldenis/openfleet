@@ -53,7 +53,7 @@ export async function connectToScriptedDaemon(initial: DaemonSnapshot = {}) {
   await events.connect();
   const dispatch = (event: unknown) => FakeWebSocket.current!.dispatchMessage(event);
   const sendSnapshot = ({ sessions = [], approvals = [], managers = [], proposals = [], escalations = [], workingStates, queuedCounts }: DaemonSnapshot) =>
-    dispatch({ type: 'snapshot', sessions, approvals,managers, proposals, escalations, workingStates, queuedCounts });
+    dispatch({ type: 'snapshot', sessions, approvals, managers, proposals, escalations, workingStates, queuedCounts });
   FakeWebSocket.current!.open();
   sendSnapshot(initial);
   return {

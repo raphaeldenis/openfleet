@@ -58,7 +58,8 @@ const latestHandleOf = (sessionId: string): FakeHandle => {
 };
 const launchCountOf = (sessionId: string) => fakeHarness.launches.filter((launch) => launch.sessionId === sessionId).length;
 const stateOf = (sessionId: string) => (daemon.db.prepare('SELECT state FROM sessions WHERE id = ?').get(sessionId) as { state: string }).state;
-const messageBodiesOf = (sessionId: string) => (daemon.db.prepare('SELECT body FROM message_queue WHERE session_id = ? ORDER BY created_at').all(sessionId) as { body: string }[]).map((row) => row.body);
+const openChildCountOf = (managerId: string) => (daemon.db.prepare("SELECT COUNT(*) AS count FROM sessions WHERE parent_id = ? AND state != 'closed'").get(managerId) as { count: number }).count;
+const messageBodiesOf =(sessionId: string) => (daemon.db.prepare('SELECT body FROM message_queue WHERE session_id = ? ORDER BY created_at').all(sessionId) as { body: string }[]).map((row) => row.body);
 
 /** The child's process dies on its own after having printed something: a crash, not a failed start. */
 const crashAfterOutput = (childId: string, exitCode = 137) => {
@@ -210,11 +211,13 @@ describe('a child that crashes on its own', () => {
   });
 
   it('is never refused its automatic restart at the global cap, even once 13 children count against it', async () => {
-    const { client } = await aManager({ childrenCap: 64 });
+    const { id: managerId, client } = await aManager({ childrenCap: 64 });
     const closedByParent = await spawnChild(client);
     await client.callTool({ name: 'close_session', arguments: { session_id: closedByParent.childId } });
     const { childId } = await spawnChild(client);
-    for (let index = 0; index < 11; index += 1) await spawnChild(client);
+    const furtherSpawns = [];
+    for (let index = 0; index < 11; index += 1) furtherSpawns.push(await spawnChild(client));
+    expect(furtherSpawns.filter((spawn) => spawn.isError)).toEqual([]);
     crashAfterOutput(childId);
     const reopening = await api(`/api/sessions/${closedByParent.childId}/reopen`, { method: 'POST', body: '{}' });
 
@@ -223,6 +226,7 @@ describe('a child that crashes on its own', () => {
     expect(reopening.status).toBe(200);
     expect(stateOf(childId)).not.toBe('closed');
     expect(launchCountOf(childId)).toBe(2);
+    expect(openChildCountOf(managerId)).toBe(13);
   }, 60_000);
 
   it('is never refused its automatic restart for a name another open session took while it waited', async () => {

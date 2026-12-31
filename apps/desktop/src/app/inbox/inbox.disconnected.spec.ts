@@ -196,6 +196,21 @@ describe('InboxComponent manager decisions while the daemon connection is lost',
     expect(api.decideProposal).toHaveBeenCalledTimes(1);
   });
 
+  it.each([
+    { way: 'Cancel', leaveTheForm: () => userEvent.click(screen.getByRole('button', { name: 'Cancel' })) },
+    { way: 'Escape', leaveTheForm: () => userEvent.type(screen.getByRole('textbox', { name: 'Reason for denying' }), '{Escape}') },
+  ])('keeps the focus on the card when the denial form is closed with $way', async ({ leaveTheForm }) => {
+    const { disconnectFromDaemon } = await renderInboxWithManagerDecisions();
+    await userEvent.click(screen.getByRole('button', { name: /^Deny law proposal/ }));
+    disconnectFromDaemon();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Confirm denial' })).toBeDisabled());
+
+    await leaveTheForm();
+
+    await waitFor(() => expect(proposalCard()).toHaveFocus());
+    expect(screen.queryByRole('textbox', { name: 'Reason for denying' })).not.toBeInTheDocument();
+  });
+
   it('keeps the answers to an escalation from being sent', async () => {
     const inbox = await renderInboxWithManagerDecisions();
     await userEvent.type(screen.getByRole('textbox', { name: 'Which version?' }), 'The latest');
