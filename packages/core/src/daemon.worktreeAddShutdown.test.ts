@@ -18,6 +18,7 @@ vi.mock('./process/boundedStops.js', async (importOriginal) => {
 const TEST_TIMEOUT_MS = 60_000;
 const tempDirs = createTempDirTracker();
 const pidFiles: string[] = [];
+const heldCloseReleases: Array<() => void> = [];
 let daemon: Daemon | undefined;
 
 const isAlive = (pid: number): boolean => {
@@ -31,6 +32,8 @@ const isAlive = (pid: number): boolean => {
 const processIdsIn = (pidFile: string): number[] => (existsSync(pidFile) ? readFileSync(pidFile, 'utf8').trim().split(' ').map(Number) : []);
 
 afterEach(async () => {
+  // A failed test leaves its close held: the close below would never end.
+  heldCloseReleases.splice(0).forEach((release) => release());
   pidFiles.splice(0).flatMap(processIdsIn).filter(isAlive).forEach((pid) => process.kill(pid, 'SIGKILL'));
   await daemon?.close().catch(() => undefined);
   daemon = undefined;
@@ -46,7 +49,8 @@ function repoWithSlowPostCheckoutHook() {
   const terminationFile = join(signals, 'terminated');
   pidFiles.push(pidFile);
   const hookPath = join(repoPath, '.git', 'hooks', 'post-checkout');
-  writeFileSync(hookPath, `#!/bin/sh\ntrap 'touch "${terminationFile}"; exit 1' TERM\nsleep 30 &\necho "$$ $PPID $!" > "${pidFile}.partial"\nmv "${pidFile}.partial" "${pidFile}"\nwait\n`);
+  // The trap records with a builtin: a command it started would be in the group and die of the close's second SIGTERM.
+  writeFileSync(hookPath, `#!/bin/sh\ntrap ': > "${terminationFile}"; exit 1' TERM\nsleep 30 &\necho "$$ $PPID $!" > "${pidFile}.partial"\nmv "${pidFile}.partial" "${pidFile}"\nwait\n`);
   chmodSync(hookPath, 0o755);
   const runningProcessIds = async (): Promise<number[]> => {
     await vi.waitFor(() => expect(existsSync(pidFile)).toBe(true), { timeout: 20_000 });
@@ -74,6 +78,7 @@ function holdTheCloseInItsAwaitedStops(): () => void {
   let release = () => {};
   const slowStop = new Promise<void>((resolve) => { release = resolve; });
   vi.spyOn(daemon!.integrationPoller, 'stop').mockReturnValue(slowStop);
+  heldCloseReleases.push(release);
   return release;
 }
 
