@@ -142,6 +142,31 @@ describe('delivery reconciliation of a message typed into a session', { timeout:
     expect(submittedBodies()).toEqual([MESSAGE_BODY]);
   });
 
+  const longBody = Array.from({ length: 6 }, (_, line) => `synthetic line ${line} of a long message`).join('\n');
+  const pastedByTheCli = (body: string) => `\n\n<pasted_content id="a1b2">\n${body}\n</pasted_content id="a1b2">\n`;
+
+  it('never types a long message again when the CLI reports its turn as pasted content', async () => {
+    const sessionId = await idleSessionReportingHooks();
+    cliReportingItsTurns(sessionId, { reportedAs: pastedByTheCli });
+
+    await postJson(`/api/sessions/${sessionId}/messages`, { body: longBody });
+    await waitUntil(isEverySubmissionJudged);
+    await pause(NOTHING_MORE_HAPPENS_AFTER_MS);
+
+    expect(submittedBodies()).toEqual([longBody]);
+  });
+
+  it('never types a long message again when the transcript holds it as pasted content', async () => {
+    const sessionId = await idleSessionReportingHooks();
+    writeFileSync(join(projectDirectory, `${sessionId}.jsonl`), userLine(pastedByTheCli(longBody)));
+
+    await postJson(`/api/sessions/${sessionId}/messages`, { body: longBody });
+    await waitUntil(isEverySubmissionJudged);
+    await pause(NOTHING_MORE_HAPPENS_AFTER_MS);
+
+    expect(submittedBodies()).toEqual([longBody]);
+  });
+
   it('types the message again when only another text sits in the target transcript', async () => {
     const sessionId = await idleSessionReportingHooks();
     writeFileSync(join(projectDirectory, `${sessionId}.jsonl`), userLine('some other prompt'));

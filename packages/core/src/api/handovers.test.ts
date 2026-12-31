@@ -10,7 +10,8 @@ import { ManagerRepository } from '../managers/managerRepository.js';
 import { ManagerService } from '../managers/managerService.js';
 import { PULSE_MESSAGE, PulseScheduler } from '../managers/pulseScheduler.js';
 import { DEFAULT_MODEL_TABLE } from '../models.js';
-import { wrapAgentMessage } from '../sessions/messageEnvelope.js';
+import { DAEMON_LINE_PREFIXES } from '../sessions/daemonLines.js';
+import { wrapAgentMessage, wrapTriggerMessage } from '../sessions/messageEnvelope.js';
 import { SessionService } from '../sessions/sessionService.js';
 import { HandoverLedger } from '../workingState/handoverLedger.js';
 import { startServer } from './server.js';
@@ -161,6 +162,68 @@ describe('user is protected from handovers the human never typed', () => {
     expect(storedRowCount()).toBe(0);
   });
 
+  it.each(DAEMON_LINE_PREFIXES)('records nothing from a daemon line that opens with %s', async (prefix) => {
+    const answer = await humanTypes(`${prefix} read ${SPEC_PATH} and ${DESIGN_LINK}`);
+
+    expect(storedRowCount()).toBe(0);
+    expect(reminderOf(answer)).toBeUndefined();
+  });
+
+  it('records nothing from a trigger message, whose prompt carries a link', async () => {
+    const triggerMessage = wrapTriggerMessage({ header: 'trigger.fired trigger=t1 fire=f1 source=cron batch=1', body: `read ${SPEC_PATH} and ${DESIGN_LINK}` });
+
+    const answer = await humanTypes(triggerMessage);
+
+    expect(storedRowCount()).toBe(0);
+    expect(reminderOf(answer)).toBeUndefined();
+  });
+
+  it.each(DAEMON_LINE_PREFIXES)('records a human prompt that mentions %s in the middle of a sentence', async (prefix) => {
+    await humanTypes(`why did ${prefix} appear? read ${SPEC_PATH}`);
+
+    expect(await valuesOf(sessionId)).toEqual([SPEC_PATH]);
+  });
+
+  const pastedByTheCli = (body: string) => `\n\n<pasted_content id="a1b2">\n${body}\n</pasted_content id="a1b2">\n`;
+  const scheduledEventOfFourLines = `[scheduled event due 2026-09-30T10:00:00] read\n${SPEC_PATH}\nand\n${DESIGN_LINK}`;
+
+  it.each([
+    ['a long pulse', `${PULSE_MESSAGE} ${'x'.repeat(800)} ${DESIGN_LINK}`],
+    ['a scheduled event of four lines', scheduledEventOfFourLines],
+  ])('records nothing from %s the CLI reports as pasted content', async (_label, daemonLine) => {
+    const answer = await humanTypes(pastedByTheCli(daemonLine));
+
+    expect(storedRowCount()).toBe(0);
+    expect(reminderOf(answer)).toBeUndefined();
+  });
+
+  it('records a text the human pastes alone, and a pasted daemon line the human writes words around', async () => {
+    await humanTypes(pastedByTheCli(`read ${SPEC_PATH}`));
+    await humanTypes(`what is this? ${pastedByTheCli(`[sleep] see ${DESIGN_LINK}`)}`);
+
+    expect((await valuesOf(sessionId)).sort()).toEqual([DESIGN_LINK, SPEC_PATH].sort());
+  });
+
+  it('records a link of a human prompt whose second line opens with a daemon prefix', async () => {
+    await humanTypes(`this showed up:\n[sleep] ${SPEC_PATH}`);
+
+    expect(await valuesOf(sessionId)).toEqual([SPEC_PATH]);
+  });
+
+  it('records nothing from a trigger message the human pastes after their own words', async () => {
+    const triggerMessage = wrapTriggerMessage({ header: 'trigger.fired trigger=t1 fire=f1 source=cron batch=1', body: `read ${SPEC_PATH}` });
+
+    await humanTypes(`look at this: ${pastedByTheCli(triggerMessage)}`);
+
+    expect(storedRowCount()).toBe(0);
+  });
+
+  it('records nothing from a daemon line other than a pulse that follows leading blanks', async () => {
+    await humanTypes(` \n  [sleep] read ${SPEC_PATH}`);
+
+    expect(storedRowCount()).toBe(0);
+  });
+
   it('records a link the human types after a pulse, so the pulse filter is not sticky', async () => {
     await humanTypes(PULSE_MESSAGE);
 
@@ -223,6 +286,14 @@ describe('user is protected from prompts the daemon supplied to the session itse
     expect(reminderOf(humanAnswer)).toContain(DESIGN_LINK);
     expect(reminderOf(humanAgain)).toBeUndefined();
     expect(await valuesOf(child.id)).toEqual([DESIGN_LINK]);
+  });
+
+  it('records nothing for a seeded prompt the CLI reports as pasted content', async () => {
+    const child = await createChild(briefWithLinks);
+
+    await humanTypes(`\n\n<pasted_content id="a1b2">\n${briefWithLinks}\n</pasted_content id="a1b2">\n`, hookTokenOf(child.id));
+
+    expect(await valuesOf(child.id)).toEqual([]);
   });
 
   it('records nothing for a seeded prompt the CLI prefixes with its own preamble', async () => {

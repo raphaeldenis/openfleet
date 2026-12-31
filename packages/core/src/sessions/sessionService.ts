@@ -13,6 +13,7 @@ import type { LeftoverProcessesWatch } from '../process/leftoverProcesses/leftov
 import type { WorktreeGrowthGuard, WorktreeGrowthWarning } from '../worktrees/worktreeGrowthGuard.js';
 import { BinaryHealthCheck, brokenBinaryError, type BinaryHealth } from '../harness/binaryHealth.js';
 import { claudeProjectsDir } from '../harness/claudeProjectsDir.js';
+import { textOfPastedContent } from '../harness/textOfPastedContent.js';
 import { newId, newToken } from '../ids.js';
 import { log } from '../logger.js';
 import { maskedSecrets } from '../redact.js';
@@ -1870,7 +1871,7 @@ export class SessionService {
   /** Returns true when the prompt is the one the daemon launched the session with; the CLI may append to it. */
   isSeededPrompt(sessionId: string, prompt: string): boolean {
     const seededPrompt = this.seededPromptBySessionId.get(sessionId);
-    return seededPrompt !== undefined && prompt.trim().startsWith(seededPrompt);
+    return seededPrompt !== undefined && textOfPastedContent(prompt).trim().startsWith(seededPrompt);
   }
 
   byHookToken(token: string): Session | undefined { return this.repo.byHookToken(token); }
