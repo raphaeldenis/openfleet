@@ -66,6 +66,24 @@ describe('a git worktree add whose daemon stops reading', () => {
 });
 
 describe('stopping the running git groups', () => {
+  it('answers a stopped worktree add as an unfinished one, not to be worked in', async () => {
+    const repoPath = makeRepo();
+    const started = join(temporaryDirectory('of-hook-'), 'started');
+    const hookPath = join(repoPath, '.git', 'hooks', 'post-checkout');
+    writeFileSync(hookPath, `#!/bin/sh\ntouch "${started}"\nexec sleep 30\n`);
+    chmodSync(hookPath, 0o755);
+    const creation = createWorktree({ repoPath, branchName: 'task/stopped', worktreesRoot: temporaryDirectory('of-wt-') }).catch((error: unknown) => error);
+    await vi.waitFor(() => expect(existsSync(started)).toBe(true), { timeout: 20_000 });
+
+    terminateRunningGitGroups();
+
+    expect(await creation).toMatchObject({
+      code: 'git_unavailable',
+      message: expect.stringContaining('the daemon stopped git. Do not work or push there: hooks, overlay and post-create setup are missing.'),
+      hint: expect.stringContaining('git worktree remove'),
+    });
+  }, TEST_TIMEOUT_MS);
+
   it('leaves alone a process a hook left behind once git has exited', async () => {
     const repoPath = makeRepo();
     const pidFile = join(temporaryDirectory('of-hook-pid-'), 'pid');

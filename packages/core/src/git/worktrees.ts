@@ -61,13 +61,13 @@ const GIT_WORKTREE_ADD_TIMEOUT_MS = 10 * 60_000;
 
 // The instruction comes first: the caller's answer is cut to a length that a long branch or path exceeds.
 // The answer shortens the OpenFleet home to "~", which reads as the user home: the directory is named relative to the OpenFleet home instead.
-const unfinishedWorktreeAdd = ({ worktreePath, createsBranch }: { worktreePath: string; createsBranch: boolean }) => {
+const unfinishedWorktreeAdd = ({ cause, worktreePath, createsBranch }: { cause: 'git timed out' | 'the daemon stopped git'; worktreePath: string; createsBranch: boolean }) => {
   const directoryInOpenFleetHome = `${basename(dirname(worktreePath))}/${basename(worktreePath)}`;
   // The directory name already spells the branch: naming the branch again would push both past the cut.
   const leftoverBranch = createsBranch ? ' and its new branch' : '';
   return new WorktreeError(
     'git_unavailable',
-    `Check what it left before retrying: git timed out. Do not work or push there: hooks, overlay and post-create setup are missing. A hook may still be running. It may have left ${directoryInOpenFleetHome} in the OpenFleet home${leftoverBranch}.`,
+    `Check what it left before retrying: ${cause}. Do not work or push there: hooks, overlay and post-create setup are missing. A hook may still be running. It may have left ${directoryInOpenFleetHome} in the OpenFleet home${leftoverBranch}.`,
     'Get its path with git worktree list in the repository. Save files to keep, run git worktree remove -f -f <path> there, then create it again without base_ref.',
   );
 };
@@ -165,7 +165,8 @@ export async function createWorktree(input: { repoPath: string; branchName: stri
     : newBranchArgs;
   const failure = await runGitInProcessGroup(args, { cwd: input.repoPath, env: childEnvironmentForGit(input.env ?? process.env), timeoutMs: worktreeAddTimeoutMs });
   if (failure?.isGitMissing) throw gitMissing();
-  if (failure?.isTimedOut) throw unfinishedWorktreeAdd({ worktreePath, createsBranch: !branchExists });
+  if (failure?.isTimedOut) throw unfinishedWorktreeAdd({ cause: 'git timed out', worktreePath, createsBranch: !branchExists });
+  if (failure?.isStoppedByDaemon) throw unfinishedWorktreeAdd({ cause: 'the daemon stopped git', worktreePath, createsBranch: !branchExists });
   if (failure) throw new WorktreeError('git_failed', shortenedGitFailure(failure.message));
   return { path: worktreePath, branch: input.branchName };
 }

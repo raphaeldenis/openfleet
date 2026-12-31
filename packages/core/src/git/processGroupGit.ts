@@ -4,17 +4,22 @@ import { killProcessGroup } from './scriptProcess.js';
 export interface GitFailure {
   /** The time limit ran out while git was still running: git and every process of its group are killed. */
   isTimedOut: boolean;
+  /** `terminateRunningGitGroups` signalled git while it was still running. */
+  isStoppedByDaemon: boolean;
   isGitMissing: boolean;
   /** The command line followed by everything git and its hooks printed on stderr, or by why git could not be started. */
   message: string;
 }
 
 // ponytail: one list per process, which is one daemon; hand each daemon its own if two ever share a process.
-const liveGroupLeaders = new Set<number>();
+const runningGroups = new Map<number, { markStopped: () => void }>();
 
 /** Sends SIGTERM to every group whose git is running: a detached group gets no signal of the daemon's own. */
 export function terminateRunningGitGroups(): void {
-  liveGroupLeaders.forEach((pid) => killProcessGroup(pid, 'SIGTERM'));
+  runningGroups.forEach(({ markStopped }, pid) => {
+    markStopped();
+    killProcessGroup(pid, 'SIGTERM');
+  });
 }
 
 /**
@@ -26,13 +31,14 @@ export function runGitInProcessGroup(args: string[], options: { cwd: string; env
   return new Promise((resolve) => {
     const stderrChunks: Buffer[] = [];
     let isTimedOut = false;
+    let isStoppedByDaemon = false;
     const child = spawn('git', args, { cwd: options.cwd, env: options.env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
     // stdout stays a drained pipe: a git that outlives the daemon then dies writing to it and removes its unfinished worktree.
     child.stdout?.resume();
     child.stderr?.on('data', (chunk: Buffer) => stderrChunks.push(chunk));
-    if (child.pid !== undefined) liveGroupLeaders.add(child.pid);
+    if (child.pid !== undefined) runningGroups.set(child.pid, { markStopped: () => { isStoppedByDaemon = true; } });
     // Listed only while git runs: what a hook leaves behind after that is not stopped.
-    child.on('exit', () => liveGroupLeaders.delete(child.pid!));
+    child.on('exit', () => runningGroups.delete(child.pid!));
 
     const timer = setTimeout(() => {
       const isGitStillRunning = child.exitCode === null && child.signalCode === null;
@@ -49,7 +55,7 @@ export function runGitInProcessGroup(args: string[], options: { cwd: string; env
       resolve(failure);
     };
     const failureWith = (output: string, { isGitMissing }: { isGitMissing: boolean }): GitFailure => ({
-      isTimedOut, isGitMissing, message: `Command failed: git ${args.join(' ')}\n${output}`,
+      isTimedOut, isStoppedByDaemon, isGitMissing, message: `Command failed: git ${args.join(' ')}\n${output}`,
     });
     const printedOutput = () => Buffer.concat(stderrChunks).toString('utf8');
     child.on('error', (error: NodeJS.ErrnoException) => finish(failureWith(error.message, { isGitMissing: error.code === 'ENOENT' })));

@@ -658,11 +658,9 @@ export async function startDaemon(config: Config, options: DaemonOptions = {}): 
   // An issue that clears by itself (hook_fail_open after five clean minutes) is announced on time, not at the next /health.
   const expirySweep = setInterval(() => degraded.list(), ISSUE_EXPIRY_SWEEP_MS);
   expirySweep.unref();
-  const close = async () => {
+  const closeServices = async () => {
     const leftoverListingEnded = leftoverProcesses.stop();
     server.beginShutdown();
-    // Now, in case the close never reaches its end, and again there for a `git worktree add` started meanwhile.
-    terminateRunningGitGroups();
     clearInterval(expirySweep);
     unwatchDatabase();
     // Before the bounded stops, which leave them time to act: a restart or an arbiter launched then is closed at once by
@@ -698,7 +696,15 @@ export async function startDaemon(config: Config, options: DaemonOptions = {}): 
     todos.stop();
     await leftoverListingEnded;
     await server.close();
+  };
+  const close = async () => {
+    // At once, in case the close never reaches its end, and again after it for a `git worktree add` started meanwhile.
     terminateRunningGitGroups();
+    try {
+      await closeServices();
+    } finally {
+      terminateRunningGitGroups();
+    }
   };
   try {
     // A launch dir a crashed or killed daemon never cleaned up would otherwise sit on disk carrying a live
