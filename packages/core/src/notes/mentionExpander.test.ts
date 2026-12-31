@@ -71,6 +71,18 @@ describe('expandMentions', () => {
       expect(out).toBe(`@table:t1\n\n--- @table:t1 → table "${'n'.repeat(200)}…" — hint ---`);
     });
 
+    it('keeps a name of exactly 200 characters whole', () => {
+      const out = pointerFor('n'.repeat(200));
+
+      expect(out).toBe(`@table:t1\n\n--- @table:t1 → table "${'n'.repeat(200)}" — hint ---`);
+    });
+
+    it('cuts after an astral character without splitting it', () => {
+      const out = pointerFor(`${'n'.repeat(199)}😀😀`);
+
+      expect(out).toBe(`@table:t1\n\n--- @table:t1 → table "${'n'.repeat(199)}😀…" — hint ---`);
+    });
+
     it('keeps a name with line or paragraph separators on one line', () => {
       const out = pointerFor('a\u2028b\u2029c\r\nd');
 

@@ -1,6 +1,6 @@
 import { visitCode, visitHeading, visitHorizontalRule, visitList, visitParagraph, visitQuote, visitTable } from './blockVisitors.js';
 import { joinInlinePieces } from './inlineJoin.js';
-import { isMentionOfUnimportedItem, visitLinebreak, visitLink, visitMention, visitMissionLawBound, visitTab, visitText } from './inlineVisitors.js';
+import { unimportedTargetOf, visitLinebreak, visitLink, visitMention, visitMissionLawBound, visitTab, visitText } from './inlineVisitors.js';
 import { BLOCK_SEPARATOR, childrenOf, numberField, stringField, type LexicalNode, type MentionTarget, type NodeVisitor, type RenderContext } from './lexicalNode.js';
 import {
   visitMissionBody,
@@ -125,7 +125,7 @@ export function convertLexicalToMarkdown(input: string | object, { isImportedTar
     renderInline: (nodes) => {
       const pieces = nodes.map((node) => ({
         markdown: renderNode(node),
-        isMentionReference: node.type === 'mention' && !isMentionOfUnimportedItem(node, context),
+        isMentionReference: node.type === 'mention' && unimportedTargetOf(node, context) === undefined,
       }));
       return joinInlinePieces(pieces).replace(LEADING_LINE_BREAK, '');
     },

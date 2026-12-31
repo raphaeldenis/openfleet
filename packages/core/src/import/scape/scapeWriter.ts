@@ -10,7 +10,7 @@ import { writeMemories, type MemoryWriteContext } from './scapeMemoriesWriter.js
 import { writeWorkingStates } from './scapeWorkingStatesWriter.js';
 import { ImportLedger, type LedgerKind } from './scapeLedger.js';
 import { reportRemovedInScape } from './scapeRemovals.js';
-import { isLeftAlone, upsertRecord, type RecordValues, type UpsertOutcome, type WritePolicy } from './scapeTarget.js';
+import { DATA_STORE_WRITE_POLICY, isLeftAlone, upsertRecord,type RecordValues, type UpsertOutcome, type WritePolicy } from './scapeTarget.js';
 import { writeNativePlaybooks } from './nativePlaybooks.js';
 import { writePlaybookArchives } from './playbookArchive.js';
 import { maskedLiteralCredentials } from './literalCredentials.js';
@@ -121,7 +121,6 @@ function storesBlockedByAMissingDefinition(db: DatabaseSync, plan: ImportPlan): 
   return new Set([...missingStores, ...storesMissingAColumn]);
 }
 
-const DATA_STORE_WRITE_POLICY: WritePolicy = { ignoredColumns: ['updated_at'], columnsOmittedFromHashWhenEmpty: ['natural_key_column_id'] };
 const COLUMN_COLUMNS_ADDED_AFTER_FIRST_IMPORTS = ['column_format', 'required', 'display_column_id', 'config_json', 'display_width', 'wrap_mode', 'wrap_max_lines'];
 
 const storedDisplayColumnIdOf = (db: DatabaseSync, columnId: string): string | null =>
