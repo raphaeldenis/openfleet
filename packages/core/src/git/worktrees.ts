@@ -66,13 +66,14 @@ const isTimedOut = (error: unknown): boolean => {
 
 // The instruction comes first: the caller's answer is cut to a length that a long branch or path exceeds.
 // The answer shortens the OpenFleet home to "~", which reads as the user home: the directory is named relative to the OpenFleet home instead.
-const unfinishedWorktreeAdd = ({ worktreePath, createdBranchName }: { worktreePath: string; createdBranchName: string | undefined }) => {
+const unfinishedWorktreeAdd = ({ worktreePath, createsBranch }: { worktreePath: string; createsBranch: boolean }) => {
   const directoryInOpenFleetHome = `${basename(dirname(worktreePath))}/${basename(worktreePath)}`;
-  const leftoverBranch = createdBranchName === undefined ? '' : ` and the new branch ${createdBranchName}`;
+  // The directory name already spells the branch: naming the branch again would push both past the cut.
+  const leftoverBranch = createsBranch ? ' and its new branch' : '';
   return new WorktreeError(
     'git_unavailable',
-    `Check what it left before retrying: git was stopped as too slow. Do not work or push there: hooks directory, overlay and post-create setup were not applied. A hook may still run. It may have left ${directoryInOpenFleetHome} in the OpenFleet home${leftoverBranch}.`,
-    'Get its path with git worktree list in the repository. Save files to keep, run git worktree remove -f -f <path> there, then create it again.',
+    `Check what it left before retrying: git timed out. Do not work or push there: hooks, overlay and post-create setup are missing. A hook may still be running. It may have left ${directoryInOpenFleetHome} in the OpenFleet home${leftoverBranch}.`,
+    'Get its path with git worktree list in the repository. Save files to keep, run git worktree remove -f -f <path> there, then create it again without base_ref.',
   );
 };
 
@@ -142,7 +143,7 @@ export async function createWorktree(input: { repoPath: string; branchName: stri
     await run(args, { cwd: input.repoPath, env: input.env, timeoutMs: worktreeAddTimeoutMs });
   } catch (error) {
     if (error instanceof WorktreeError) throw error;
-    if (isTimedOut(error)) throw unfinishedWorktreeAdd({ worktreePath, createdBranchName: branchExists ? undefined : input.branchName });
+    if (isTimedOut(error)) throw unfinishedWorktreeAdd({ worktreePath, createsBranch: !branchExists });
     throw new WorktreeError('git_failed', shortenedGitFailure((error as Error).message));
   }
   return { path: worktreePath, branch: input.branchName };
