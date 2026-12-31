@@ -545,6 +545,7 @@ export class SessionService {
   private readonly idsClosingByParent = new Set<string>();
   private readonly closeRequestListeners = new Set<(sessionId: string) => void>();
   private readonly agentMessageListeners = new Set<(message: AgentMessageSent) => void>();
+  private readonly transcriptReleaseListeners = new Set<(sessionId: string) => void>();
   // The prompt the daemon handed each session at launch (a brief or a mission), for the process lifetime: a resume never replays it.
   private readonly seededPromptBySessionId = new Map<string, string>();
 
@@ -1198,17 +1199,18 @@ export class SessionService {
   // Resolves false when the old process outlived the force kill: it may still be running.
   private async retireForRelaunch(sessionId: string): Promise<boolean> {
     this.disarmInterruptWatch(sessionId);
-    this.transcriptPaths.delete(sessionId);
     // Any approval still gating this session belonged to the process about to die: ApprovalService
     // listens for this to expire it and answer its waiting hook, rather than leave it pending forever
     // behind a relaunch it can never come back from (AUD-07).
     this.deps.bus.emit({ type: 'session.relaunching', sessionId });
     this.repo.setTokens(sessionId, newToken(), newToken());
     const handle = this.handles.get(sessionId);
-    if (!handle) return true;
     this.handles.delete(sessionId);
     activeHandleBySessionId.delete(sessionId);
-    return this.killWithEscalation({ handle, escalateAfterMs: DEFAULT_CLOSE_ESCALATE_MS, sessionId });
+    const hasExited = handle ? await this.killWithEscalation({ handle, escalateAfterMs: DEFAULT_CLOSE_ESCALATE_MS, sessionId }) : true;
+    // Released after the wait for the old process, which catches what it writes while dying; its revoked tokens keep any hook from renaming the path meanwhile.
+    this.releaseTranscript(sessionId);
+    return hasExited;
   }
 
   applyInput(sessionId: string, input: SessionInput): void {
@@ -1225,6 +1227,8 @@ export class SessionService {
       return;
     }
     if (input.kind === 'hook' && input.event.transcript_path && isTrustedTranscriptPath(input.event.transcript_path)) {
+      const startsAConversation = input.event.hook_event_name === 'SessionStart';
+      if (startsAConversation) this.releaseReplacedTranscript(sessionId, input.event.transcript_path);
       this.transcriptPaths.set(sessionId, input.event.transcript_path);
     }
     if (input.kind === 'hook' && input.event.hook_event_name === 'SessionStart') {
@@ -1294,6 +1298,18 @@ export class SessionService {
     this.deps.bus.emit({ type: 'session.state', sessionId, state, stateSince: since });
     this.emitNotificationTrigger(notificationTriggerOf({ sessionId, input, to: state, at: since }));
     this.guarded(sessionId, () => this.advance(sessionId));
+  }
+
+  private releaseReplacedTranscript(sessionId: string, nextPath: string): void {
+    const previousPath = this.transcriptPaths.get(sessionId);
+    const leavesAnotherTranscript = previousPath !== undefined && previousPath !== nextPath;
+    if (leavesAnotherTranscript) this.releaseTranscript(sessionId);
+  }
+
+  // Listeners run while the path is still the session's, under the CLI id that names it.
+  private releaseTranscript(sessionId: string): void {
+    this.transcriptReleaseListeners.forEach((listener) => listener(sessionId));
+    this.transcriptPaths.delete(sessionId);
   }
 
   private emitNotificationTrigger(trigger: NotificationTrigger | undefined): void {
@@ -1661,6 +1677,14 @@ export class SessionService {
 
 
   resize(sessionId: string, cols: number, rows: number): void { this.handles.get(sessionId)?.resize(cols, rows); }
+  /**
+   * Calls the listener while the path is still known, before a close, a relaunch or a SessionStart naming another transcript
+   * drops it. Another hook that names another transcript replaces the path without a call. The listener must not throw.
+   */
+  onTranscriptRelease(listener: (sessionId: string) => void): () => void {
+    this.transcriptReleaseListeners.add(listener);
+    return () => { this.transcriptReleaseListeners.delete(listener); };
+  }
   /** Calls the listener each time a close is requested for a session, including one already closed, which emits no session.closed. */
   onCloseRequested(listener: (sessionId: string) => void): () => void {
     this.closeRequestListeners.add(listener);
@@ -2449,7 +2473,7 @@ export class SessionService {
     this.clearLaunchWatchdog(sessionId);
     this.sessionsFailedToStart.delete(sessionId);
     this.disarmInterruptWatch(sessionId);
-    this.transcriptPaths.delete(sessionId);
+    this.releaseTranscript(sessionId);
     this.dropPendingRecording(sessionId);
     this.modelSwitchesAwaitingRelaunch.delete(sessionId);
     this.resolvedModelBeforeSameAliasRelaunch.delete(sessionId);

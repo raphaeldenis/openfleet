@@ -1,4 +1,5 @@
-import { closeSync, constants, fstatSync, openSync, readSync } from 'node:fs';
+import { closeSync, constants, fstatSync, openSync, readSync, type Stats } from 'node:fs';
+import { open, type FileHandle } from 'node:fs/promises';
 
 const NEWLINE_BYTE = 0x0a;
 
@@ -17,11 +18,15 @@ export type ChunkRead =
   | { kind: 'reset' }
   | { kind: 'chunk'; text: string; nextOffset: number; inode: number; size: number };
 
+const WITHOUT_FOLLOWING_OR_BLOCKING = constants.O_RDONLY | constants.O_NONBLOCK | (constants.O_NOFOLLOW ?? 0);
+
+const isMissingFile = (error: unknown): boolean => (error as NodeJS.ErrnoException).code === 'ENOENT';
+
 const openWithoutFollowingOrBlocking = (path: string): number | undefined => {
   try {
-    return openSync(path, constants.O_RDONLY | constants.O_NONBLOCK | (constants.O_NOFOLLOW ?? 0));
+    return openSync(path, WITHOUT_FOLLOWING_OR_BLOCKING);
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+    if (isMissingFile(error)) return undefined;
     throw error;
   }
 };
@@ -42,27 +47,61 @@ export function readTranscriptChunk(path: string, request: ChunkRequest): ChunkR
   const descriptor = openWithoutFollowingOrBlocking(path);
   if (descriptor === undefined) return { kind: 'nothing' };
   try {
-    const stats = fstatSync(descriptor);
-    if (!stats.isFile()) return { kind: 'nothing' };
-    const { offset, inode, maxBytes, windowBytes } = request;
-    const wasReplaced = inode !== undefined && stats.ino !== inode;
-    if (wasReplaced || stats.size < offset) return { kind: 'reset' };
-
-    const startsInsideALine = offset === 0 && stats.size > windowBytes;
-    const readStart = startsInsideALine ? stats.size - windowBytes - 1 : offset;
-    const bytes = readBytes(descriptor, readStart, Math.min(maxBytes, stats.size - readStart));
-    const firstWholeLine = startsInsideALine ? bytes.indexOf(NEWLINE_BYTE) + 1 : 0;
-    const hasNoWholeLine = startsInsideALine && firstWholeLine === 0;
-    const lineStart = readStart + firstWholeLine;
-    if (hasNoWholeLine) return { kind: 'chunk', text: '', nextOffset: readStart + bytes.length, inode: stats.ino, size: stats.size };
-
-    const wholeLines = bytes.subarray(firstWholeLine);
-    const lastLineBreak = wholeLines.lastIndexOf(NEWLINE_BYTE);
-    const isLineLongerThanTheChunk = lastLineBreak === -1 && wholeLines.length >= maxBytes;
-    if (isLineLongerThanTheChunk) return { kind: 'chunk', text: '', nextOffset: lineStart + wholeLines.length, inode: stats.ino, size: stats.size };
-    const text = wholeLines.subarray(0, lastLineBreak + 1).toString('utf8');
-    return { kind: 'chunk', text, nextOffset: lineStart + lastLineBreak + 1, inode: stats.ino, size: stats.size };
+    const plan = planRead(fstatSync(descriptor), request);
+    if (plan.kind !== 'read') return plan;
+    return chunkOf(readBytes(descriptor, plan.readStart, plan.length), plan, request);
   } finally {
     closeSync(descriptor);
   }
 }
+
+/** The same read as readTranscriptChunk, without holding the event loop while the file system answers. */
+export async function readTranscriptChunkAsync(path: string, request: ChunkRequest): Promise<ChunkRead> {
+  let file: FileHandle;
+  try {
+    file = await open(path, WITHOUT_FOLLOWING_OR_BLOCKING);
+  } catch (error) {
+    if (isMissingFile(error)) return { kind: 'nothing' };
+    throw error;
+  }
+  try {
+    const plan = planRead(await file.stat(), request);
+    if (plan.kind !== 'read') return plan;
+    const { bytesRead, buffer } = await file.read(Buffer.alloc(plan.length), 0, plan.length, plan.readStart);
+    return chunkOf(buffer.subarray(0, bytesRead), plan, request);
+  } finally {
+    await file.close();
+  }
+}
+
+interface ReadPlan {
+  kind: 'read';
+  readStart: number;
+  length: number;
+  startsInsideALine: boolean;
+  inode: number;
+  size: number;
+}
+
+const planRead = (stats: Stats, { offset, inode, maxBytes, windowBytes }: ChunkRequest): ReadPlan | { kind: 'nothing' } | { kind: 'reset' } => {
+  if (!stats.isFile()) return { kind: 'nothing' };
+  const wasReplaced = inode !== undefined && stats.ino !== inode;
+  if (wasReplaced || stats.size < offset) return { kind: 'reset' };
+  const startsInsideALine = offset === 0 && stats.size > windowBytes;
+  const readStart = startsInsideALine ? stats.size - windowBytes - 1 : offset;
+  return { kind: 'read', readStart, length: Math.min(maxBytes, stats.size - readStart), startsInsideALine, inode: stats.ino, size: stats.size };
+};
+
+const chunkOf = (bytes: Buffer, { readStart, startsInsideALine, inode, size }: ReadPlan, { maxBytes }: ChunkRequest): ChunkRead => {
+  const firstWholeLine = startsInsideALine ? bytes.indexOf(NEWLINE_BYTE) + 1 : 0;
+  const hasNoWholeLine = startsInsideALine && firstWholeLine === 0;
+  const lineStart = readStart + firstWholeLine;
+  if (hasNoWholeLine) return { kind: 'chunk', text: '', nextOffset: readStart + bytes.length, inode, size };
+
+  const wholeLines = bytes.subarray(firstWholeLine);
+  const lastLineBreak = wholeLines.lastIndexOf(NEWLINE_BYTE);
+  const isLineLongerThanTheChunk = lastLineBreak === -1 && wholeLines.length >= maxBytes;
+  if (isLineLongerThanTheChunk) return { kind: 'chunk', text: '', nextOffset: lineStart + wholeLines.length, inode, size };
+  const text = wholeLines.subarray(0, lastLineBreak + 1).toString('utf8');
+  return { kind: 'chunk', text, nextOffset: lineStart + lastLineBreak + 1, inode, size };
+};
