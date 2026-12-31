@@ -4,9 +4,9 @@ import { createContext, Script } from 'node:vm';
 import { inTransaction } from '../db/transaction.js';
 import { newId } from '../ids.js';
 import { log } from '../logger.js';
-import { AGENT_MESSAGE_BEGIN } from '../sessions/messageEnvelope.js';
+import { DAEMON_LINE_PREFIXES } from '../sessions/daemonLines.js';
+import { AGENT_MESSAGE_BEGIN, TRIGGER_MESSAGE_BEGIN } from '../sessions/messageEnvelope.js';
 
-const PULSE_LINE_PREFIX = '[pulse]';
 const MAX_NEW_HANDOVERS_PER_PROMPT = 10;
 const MAX_VALUE_LENGTH = 500;
 const MAX_LISTED_HANDOVERS = 50;
@@ -47,7 +47,7 @@ export class HandoverLedger {
     this.hasCustomPatterns = deps.patterns !== undefined;
   }
 
-  /** Records the values new to the session found in a human prompt and returns them; agent envelopes and pulses record nothing. */
+  /** Records the values new to the session found in a human prompt and returns them; agent and trigger envelopes and daemon lines record nothing. */
   record({ sessionId, prompt }: { sessionId: string; prompt: string | undefined }): Handover[] {
     if (prompt === undefined || !isTypedByHuman(prompt)) return [];
 
@@ -148,9 +148,9 @@ function matchWithinBudget({ text, pattern, handoverPatternBudgetMs }: { text: s
 }
 
 function isTypedByHuman(prompt: string): boolean {
-  const isAgentMessage = prompt.includes(AGENT_MESSAGE_BEGIN);
-  const isDaemonPulse = prompt.trimStart().startsWith(PULSE_LINE_PREFIX);
-  return !isAgentMessage && !isDaemonPulse;
+  const isEnvelopedMessage = [AGENT_MESSAGE_BEGIN, TRIGGER_MESSAGE_BEGIN].some((beginMarker) => prompt.includes(beginMarker));
+  const isDaemonLine = DAEMON_LINE_PREFIXES.some((prefix) => prompt.trimStart().startsWith(prefix));
+  return !isEnvelopedMessage && !isDaemonLine;
 }
 
 const toHandover = (row: HandoverRow): Handover => ({ id: row.id, sessionId: row.session_id, kind: row.kind, value: row.value, createdAt: row.created_at });

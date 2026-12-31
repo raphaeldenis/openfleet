@@ -10,7 +10,8 @@ import { ManagerRepository } from '../managers/managerRepository.js';
 import { ManagerService } from '../managers/managerService.js';
 import { PULSE_MESSAGE, PulseScheduler } from '../managers/pulseScheduler.js';
 import { DEFAULT_MODEL_TABLE } from '../models.js';
-import { wrapAgentMessage } from '../sessions/messageEnvelope.js';
+import { DAEMON_LINE_PREFIXES } from '../sessions/daemonLines.js';
+import { wrapAgentMessage, wrapTriggerMessage } from '../sessions/messageEnvelope.js';
 import { SessionService } from '../sessions/sessionService.js';
 import { HandoverLedger } from '../workingState/handoverLedger.js';
 import { startServer } from './server.js';
@@ -159,6 +160,28 @@ describe('user is protected from handovers the human never typed', () => {
     await humanTypes(`  [pulse] leading blanks ${SPEC_PATH}`);
 
     expect(storedRowCount()).toBe(0);
+  });
+
+  it.each(DAEMON_LINE_PREFIXES)('records nothing from a daemon line that opens with %s', async (prefix) => {
+    const answer = await humanTypes(`${prefix} read ${SPEC_PATH} and ${DESIGN_LINK}`);
+
+    expect(storedRowCount()).toBe(0);
+    expect(reminderOf(answer)).toBeUndefined();
+  });
+
+  it('records nothing from a trigger message, whose prompt carries a link', async () => {
+    const triggerMessage = wrapTriggerMessage({ header: 'trigger.fired trigger=t1 fire=f1 source=cron batch=1', body: `read ${SPEC_PATH} and ${DESIGN_LINK}` });
+
+    const answer = await humanTypes(triggerMessage);
+
+    expect(storedRowCount()).toBe(0);
+    expect(reminderOf(answer)).toBeUndefined();
+  });
+
+  it.each(DAEMON_LINE_PREFIXES)('records a human prompt that mentions %s in the middle of a sentence', async (prefix) => {
+    await humanTypes(`why did ${prefix} appear? read ${SPEC_PATH}`);
+
+    expect(await valuesOf(sessionId)).toEqual([SPEC_PATH]);
   });
 
   it('records a link the human types after a pulse, so the pulse filter is not sticky', async () => {
