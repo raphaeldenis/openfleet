@@ -4,6 +4,8 @@ The MCP tool contract of the OpenFleet server. One section per `contract_version
 
 ## Unreleased — no contract_version change
 
+- CORE-PERMISSION-STALE-DECIDE01 (core only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: deciding a request the terminal already answered no longer puts a session at rest back to "generating", so its messages are delivered and a manager keeps being pulsed. A decision changes a session's state only while it waits for permission.
+
 - UI-PERMISSION-SECOND-PENDING01 (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: a session's permission card stays for as long as the daemon holds a pending request, whatever state the session reports, so a second request shows once the first is decided, with "Approve" and "Deny" disabled for half a second. Deciding a request that is already resolved removes the card and reads "Already resolved — no action taken."
 
 - UI-RESUME-OFFLINE-COPY01 (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: a "Resume" of a session that cannot reach the daemon asks to check the connection, as a reopen and a manager's resume do.
