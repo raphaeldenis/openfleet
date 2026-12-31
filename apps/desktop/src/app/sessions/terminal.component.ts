@@ -104,7 +104,7 @@ export class TerminalComponent implements OnDestroy {
   private pendingFollowFrame?: number;
   /** A resize that leaves a scrolled-up terminal with no scrollback: it shows the end while xterm still holds it scrolled. */
   private isFollowLost = false;
-  /** Where the last resize read from, on a marker of its own: the one a resize restores from is disposed with it. */
+  /** Where the last resize read from. Its marker stays until the next resize, which compares it to the line read then. */
   private lastPositionRead?: ReadingPosition;
   // Resizing the terminal from inside the ResizeObserver callback that reported the resize is what
   // the browser's "ResizeObserver loop completed with undelivered notifications" warning is about:
@@ -204,14 +204,13 @@ export class TerminalComponent implements OnDestroy {
     const { cols, rows } = terminal;
     const readingPosition = markReadingPosition(terminal, this.lastPositionRead);
     this.lastPositionRead?.marker.dispose();
-    this.lastPositionRead = readingPosition && { ...readingPosition, marker: markRow(terminal, readingPosition.marker.line) };
+    this.lastPositionRead = readingPosition;
     // A fit measures the cell on the columns the terminal has, so it can stop a column short: a second one settles it.
     // Two and no more, so that proposals which never agree cannot loop.
     this.fitKeepingMarkersOnTheirText(terminal);
     this.fitKeepingMarkersOnTheirText(terminal);
     const isResized = terminal.cols !== cols || terminal.rows !== rows;
     if (isResized) this.scheduleScrollRestore(terminal, readingPosition);
-    else readingPosition?.marker.dispose();
     this.events.sendResize(this.sessionId(), terminal.cols, terminal.rows);
   }
 
@@ -241,7 +240,6 @@ export class TerminalComponent implements OnDestroy {
   private scheduleScrollRestore(terminal: Terminal, readingPosition: ReadingPosition | undefined): void {
     this.pendingRestoreFrame = requestAnimationFrame(() => {
       const line = lineToShowAfterResize(terminal, readingPosition);
-      readingPosition?.marker.dispose();
       terminal.scrollLines(-terminal.buffer.active.length);
       terminal.scrollLines(line);
       const hasNoScrollback = terminal.buffer.active.baseY === 0;
