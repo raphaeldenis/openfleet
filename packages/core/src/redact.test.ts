@@ -25,6 +25,7 @@ const expectUnitGrowsLinearly = (unit: string, run: (text: string) => unknown) =
 
 /** CPU time, fastest of five runs: the slices other processes take do not count, and one contended run does not decide. */
 const HOSTILE_INPUT_CEILING_MILLISECONDS = 250;
+const HOSTILE_INPUT_ROUNDS = 5;
 
 describe('maskedSecrets: ReDoS guard on the well-known formats', () => {
   const hostileInputs = [
@@ -42,7 +43,11 @@ describe('maskedSecrets: ReDoS guard on the well-known formats', () => {
   it.each(hostileInputs)('masks %s at 256 KiB in well under a second', (_name, unit) => {
     const hostile = unit.repeat(Math.ceil((256 * 1024) / unit.length));
 
-    expectBestCpuUnder(() => maskedSecrets(hostile), HOSTILE_INPUT_CEILING_MILLISECONDS);
+    // A distinct text per round: a result remembered by value cannot answer the later rounds for free.
+    const textsByRound = Array.from({ length: HOSTILE_INPUT_ROUNDS }, (_round, round) => `${round} ${hostile}`);
+    let round = 0;
+
+    expectBestCpuUnder(() => maskedSecrets(textsByRound[round++]!), HOSTILE_INPUT_CEILING_MILLISECONDS, HOSTILE_INPUT_ROUNDS);
   });
 
   it('scales linearly: a 4x longer run of JWT starts costs less than 8x', () => {

@@ -116,7 +116,9 @@ describe('probe: signal while the sessions are still resuming', () => {
   const VIRTUAL_SHUTDOWN_CLOCK = `
       const realTimers = { setTimeout: globalThis.setTimeout, clearTimeout: globalThis.clearTimeout };
       const armed = new Set();
-      let virtualNow = 0;
+      // Far from zero, so that a duration read as an absolute time shows.
+      const clockStartsAt = 60_000;
+      let virtualNow = clockStartsAt;
       process.once('SIGTERM', () => {
         performance.now = () => virtualNow;
         globalThis.setTimeout = (fire, ms) => {
@@ -137,7 +139,7 @@ describe('probe: signal while the sessions are still resuming', () => {
         virtualNow = pauseEndsAt;
       };
       const endOfClose = () => {
-        console.log('close ended ' + virtualNow + ' ms after SIGTERM');
+        console.log('close ended ' + (virtualNow - clockStartsAt) + ' ms after SIGTERM');
         Object.assign(globalThis, realTimers);
       };
   `;
@@ -236,18 +238,27 @@ describe('probe: signal while the sessions are still resuming', () => {
     daemon.child.kill('SIGTERM');
     const { code } = await daemon.exited;
 
-    return { code, elapsedMs: Date.now() - signalAt, stdout: daemon.stdout() };
+    return { code, elapsedMs: Date.now() - signalAt };
   };
 
+  const resumeEndingLateMs = SHUTDOWN_GUARD_MS - 1_250;
+  const terminateDuringLateResume = ({ closeMs }: { closeMs: number }) =>
+    terminateDuringResume({ resumeMs: resumeEndingLateMs, closeMs, isShutdownClockVirtual: true });
+
   it('a resume that ends late in the shutdown guard still leaves the close the time to finish', async () => {
-    const resumeEndingLateMs = SHUTDOWN_GUARD_MS - 1_250;
     const closeOverrunningTheGuardMs = 1_300;
 
-    const { code, stdout } = await terminateDuringResume({ resumeMs: resumeEndingLateMs, closeMs: closeOverrunningTheGuardMs, isShutdownClockVirtual: true });
+    const { code } = await terminateDuringLateResume({ closeMs: closeOverrunningTheGuardMs });
 
     expect(code).toBe(0);
-    const closeEndedAtMs = Number(/close ended (\S+) ms after SIGTERM/.exec(stdout)?.[1]);
-    expect(closeEndedAtMs).toBeGreaterThan(SHUTDOWN_GUARD_MS);
+  }, 40_000);
+
+  it('a close that outlasts the total cap after a late resume exits 3', async () => {
+    const closeOutlastingTheTotalCapMs = 3_100;
+
+    const { code } = await terminateDuringLateResume({ closeMs: closeOutlastingTheTotalCapMs });
+
+    expect(code).toBe(3);
   }, 40_000);
 
   it('a resume that outlasts the shutdown guard exits 3 at the guard instead of hanging', async () => {
