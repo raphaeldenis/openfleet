@@ -14,8 +14,10 @@ import { createInMemorySecretStore, type InMemorySecretStore } from '../secrets/
 import { createTempDirTracker } from '../tempDirTracker.js';
 
 const tempDirs = createTempDirTracker();
-const playbook: SecretScope = { kind: 'playbook', id: 'pb-1' };
 const SECRET_NAME = 'JIRA_TOKEN';
+const PROJECT_ID = 'project-secret-tools';
+let playbookId: string;
+let playbook: SecretScope;
 
 let daemon: Daemon;
 let config: Config;
@@ -42,11 +44,19 @@ const makeDirectory = (name: string) => {
 const bootRootSession = async () => {
   mkdirSync(config.worktreesRoot, { recursive: true });
   const created = (await (await adminApi('/api/sessions', { method: 'POST', body: JSON.stringify({ directory: config.worktreesRoot, name: 'Root', harness: 'fake', emoji: '🧭' }) })).json()) as { id: string };
+  daemon.db.prepare('UPDATE sessions SET project_id = ? WHERE id = ?').run(PROJECT_ID, created.id);
+  return created.id;
+};
+
+const createPlaybookWithSecret = async () => {
+  daemon.db.prepare("INSERT INTO projects (id, name, created_at) VALUES (?, 'Secrets', 'now')").run(PROJECT_ID);
+  const cells = [{ id: 'build', kind: 'script', program: 'scripts/verify.sh', env: { TOKEN: `{{secret:${SECRET_NAME}}}` } }];
+  const created = await (await adminApi('/api/playbooks', { method: 'POST', body: JSON.stringify({ projectId: PROJECT_ID, name: 'Deploy', cells }) })).json() as { id: string };
   return created.id;
 };
 
 const setSecretAsHuman = (value: string) =>
-  adminApi(`/api/secrets/playbook/pb-1/${SECRET_NAME}`, { method: 'PUT', headers: { [OPERATOR_NONCE_HEADER]: parent.mintOperatorNonce({ action: 'set', scope: playbook, name: SECRET_NAME }) }, body: JSON.stringify({ value }) });
+  adminApi(`/api/secrets/playbook/${playbookId}/${SECRET_NAME}`, { method: 'PUT', headers: { [OPERATOR_NONCE_HEADER]: parent.mintOperatorNonce({ action: 'set', scope: playbook, name: SECRET_NAME }) }, body: JSON.stringify({ value }) });
 
 beforeEach(async () => {
   store = createInMemorySecretStore();
@@ -54,7 +64,8 @@ beforeEach(async () => {
   config = loadConfig({ OPENFLEET_HOME: tempDirs.make('of-secret-tools-'), OPENFLEET_PORT: '0', [E2E_FLAG_ENV]: E2E_FLAG_ON });
   const settings = defaultCommandPolicySettings();
   daemon = await startDaemon(config, { secrets: { store, parent: parent.link }, commandPolicy: { settings: { ...settings, unattended: { ...settings.unattended, askBecomesDeny: false } } } });
-  daemon.db.prepare("INSERT INTO secret_refs (id, scope_kind, scope_id, name, status) VALUES (?, 'playbook', 'pb-1', ?, 'missing')").run(randomUUID(), SECRET_NAME);
+  playbookId = await createPlaybookWithSecret();
+  playbook = { kind: 'playbook', id: playbookId };
 });
 afterEach(async () => {
   await daemon.close();
@@ -64,14 +75,14 @@ afterEach(async () => {
 describe('the secret tools of a manager', () => {
   it('lists the declared secrets as stored or missing, and nothing else', async () => {
     const manager = await connectAs(await bootRootSession());
-    const before = parsed(await manager.callTool({ name: 'list_playbook_secret_statuses', arguments: { playbook_id: 'pb-1' } }));
+    const before = parsed(await manager.callTool({ name: 'list_playbook_secret_statuses', arguments: { playbook_id: playbookId } }));
     const value = ['canary', randomUUID()].join('-');
     await setSecretAsHuman(value);
 
-    const after = parsed(await manager.callTool({ name: 'list_playbook_secret_statuses', arguments: { playbook_id: 'pb-1' } }));
+    const after = parsed(await manager.callTool({ name: 'list_playbook_secret_statuses', arguments: { playbook_id: playbookId } }));
 
-    expect(before).toEqual({ playbook_id: 'pb-1', statuses: [{ name: SECRET_NAME, status: 'missing' }] });
-    expect(after).toEqual({ playbook_id: 'pb-1', statuses: [{ name: SECRET_NAME, status: 'stored' }] });
+    expect(before).toEqual({ playbook_id: playbookId, statuses: [{ name: SECRET_NAME, status: 'missing' }] });
+    expect(after).toEqual({ playbook_id: playbookId, statuses: [{ name: SECRET_NAME, status: 'stored' }] });
     expect(JSON.stringify(after).includes(value)).toBe(false);
   });
 
@@ -79,19 +90,19 @@ describe('the secret tools of a manager', () => {
     const manager = await connectAs(await bootRootSession());
     await setSecretAsHuman(['canary', randomUUID()].join('-'));
 
-    const first = parsed(await manager.callTool({ name: 'clear_playbook_secret', arguments: { playbook_id: 'pb-1', name: SECRET_NAME } }));
-    const second = parsed(await manager.callTool({ name: 'clear_playbook_secret', arguments: { playbook_id: 'pb-1', name: SECRET_NAME } }));
+    const first = parsed(await manager.callTool({ name: 'clear_playbook_secret', arguments: { playbook_id: playbookId, name: SECRET_NAME } }));
+    const second = parsed(await manager.callTool({ name: 'clear_playbook_secret', arguments: { playbook_id: playbookId, name: SECRET_NAME } }));
 
     expect([first.status, second.status, store.valueOf(playbook, SECRET_NAME)]).toEqual(['missing', 'missing', undefined]);
   });
 
-  it('answers a playbook no secret is declared under with secret_scope_not_found', async () => {
+  it('answers a playbook that does not exist with playbook_not_found', async () => {
     const manager = await connectAs(await bootRootSession());
 
     const result = await manager.callTool({ name: 'list_playbook_secret_statuses', arguments: { playbook_id: 'no-such-playbook' } });
 
     expect(result.isError).toBe(true);
-    expect(textOf(result)).toContain('secret_scope_not_found');
+    expect(textOf(result)).toContain('playbook_not_found');
   });
 
   it('offers no tool that sets a secret: the only two secret tools are the status list and the clear', async () => {
@@ -124,9 +135,9 @@ describe('what the activity log keeps of a secret tool call', () => {
     const canaryValue = ['canary', randomUUID()].join('-');
     await setSecretAsHuman(canaryValue);
 
-    await manager.callTool({ name: 'clear_playbook_secret', arguments: { playbook_id: 'pb-1', name: canaryName, value: canaryValue } });
-    await manager.callTool({ name: 'clear_playbook_secret', arguments: { playbook_id: 'pb-1', name: SECRET_NAME, value: canaryValue } });
-    await manager.callTool({ name: 'list_playbook_secret_statuses', arguments: { playbook_id: 'pb-1', value: canaryValue } });
+    await manager.callTool({ name: 'clear_playbook_secret', arguments: { playbook_id: playbookId, name: canaryName, value: canaryValue } });
+    await manager.callTool({ name: 'clear_playbook_secret', arguments: { playbook_id: playbookId, name: SECRET_NAME, value: canaryValue } });
+    await manager.callTool({ name: 'list_playbook_secret_statuses', arguments: { playbook_id: playbookId, value: canaryValue } });
     const activity = await (await adminApi('/api/activity?limit=200')).text();
 
     expect([activity.includes(canaryValue), activity.includes(canaryName)]).toEqual([false, false]);
