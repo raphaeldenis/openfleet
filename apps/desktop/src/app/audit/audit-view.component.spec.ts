@@ -8,6 +8,7 @@ import { FILE_DOWNLOAD, type TextFile } from '../core/file-download';
 import type { ActivityQueryParams } from '../core/fleet-api.service';
 import { FleetApiService } from '../core/fleet-api.service';
 import { FleetEventsService } from '../core/fleet-events.service';
+import { expectActionable } from '../../testing/busy-control.testing';
 import { fakeFleetEvents } from '../testing/fleet-events.testing';
 import { AuditViewComponent } from './audit-view.component';
 
@@ -270,6 +271,17 @@ describe('AuditViewComponent', () => {
       expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
     });
 
+    it('keeps Load more busy and ignores a second activation while the next page is being read', async () => {
+      const api = await renderAudit((query) => (query.cursor ? new Promise(() => undefined) : Promise.resolve({ items: [row({ id: 5 })], nextCursor: '5' })));
+      const loadMore = await screen.findByRole('button', { name: 'Load more' });
+
+      await userEvent.click(loadMore);
+      await vi.waitFor(() => expect(loadMore).toHaveAttribute('aria-disabled', 'true'));
+      await userEvent.click(loadMore);
+
+      expect(api.listActivity.mock.calls.filter(([query]) => query.cursor === '5')).toHaveLength(1);
+    });
+
     it('keeps the rows shown and offers a retry when the next page fails', async () => {
       let attempts = 0;
       await renderAudit((query) => {
@@ -512,8 +524,23 @@ describe('AuditViewComponent', () => {
 
       failExport(new Error('boom'));
 
-      await vi.waitFor(() => expect(screen.getByRole('button', { name: 'Export CSV' })).toBeEnabled());
+      await vi.waitFor(() => expectActionable(screen.getByRole('button', { name: 'Export CSV' })));
       expect(screen.queryByTestId('audit-export-error')).toBeNull();
+    });
+
+    it.each(['Export CSV', 'Export JSON'])('keeps %s busy and ignores a second activation while the export is being read', async (name) => {
+      let isExporting = false;
+      const api = await renderAudit((query) => (isExporting ? new Promise(() => undefined) : twoPages(query)));
+      await screen.findByTestId('audit-row-5');
+      const exportButton = screen.getByRole('button', { name });
+      const callsBeforeExport = api.listActivity.mock.calls.length;
+      isExporting = true;
+
+      await userEvent.click(exportButton);
+      await vi.waitFor(() => expect(exportButton).toHaveAttribute('aria-disabled', 'true'));
+      await userEvent.click(exportButton);
+
+      expect(api.listActivity).toHaveBeenCalledTimes(callsBeforeExport + 1);
     });
 
     it('offers no export while there is nothing to export', async () => {

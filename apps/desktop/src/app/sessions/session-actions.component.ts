@@ -47,7 +47,8 @@ const unavailableReasonOf = (target: HandoffTarget): string =>
             data-testid="session-interrupt"
             title="Interrupt the current turn (esc)"
             [class.of-btn--compact]="isCompact()"
-            [disabled]="interrupting() || closing()"
+            [disabled]="closing()"
+            [attr.aria-disabled]="interrupting() ? 'true' : null"
             (click)="interrupt()"
           >
             <span class="interrupt-glyph" aria-hidden="true">◼</span> Interrupt
@@ -316,6 +317,7 @@ export class SessionActionsComponent {
   }
 
   async interrupt(): Promise<void> {
+    if (this.interrupting()) return;
     const sessionId = this.sessionId();
     // Captured before the request goes out: a turn that ends and a new one that starts while it is
     // pending must not have its hint blamed on this Escape.

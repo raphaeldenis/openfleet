@@ -49,7 +49,7 @@ const isStaleRevision = (error: unknown): boolean => error instanceof ApiError &
       @if (isProfileStale()) {
         <div class="stale">
           <of-error-line role="alert">${STALE_PROFILE_COPY}</of-error-line>
-          <button type="button" class="of-btn of-btn--secondary" [disabled]="isSaving()" (click)="reloadProfile()">Reload profile</button>
+          <button type="button" class="of-btn of-btn--secondary" [disabled]="isSaving()" [attr.aria-disabled]="isReloading() ? 'true' : null" (click)="reloadProfile($event)">Reload profile</button>
         </div>
       }
       @if (saveError(); as error) {
@@ -90,6 +90,7 @@ export class ManagerProfileEditorComponent {
   protected readonly model = linkedSignal<string | undefined, string | undefined>({ source: this.currentModel, computation: (model) => model });
   protected readonly isSaving = signal(false);
   protected readonly saveError = signal<string | null>(null);
+  protected readonly isReloading = signal(false);
   // The revision of the profile the user started editing from: a newer stored revision means the manager wrote its profile meanwhile.
   private readonly revisionEditedFrom = signal<number | undefined>(undefined);
   private readonly isStaleReportedByDaemon = signal(false);
@@ -114,14 +115,22 @@ export class ManagerProfileEditorComponent {
     if (isEditStarting) this.revisionEditedFrom.set(this.manager().profileRev ?? NO_REVISION);
   }
 
-  protected async reloadProfile(): Promise<void> {
+  protected async reloadProfile(clickEvent: Event): Promise<void> {
+    if (this.isReloading()) return;
+    const reloadButton = clickEvent.currentTarget as HTMLButtonElement;
+    this.isReloading.set(true);
     try {
       const reloaded = await this.api.getManagerProfile(this.sessionId());
+      const isButtonHoldingFocus = reloadButton.ownerDocument.activeElement === reloadButton;
       this.revisionEditedFrom.set(reloaded.manager.profileRev ?? NO_REVISION);
       this.isStaleReportedByDaemon.set(false);
+      // The button leaves with the stale notice, and the host keeps in view whatever holds the focus when it hears of the reload.
+      if (isButtonHoldingFocus) this.pulseProfileFields()?.focusExpertise();
       this.reloaded.emit(reloaded);
     } catch (error) {
       this.saveError.set(copyFor(error, { action: 'save_manager' }).text);
+    } finally {
+      this.isReloading.set(false);
     }
   }
 

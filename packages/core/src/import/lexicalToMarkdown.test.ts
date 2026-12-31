@@ -686,4 +686,68 @@ describe('convertLexicalToMarkdown', () => {
       });
     });
   });
+
+  describe('losses that leave the text as it is', () => {
+    const styled = (value: string, style: string): Node => ({ ...text(value), style });
+    const cell = (value: string, spans: { colSpan?: number; rowSpan?: number } = {}): Node => ({ ...tableCell(paragraph(text(value))), ...spans });
+    const table = (...cells: Node[]): Node => ({ type: 'table', children: [tableRow(...cells)] });
+
+    it('reports a styled text and keeps only its words', () => {
+      const result = convertLexicalToMarkdown(documentOf(paragraph(styled('red', 'color: #ff0000;'))));
+
+      expect(result).toEqual({ markdown: 'red', unconvertedTypes: ['text-style'] });
+    });
+
+    it.each([
+      ['a paragraph', { ...paragraph(text('in')), indent: 1 }],
+      ['a heading', { ...heading('h2', text('in')), indent: 2 }],
+      ['a quote', { type: 'quote', indent: 1, children: [text('in')] }],
+      ['a heading inside a table cell', { type: 'table', children: [tableRow(tableCell({ ...heading('h2', text('in')), indent: 1 }))] }],
+    ])('reports the indentation of %s', (_block, node) => {
+      expect(convertLexicalToMarkdown(documentOf(node)).unconvertedTypes).toEqual(['indent']);
+    });
+
+    it('reports no indentation for a nested list, which keeps its depth', () => {
+      const nested = { ...listItem(bulletList({ ...listItem(text('child')), indent: 1 })), indent: 0 };
+      const result = convertLexicalToMarkdown(documentOf(bulletList(listItem(text('parent')), nested)));
+
+      expect(result).toEqual({ markdown: '- parent\n  - child', unconvertedTypes: [] });
+    });
+
+    it.each([['columns', { colSpan: 2 }], ['rows', { rowSpan: 2 }]])('reports a cell merged over several %s', (_axis, spans) => {
+      expect(convertLexicalToMarkdown(documentOf(table(cell('wide', spans), cell('b')))).unconvertedTypes).toEqual(['merged-table-cell']);
+    });
+
+    it('reports nothing for plain text, no indentation and single cells', () => {
+      const plain = [{ ...paragraph(styled('a', '')), indent: 0 }, table(cell('b', { colSpan: 1, rowSpan: 1 }))];
+
+      expect(convertLexicalToMarkdown(documentOf(...plain)).unconvertedTypes).toEqual([]);
+    });
+  });
+
+  describe('a mention of a note that is not imported', () => {
+    const isImportedNote = (noteId: string) => noteId === 'KEPT';
+    const noteMention = (noteId: string, label: string) => mention({ mentionKind: 'note', mentionNoteID: noteId, text: label });
+    const convert = (...blocks: Node[]) => convertLexicalToMarkdown(documentOf(...blocks), { isImportedNote });
+
+    it('stays readable as its label and is reported', () => {
+      const result = convert(paragraph(text('see '), noteMention('GONE', 'Old plan'), text('.')));
+
+      expect(result).toEqual({ markdown: 'see Old plan.', unconvertedTypes: ['mention:note-not-imported'] });
+    });
+
+    it('is left as written next to a word', () => {
+      expect(convert(paragraph(text('pre'), noteMention('GONE', 'fix'), text('es'))).markdown).toBe('prefixes');
+    });
+
+    it('keeps the reference of an imported note', () => {
+      const result = convert(paragraph(noteMention('KEPT', 'Kept note')));
+
+      expect(result).toEqual({ markdown: '@note:KEPT', unconvertedTypes: [] });
+    });
+
+    it('marks a mention that has no label to show', () => {
+      expect(convert(paragraph(noteMention('GONE', ''))).markdown).toBe('[non converti: mention:note-not-imported]');
+    });
+  });
 });

@@ -59,7 +59,7 @@ interface Editing {
                     </p>
                   }
                   <div class="actions">
-                    <button type="button" class="of-btn of-btn--primary" [disabled]="isDraftBlank() || isSaving()" (click)="saveEdit(law)">Save law</button>
+                    <button type="button" class="of-btn of-btn--primary" [disabled]="isDraftBlank()" [attr.aria-disabled]="isSaving() ? 'true' : null" (click)="saveEdit(law)">Save law</button>
                     <button type="button" class="of-btn of-btn--secondary" (click)="cancelEdit()">Cancel</button>
                   </div>
                 </div>
@@ -73,7 +73,7 @@ interface Editing {
             @if (withdrawingId() === law.id) {
               <div class="actions" role="group" [attr.aria-label]="'Withdraw law: ' + law.excerpt" (keydown.escape)="cancelWithdrawal()">
                 <span class="confirm-question">Withdraw this law? The manager stops following it.</span>
-                <button type="button" class="of-btn of-btn--primary" [disabled]="isSaving()" (click)="confirmWithdrawal(law)">Confirm withdrawal</button>
+                <button type="button" class="of-btn of-btn--primary" [attr.aria-disabled]="isSaving() ? 'true' : null" (click)="confirmWithdrawal(law)">Confirm withdrawal</button>
                 <button type="button" class="of-btn of-btn--secondary" (click)="cancelWithdrawal()">Cancel</button>
               </div>
             } @else if (editing()?.lawId !== law.id) {

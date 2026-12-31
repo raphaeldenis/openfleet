@@ -95,7 +95,8 @@ const STATES_NEEDING_ATTENTION: readonly Session['state'][] = ['waiting_permissi
               class="of-btn of-btn--primary"
               data-testid="manager-dashboard-reopen"
               title="Start a new conversation from the manager's mission"
-              [disabled]="isReopenUnavailable()"
+              [disabled]="!isSessionClosed()"
+              [attr.aria-disabled]="reopening.pending() ? 'true' : null"
               (click)="reopen('fresh', $event)"
             >Reopen</button>
             <button
@@ -103,7 +104,8 @@ const STATES_NEEDING_ATTENTION: readonly Session['state'][] = ['waiting_permissi
               class="of-btn of-btn--secondary"
               data-testid="manager-dashboard-resume"
               title="Go back into the manager's previous conversation"
-              [disabled]="isReopenUnavailable()"
+              [disabled]="!isSessionClosed()"
+              [attr.aria-disabled]="reopening.pending() ? 'true' : null"
               (click)="reopen('resume', $event)"
             >Resume</button>
           </div>
@@ -156,14 +158,15 @@ const STATES_NEEDING_ATTENTION: readonly Session['state'][] = ['waiting_permissi
               [attr.aria-label]="pauseButtonName()"
               data-testid="manager-dashboard-pause"
               [attr.aria-pressed]="isPaused()"
-              [disabled]="pauseAction.pending()"
+              [attr.aria-disabled]="pauseAction.pending() ? 'true' : null"
               (click)="togglePause()"
             ><span aria-hidden="true">{{ pauseGlyph() }}</span> {{ pauseButtonLabel() }}</button>
             <button
               type="button"
               class="of-btn of-btn--primary"
               data-testid="manager-dashboard-pulse"
-              [disabled]="pulse.pending() || isPaused()"
+              [disabled]="isPaused()"
+              [attr.aria-disabled]="pulse.pending() ? 'true' : null"
               (click)="pulseNow()"
             >Pulse now</button>
             <button
@@ -560,8 +563,6 @@ export class ManagerDashboardComponent {
     return Math.min(100, (this.cappedChildrenCount() / manager.childrenCap) * 100);
   });
 
-  protected readonly isReopenUnavailable = computed(() => this.reopening.pending() || !this.isSessionClosed());
-
   protected async reopen(mode: ReopenMode, clickEvent: MouseEvent): Promise<void> {
     const sessionId = this.managerId();
     const pressedButton = clickEvent.currentTarget as HTMLButtonElement;
@@ -579,13 +580,14 @@ export class ManagerDashboardComponent {
   }
 
   pulseNow(): void {
+    if (this.pulse.pending()) return;
     this.pauseAction.message.set(null);
     void this.pulse.run(this.managerId());
   }
 
   protected togglePause(): void {
     const manager = this.manager();
-    if (!manager) return;
+    if (!manager || this.pauseAction.pending()) return;
     this.pulse.message.set(null);
     void this.pauseAction.toggle(manager);
   }

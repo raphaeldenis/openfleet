@@ -1,5 +1,5 @@
 import { MENTION_KINDS, type MentionKind } from '@openfleet/shared';
-import { childrenOf, numberField, stringField, type LexicalNode, type NodeVisitor } from './lexicalNode.js';
+import { childrenOf, numberField, stringField, type LexicalNode, type NodeVisitor, type RenderContext } from './lexicalNode.js';
 import { delimiterLongerThanAnyBacktickRunIn } from './markdownFences.js';
 
 export const HARD_BREAK = '  \n';
@@ -49,6 +49,9 @@ export const visitText: NodeVisitor = (node, context) => {
     (wrapped, { wrap }) => wrapKeepingOuterWhitespace(wrapped, wrap),
     stringField(node, 'text'),
   );
+
+  const hasStyle = stringField(node, 'style') !== '';
+  if (hasStyle) context.reportLoss('text-style');
 
   const unknownFormatBits = format & ~KNOWN_FORMAT_MASK;
   const hasUnknownFormat = unknownFormatBits !== 0;
@@ -109,7 +112,26 @@ export function openFleetMentionKindOf(scapeKind: string): MentionKind | undefin
 
 export const fitsMentionSyntax = (id: string): boolean => MENTION_ID_PATTERN.test(id);
 
+const UNIMPORTED_NOTE_MENTION = 'mention:note-not-imported';
+
+export const isMentionOfUnimportedNote = (node: LexicalNode, context: RenderContext): boolean => {
+  const scapeKind = stringField(node, 'mentionKind');
+  if (openFleetMentionKindOf(scapeKind) !== 'note') return false;
+  const noteId = mentionedIdOf(node, scapeKind);
+  return fitsMentionSyntax(noteId) && !context.isImportedNote(noteId);
+};
+
+const renderMentionLabel = (node: LexicalNode, context: RenderContext): string => {
+  const label = stringField(node, 'text');
+  const hasNoLabel = label.trim() === '';
+  if (hasNoLabel) return context.renderUnconverted(UNIMPORTED_NOTE_MENTION);
+  context.reportLoss(UNIMPORTED_NOTE_MENTION);
+  return label;
+};
+
 export const visitMention: NodeVisitor = (node, context) => {
+  if (isMentionOfUnimportedNote(node, context)) return renderMentionLabel(node, context);
+
   const scapeKind = stringField(node, 'mentionKind');
   const openFleetKind = openFleetMentionKindOf(scapeKind);
   if (openFleetKind === undefined) return context.renderUnconverted(`mention:${scapeKind}`);

@@ -17,7 +17,7 @@ import { PlaybookRunInputsComponent } from './playbook-run-inputs.component';
   template: `
     <h3>Runs</h3>
     <div class="actions">
-      <button #runButton type="button" class="of-btn of-btn--secondary of-btn--compact" [disabled]="isStarting()" (click)="run()">Run</button>
+      <button #runButton type="button" class="of-btn of-btn--secondary of-btn--compact" [attr.aria-disabled]="isStarting() ? 'true' : null" (click)="run()">Run</button>
       <button type="button" class="of-btn of-btn--secondary of-btn--compact" (click)="refresh()">Refresh</button>
     </div>
     @if (isAskingInputs()) {
@@ -130,6 +130,7 @@ export class PlaybookRunsComponent {
 
   /** A playbook that declares inputs asks for them first. */
   protected run(): void {
+    if (this.isStarting()) return;
     if (this.playbook().inputs.length === 0) void this.start();
     else this.isAskingInputs.set(true);
   }

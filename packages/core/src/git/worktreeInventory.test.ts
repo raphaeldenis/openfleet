@@ -324,6 +324,15 @@ describe('removeWorktree', () => {
       expect(existsSync(join(stranger, 'precious.txt'))).toBe(true);
     });
 
+    it('a missing path far longer than any the OS accepts: not found, like any other unknown path', async () => {
+      const fixture = aFixture();
+      const endlessPath = join(fixture.worktreesRoot, '/a'.repeat(50_000));
+
+      const removal = removeWorktree({ ...fixture, worktreePath: endlessPath });
+
+      await expect(removal).rejects.toMatchObject({ code: 'not_found' });
+    });
+
     it('a worktree that turns dirty after the checks: git refuses and the new file survives (no --force)', async () => {
       const fixture = aFixture();
       const worktree = await aWorktree(fixture, 'task/race');

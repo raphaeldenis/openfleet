@@ -1,7 +1,7 @@
 import { visitCode, visitHeading, visitHorizontalRule, visitList, visitParagraph, visitQuote, visitTable } from './blockVisitors.js';
 import { joinInlinePieces } from './inlineJoin.js';
-import { visitLinebreak, visitLink, visitMention, visitMissionLawBound, visitTab, visitText } from './inlineVisitors.js';
-import { BLOCK_SEPARATOR, childrenOf, stringField, type LexicalNode, type NodeVisitor, type RenderContext } from './lexicalNode.js';
+import { isMentionOfUnimportedNote, visitLinebreak, visitLink, visitMention, visitMissionLawBound, visitTab, visitText } from './inlineVisitors.js';
+import { BLOCK_SEPARATOR, childrenOf, numberField, stringField,type LexicalNode, type NodeVisitor, type RenderContext } from './lexicalNode.js';
 import {
   visitMissionBody,
   visitMissionLaws,
@@ -13,6 +13,11 @@ import {
 export interface LexicalConversion {
   markdown: string;
   unconvertedTypes: string[];
+}
+
+export interface LexicalConversionOptions {
+  /** Whether a mention of this note can point at it; every note by default. */
+  isImportedNote?: (noteId: string) => boolean;
 }
 
 const VISITOR_BY_NODE_TYPE: Record<string, NodeVisitor> = {
@@ -62,11 +67,21 @@ const parseRoot = (input: string | object): LexicalNode => {
 };
 
 /** Converts a Scape lexical document (JSON string or parsed object) to OpenFleet markdown. */
-export function convertLexicalToMarkdown(input: string | object): LexicalConversion {
+export function convertLexicalToMarkdown(input: string | object, { isImportedNote = () => true }: LexicalConversionOptions = {}): LexicalConversion {
   const unconvertedTypes = new Set<string>();
 
+  const reportLoss = (label: string): void => {
+    unconvertedTypes.add(label);
+  };
+
+  const reportDroppedIndent = (node: LexicalNode): void => {
+    // A list item holds its depth in the nested list around it.
+    const isDroppingIndent = node.type !== 'listitem' && numberField(node, 'indent', 0) > 0;
+    if (isDroppingIndent) reportLoss('indent');
+  };
+
   const renderUnconverted = (typeLabel: string): string => {
-    unconvertedTypes.add(typeLabel);
+    reportLoss(typeLabel);
     return `[non converti: ${markerTextOf(typeLabel)}]`;
   };
 
@@ -92,6 +107,7 @@ export function convertLexicalToMarkdown(input: string | object): LexicalConvers
   const renderNode = (node: LexicalNode): string => {
     const isTooDeep = nestingDepth >= MAX_NESTING_DEPTH;
     if (isTooDeep) return renderUnconverted(NESTING_TOO_DEEP_LABEL);
+    reportDroppedIndent(node);
     nestingDepth += 1;
     try {
       return renderKnownOrUnknownNode(node);
@@ -103,11 +119,15 @@ export function convertLexicalToMarkdown(input: string | object): LexicalConvers
   const context: RenderContext = {
     renderBlocks: (nodes) => nodes.map(renderNode).filter((block) => block !== '').join(BLOCK_SEPARATOR),
     renderInline: (nodes) => {
-      const pieces = nodes.map((node) => ({ markdown: renderNode(node), isMentionReference: node.type === 'mention' }));
+      const pieces = nodes.map((node) => ({ markdown: renderNode(node), isMentionReference: isWrittenAsReference(node) }));
       return joinInlinePieces(pieces).replace(LEADING_LINE_BREAK, '');
     },
     renderUnconverted,
+    reportLoss,
+    reportDroppedIndent,
+    isImportedNote,
   };
+  const isWrittenAsReference = (node: LexicalNode): boolean => node.type === 'mention' && !isMentionOfUnimportedNote(node, context);
 
   const markdown = context.renderBlocks(childrenOf(parseRoot(input)));
   return { markdown, unconvertedTypes: [...unconvertedTypes] };

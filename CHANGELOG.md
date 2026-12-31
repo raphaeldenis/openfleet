@@ -4,6 +4,12 @@ The MCP tool contract of the OpenFleet server. One section per `contract_version
 
 ## Unreleased — no contract_version change
 
+- UI-FOCUS-DISABLED-INFLIGHT01 (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: a button or checkbox that waits for its own request keeps the keyboard focus, and activating it again does nothing, in the Inbox, the session permission card and Interrupt, Triggers and Playbooks, the project escalation policy, the diagnostics "Copy" button, the Toolkit activity list, the Audit log, the manager dashboard and card (Pause, Pulse now, Reopen, Resume), the manager laws and the profile's "Reload profile" button, which hands the focus to the expertise field when it leaves the screen.
+
+- CORE-WORKTREE-DELETE-NONCANONICAL-PATH01 (core only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: removing a worktree whose folder is deleted gets the same answer as the listed path (in use, or gone) instead of `not_found` when the path asked for goes through a symlink whose target still exists and holds no `..`.
+
+- PARITY-NOTE-IMPORT-LOSSES01 (core only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: the Scape note import reports the text styles, indentation and merged table cells it drops. A mention of a note that is not imported becomes its label as plain text instead of a `@note:` reference to nothing, and is reported. A re-import applies these bodies to notes OpenFleet left alone. The report section "Lexical node types not converted" is now "Lexical content not converted".
+
 - UI-MANAGER-SAVE-FOCUS-BODY01 (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: on a manager's profile, focus stays on Save while the profile saves and after it, whether the save succeeds or fails. A Save button that has nothing to send now takes the keyboard focus, and is announced as unavailable.
 
 - TEST-DISKGUARD-STATFS-RACE01 (core tests only; no production, tool, route, input schema, migration, error code or `contract_version` change): Fixed: `freeBytesOfFilesystem.test.ts` mocks `stat` as well as `statfs`, so a slow disk no longer lets the faked deadline fire before the measurement reaches `statfs`.
@@ -27,6 +33,10 @@ The MCP tool contract of the OpenFleet server. One section per `contract_version
 - CORE-WORKTREE-REMOVE-PARTIAL-FAILURE01 (core and desktop; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: when git drops a worktree from its list but cannot delete all of its files, the answer of the removal (REST, `remove_worktree`, desktop app) says not to commit what is left, that files remain, and how to finish; the stale cleanup and the automatic removal do not say it. Other removal refusals no longer say the worktree changed while it was being removed.
 
 - CORE-WS-CLOSING-PAGE-DEGRADED01 (core only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: closing or reloading a page while events are being sent no longer makes the other windows show the daemon as running degraded. A write that fails with `EPIPE`, `ECONNRESET`, `ERR_STREAM_DESTROYED` or `ECANCELED` is no longer counted as a failed broadcast; a send that throws and any other write error still are.
+
+- UI-RECONNECT-NOTE-UNDER-TOGGLE01 (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: when the daemon connection drops, the terminal's "Read-only — reconnecting…" note sits below the right panel button instead of under it, so both can be read.
+
+- TEST-CLOSED-TERMINAL-PAGEDOWN01 (e2e tests only; no tool, route, input schema, migration, error code or `contract_version` change): Fixed: the closed-terminal specs wait until the shrunk terminal's scroll position has followed before pressing keys, so the last PageDown no longer ends a few lines short under load.
 
 - UI-MANAGER-PROFILE-LATE-SHIFT01 (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: on the manager screen, when the profile arrives late or changes, a focused element that is on screen at that moment stays on screen; the page scrolls just enough to show it.
 

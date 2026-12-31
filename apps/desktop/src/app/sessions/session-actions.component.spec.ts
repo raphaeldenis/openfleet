@@ -415,6 +415,7 @@ describe('SessionActionsComponent', () => {
       apiAnswering: (answer: (sessionId: string) => Promise<unknown>): Api => ({ closeSession: vi.fn(answer), sendInput: vi.fn() }),
       requestOf: (api: Api) => api.closeSession,
       requestArgsFor: (sessionId: string) => [sessionId],
+      busyMarker: { attribute: 'disabled', value: '' },
     },
     {
       action: 'interrupt',
@@ -425,8 +426,11 @@ describe('SessionActionsComponent', () => {
       apiAnswering: (answer: (sessionId: string) => Promise<unknown>): Api => ({ closeSession: vi.fn(), sendInput: vi.fn(answer) }),
       requestOf: (api: Api) => api.sendInput,
       requestArgsFor: (sessionId: string) => [sessionId, '\x1b'],
+      busyMarker: { attribute: 'aria-disabled', value: 'true' },
     },
-  ])('switching session while a $action request is pending', ({ buttonTestId, startOnCurrentSession, apiAnswering, requestOf, requestArgsFor }) => {
+  ])('switching session while a $action request is pending', ({ buttonTestId, startOnCurrentSession, apiAnswering, requestOf, requestArgsFor, busyMarker }) => {
+    const isInactive = () => screen.getByTestId(buttonTestId).getAttribute(busyMarker.attribute) === busyMarker.value;
+
     async function renderSwitchable(api: Api) {
       const sessionId = signal('s1');
       const { fixture } = await render(SessionActionsComponent, {
@@ -457,7 +461,7 @@ describe('SessionActionsComponent', () => {
       await switchTo('s2');
       await switchTo('s1');
 
-      expect(screen.getByTestId(buttonTestId)).toHaveAttribute('disabled');
+      expect(isInactive()).toBe(true);
       fireEvent.click(screen.getByTestId(buttonTestId));
       expect(requestOf(api)).toHaveBeenCalledTimes(1);
       requestOnS1.resolve({});
@@ -474,7 +478,7 @@ describe('SessionActionsComponent', () => {
       requestOnS1.resolve({});
       await settleRequests(fixture);
 
-      expect(screen.getByTestId(buttonTestId)).not.toHaveAttribute('disabled');
+      expect(isInactive()).toBe(false);
     });
 
     it('shows the failure of the first request on A when it fails after A → B → A', async () => {
@@ -489,7 +493,7 @@ describe('SessionActionsComponent', () => {
       await settleRequests(fixture);
 
       expect(screen.getByTestId('session-action-error')).toBeTruthy();
-      expect(screen.getByTestId(buttonTestId)).not.toHaveAttribute('disabled');
+      expect(isInactive()).toBe(false);
     });
 
     it.each([
@@ -506,7 +510,7 @@ describe('SessionActionsComponent', () => {
       await settleRequests(fixture);
 
       expect(screen.queryByTestId('session-action-error')).toBeNull();
-      expect(screen.getByTestId(buttonTestId)).not.toHaveAttribute('disabled');
+      expect(isInactive()).toBe(false);
     });
 
     it.each([
@@ -524,7 +528,7 @@ describe('SessionActionsComponent', () => {
       settle(requestOnS1);
       await settleRequests(fixture);
 
-      expect(screen.getByTestId(buttonTestId)).toHaveAttribute('disabled');
+      expect(isInactive()).toBe(true);
       expect(screen.queryByTestId('session-action-error')).toBeNull();
       requestOnS2.resolve({});
     });
@@ -534,11 +538,11 @@ describe('SessionActionsComponent', () => {
       const api = apiAnswering(() => requestOnS1.promise);
       const { switchTo } = await renderSwitchable(api);
       await startOnCurrentSession();
-      await waitFor(() => expect(screen.getByTestId(buttonTestId)).toHaveAttribute('disabled'));
+      await waitFor(() => expect(isInactive()).toBe(true));
 
       await switchTo('s2');
 
-      expect(screen.getByTestId(buttonTestId)).not.toHaveAttribute('disabled');
+      expect(isInactive()).toBe(false);
     });
 
     it('does not show the previous session error on the new session', async () => {
@@ -569,7 +573,7 @@ describe('SessionActionsComponent', () => {
       await requestOnS1.promise;
       await settle();
 
-      expect(screen.getByTestId(buttonTestId)).toHaveAttribute('disabled');
+      expect(isInactive()).toBe(true);
     });
   });
 
@@ -595,6 +599,18 @@ describe('SessionActionsComponent', () => {
       await waitFor(() => expect(api.sendInput).toHaveBeenCalled());
 
       expect(api.sendInput).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps Interrupt focusable, and marks it busy, while its request runs', async () => {
+      const api = { closeSession: vi.fn(), sendInput: vi.fn(() => new Promise<never>(() => undefined)) };
+      await render(SessionActionsComponent, { bindings: bindingsFor('generating'), providers: [{ provide: FleetApiService, useValue: api }] });
+      const interruptButton = screen.getByTestId('session-interrupt');
+
+      await userEvent.click(interruptButton);
+
+      expect(interruptButton).toHaveAttribute('aria-disabled', 'true');
+      expect(interruptButton).toBeEnabled();
+      expect(interruptButton).toHaveFocus();
     });
 
     it('shows an inline error when interrupting fails', async () => {

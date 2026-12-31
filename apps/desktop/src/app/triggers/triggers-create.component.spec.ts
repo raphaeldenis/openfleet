@@ -50,6 +50,19 @@ describe('New trigger', () => {
     expect(screen.getByLabelText('Title')).toHaveValue('Nightly');
   });
 
+  it('keeps Create busy and ignores a second activation while the creation is in flight', async () => {
+    const createTrigger = vi.fn(() => new Promise<typeof createdRecord>(() => undefined));
+    await renderTriggers({ api: { createTrigger }, triggers: [] });
+    await startNewTrigger();
+    await fillMinimalRule();
+
+    await create();
+    await vi.waitFor(() => expect(screen.getByRole('button', { name: 'Create' })).toHaveAttribute('aria-disabled', 'true'));
+    await create();
+
+    expect(createTrigger).toHaveBeenCalledTimes(1);
+  });
+
   it('cannot be created while the rule is incomplete, and offers no arming', async () => {
     await renderTriggers({ triggers: [] });
 

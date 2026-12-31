@@ -30,7 +30,7 @@ import { runInputsOf } from './run-inputs';
       }
       @if (problem(); as message) { <p class="error" role="alert"><of-error-line>{{ message }}</of-error-line></p> }
       <div class="actions">
-        <button type="submit" class="of-btn of-btn--primary of-btn--compact" [disabled]="isStarting()">Start run</button>
+        <button type="submit" class="of-btn of-btn--primary of-btn--compact" [attr.aria-disabled]="isStarting() ? 'true' : null">Start run</button>
         <button type="button" class="of-btn of-btn--secondary of-btn--compact" (click)="cancelled.emit()">Cancel</button>
       </div>
     </form>

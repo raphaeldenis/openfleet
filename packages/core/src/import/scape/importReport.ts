@@ -58,7 +58,7 @@ export interface ImportReport extends SourceLosses {
   counts:Record<EntityName, EntityCounts>;
   projectsWithoutDocsFolder: string[];
   unconvertedNodeTypes: Record<string, number>;
-  /** Each note version (the version number is its rev) holding at least one lexical node without a markdown form, with those node types. */
+  /** Each note version (the version number is its rev) holding lexical content not converted, with the label of each kind of loss. */
   unconvertedNoteVersions: { noteTitle: string; rev: number; nodeTypes: string[] }[];
   /** Playbook mentions in manager missions that have no native resource to resolve. */
   pendingPlaybookMentions: number;
@@ -218,7 +218,7 @@ export function renderImportReport(report: ImportReport): string {
     '',
     'Removed in Scape: the last import wrote the record and the Scape source no longer holds it; it stays in OpenFleet. Not counted by a run limited to one project.',
     '',
-    'Not converted: notes and versions holding at least one lexical node without a markdown form; playbooks with no native form, which stay in Scape unless --archive-playbooks copies their text into one note per project (the write columns of the playbooks row count that note; native playbooks are counted apart); columns whose display format, a setting or an option color is dropped; views whose settings are dropped or that cannot be mapped; rows holding a select value that is not one of the column options; log entries that changed nothing; managers whose mission note is outside the import or whose mission is unusable, whose model is not a known alias, or whose granted note or table is not imported.',
+    'Not converted: notes and versions holding at least one piece of lexical content not converted (listed below); playbooks with no native form, which stay in Scape unless --archive-playbooks copies their text into one note per project (the write columns of the playbooks row count that note; native playbooks are counted apart); columns whose display format, a setting or an option color is dropped; views whose settings are dropped or that cannot be mapped; rows holding a select value that is not one of the column options; log entries that changed nothing; managers whose mission note is outside the import or whose mission is unusable, whose model is not a known alias, or whose granted note or table is not imported.',
     '',
     '## Orphan datastore files — ignored',
     'These files have no project in the Scape project catalog. Their tables are not read or imported.',
@@ -248,11 +248,12 @@ export function renderImportReport(report: ImportReport): string {
     'OpenFleet keeps supported kanban grouping, card fields, title, column order and ungrouped settings, and the sort column and direction of any view. Unsupported or invalid source properties listed below are lost in whole or in part. sortMode is always listed with its raw value: its semantics are not established on the Scape side, so it is not converted.',
     ...bulletList(droppedViewFields),
     '',
-    '## Lexical node types not converted',
+    '## Lexical content not converted',
+    'Node types, styles, indentation, merged cells and mentions, each counted once per note holding it.',
     ...bulletList(unconvertedNodeTypes),
     '',
-    '## Note versions with unconverted lexical nodes',
-    'Each version below keeps its text; a node without a markdown form is replaced by a "[non converti: type]" marker followed by its text or children. `text-format:N` is a text run carrying a style bit with no markdown form (8 underline, 32 subscript, 64 superscript, 128 highlight); the text stays, the style is lost.',
+    '## Note versions with unconverted lexical content',
+    'Each version below keeps its text; a node without a markdown form is replaced by a "[non converti: type]" marker followed by its text or children. `text-format:N` is a text run carrying a style bit with no markdown form (8 underline, 32 subscript, 64 superscript, 128 highlight); the text stays, the style is lost. No marker is written for `text-style` (color, background, font), `indent` or `merged-table-cell` (the cell keeps its text, its span is lost). `mention:note-not-imported` becomes its label as plain text; only a mention with a blank label is replaced by a marker.',
     ...bulletList(unconvertedNoteVersions),
     '',
     ...nativePlaybooksSection(report),

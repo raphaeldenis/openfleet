@@ -8,6 +8,7 @@ import { ManagerDashboardComponent } from './manager-dashboard.component';
 import { ApiError, FleetApiService } from '../core/fleet-api.service';
 import { FleetEventsService } from '../core/fleet-events.service';
 import { fakeFleetEvents } from '../testing/fleet-events.testing';
+import { expectActionable } from '../../testing/busy-control.testing';
 
 const emptyGovernance = { resourceGrants: [], pending: [], queued: [], denied: [], history: [], governanceEvictedDenials: 0 };
 const governanceApi = { getManagerGovernance: () => Promise.resolve(emptyGovernance) };
@@ -80,6 +81,36 @@ describe('ManagerDashboardComponent pause control', () => {
     expect(screen.queryByTestId('manager-dashboard-pause')).toBeNull();
   });
 
+  it('user cannot trigger the pause twice while it is in progress', async () => {
+    const api = { updateManager: vi.fn(() => new Promise<void>(() => undefined)) };
+    await renderDashboardOf(MANAGER_VIEW, api);
+    const pauseButton = screen.getByTestId('manager-dashboard-pause');
+
+    await userEvent.click(pauseButton);
+    expect(pauseButton).toHaveAttribute('aria-disabled', 'true');
+    await userEvent.click(pauseButton);
+
+    expect(api.updateManager).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    { busyAction: 'pulse', busyCall: 'pulseNow', failedAction: 'pause', failedCall: 'updateManager' },
+    { busyAction: 'pause', busyCall: 'updateManager', failedAction: 'pulse', failedCall: 'pulseNow' },
+  ])('keeps the $failedAction failure on screen when the busy $busyAction button is activated again', async ({ busyAction, busyCall, failedAction, failedCall }) => {
+    const api = {
+      [busyCall]: vi.fn(() => new Promise<never>(() => undefined)),
+      [failedCall]: vi.fn().mockRejectedValue(new ApiError(500, 'request → 500', 'internal_error')),
+    };
+    await renderDashboardOf(MANAGER_VIEW, api);
+    await userEvent.click(screen.getByTestId(`manager-dashboard-${busyAction}`));
+    await userEvent.click(screen.getByTestId(`manager-dashboard-${failedAction}`));
+    const failure = screen.getByTestId('manager-dashboard-pulse-message').textContent;
+
+    await userEvent.click(screen.getByTestId(`manager-dashboard-${busyAction}`));
+
+    expect(screen.getByTestId('manager-dashboard-pulse-message')).toHaveTextContent(failure!.trim());
+  });
+
   it('shows the error of a failing pause and lets the user pause again', async () => {
     const api = { updateManager: vi.fn().mockRejectedValue(new ApiError(500, 'PATCH /api/managers/m1 → 500', 'internal_error')) };
     await renderDashboardOf(MANAGER_VIEW, api);
@@ -87,7 +118,7 @@ describe('ManagerDashboardComponent pause control', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Pause pulses of Lead' }));
 
     expect(screen.getByTestId('manager-dashboard-pulse-message')).toHaveTextContent('The daemon hit an unexpected error');
-    expect(screen.getByRole('button', { name: 'Pause pulses of Lead' })).toBeEnabled();
+    expectActionable(screen.getByRole('button', { name: 'Pause pulses of Lead' }));
   });
 
   it('shows the pause error instead of the message left by an earlier pulse', async () => {
@@ -527,8 +558,8 @@ describe('ManagerDashboardComponent', () => {
 
       await settleReopen('m1');
 
-      expect(screen.getByTestId('manager-dashboard-reopen')).toBeDisabled();
-      expect(screen.getByTestId('manager-dashboard-resume')).toBeDisabled();
+      expect(screen.getByTestId('manager-dashboard-reopen')).toHaveAttribute('aria-disabled', 'true');
+      expect(screen.getByTestId('manager-dashboard-resume')).toHaveAttribute('aria-disabled', 'true');
     });
 
     it('user never reads the refusal of the first manager reopen on the second manager', async () => {
@@ -590,8 +621,10 @@ describe('ManagerDashboardComponent', () => {
     });
 
     await userEvent.click(screen.getByTestId('manager-dashboard-pulse'));
-    expect(screen.getByTestId('manager-dashboard-pulse')).toBeDisabled();
+    expect(screen.getByTestId('manager-dashboard-pulse')).toHaveAttribute('aria-disabled', 'true');
+    await userEvent.click(screen.getByTestId('manager-dashboard-pulse'));
 
+    expect(api.pulseNow).toHaveBeenCalledTimes(1);
     resolvePulse();
   });
 

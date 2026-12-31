@@ -532,9 +532,22 @@ describe('the manager profile', () => {
       await openProfile({ api: fakeApi({ reopenSession }) });
 
       await userEvent.click(await screen.findByRole('button', { name: 'Reopen' }));
+      expect(screen.getByRole('button', { name: 'Reopen' })).toHaveAttribute('aria-disabled', 'true');
+      expect(screen.getByRole('button', { name: 'Resume' })).toHaveAttribute('aria-disabled', 'true');
+      await userEvent.click(screen.getByRole('button', { name: 'Reopen' }));
 
-      expect(screen.getByRole('button', { name: 'Reopen' })).toBeDisabled();
-      expect(screen.getByRole('button', { name: 'Resume' })).toBeDisabled();
+      expect(reopenSession).toHaveBeenCalledTimes(1);
+    });
+
+    it('user cannot trigger the resume twice while it is in progress', async () => {
+      const reopenSession = vi.fn().mockReturnValue(new Promise(() => undefined));
+      await openProfile({ api: fakeApi({ reopenSession }) });
+
+      await userEvent.click(await screen.findByRole('button', { name: 'Resume' }));
+      expect(screen.getByRole('button', { name: 'Resume' })).toHaveAttribute('aria-disabled', 'true');
+      await userEvent.click(screen.getByRole('button', { name: 'Resume' }));
+
+      expect(reopenSession).toHaveBeenCalledTimes(1);
     });
   });
 });

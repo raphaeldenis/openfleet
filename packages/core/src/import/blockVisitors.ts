@@ -84,7 +84,11 @@ export const visitList: NodeVisitor = (node, context) => {
   return outputLines.join('\n');
 };
 
+const isMergedCell = (cell: LexicalNode): boolean => numberField(cell, 'colSpan', 1) > 1 || numberField(cell, 'rowSpan', 1) > 1;
+
 const renderCellBlock = (node: LexicalNode, context: RenderContext): string => {
+  const skipsBlockRendering = node.type === 'heading' || node.type === 'code';
+  if (skipsBlockRendering) context.reportDroppedIndent(node);
   if (node.type === 'heading') return context.renderInline(childrenOf(node));
   if (node.type === 'code') return codeTextOf(node).split('\n').map(wrapInlineCode).join(TABLE_CELL_LINE_BREAK);
   return context.renderBlocks([node]);
@@ -96,6 +100,7 @@ const escapeTablePipes = (markdown: string): string => markdown.replace(/(\\*)\|
 });
 
 const renderTableCell = (cell: LexicalNode, context: RenderContext): string => {
+  if (isMergedCell(cell)) context.reportLoss('merged-table-cell');
   const cellMarkdown = childrenOf(cell).map((node) => renderCellBlock(node, context)).filter((block) => block !== '').join('\n\n');
   const singleLineCell = cellMarkdown.replace(/\s*\n+/g, TABLE_CELL_LINE_BREAK);
   return escapeTablePipes(singleLineCell);

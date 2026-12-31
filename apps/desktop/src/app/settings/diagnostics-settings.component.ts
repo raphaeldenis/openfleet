@@ -63,7 +63,7 @@ const COPY_FAILURE_TEXT = {
             <span class="name">Copy reference list</span>
             <span class="detail">The references of the last 50 errors, one per line</span>
           </div>
-          <button type="button" class="of-btn of-btn--secondary" data-testid="diagnostics-copy-references" [disabled]="isCopying()" (click)="copyReferences()">Copy</button>
+          <button type="button" class="of-btn of-btn--secondary" data-testid="diagnostics-copy-references" [attr.aria-disabled]="isCopying() ? 'true' : null" (click)="copyReferences()">Copy</button>
         </div>
         <of-settings-row name="Last crash" detail="Path and time of the last daemon crash log" [unavailable]="lastCrash" />
       </div>
@@ -160,6 +160,7 @@ export class DiagnosticsSettingsComponent {
   }
 
   protected async copyReferences(): Promise<void> {
+    if (this.isCopying()) return;
     this.isCopying.set(true);
     this.copyOutcome.set({ kind: 'none' });
     try {

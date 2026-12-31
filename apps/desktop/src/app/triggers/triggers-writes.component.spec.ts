@@ -7,6 +7,7 @@ import { ApiError, FleetApiService } from '../core/fleet-api.service';
 import { OperatorNonceMinter } from '../core/operator-nonce-minter';
 import type { TriggerView } from '../core/playbook-trigger-views';
 import { TriggersViewComponent } from './triggers-view.component';
+import { expectActionable } from '../../testing/busy-control.testing';
 
 const PROJECT = { id: 'p1', name: 'Alpha' } as Project;
 const FIRST = 'Réveiller Capitaine';
@@ -180,7 +181,7 @@ describe('Triggers: review before arming', () => {
     await arm(2);
     await letPendingAnswersLand(fixture);
 
-    expect(screen.getByRole('button', { name: 'Arm revision 2' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Arm revision 2' })).toHaveAttribute('aria-disabled', 'true');
     await arm(2);
 
     expect(minter.mintTriggerArmingNonce).toHaveBeenCalledTimes(1);
@@ -203,6 +204,19 @@ describe('Triggers: disarming', () => {
     expect(api.disarmTrigger).toHaveBeenCalledWith('t1');
     expect(screen.getByTestId('trigger-arming-pill')).toHaveTextContent('Disarmed');
     expect(document.activeElement).toBe(heading(FIRST));
+  });
+
+  it('keeps Disarm busy and ignores a second activation while the disarm is in flight', async () => {
+    const disarmTrigger = vi.fn(() => new Promise<TriggerView>(() => undefined));
+    await renderTriggers({ triggers: [armed()], api: { disarmTrigger } });
+    await choose(FIRST);
+    const disarm = screen.getByRole('button', { name: 'Disarm' });
+
+    await userEvent.click(disarm);
+    await vi.waitFor(() => expect(disarm).toHaveAttribute('aria-disabled', 'true'));
+    await userEvent.click(disarm);
+
+    expect(disarmTrigger).toHaveBeenCalledTimes(1);
   });
 
   it('offers no disarm control for a disarmed trigger', async () => {
@@ -305,7 +319,7 @@ describe('Triggers: answers that arrive after the user moved on', () => {
     const armAnswer = deferred<TriggerView>();
     await startArmingFirstTriggerThenChooseSecond(armAnswer);
 
-    expect(screen.getByRole('button', { name: 'Arm revision 5' })).toBeEnabled();
+    expectActionable(screen.getByRole('button', { name: 'Arm revision 5' }));
   });
 
   it('reads the list again for the first trigger armed late, so it shows armed when chosen again', async () => {
@@ -415,6 +429,21 @@ describe('Triggers: edit', () => {
 
     expect(screen.queryByTestId('trigger-editor')).toBeNull();
     expect(document.activeElement).toBe(heading('Nouveau titre'));
+  });
+
+  it('keeps Save busy and ignores a second activation while the save is in flight', async () => {
+    const updateTrigger = vi.fn(() => new Promise<TriggerView>(() => undefined));
+    await renderTriggers({ api: { updateTrigger } });
+    await choose(FIRST);
+    await openEditor();
+    await userEvent.type(field('Title'), '!');
+    const saveButton = screen.getByRole('button', { name: 'Save' });
+
+    await userEvent.click(saveButton);
+    await vi.waitFor(() => expect(saveButton).toHaveAttribute('aria-disabled', 'true'));
+    await userEvent.click(saveButton);
+
+    expect(updateTrigger).toHaveBeenCalledTimes(1);
   });
 
   it('tells the user the trigger changed since they opened it, closes the form and reads the list again', async () => {
@@ -882,7 +911,7 @@ describe('Triggers: the state after a write whose confirmation could not be read
       await armFirstLateThenChooseSecond([unreadable]);
 
       expect(pill()).toHaveTextContent('Disarmed');
-      expect(armButtonOf(5)).toBeEnabled();
+      expectActionable(screen.getByRole('button', { name: 'Arm revision 5' }));
       expect(screen.queryByRole('button', { name: 'Reload' })).toBeNull();
 
       await choose(FIRST);

@@ -1,5 +1,5 @@
 import { existsSync, realpathSync, statSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { basename, dirname, join, resolve, sep } from 'node:path';
 import { OpenFleetError, type RemovedWorktree, type WorktreeRefusalReason } from '@openfleet/shared';
 import { GitReadFailure, isMissingPathWithin, isOutsideAnyRepository, isPathWithin, run, WorktreeError } from './worktrees.js';
 
@@ -9,6 +9,8 @@ const LISTING_TIMEOUT_MS = 15_000;
 const REMOVAL_TIMEOUT_MS = 10 * 60_000;
 const MAX_LISTING_BYTES = 64 * 1024 * 1024;
 const SHORT_HEAD_CHARS = 12;
+/** PATH_MAX of Linux, the largest among the supported systems. */
+const LONGEST_OS_PATH_CHARS = 4096;
 const NO_FSMONITOR = ['-c', 'core.fsmonitor=false'];
 const NUL = '\0';
 
@@ -33,11 +35,18 @@ export interface InventoryInput { repoPath: string; worktreesRoot: string; env?:
 
 const gitEnvironment = (env: NodeJS.ProcessEnv | undefined): NodeJS.ProcessEnv => ({ ...(env ?? process.env), GIT_OPTIONAL_LOCKS: '0' });
 const isDirectory = (path: string): boolean => existsSync(path) && statSync(path).isDirectory();
-const realPathOrResolved = (path: string): string => {
+/**
+ * The path with every symlink of its existing part followed, so two spellings of one location compare equal even once its last
+ * folders are gone. A missing path is only resolved as written when it holds `..` (after a missing folder, `..` names nothing on
+ * disk) or is longer than any the OS accepts (the walk up its folders is as deep as the path is long).
+ */
+const canonicalPathOf = (path: string): string => {
   try {
     return realpathSync.native(path);
   } catch {
-    return resolve(path);
+    const parent = dirname(path);
+    const isUnresolvable = parent === path || path.length > LONGEST_OS_PATH_CHARS || path.split(sep).includes('..');
+    return isUnresolvable ? resolve(path) : join(canonicalPathOf(parent), basename(path));
   }
 };
 
@@ -265,9 +274,9 @@ export interface RemoveWorktreeInput extends InventoryInput {
  * working tree itself at the last moment; the branch is never deleted. Ignored files go with the directory and are counted.
  */
 export async function removeWorktree(input: RemoveWorktreeInput): Promise<RemovedWorktree> {
-  const target = realPathOrResolved(input.worktreePath);
+  const target = canonicalPathOf(input.worktreePath);
   const worktrees = await listRepoWorktrees(input);
-  const worktree = worktrees.find((candidate) => realPathOrResolved(candidate.path) === target);
+  const worktree = worktrees.find((candidate) => canonicalPathOf(candidate.path) === target);
   if (!worktree) throw new OpenFleetError('not_found', 'the worktree does not exist.');
 
   const liveSessionId = input.findLiveSessionIn?.(worktree);

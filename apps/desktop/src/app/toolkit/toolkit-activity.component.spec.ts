@@ -128,6 +128,18 @@ describe('ToolkitActivityComponent', () => {
     expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
   });
 
+  it('keeps Load more busy and ignores a second activation while the next page is being read', async () => {
+    const client = await renderActivity((request) => (request.cursor ? new Promise(() => undefined) : Promise.resolve({ items: [row()], nextCursor: '1' })));
+    await screen.findByTestId('toolkit-activity-row-1');
+    const loadMore = screen.getByRole('button', { name: 'Load more' });
+
+    await userEvent.click(loadMore);
+    await vi.waitFor(() => expect(loadMore).toHaveAttribute('aria-disabled', 'true'));
+    await userEvent.click(loadMore);
+
+    expect(client.listActivity.mock.calls.filter(([query]) => query.cursor === '1')).toHaveLength(1);
+  });
+
   it('keeps the rows already shown and says so when loading more fails', async () => {
     let calls = 0;
     await renderActivity(() => (++calls === 1 ? Promise.resolve({ items: [row()], nextCursor: '1' }) : Promise.reject(new Error('boom'))));

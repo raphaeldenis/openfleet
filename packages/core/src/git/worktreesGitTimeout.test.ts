@@ -18,8 +18,11 @@ const TEST_TIMEOUT_MS = 60_000;
 
 const releases: Array<() => void> = [];
 afterEach(() => {
-  releases.splice(0).forEach((release) => release());
-  vi.unstubAllEnvs();
+  try {
+    releases.splice(0).forEach((release) => release());
+  } finally {
+    vi.unstubAllEnvs();
+  }
 });
 
 const aWorktreesRoot = () => mkdtempSync(join(tmpdir(), 'of-wt-'));

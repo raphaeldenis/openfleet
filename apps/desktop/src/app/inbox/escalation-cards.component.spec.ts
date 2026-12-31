@@ -7,6 +7,7 @@ import { ApiError, FleetApiService } from '../core/fleet-api.service';
 import { FleetEventsService } from '../core/fleet-events.service';
 import { EscalationCardsComponent } from './escalation-cards.component';
 import { connectToScriptedDaemon } from './governance-events-harness';
+import { expectActionable } from '../../testing/busy-control.testing';
 
 const MANAGER_ID = 'm1';
 const MINUTE_MS = 60_000;
@@ -141,7 +142,7 @@ describe('EscalationCardsComponent', () => {
       await userEvent.click(submitButton());
 
       expect(answerEscalation).toHaveBeenCalledTimes(1);
-      expect(submitButton()).toBeDisabled();
+      expect(submitButton()).toHaveAttribute('aria-disabled', 'true');
       finish();
     });
 
@@ -194,7 +195,7 @@ describe('EscalationCardsComponent', () => {
 
       expect(await screen.findByTestId('escalation-error')).toHaveTextContent(copy);
       expect(answerField('Question q1?')).toHaveValue('Yes');
-      expect(submitButton()).toBeEnabled();
+      expectActionable(submitButton());
     });
   });
 
@@ -228,6 +229,17 @@ describe('EscalationCardsComponent', () => {
       expect(api.retryEscalationHandover).toHaveBeenCalledExactlyOnceWith('e1');
     });
 
+    it('keeps the retry button busy and ignores a second activation while the retry is in flight', async () => {
+      const retryEscalationHandover = vi.fn(() => new Promise<void>(() => undefined));
+      await setup([escalationOf({ handoverRefusal: refused() })], { apiPatch: { retryEscalationHandover } });
+
+      await userEvent.click(retryButton());
+      await waitFor(() => expect(retryButton()).toHaveAttribute('aria-disabled', 'true'));
+      await userEvent.click(retryButton());
+
+      expect(retryEscalationHandover).toHaveBeenCalledTimes(1);
+    });
+
     it('keeps the refusal and shows the copy of the failure when the list is still full', async () => {
       const retryEscalationHandover = vi.fn().mockRejectedValue(new ApiError(400, 'invalid_body', 'invalid_body'));
       await setup([escalationOf({ handoverRefusal: refused() })], { apiPatch: { retryEscalationHandover } });
@@ -236,7 +248,7 @@ describe('EscalationCardsComponent', () => {
 
       expect(await screen.findByTestId('escalation-error')).toHaveTextContent('still full');
       expect(screen.getByTestId('escalation-handover-refusal')).toBeVisible();
-      expect(retryButton()).toBeEnabled();
+      expectActionable(retryButton());
     });
 
     it('draws the refusal text of the daemon as inert plain text', async () => {
@@ -250,11 +262,7 @@ describe('EscalationCardsComponent', () => {
 
   describe('focus', () => {
     const createdMinutesAgo = (minutes: number): string => new Date(Date.now() - minutes * MINUTE_MS).toISOString();
-    const loseFocusLikeChromiumDoesWhenTheButtonTurnsDisabled = (button: HTMLButtonElement): void => {
-      button.disabled = false;
-      button.blur();
-      button.disabled = true;
-    };
+    const refusedByArbiter = { reason: 'arbiter_unavailable', refusal: 'questions_for_human already holds 20 items', at: new Date().toISOString() } as const;
 
     it('hands the focus to the answer field of the card that takes the place of the answered card', async () => {
       const second = escalationOf({ id: 'e2', ticket: 'CCM-2', createdAt: createdMinutesAgo(5), questions: [questionOf('q1', { text: 'Other question?' })] });
@@ -319,29 +327,26 @@ describe('EscalationCardsComponent', () => {
       expect(answerField('Worked second?')).toHaveFocus();
     });
 
-    it('hands the focus on when the send button lost it by turning disabled while the answer is in flight', async () => {
-      const answerEscalation = vi.fn(() => new Promise<void>(() => undefined));
+    it('hands the focus on when the retry button that held it left the card before the card did', async () => {
       const second = escalationOf({ id: 'e2', ticket: 'CCM-2', createdAt: createdMinutesAgo(5), questions: [questionOf('q1', { text: 'Other question?' })] });
-      const first = escalationOf({ createdAt: createdMinutesAgo(10), questions: [questionOf('q1')] });
-      const { resolveEscalationOnDaemon } = await setup([first, second], { apiPatch: { answerEscalation } });
-      await userEvent.type(answerField('Question q1?'), 'Yes');
-      await userEvent.click(screen.getByRole('button', { name: 'Send answers for CCM-1' }));
-      loseFocusLikeChromiumDoesWhenTheButtonTurnsDisabled(screen.getByRole<HTMLButtonElement>('button', { name: 'Send answers for CCM-1' }));
-      expect(document.activeElement).toBe(document.body);
+      const first = escalationOf({ createdAt: createdMinutesAgo(10), questions: [questionOf('q1')], handoverRefusal: refusedByArbiter });
+      const { raiseEscalationOnDaemon, resolveEscalationOnDaemon } = await setup([first, second]);
+      await userEvent.click(screen.getByRole('button', { name: /^Retry hand-over/ }));
+      raiseEscalationOnDaemon({ ...first, handoverRefusal: undefined });
+      await waitFor(() => expect(document.activeElement).toBe(document.body));
 
       resolveEscalationOnDaemon(first);
 
       await waitFor(() => expect(answerField('Other question?')).toHaveFocus());
     });
 
-    it('tells its host when the only card lost the focus by turning disabled while the answer is in flight', async () => {
+    it('tells its host when the only card left after its retry button took the focus with it', async () => {
       const onNoCardLeft = vi.fn();
-      const answerEscalation = vi.fn(() => new Promise<void>(() => undefined));
-      const only = escalationOf({ questions: [questionOf('q1')] });
-      const { resolveEscalationOnDaemon } = await setup([only], { apiPatch: { answerEscalation }, onNoCardLeft });
-      await userEvent.type(answerField('Question q1?'), 'Yes');
-      await userEvent.click(submitButton());
-      loseFocusLikeChromiumDoesWhenTheButtonTurnsDisabled(submitButton());
+      const only = escalationOf({ questions: [questionOf('q1')], handoverRefusal: refusedByArbiter });
+      const { raiseEscalationOnDaemon, resolveEscalationOnDaemon } = await setup([only], { onNoCardLeft });
+      await userEvent.click(screen.getByRole('button', { name: /^Retry hand-over/ }));
+      raiseEscalationOnDaemon({ ...only, handoverRefusal: undefined });
+      await waitFor(() => expect(document.activeElement).toBe(document.body));
 
       resolveEscalationOnDaemon(only);
 

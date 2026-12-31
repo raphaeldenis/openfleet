@@ -181,6 +181,18 @@ describe('Settings → Diagnostics → copy reference list', () => {
     expect(writeText).toHaveBeenCalledWith('ref aaaaaaaa\nref bbbbbbbb\nref cccccccc');
   });
 
+  it('keeps Copy busy and ignores a second activation while the references are being read', async () => {
+    const fetchDocument = vi.fn(() => new Promise<Response>(() => undefined));
+    vi.stubGlobal('fetch', fetchDocument);
+    await renderDiagnostics(fakeExport());
+
+    await userEvent.click(copyButton());
+    await vi.waitFor(() => expect(copyButton()).toHaveAttribute('aria-disabled', 'true'));
+    await userEvent.click(copyButton());
+
+    expect(fetchDocument).toHaveBeenCalledTimes(1);
+  });
+
   it('confirms the copy above the rows', async () => {
     stubClipboard(() => Promise.resolve());
     await renderDiagnostics(fakeExport());

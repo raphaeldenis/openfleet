@@ -77,7 +77,7 @@ const AGENT_CALLS = 'agent';
               <p class="more-error" data-testid="toolkit-activity-more-error" role="alert"><of-error-line>Could not load more calls.</of-error-line></p>
             }
             @if (nextCursor()) {
-              <button type="button" class="of-btn of-btn--compact more" [disabled]="moreLoad() === 'loading'" (click)="loadMore()">Load more</button>
+              <button type="button" class="of-btn of-btn--compact more" [attr.aria-disabled]="moreLoad() === 'loading' ? 'true' : null" (click)="loadMore()">Load more</button>
             }
           }
         }
@@ -160,7 +160,7 @@ export class ToolkitActivityComponent {
 
   protected async loadMore(): Promise<void> {
     const cursor = this.nextCursor();
-    if (cursor === undefined) return;
+    if (cursor === undefined || this.moreLoad() === 'loading') return;
     const requestNumber = ++this.latestRequest;
     this.moreLoad.set('loading');
     try {

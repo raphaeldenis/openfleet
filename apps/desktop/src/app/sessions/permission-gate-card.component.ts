@@ -28,8 +28,8 @@ const ALWAYS_ALLOW_TOOLTIP = 'Always-allow lists for a session are a later phase
         <div class="gate-context">cwd {{ directory() }}</div>
       }
       <div class="gate-actions">
-        <button type="button" class="of-btn of-btn--primary" data-testid="gate-approve" [disabled]="pending()" (click)="approve()">Approve</button>
-        <button type="button" class="of-btn of-btn--secondary" data-testid="gate-deny" [disabled]="pending()" (click)="deny()">Deny</button>
+        <button type="button" class="of-btn of-btn--primary" data-testid="gate-approve" [attr.aria-disabled]="pending() ? 'true' : null" (click)="approve()">Approve</button>
+        <button type="button" class="of-btn of-btn--secondary" data-testid="gate-deny" [attr.aria-disabled]="pending() ? 'true' : null" (click)="deny()">Deny</button>
         <button type="button" class="of-btn of-btn--secondary" data-testid="gate-always-allow" disabled [title]="alwaysAllowTooltip">
           Always allow for this session
         </button>

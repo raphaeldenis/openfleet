@@ -84,14 +84,14 @@ function oldestFirstThenById(first: GovernanceProposalView, second: GovernancePr
               ></textarea>
               <p class="hint" [id]="'governance-reason-hint-' + card.id">${REASON_REQUIRED_HINT}</p>
               <div class="actions">
-                <button type="button" class="of-btn of-btn--primary" data-testid="governance-confirm-deny" [disabled]="isReasonBlank() || card.isPending" (click)="decide(card.id, { decision: 'deny', reason: reason().trim() })">Confirm denial</button>
+                <button type="button" class="of-btn of-btn--primary" data-testid="governance-confirm-deny" [disabled]="isReasonBlank()" [attr.aria-disabled]="card.isPending ? 'true' : null" (click)="decide(card.id, { decision: 'deny', reason: reason().trim() })">Confirm denial</button>
                 <button type="button" class="of-btn of-btn--secondary" data-testid="governance-cancel-deny" (click)="cancelDenial(card.id)">Cancel</button>
               </div>
             </div>
           } @else if (!card.isDecidedElsewhere) {
             <div class="actions">
-              <button type="button" class="of-btn of-btn--primary" data-testid="governance-approve" [attr.aria-label]="card.approveName" [disabled]="card.isPending" (click)="decide(card.id, { decision: 'approve' })">Approve</button>
-              <button type="button" class="of-btn of-btn--secondary" data-testid="governance-deny" [attr.aria-label]="card.denyName" [disabled]="card.isPending" (click)="startDenial(card.id)">Deny</button>
+              <button type="button" class="of-btn of-btn--primary" data-testid="governance-approve" [attr.aria-label]="card.approveName" [attr.aria-disabled]="card.isPending ? 'true' : null" (click)="decide(card.id, { decision: 'approve' })">Approve</button>
+              <button type="button" class="of-btn of-btn--secondary" data-testid="governance-deny" [attr.aria-label]="card.denyName" [attr.aria-disabled]="card.isPending ? 'true' : null" (click)="startDenial(card.id)">Deny</button>
             </div>
           }
           @if (card.error; as error) {
@@ -251,6 +251,7 @@ export class GovernanceProposalsComponent {
   }
 
   protected startDenial(proposalId: string): void {
+    if (this.pendingIds().has(proposalId)) return;
     this.clearAlreadyDecidedNotice();
     this.denyingId.set(proposalId);
   }

@@ -8,7 +8,7 @@ import { latestShippedMigration } from '../../db/migrate.js';
 import { inTransaction } from '../../db/transaction.js';
 import type { RecordOutcome } from './importReport.js';
 import { ScapeImportError } from './scapeImportError.js';
-import { hashOfValues, withoutColumns, withoutEmptyColumns, type ImportLedger, type LedgerKind } from './scapeLedger.js';
+import { hashOfValues, ImportLedger, withoutColumns, withoutEmptyColumns, type LedgerKind } from './scapeLedger.js';
 import { snapshotSqliteDatabase } from './sqliteSnapshot.js';
 
 const DATABASE_FILE_NAME = 'openfleet.db';
@@ -119,12 +119,23 @@ export function storedPlaybookInputsIn(db: DatabaseSync, playbookIds: string[]):
   return new Map(rows.map((row) => [row.id, declarationsIn(row.inputs_json)]));
 }
 
+/** What the home already holds that the plan depends on. */
+export interface StoredPlanInputs {
+  storedPlaybookInputs: StoredPlaybookInputs;
+  storedNoteIds: ReadonlySet<string>;
+  /** Notes the import wrote and OpenFleet has since deleted: never written again. */
+  deletedNoteIds: ReadonlySet<string>;
+}
+
 /** Reads from a snapshot of the home's database, so the home stays untouched; a home without a database stores none. */
-export function storedPlaybookInputsOf(input: { home: string; scratchRoot: string; playbookIds: string[] }): StoredPlaybookInputs {
-  if (!existsSync(join(input.home, DATABASE_FILE_NAME))) return new Map();
+export function storedPlanInputsOf(input: { home: string; scratchRoot: string; playbookIds: string[] }): StoredPlanInputs {
+  if (!existsSync(join(input.home, DATABASE_FILE_NAME))) return { storedPlaybookInputs: new Map(), storedNoteIds: new Set(), deletedNoteIds: new Set() };
   const snapshot = openDryRunTarget(input);
   try {
-    return storedPlaybookInputsIn(snapshot.db, input.playbookIds);
+    const noteRows = snapshot.db.prepare('SELECT id FROM notes').all() as { id: string }[];
+    const storedNoteIds = new Set(noteRows.map((row) => row.id));
+    const deletedNoteIds = new Set(new ImportLedger(snapshot.db).idsOf('note').filter((id) => !storedNoteIds.has(id)));
+    return { storedPlaybookInputs: storedPlaybookInputsIn(snapshot.db, input.playbookIds), storedNoteIds, deletedNoteIds };
   } finally {
     snapshot.dispose();
   }

@@ -114,8 +114,8 @@ const EXPORT_FORMATS: Record<ExportFormat, { mimeType: string; serialize: (rows:
             </div>
           } @else {
             <div class="export" role="group" aria-label="Export the current filter">
-              <button type="button" class="of-btn of-btn--compact" [disabled]="exportLoad() === 'running'" (click)="exportAs('csv')">Export CSV</button>
-              <button type="button" class="of-btn of-btn--compact" [disabled]="exportLoad() === 'running'" (click)="exportAs('json')">Export JSON</button>
+              <button type="button" class="of-btn of-btn--compact" [attr.aria-disabled]="exportLoad() === 'running' ? 'true' : null" (click)="exportAs('csv')">Export CSV</button>
+              <button type="button" class="of-btn of-btn--compact" [attr.aria-disabled]="exportLoad() === 'running' ? 'true' : null" (click)="exportAs('json')">Export JSON</button>
               @if (exportLoad() === 'running') {
                 <span class="export-note" role="status">Preparing the file…</span>
               }
@@ -167,7 +167,7 @@ const EXPORT_FORMATS: Record<ExportFormat, { mimeType: string; serialize: (rows:
                 <button type="button" class="of-btn of-btn--compact" (click)="loadMore()">Retry</button>
               </of-banner>
             } @else if (nextCursor()) {
-              <button type="button" class="of-btn more" [disabled]="moreLoad() === 'loading'" (click)="loadMore()">Load more</button>
+              <button type="button" class="of-btn more" [attr.aria-disabled]="moreLoad() === 'loading' ? 'true' : null" (click)="loadMore()">Load more</button>
             }
           }
         }

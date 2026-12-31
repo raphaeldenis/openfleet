@@ -29,8 +29,9 @@ const SCROLLBACK_KEYS: Readonly<Record<string, Scroll>> = {
   `,
   styles: `
     .host { height: 100% }
+    /* Below the top row, where the session view floats its right panel toggle. */
     .readonly-note {
-      position: absolute; top: .5rem; right: .5rem; padding: .25rem .625rem; border-radius: .375rem;
+      position: absolute; top: 2.75rem; right: .5rem;padding: .25rem .625rem; border-radius: .375rem;
       border: 1px solid color-mix(in oklch, var(--state-waiting-permission) 45%, transparent);
       background: color-mix(in oklch, var(--state-waiting-permission) 20%, var(--panel));
       color: var(--fg); font-size: .6875rem; font-weight: 600;

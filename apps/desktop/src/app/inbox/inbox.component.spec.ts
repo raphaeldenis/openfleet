@@ -72,20 +72,23 @@ describe('InboxComponent', () => {
     expect(screen.getByTestId('inbox-deny')).not.toHaveClass('of-btn--compact');
   });
 
-  it('disables the buttons while the decision is in flight, and re-enables once it settles', async () => {
+  it('keeps the buttons focusable but inactive while the decision is in flight, and reactivates them once it settles', async () => {
     // Arrange
     let resolveDecide: (value: unknown) => void = () => {};
     const api = { decide: vi.fn(() => new Promise((resolve) => { resolveDecide = resolve; })) };
     await render(InboxComponent, { providers: [{ provide: FleetApiService, useValue: api }, { provide: FleetEventsService, useValue: fakeEvents() }] });
-    const allowButton = screen.getByTestId('inbox-allow') as HTMLButtonElement;
+    const allowButton = screen.getByTestId('inbox-allow');
 
     // Act
     fireEvent.click(allowButton);
-    await waitFor(() => expect(allowButton.disabled).toBe(true));
-    resolveDecide({});
+    await waitFor(() => expect(allowButton).toHaveAttribute('aria-disabled', 'true'));
+    fireEvent.click(screen.getByTestId('inbox-deny'));
 
     // Assert
-    await waitFor(() => expect(allowButton.disabled).toBe(false));
+    expect(allowButton).toBeEnabled();
+    expect(api.decide).toHaveBeenCalledTimes(1);
+    resolveDecide({});
+    await waitFor(() => expect(allowButton).not.toHaveAttribute('aria-disabled'));
   });
 
   it('double-clicking Allow sends exactly one request', async () => {
@@ -508,7 +511,7 @@ describe('InboxComponent', () => {
     await render(InboxComponent, { providers: [{ provide: FleetApiService, useValue: api }, { provide: FleetEventsService, useValue: events }] });
     const firstCard = screen.getAllByTestId('inbox-gate-card')[0];
     await userEvent.click(within(firstCard).getByTestId('inbox-allow'));
-    await waitFor(() => expect((within(screen.getAllByTestId('inbox-gate-card')[0]).getByTestId('inbox-allow') as HTMLButtonElement).disabled).toBe(true));
+    await waitFor(() => expect(within(screen.getAllByTestId('inbox-gate-card')[0]).getByTestId('inbox-allow')).toHaveAttribute('aria-disabled', 'true'));
 
     // Act — a new gate arrives at the front of the list, reordering the existing cards
     approvals.update((all) => [{ id: 'a3', sessionId: 's1', toolName: 'Read', toolInput: {}, status: 'pending', createdAt: 't' }, ...all]);
@@ -517,9 +520,9 @@ describe('InboxComponent', () => {
     // Assert
     const cards = screen.getAllByTestId('inbox-gate-card');
     const byTool = (name: string) => cards.find((card) => within(card).getByTestId('inbox-gate-tool').textContent?.trim() === name)!;
-    expect((within(byTool('Read')).getByTestId('inbox-allow') as HTMLButtonElement).disabled).toBe(false);
-    expect((within(byTool('Bash')).getByTestId('inbox-allow') as HTMLButtonElement).disabled).toBe(true);
-    expect((within(byTool('Write')).getByTestId('inbox-allow') as HTMLButtonElement).disabled).toBe(false);
+    expect(within(byTool('Read')).getByTestId('inbox-allow')).not.toHaveAttribute('aria-disabled');
+    expect(within(byTool('Bash')).getByTestId('inbox-allow')).toHaveAttribute('aria-disabled', 'true');
+    expect(within(byTool('Write')).getByTestId('inbox-allow')).not.toHaveAttribute('aria-disabled');
   });
 
   it('drops a gate the moment it is resolved elsewhere, even with its own decision still in flight', async () => {

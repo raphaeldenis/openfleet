@@ -1,4 +1,4 @@
-import { convertLexicalToMarkdown } from '../lexicalToMarkdown.js';
+import { convertLexicalToMarkdown, type LexicalConversionOptions } from '../lexicalToMarkdown.js';
 import { COLUMN_TYPE_BY_FORMAT, ColumnFormatSchema, type ColumnFormat, type DsViewConfig, type OrderTerm } from '@openfleet/shared';
 import { inlineMarkdownText } from './importReport.js';
 import { ScapeImportError } from './scapeImportError.js';
@@ -47,22 +47,22 @@ function parseJson<T>(text: string, whatIsParsed: string): T {
   }
 }
 
-const convertLexical = (content: string) => {
+const convertLexical = (content: string, options: LexicalConversionOptions) => {
   try {
-    const { markdown, unconvertedTypes } = convertLexicalToMarkdown(content);
+    const { markdown, unconvertedTypes } = convertLexicalToMarkdown(content, options);
     return { markdown, unconvertedTypes };
   } catch (cause) {
     throw new ScapeImportError({ code: 'SCAPE_SOURCE_UNREADABLE', message: `a lexical document cannot be read: ${(cause as Error).message}`, cause });
   }
 };
 
-const bodyMarkdownOf = (input: { content: string; contentFormat: string }): { markdown: string; unconvertedTypes: string[] } => {
+const bodyMarkdownOf = (input: { content: string; contentFormat: string }, options: LexicalConversionOptions): { markdown: string; unconvertedTypes: string[] } => {
   const looksLikeLexicalJson = input.content.trimStart().startsWith('{');
   const isLexical = input.contentFormat === 'lexical' && looksLikeLexicalJson;
   if (!isLexical) return { markdown: input.content, unconvertedTypes: [] };
   const isEmptyDocument = input.content.trim() === EMPTY_LEXICAL_DOCUMENT;
   if (isEmptyDocument) return { markdown: '', unconvertedTypes: [] };
-  return convertLexical(input.content);
+  return convertLexical(input.content, options);
 };
 
 const CURRENT_VERSION_MARK = '@rev';
@@ -82,8 +82,8 @@ const folderOf = (title: string): 'plans' | 'reports' | null => {
  * The note and the version row holding its current body, as OpenFleet keeps one version per rev.
  * Both take rev n+1 (n Scape versions) until the write renumbers them after the stored revisions.
  */
-export function mapNote(note: ScapeNote, versionCount: number) {
-  const body = bodyMarkdownOf(note);
+export function mapNote(note: ScapeNote, { versionCount, ...options }: LexicalConversionOptions & { versionCount: number }) {
+  const body = bodyMarkdownOf(note, options);
   const rev = versionCount + 1;
   const updatedAt = scapeNotesDateToIso(note.updatedAt);
   const record = {
@@ -107,11 +107,11 @@ export function mapNote(note: ScapeNote, versionCount: number) {
  * Orders versions by creation date, those of the same instant as they come in, and numbers them 1..n
  * until the write renumbers them after the stored revisions.
  */
-export function mapVersions(versions: ScapeNoteVersion[]) {
+export function mapVersions(versions: ScapeNoteVersion[], options: LexicalConversionOptions) {
   const datedVersions = versions.map((version) => ({ ...version, createdAtIso: scapeNotesDateToIso(version.createdAt) }));
   const versionsInTimeOrder = datedVersions.sort((a, b) => a.createdAtIso.localeCompare(b.createdAtIso));
   return versionsInTimeOrder.map((version, index) => {
-    const body = bodyMarkdownOf(version);
+    const body = bodyMarkdownOf(version, options);
     return {
       id: version.id,
       unconvertedTypes: body.unconvertedTypes,

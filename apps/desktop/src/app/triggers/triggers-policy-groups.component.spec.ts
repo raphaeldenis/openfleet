@@ -64,6 +64,19 @@ describe('Triggers: the policy as option groups', () => {
     });
   });
 
+  it('keeps a chosen option busy and ignores a second activation while the save is in flight', async () => {
+    const updateTrigger = vi.fn(() => new Promise(() => undefined));
+    await renderTriggers({ api: { updateTrigger } });
+    await choose(FIRST);
+    const chosen = option('Backlog', 'replay the latest only');
+
+    await userEvent.click(chosen);
+    await vi.waitFor(() => expect(chosen).toHaveAttribute('aria-disabled', 'true'));
+    await userEvent.click(chosen);
+
+    expect(updateTrigger).toHaveBeenCalledTimes(1);
+  });
+
   it('saves a chosen catch-up in the WHEN, keeping its expression and timezone', async () => {
     const { api, fixture } = await renderTriggers({ triggers: [trigger({ when: cronWhen })] });
     await choose(FIRST);

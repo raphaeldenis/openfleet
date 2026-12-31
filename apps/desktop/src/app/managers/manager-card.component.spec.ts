@@ -8,6 +8,7 @@ import { ManagerCardComponent } from './manager-card.component';
 import { FleetApiService, ApiError } from '../core/fleet-api.service';
 import { FleetEventsService } from '../core/fleet-events.service';
 import { fakeFleetEvents } from '../testing/fleet-events.testing';
+import { expectActionable } from '../../testing/busy-control.testing';
 import { fakeWorkingStateEvents } from '../testing/working-state-events.testing';
 
 function manager(patch: Partial<ManagerView> = {}): ManagerView {
@@ -192,6 +193,36 @@ describe('ManagerCardComponent pause control', () => {
     expect(resumeButton).toHaveAttribute('aria-pressed', 'true');
   });
 
+  it('user cannot trigger the pause twice while it is in progress', async () => {
+    const api = { updateManager: vi.fn(() => new Promise<void>(() => undefined)) };
+    await renderCard({ pulseEnabled: true }, api);
+    const pauseButton = screen.getByTestId('manager-m1-pause');
+
+    await userEvent.click(pauseButton);
+    expect(pauseButton).toHaveAttribute('aria-disabled', 'true');
+    await userEvent.click(pauseButton);
+
+    expect(api.updateManager).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    { busyAction: 'pulse', busyCall: 'pulseNow', failedAction: 'pause', failedCall: 'updateManager' },
+    { busyAction: 'pause', busyCall: 'updateManager', failedAction: 'pulse', failedCall: 'pulseNow' },
+  ])('keeps the $failedAction failure on screen when the busy $busyAction button is activated again', async ({ busyAction, busyCall, failedAction, failedCall }) => {
+    const api = {
+      [busyCall]: vi.fn(() => new Promise<never>(() => undefined)),
+      [failedCall]: vi.fn().mockRejectedValue(new ApiError(500, 'request → 500', 'internal_error')),
+    };
+    await renderCard({ pulseEnabled: true }, api);
+    await userEvent.click(screen.getByTestId(`manager-m1-${busyAction}`));
+    await userEvent.click(screen.getByTestId(`manager-m1-${failedAction}`));
+    const failure = screen.getByTestId('manager-m1-pulse-message').textContent;
+
+    await userEvent.click(screen.getByTestId(`manager-m1-${busyAction}`));
+
+    expect(screen.getByTestId('manager-m1-pulse-message')).toHaveTextContent(failure!.trim());
+  });
+
   it('disables the pause button of a closed session', async () => {
     await renderCard({ pulseEnabled: true }, {}, session({ state: 'closed' }));
 
@@ -214,7 +245,7 @@ describe('ManagerCardComponent pause control', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Pause pulses' }));
 
     expect(screen.getByTestId('manager-m1-pulse-message')).toHaveTextContent('The daemon hit an unexpected error');
-    expect(screen.getByRole('button', { name: 'Pause pulses' })).toBeEnabled();
+    expectActionable(screen.getByRole('button', { name: 'Pause pulses' }));
   });
 
   it('tells the daemon cannot be reached when the request does not get through', async () => {
@@ -314,8 +345,10 @@ describe('ManagerCardComponent', () => {
     });
 
     await userEvent.click(screen.getByTestId('manager-m1-pulse'));
-    expect(screen.getByTestId('manager-m1-pulse')).toBeDisabled();
+    expect(screen.getByTestId('manager-m1-pulse')).toHaveAttribute('aria-disabled', 'true');
+    await userEvent.click(screen.getByTestId('manager-m1-pulse'));
 
+    expect(api.pulseNow).toHaveBeenCalledTimes(1);
     resolvePulse();
   });
 

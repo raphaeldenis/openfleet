@@ -252,6 +252,51 @@ describe('the expertise and the pulse actions of the manager', () => {
       await waitFor(() => expect(screen.queryByText(STALE_PROFILE_TEXT)).toBeNull());
       expect(actionFields()).toHaveLength(1);
     });
+
+    const openStaleProfile = async () => {
+      const api = staleApi();
+      await openProfile(api);
+      await replaceText(expertiseField(), 'Incident response');
+      await save();
+      await screen.findByRole('alert');
+      let answerReload: (profile: ManagerProfile) => void = () => undefined;
+      api.getManagerProfile.mockClear().mockReturnValue(new Promise<ManagerProfile>((resolve) => { answerReload = resolve; }));
+      return { api, answerReload: (profile: ManagerProfile) => answerReload(profile), reloadButton: screen.getByRole('button', { name: 'Reload profile' }) };
+    };
+
+    it('keeps Reload profile focusable and ignores a second activation while the profile is read', async () => {
+      const { api, reloadButton } = await openStaleProfile();
+
+      await userEvent.click(reloadButton);
+      await userEvent.click(reloadButton);
+
+      expect(reloadButton).toHaveAttribute('aria-disabled', 'true');
+      expect(reloadButton).toBeEnabled();
+      expect(reloadButton).toHaveFocus();
+      expect(api.getManagerProfile).toHaveBeenCalledTimes(1);
+    });
+
+    it('moves the focus to the expertise field when Reload profile leaves while holding it', async () => {
+      const { answerReload, reloadButton } = await openStaleProfile();
+      await userEvent.click(reloadButton);
+
+      answerReload(profileOf({ profileRev: 5 }));
+
+      await waitFor(() => expect(screen.queryByRole('button', { name: 'Reload profile' })).toBeNull());
+      expect(expertiseField()).toHaveFocus();
+    });
+
+    it('leaves the focus where the user moved it while the profile was read', async () => {
+      const { answerReload, reloadButton } = await openStaleProfile();
+      await userEvent.click(reloadButton);
+      const addAction = screen.getByRole('button', { name: 'Add pulse action' });
+      addAction.focus();
+
+      answerReload(profileOf({ profileRev: 5 }));
+
+      await waitFor(() => expect(screen.queryByText(STALE_PROFILE_TEXT)).toBeNull());
+      expect(addAction).toHaveFocus();
+    });
   });
 
   describe('when the manager edits its own profile by MCP', () => {
