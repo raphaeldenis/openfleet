@@ -5,6 +5,7 @@ type FocusTarget = () => HTMLElement | null | undefined;
 /**
  * Passes the focus on when the control holding it leaves the page or becomes natively disabled, unless the user moved elsewhere.
  * `targetAfter` reads the control while it is in place and returns what takes the focus once it is gone, or nothing for a control it leaves alone.
+ * It reads again after each render, so the target follows the screen as it is when the control leaves.
  * Call it in the constructor of the component whose controls it follows.
  */
 export function passFocusOnWhenControlLeaves(targetAfter: (control: HTMLElement) => FocusTarget | undefined): void {
@@ -32,7 +33,10 @@ export function passFocusOnWhenControlLeaves(targetAfter: (control: HTMLElement)
     if (!held) return;
     const { control, target } = held;
     const canStillHoldFocus = control.isConnected && !control.matches(':disabled');
-    if (canStillHoldFocus) return;
+    if (canStillHoldFocus) {
+      held.target = targetAfter(control) ?? target;
+      return;
+    }
     held = undefined;
     const { activeElement, body } = document;
     const isFocusFree = activeElement === null || activeElement === body || activeElement === control;

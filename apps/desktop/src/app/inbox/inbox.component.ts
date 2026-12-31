@@ -143,12 +143,12 @@ function formatInput(toolInput: unknown): FormattedInput {
       <div class="gate-list" data-testid="inbox-list">
           @if (activeFilter().showsGates) {
             @for (item of items(); track item.id) {
-              <article class="gate-card" data-testid="inbox-gate-card" tabindex="-1" [attr.aria-labelledby]="'gate-meta-' + item.id + ' gate-sentence-' + item.id">
+              <article class="gate-card" data-testid="inbox-gate-card" tabindex="-1" [attr.aria-labelledby]="'gate-session-' + item.id + ' gate-sentence-' + item.id">
                 <span class="avatar" data-testid="inbox-gate-avatar">{{ item.sessionEmoji }}</span>
                 <div class="gate-body">
-                  <div class="gate-meta" data-testid="inbox-gate-meta" [id]="'gate-meta-' + item.id">
+                  <div class="gate-meta" data-testid="inbox-gate-meta">
                     <of-kind-badge kind="gate" />
-                    <span class="session-label" data-testid="inbox-gate-session">{{ item.sessionName }}</span>
+                    <span class="session-label" data-testid="inbox-gate-session" [id]="'gate-session-' + item.id">{{ item.sessionName }}</span>
                     <span class="age" data-testid="inbox-gate-age">{{ item.ageLabel }}</span>
                   </div>
                   <p class="gate-sentence" data-testid="inbox-gate-sentence" [id]="'gate-sentence-' + item.id">Wants to run <code class="tool-name" data-testid="inbox-gate-tool">{{ item.toolName }}</code>.</p>
@@ -447,22 +447,16 @@ export class InboxComponent {
   }
 
   /**
-   * A gate that leaves hands its focus to the next gate card itself, never to its Approve: a second or held Enter must decide nothing unread.
-   * A question card that leaves hands it to the message field of the card at its place, else to the selected filter.
+   * A gate or question card that leaves hands its focus to the card of its kind that follows it, else to the heading.
+   * The card itself takes it, never its Approve or its message field: what the person is typing or pressing must reach no other session.
    */
   private cardTakingThePlaceOf(control: HTMLElement): (() => HTMLElement | null) | undefined {
     const card = control.closest<HTMLElement>(`${GATE_CARD}, ${QUESTION_CARD}`);
     if (!card) return undefined;
-    const host: HTMLElement = this.host.nativeElement;
-    const isGate = card.matches(GATE_CARD);
-    const cardsOfItsKind = () => host.querySelectorAll<HTMLElement>(isGate ? GATE_CARD : QUESTION_CARD);
-    const position = Array.from(cardsOfItsKind()).indexOf(card);
-    if (isGate) return () => cardsOfItsKind()[position] ?? this.heading();
-    return () => {
-      const cards = cardsOfItsKind();
-      const cardTakingItsPlace = card.isConnected ? card : cards[Math.min(position, cards.length - 1)];
-      return cardTakingItsPlace?.querySelector<HTMLElement>('[data-testid="composer-input"]') ?? host.querySelector<HTMLElement>('[aria-pressed="true"]');
-    };
+    const cardSelector = card.matches(GATE_CARD) ? GATE_CARD : QUESTION_CARD;
+    const cardsOfItsKind = Array.from<HTMLElement>(this.host.nativeElement.querySelectorAll(cardSelector));
+    const cardAndFollowing = cardsOfItsKind.slice(cardsOfItsKind.indexOf(card));
+    return () => cardAndFollowing.find((candidate) => candidate.isConnected) ?? this.heading();
   }
 
   private focusNextIssueOrHeading(): void {

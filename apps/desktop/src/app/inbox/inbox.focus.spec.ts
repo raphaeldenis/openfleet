@@ -15,10 +15,10 @@ const approvalOf = (id: string, toolName: string) => ({ id, sessionId: 's1', too
 const statesById = (states: WorkingState[]) => new Map(states.map((state) => [state.sessionId, state]));
 
 async function renderInbox({ approvals = [], states = [] }: { approvals?: Approval[]; states?: WorkingState[] }) {
-  const sessions = ['s1', 's2'].map((id) => sessionOf({ id, name: `Agent ${id}` }));
+  const sessions = ['s1', 's2', 's3'].map((id) => sessionOf({ id, name: `Agent ${id}` }));
   const approvalsSignal = signal(approvals);
   const events = Object.assign(fakeWorkingStateEvents({ sessions, states }), { approvals: approvalsSignal });
-  const api = { decide: vi.fn().mockResolvedValue({}), sendMessage: vi.fn() };
+  const api = { decide: vi.fn().mockResolvedValue({}), sendMessage: vi.fn().mockResolvedValue({ status: 'delivered', messageId: 'm1' }) };
   const view = await render(InboxComponent, {
     providers: [provideRouter([]), { provide: FleetApiService, useValue: api }, { provide: FleetEventsService, useValue: events }],
   });
@@ -26,70 +26,111 @@ async function renderInbox({ approvals = [], states = [] }: { approvals?: Approv
 }
 
 const gateCards = () => screen.getAllByTestId('inbox-gate-card');
+const gateCard = (toolName: string) => screen.getByRole('article', { name: `Agent s1 Wants to run ${toolName}.` });
 const approveOf = (card: HTMLElement) => within(card).getByRole('button', { name: 'Approve' });
 const allFilter = () => screen.getByRole('button', { name: /^All/ });
-const bothGates = () => [approvalOf('a1', 'Read'), approvalOf('a2', 'Bash')];
-const bothQuestions = () => [stateOf({ sessionId: 's1', questionsForHuman: ['which port?'] }), stateOf({ sessionId: 's2', questionsForHuman: ['which region?'] })];
+const inboxHeading = () => screen.getByRole('heading', { name: /^Inbox/ });
+const threeGates = () => [approvalOf('a1', 'Read'), approvalOf('a2', 'Bash'), approvalOf('a3', 'Write')];
+const questionOfSession = (sessionId: string) => stateOf({ sessionId, questionsForHuman: [`question of ${sessionId}?`] });
+const threeQuestions = () => ['s1', 's2', 's3'].map(questionOfSession);
 const messageFields = () => screen.getAllByRole('textbox', { name: 'Message this session' });
+const questionCard = (sessionName: string) => screen.getByRole('article', { name: sessionName });
 
 describe('InboxComponent focus when a card leaves', () => {
   beforeEach(() => localStorage.clear());
 
   it('passes the focus to the next gate card itself, so a second Enter decides nothing', async () => {
-    const { approvals, api } = await renderInbox({ approvals: bothGates() });
+    const { approvals, api } = await renderInbox({ approvals: threeGates() });
     await userEvent.click(approveOf(gateCards()[0]!));
 
-    approvals.set(bothGates().slice(1));
+    approvals.set(threeGates().slice(1));
 
-    await waitFor(() => expect(screen.getByRole('article', { name: /Agent s1.*Bash/s })).toHaveFocus());
+    await waitFor(() => expect(gateCard('Bash')).toHaveFocus());
     await userEvent.keyboard('{Enter}');
     expect(api.decide).toHaveBeenCalledOnce();
   });
 
+  it('passes the focus to the gate that follows, also when an earlier gate left first', async () => {
+    const { approvals, fixture } = await renderInbox({ approvals: threeGates() });
+    approveOf(gateCards()[1]!).focus();
+    approvals.set(threeGates().slice(1));
+    await fixture.whenStable();
+
+    approvals.set(threeGates().slice(2));
+
+    await waitFor(() => expect(gateCard('Write')).toHaveFocus());
+  });
+
   it.each([
-    { position: 'last of the list', answered: 1, remaining: bothGates().slice(0, 1) },
+    { position: 'last of the list', answered: 1, remaining: threeGates().slice(0, 1) },
     { position: 'only one', answered: 0, remaining: [] },
   ])('passes the focus to the Inbox heading when the answered gate was the $position', async ({ answered, remaining }) => {
-    const { approvals, api } = await renderInbox({ approvals: bothGates().slice(0, answered + 1) });
+    const { approvals, api } = await renderInbox({ approvals: threeGates().slice(0, answered + 1) });
     await userEvent.click(approveOf(gateCards()[answered]!));
 
     approvals.set(remaining);
 
-    await waitFor(() => expect(screen.getByRole('heading', { name: /^Inbox/ })).toHaveFocus());
+    await waitFor(() => expect(inboxHeading()).toHaveFocus());
     await userEvent.keyboard('{Enter}');
     expect(api.decide).toHaveBeenCalledOnce();
   });
 
   it('leaves the focus where the user moved it before the gate left', async () => {
-    const { approvals, fixture } = await renderInbox({ approvals: bothGates() });
+    const { approvals, fixture } = await renderInbox({ approvals: threeGates() });
     await userEvent.click(approveOf(gateCards()[0]!));
-    const elsewhere = screen.getByRole('button', { name: /^Questions/ });
-    await userEvent.click(elsewhere);
+    await userEvent.click(screen.getByRole('button', { name: /^Questions/ }));
     await userEvent.click(allFilter());
 
-    approvals.set(bothGates().slice(1));
+    approvals.set(threeGates().slice(1));
 
-    await waitFor(() => expect(gateCards()).toHaveLength(1));
+    await waitFor(() => expect(gateCards()).toHaveLength(2));
     await fixture.whenStable();
     expect(allFilter()).toHaveFocus();
   });
 
-  it('passes the focus to the message field of the next question card once one is answered', async () => {
-    const { events } = await renderInbox({ states: bothQuestions() });
-    await userEvent.type(messageFields()[0]!, '8080');
+  it('keeps what the person types in a leaving question card out of the next session', async () => {
+    const { events, api } = await renderInbox({ states: threeQuestions() });
+    await userEvent.type(messageFields()[1]!, 'unsent draft for s2');
+    await userEvent.type(messageFields()[0]!, 'half an answer');
 
-    events.workingStates.set(statesById(bothQuestions().slice(1)));
+    events.workingStates.set(statesById(threeQuestions().slice(1)));
 
-    await waitFor(() => expect(messageFields()).toHaveLength(1));
-    await waitFor(() => expect(messageFields()[0]).toHaveFocus());
+    await waitFor(() => expect(questionCard('Agent s2')).toHaveFocus());
+    await userEvent.keyboard(' and the rest{Enter}');
+    expect(api.sendMessage).not.toHaveBeenCalled();
+    expect(messageFields()[0]).toHaveValue('unsent draft for s2');
   });
 
-  it('passes the focus to the selected filter when the last question card leaves', async () => {
-    const { events } = await renderInbox({ states: bothQuestions().slice(0, 1) });
+  it('sends one answer only when Enter is pressed again after answering', async () => {
+    const { events, api } = await renderInbox({ states: threeQuestions() });
+    await userEvent.type(messageFields()[1]!, 'unsent draft for s2');
+    await userEvent.type(messageFields()[0]!, '8080{Enter}');
+
+    events.workingStates.set(statesById(threeQuestions().slice(1)));
+    await waitFor(() => expect(questionCard('Agent s2')).toHaveFocus());
+    await userEvent.keyboard('{Enter}');
+
+    expect(api.sendMessage).toHaveBeenCalledOnce();
+    expect(api.sendMessage).toHaveBeenCalledWith('s1', '8080', expect.anything());
+  });
+
+  it('passes the focus to the question card that follows, also when an earlier one left first', async () => {
+    const { events, fixture } = await renderInbox({ states: threeQuestions() });
+    messageFields()[1]!.focus();
+    events.workingStates.set(statesById(threeQuestions().slice(1)));
+    await fixture.whenStable();
+
+    events.workingStates.set(statesById(threeQuestions().slice(2)));
+
+    await waitFor(() => expect(questionCard('Agent s3')).toHaveFocus());
+  });
+
+  it('passes the focus to the Inbox heading when the last question card leaves', async () => {
+    const { events } = await renderInbox({ states: threeQuestions().slice(0, 1) });
     await userEvent.type(messageFields()[0]!, '8080');
 
     events.workingStates.set(new Map());
 
-    await waitFor(() => expect(allFilter()).toHaveFocus());
+    await waitFor(() => expect(inboxHeading()).toHaveFocus());
   });
 });

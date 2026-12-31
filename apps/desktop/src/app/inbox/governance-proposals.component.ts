@@ -285,9 +285,12 @@ export class GovernanceProposalsComponent {
     this.alreadyDecidedNotice.set(undefined);
   }
 
-  private focusWhenRendered(findTarget: () => HTMLElement | null): void {
+  private focusWhenRendered(findTarget: () => HTMLElement | null, { onlyIfFocusIsFree = false } = {}): void {
     afterNextRender(
       () => {
+        const { activeElement, body } = this.host.nativeElement.ownerDocument;
+        const hasPersonMovedOn = activeElement !== null && activeElement !== body;
+        if (onlyIfFocusIsFree && hasPersonMovedOn) return;
         const target = findTarget();
         if (target) target.focus();
         else this.noCardLeft.emit();
@@ -340,7 +343,7 @@ export class GovernanceProposalsComponent {
     this.cardKeepingFocusId = undefined;
     const indexOfLeftCard = idsBefore.indexOf(focusedId);
     // The next card itself, never its Approve: a second or held Enter must decide nothing unread.
-    this.focusWhenRendered(() => this.host.nativeElement.querySelectorAll<HTMLElement>('[data-proposal-id]')[indexOfLeftCard] ?? null);
+    this.focusWhenRendered(() => this.host.nativeElement.querySelectorAll<HTMLElement>('[data-proposal-id]')[indexOfLeftCard] ?? null, { onlyIfFocusIsFree: true });
   }
 
   private rememberApprovedText(proposal: GovernanceProposalView): void {
