@@ -42,7 +42,7 @@ export function registerSecretTools(server: McpServer, { secrets, playbooks, cal
     },
   }, async ({ playbook_id, name }) => {
     const { id, agentLocked } = playbookOf(playbook_id);
-    if (agentLocked) throw new OpenFleetError('playbook_locked', 'this playbook is locked: only the desktop app writes to it.', { hint: 'Ask the human to clear the secret or unlock the playbook.' });
+    if (agentLocked) throw new OpenFleetError('playbook_locked', 'this playbook is locked: only the desktop app writes to it.', { hint: 'Ask the human to unlock the playbook.' });
     const { status } = await secrets.clear({ kind: 'playbook', id }, name);
     return ok({ playbook_id: id, name, status });
   });
