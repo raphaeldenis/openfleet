@@ -208,12 +208,6 @@ export class AppShellComponent {
 
   @HostListener('document:keydown', ['$event'])
   onKeydown(event: KeyboardEvent): void {
-    // The browser clicks a button on every Enter it receives, so a held key would send its action again.
-    const isAutoRepeatedEnterOnButton = event.repeat && event.key === 'Enter' && event.target instanceof HTMLButtonElement;
-    if (isAutoRepeatedEnterOnButton) {
-      event.preventDefault();
-      return;
-    }
     // ⌘ alone: Ctrl+B belongs to the terminal and ⌥⌘B to the right panel.
     const isCommandB = event.metaKey && !event.altKey && !event.ctrlKey && !event.shiftKey && event.code === 'KeyB';
     if (isCommandB && !event.repeat) {

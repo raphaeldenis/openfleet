@@ -11,6 +11,7 @@ import { VersionsService } from './core/versions.service';
   selector: 'app-root',
   imports: [RouterOutlet],
   template: `<router-outlet />`,
+  host: { '(document:keydown)': 'ignoreAutoRepeatedEnterOnButton($event)' },
 })
 export class AppRoot {
   // Starts the fleet event socket regardless of which route is active — a direct load or
@@ -33,6 +34,12 @@ export class AppRoot {
     void inject(NativeNotifications).onBannerClick((route) => void this.router.navigateByUrl(route));
     this.notificationsStarted = this.startNotifications();
     void this.sendToOnboardingWhenDaemonIsUnreachable();
+  }
+
+  /** The browser clicks a button on every Enter it receives, so a held key would send its action again. */
+  protected ignoreAutoRepeatedEnterOnButton(event: KeyboardEvent): void {
+    const isAutoRepeatedEnterOnButton = event.repeat && event.key === 'Enter' && event.target instanceof HTMLButtonElement;
+    if (isAutoRepeatedEnterOnButton) event.preventDefault();
   }
 
   /** Loads banners and the Dock badge outside the initial bundle: nothing needs them before the first event. */
