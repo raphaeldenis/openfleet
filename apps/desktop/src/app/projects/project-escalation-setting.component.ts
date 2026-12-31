@@ -22,7 +22,7 @@ const isRemovable = (escalatingClass: EscalatingClass): boolean => !(UNREMOVABLE
       <ul class="classes" [attr.aria-busy]="pending() || null">
         @for (row of rows(); track row.name) {
           <li class="class-row">
-            <input type="checkbox" class="of-checkbox" [id]="row.fieldId" [checked]="row.isEscalated" [disabled]="!row.isRemovable || pending()" [attr.aria-describedby]="row.isRemovable ? null : row.noteId" (change)="toggle(row.name, $event)" />
+            <input type="checkbox" class="of-checkbox" [id]="row.fieldId" [checked]="row.isEscalated" [disabled]="!row.isRemovable" [attr.aria-disabled]="pending() ? 'true' : null" [attr.aria-describedby]="row.isRemovable ? null : row.noteId" (change)="toggle(row.name, $event)" />
             <label [for]="row.fieldId">{{ row.label }}</label>
             @if (!row.isRemovable) {
               <span class="note" [id]="row.noteId">Always escalated</span>
@@ -44,6 +44,7 @@ const isRemovable = (escalatingClass: EscalatingClass): boolean => !(UNREMOVABLE
     .classes { display: flex; flex-direction: column; gap: .5rem; margin: 0; padding: .75rem .875rem; list-style: none; border-top: 1px solid var(--line); background: var(--sunk); }
     .class-row { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; }
     .class-row label { font-size: .8125rem; text-transform: capitalize; }
+    .of-checkbox[aria-disabled='true'] { opacity: .5; cursor: not-allowed; }
     .note { font-size: .75rem; color: var(--mut); }
     .failure { margin: 0; padding: .5rem .875rem .75rem; }
   `,

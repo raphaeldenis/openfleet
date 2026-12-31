@@ -98,16 +98,20 @@ describe('the escalation policy setting of a project', () => {
       expect(await screen.findByRole('alert')).toHaveTextContent('That project no longer exists');
     });
 
-    it('keeps the boxes locked while a change is in flight', async () => {
+    it('keeps the boxes focusable and sends nothing more while a change is in flight', async () => {
       let finish: (project: Project) => void = () => undefined;
       const updateProject = vi.fn(() => new Promise<Project>((resolve) => { finish = resolve; }));
       await renderSetting(WITHOUT_POLICY, { updateProject });
 
       await userEvent.click(classBox('spend'));
+      await userEvent.click(classBox('deployment'));
 
-      expect(classBox('deployment')).toBeDisabled();
+      expect(classBox('deployment')).toBeEnabled();
+      expect(classBox('deployment')).toHaveAttribute('aria-disabled', 'true');
+      expect(classBox('deployment').checked).toBe(true);
+      expect(updateProject).toHaveBeenCalledTimes(1);
       finish(WITHOUT_SPEND);
-      await waitFor(() => expect(classBox('deployment')).toBeEnabled());
+      await waitFor(() => expect(classBox('deployment')).not.toHaveAttribute('aria-disabled'));
     });
   });
 });
