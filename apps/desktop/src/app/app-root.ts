@@ -1,8 +1,9 @@
-import { Location } from '@angular/common';
+import { DOCUMENT, Location } from '@angular/common';
 import { Component, DestroyRef, Injector, inject } from '@angular/core';
 import { Router, RouterOutlet } from '@angular/router';
 import { FleetApiService } from './core/fleet-api.service';
 import { FleetEventsService } from './core/fleet-events.service';
+import { dropAutoRepeatedEnter } from './core/held-enter';
 import { NativeNotifications } from './core/native-notifications.service';
 import { ThemeService } from './core/theme.service';
 import { VersionsService } from './core/versions.service';
@@ -11,7 +12,6 @@ import { VersionsService } from './core/versions.service';
   selector: 'app-root',
   imports: [RouterOutlet],
   template: `<router-outlet />`,
-  host: { '(document:keydown)': 'ignoreAutoRepeatedEnterOnButton($event)' },
 })
 export class AppRoot {
   // Starts the fleet event socket regardless of which route is active — a direct load or
@@ -29,6 +29,7 @@ export class AppRoot {
   constructor() {
     // Creating the service puts the chosen theme on the document, so routes outside the shell (onboarding) wear it too.
     inject(ThemeService);
+    this.dropAutoRepeatedEnterEverywhere();
     void inject(FleetEventsService).connect();
     inject(DestroyRef).onDestroy(() => (this.isDestroyed = true));
     void inject(NativeNotifications).onBannerClick((route) => void this.router.navigateByUrl(route));
@@ -36,10 +37,11 @@ export class AppRoot {
     void this.sendToOnboardingWhenDaemonIsUnreachable();
   }
 
-  /** The browser clicks a button on every Enter it receives, so a held key would send its action again. */
-  protected ignoreAutoRepeatedEnterOnButton(event: KeyboardEvent): void {
-    const isAutoRepeatedEnterOnButton = event.repeat && event.key === 'Enter' && event.target instanceof HTMLButtonElement;
-    if (isAutoRepeatedEnterOnButton) event.preventDefault();
+  private dropAutoRepeatedEnterEverywhere(): void {
+    const page = inject(DOCUMENT);
+    const inCapturePhase = { capture: true };
+    page.addEventListener('keydown', dropAutoRepeatedEnter, inCapturePhase);
+    inject(DestroyRef).onDestroy(() => page.removeEventListener('keydown', dropAutoRepeatedEnter, inCapturePhase));
   }
 
   /** Loads banners and the Dock badge outside the initial bundle: nothing needs them before the first event. */

@@ -77,7 +77,7 @@ interface Editing {
               <span class="summary">{{ law.text }}</span>
             }
             <span class="meta">Revision {{ law.revision }} · {{ law.provenance }}{{ law.updatedNote }}</span>
-            @if (withdrawal()?.lawId === law.id) {
+            @if (withdrawingId() === law.id) {
               <div class="actions" role="group" [attr.aria-label]="'Withdraw law: ' + law.excerpt" (keydown.escape)="cancelWithdrawal()">
                 <span class="confirm-question">Withdraw this law? The manager stops following it.</span>
                 <button type="button" class="of-btn of-btn--primary" [attr.aria-disabled]="isSaving() ? 'true' : null" (click)="confirmWithdrawal(law)">Confirm withdrawal</button>
@@ -138,8 +138,7 @@ export class ManagerLawsComponent {
   private readonly draftField = viewChild<ElementRef<HTMLTextAreaElement>>('draftField');
   protected readonly maxLawChars = MAX_LAW_TEXT_CHARS;
   protected readonly editing = signal<Editing | undefined>(undefined);
-  /** Each opening of the confirmation is its own object, so a late answer closes only the one that sent the withdrawal. */
-  protected readonly withdrawal = signal<{ readonly lawId: string } | undefined>(undefined);
+  protected readonly withdrawingId = signal<string | undefined>(undefined);
   protected readonly isSaving = signal(false);
   protected readonly errorsById = signal<Readonly<Record<string, string>>>({});
 
@@ -215,11 +214,11 @@ export class ManagerLawsComponent {
 
   protected startWithdrawal(lawId: string): void {
     this.forgetErrorOf(lawId);
-    this.withdrawal.set({ lawId });
+    this.withdrawingId.set(lawId);
   }
 
   protected cancelWithdrawal(): void {
-    this.withdrawal.set(undefined);
+    this.withdrawingId.set(undefined);
   }
 
   protected async saveEdit(law: LawView): Promise<void> {
@@ -236,16 +235,16 @@ export class ManagerLawsComponent {
 
   protected async confirmWithdrawal(law: LawView): Promise<void> {
     if (this.isSaving()) return;
-    const sent = this.withdrawal();
-    const closeConfirmationThatSent = () => {
-      if (this.withdrawal() === sent) this.cancelWithdrawal();
+    // A late answer leaves the confirmation of another law open.
+    const closeConfirmationOfThisLaw = () => {
+      if (this.withdrawingId() === law.id) this.cancelWithdrawal();
     };
     await this.change({
       lawId: law.id,
       send: () => this.api.withdrawLaw({ lawId: law.id, expectedRevision: law.revision }),
-      onSuccess: closeConfirmationThatSent,
+      onSuccess: closeConfirmationOfThisLaw,
       conflictCopy: () => LAW_CHANGED_COPY,
-      onConflict: closeConfirmationThatSent,
+      onConflict: closeConfirmationOfThisLaw,
     });
   }
 

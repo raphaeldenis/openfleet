@@ -446,14 +446,24 @@ describe('the laws of a manager', () => {
         expect(confirmationOf('Always open a pull request')).toBeVisible();
       });
 
-      it('keeps a confirmation of the same law that was opened again', async () => {
+      it('closes a confirmation of the same law opened again, so the new text is read before withdrawing', async () => {
         const pending = await sendWithdrawalThenOpenAnotherConfirmation();
         await userEvent.click(withdrawButton('Never force-push'));
 
         pending.refuse(lawConflict());
 
         expect(await screen.findByText(CONFLICT_COPY)).toBeVisible();
-        expect(confirmationOf('Never force-push')).toBeVisible();
+        expect(confirmationOf('Never force-push')).toBeNull();
+      });
+
+      it('closes the confirmation that sent a withdrawal once it succeeds, before the laws are reloaded', async () => {
+        await renderSection([law()]);
+        await lawsSection();
+        await userEvent.click(withdrawButton('Never force-push'));
+
+        await userEvent.click(screen.getByRole('button', { name: 'Confirm withdrawal' }));
+
+        await waitFor(() => expect(confirmationOf('Never force-push')).toBeNull());
       });
     });
   });

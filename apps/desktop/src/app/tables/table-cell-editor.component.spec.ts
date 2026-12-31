@@ -70,7 +70,16 @@ describe('rich cell editor', () => {
     expect(submitted).toHaveBeenCalledWith('Text');
   });
 
-  it.each(['2026-10-06T03:09:10.123-05:00', '2026-10-06T08:09:10Z'])('keeps datetime precision and offset for %s', async (value) => {
+  it('does not save again on the auto-repeat of a held Command+Enter', async () => {
+    const { input, submitted } = await openEditor('longText', 'Text');
+
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', metaKey: true, bubbles: true }));
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', metaKey: true, repeat: true, bubbles: true }));
+
+    expect(submitted).toHaveBeenCalledOnce();
+  });
+
+  it.each(['2026-10-06T03:09:10.123-05:00','2026-10-06T08:09:10Z'])('keeps datetime precision and offset for %s', async (value) => {
     const { input, submitted } = await openEditor('datetime', value);
     expect(input).toHaveValue(value);
     expect(screen.getByText(/^Local time:/)).toBeVisible();

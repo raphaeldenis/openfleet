@@ -65,8 +65,8 @@ describe('AppRoot', () => {
     expect(document.documentElement.getAttribute('data-theme')).toBe('dark');
   });
 
-  describe('a held key on a button', () => {
-    /** The browser clicks a focused button on every Enter it receives, unless that keydown is cancelled. */
+  describe('a held key', () => {
+    /** The browser clicks a button or submits a form on every Enter it receives, unless that keydown is cancelled. */
     const isKeydownLeftToTheBrowser = (element: Element, init: KeyboardEventInit) =>
       element.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init }));
 
@@ -102,10 +102,49 @@ describe('AppRoot', () => {
       expect(isKeydownLeftToTheBrowser(button, { key, repeat: true })).toBe(true);
     });
 
-    it('leaves a held Enter outside a button to the browser', async () => {
+    /** An element of the screen under test, as a feature would render it. */
+    async function showElement(markup: string): Promise<HTMLElement> {
       const screenElement = await showScreen('/components');
+      screenElement.insertAdjacentHTML('beforeend', `<div data-testid="held-key-fixture">${markup}</div>`);
+      return screenElement.querySelector('[data-testid="held-key-fixture"] [data-target]')!;
+    }
 
-      expect(isKeydownLeftToTheBrowser(screenElement, { key: 'Enter', repeat: true })).toBe(true);
+    it.each([
+      ['a single-line input', '<input data-target type="text">'],
+      ['a link', '<a data-target href="/inbox">Inbox</a>'],
+      ['a focused row', '<div data-target tabindex="0">Row</div>'],
+      ['the icon inside a button', '<button type="button"><span data-target>+</span></button>'],
+      ['an element that refuses editing', '<div data-target contenteditable="false">Read only</div>'],
+    ])('cancels the auto-repeat of Enter on %s', async (_, markup) => {
+      const element = await showElement(markup);
+
+      expect(isKeydownLeftToTheBrowser(element, { key: 'Enter', repeat: true })).toBe(false);
+    });
+
+    it.each([
+      ['a textarea', '<textarea data-target></textarea>'],
+      ['an editable text', '<div contenteditable="true"><p data-target>Line</p></div>'],
+      ['a control marked as repeating while held', '<button data-target data-repeats-while-held type="button">+</button>'],
+    ])('leaves the auto-repeat of Enter on %s to the browser', async (_, markup) => {
+      const element = await showElement(markup);
+
+      expect(isKeydownLeftToTheBrowser(element, { key: 'Enter', repeat: true })).toBe(true);
+    });
+
+    it('keeps the auto-repeat of Enter away from the handlers of the element and of the document', async () => {
+      const input = await showElement('<input data-target type="text">');
+      const onElement = vi.fn();
+      const onDocument = vi.fn();
+      input.addEventListener('keydown', onElement);
+      document.addEventListener('keydown', onDocument);
+
+      isKeydownLeftToTheBrowser(input, { key: 'Enter', repeat: true });
+      expect(onElement).not.toHaveBeenCalled();
+      expect(onDocument).not.toHaveBeenCalled();
+
+      isKeydownLeftToTheBrowser(input, { key: 'Enter' });
+      expect(onElement).toHaveBeenCalledOnce();
+      document.removeEventListener('keydown', onDocument);
     });
   });
 });
