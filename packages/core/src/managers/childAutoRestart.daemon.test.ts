@@ -59,7 +59,7 @@ const latestHandleOf = (sessionId: string): FakeHandle => {
 const launchCountOf = (sessionId: string) => fakeHarness.launches.filter((launch) => launch.sessionId === sessionId).length;
 const stateOf = (sessionId: string) => (daemon.db.prepare('SELECT state FROM sessions WHERE id = ?').get(sessionId) as { state: string }).state;
 const openChildCountOf = (managerId: string) => (daemon.db.prepare("SELECT COUNT(*) AS count FROM sessions WHERE parent_id = ? AND state != 'closed'").get(managerId) as { count: number }).count;
-const messageBodiesOf =(sessionId: string) => (daemon.db.prepare('SELECT body FROM message_queue WHERE session_id = ? ORDER BY created_at').all(sessionId) as { body: string }[]).map((row) => row.body);
+const messageBodiesOf = (sessionId: string) => (daemon.db.prepare('SELECT body FROM message_queue WHERE session_id = ? ORDER BY created_at').all(sessionId) as { body: string }[]).map((row) => row.body);
 
 /** The child's process dies on its own after having printed something: a crash, not a failed start. */
 const crashAfterOutput = (childId: string, exitCode = 137) => {
