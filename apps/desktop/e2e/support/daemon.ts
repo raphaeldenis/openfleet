@@ -86,7 +86,7 @@ export function useFakeSessions() {
       // A creation whose answer is lost leaves its session open, and the daemon refuses its name to the next test.
       const sessionName = HAS_UNIQUE_SUFFIX.test(name) ? name : uniqueName(name);
       const created = await request.post(`${api}/api/sessions`, { headers: adminHeaders, data: { directory, name: sessionName, emoji, harness: 'fake', ...(parentId ? { parentId, role: 'DEV' } : {}), ...(model ? { model } : {}), ...(permissionMode ? { permissionMode } : {}), ...(projectId ? { projectId } : {}), ...(manager ? { manager } : {}) } });
-      await expect(created, `the daemon creates the session "${sessionName}"`).toBeOK();
+      expect(created.ok(), `the daemon creates the session "${sessionName}": ${created.status()} ${await created.text()}`).toBe(true);
       const { id } = await created.json();
       createdIds.push(id);
       const { hookToken } = await (await request.get(`${api}/api/sessions/${id}/tokens`, { headers: adminHeaders })).json();
