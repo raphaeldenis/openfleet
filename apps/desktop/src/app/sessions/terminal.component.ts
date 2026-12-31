@@ -23,19 +23,15 @@ interface ReadingPosition {
   charsIntoLine: number;
 }
 
-function markRow(terminal: Terminal, row: number): IMarker {
-  const { baseY, cursorY } = terminal.buffer.active;
-  return terminal.registerMarker(row - (baseY + cursorY));
-}
-
 // The marker goes on the first row of a wrapped line: re-wrapping it wider removes its other rows, and their markers.
 function markReadingPosition(terminal: Terminal, previous: ReadingPosition | undefined): ReadingPosition | undefined {
-  const { viewportY, baseY } = terminal.buffer.active;
+  const { viewportY, baseY, cursorY } = terminal.buffer.active;
   const isFollowingOutput = viewportY === baseY;
   if (isFollowingOutput) return undefined;
   let firstRowOfLine = viewportY;
   while (firstRowOfLine > 0 && terminal.buffer.active.getLine(firstRowOfLine)?.isWrapped) firstRowOfLine--;
-  const marker = markRow(terminal, firstRowOfLine);
+  // A marker is registered by its distance from the cursor's row.
+  const marker = terminal.registerMarker(firstRowOfLine - (baseY + cursorY));
   const rowsIntoLine = viewportY - firstRowOfLine;
   // A re-wrap rarely puts the character read at the start of a row: taking the row's start instead would move the
   // view up on each further resize, so the character stays the one read while it is still on the row first on screen.
@@ -104,7 +100,10 @@ export class TerminalComponent implements OnDestroy {
   private pendingFollowFrame?: number;
   /** A resize that leaves a scrolled-up terminal with no scrollback: it shows the end while xterm still holds it scrolled. */
   private isFollowLost = false;
-  /** Where the last resize read from, on a marker of its own: the one a resize restores from is disposed with it. */
+  /**
+   * Where the last resize read from. Its marker stays until the next resize, which compares it to the line read then and
+   * releases it: the scroll restore of a resize must run before the next refit.
+   */
   private lastPositionRead?: ReadingPosition;
   // Resizing the terminal from inside the ResizeObserver callback that reported the resize is what
   // the browser's "ResizeObserver loop completed with undelivered notifications" warning is about:
@@ -204,14 +203,13 @@ export class TerminalComponent implements OnDestroy {
     const { cols, rows } = terminal;
     const readingPosition = markReadingPosition(terminal, this.lastPositionRead);
     this.lastPositionRead?.marker.dispose();
-    this.lastPositionRead = readingPosition && { ...readingPosition, marker: markRow(terminal, readingPosition.marker.line) };
+    this.lastPositionRead = readingPosition;
     // A fit measures the cell on the columns the terminal has, so it can stop a column short: a second one settles it.
     // Two and no more, so that proposals which never agree cannot loop.
     this.fitKeepingMarkersOnTheirText(terminal);
     this.fitKeepingMarkersOnTheirText(terminal);
     const isResized = terminal.cols !== cols || terminal.rows !== rows;
     if (isResized) this.scheduleScrollRestore(terminal, readingPosition);
-    else readingPosition?.marker.dispose();
     this.events.sendResize(this.sessionId(), terminal.cols, terminal.rows);
   }
 
@@ -241,7 +239,6 @@ export class TerminalComponent implements OnDestroy {
   private scheduleScrollRestore(terminal: Terminal, readingPosition: ReadingPosition | undefined): void {
     this.pendingRestoreFrame = requestAnimationFrame(() => {
       const line = lineToShowAfterResize(terminal, readingPosition);
-      readingPosition?.marker.dispose();
       terminal.scrollLines(-terminal.buffer.active.length);
       terminal.scrollLines(line);
       const hasNoScrollback = terminal.buffer.active.baseY === 0;

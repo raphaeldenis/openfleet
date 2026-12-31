@@ -57,7 +57,6 @@ const COPY_FAILURE_TEXT = {
             [attr.aria-busy]="isExporting() ? 'true' : null"
             [attr.title]="exporter.isAvailable ? null : unavailableTooltip"
             (click)="onExportButton()"
-            (keydown.enter)="ignoreRepeatedPress($event)"
           >{{ exportButtonLabel() }}</button>
         </div>
         <div class="row">
@@ -129,11 +128,6 @@ export class DiagnosticsSettingsComponent {
     const outcome = this.copyOutcome();
     return outcome.kind === 'failed' ? COPY_FAILURE_TEXT[outcome.cause] : null;
   });
-
-  /** A held Enter repeats the click, which would go on to Reveal or Try again as soon as the export ends. */
-  protected ignoreRepeatedPress(event: Event): void {
-    if ((event as KeyboardEvent).repeat) event.preventDefault();
-  }
 
   protected onExportButton(): void {
     if (this.isExporting()) return;
