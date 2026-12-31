@@ -8,6 +8,8 @@ import { FleetApiService } from '../core/fleet-api.service';
 import { ErrorLineComponent } from '../design/error-line.component';
 
 const ALWAYS_ALLOW_TOOLTIP = 'Always-allow lists for a session are a later phase feature.';
+// Long enough to absorb a click or a key press already on its way, short enough to go unnoticed by someone reading the new request.
+const DISARM_AFTER_REPLACEMENT_MS = 500;
 
 @Component({
   selector: 'of-permission-gate-card',
@@ -29,8 +31,8 @@ const ALWAYS_ALLOW_TOOLTIP = 'Always-allow lists for a session are a later phase
         <div class="gate-context">cwd {{ directory() }}</div>
       }
       <div class="gate-actions">
-        <button type="button" class="of-btn of-btn--primary" data-testid="gate-approve" [disabled]="isDisconnected()" [attr.aria-disabled]="pending() ? 'true' : null" (click)="approve()">Approve</button>
-        <button type="button" class="of-btn of-btn--secondary" data-testid="gate-deny" [disabled]="isDisconnected()" [attr.aria-disabled]="pending() ? 'true' : null" (click)="deny()">Deny</button>
+        <button type="button" class="of-btn of-btn--primary" data-testid="gate-approve" [disabled]="isUndecidable()" [attr.aria-disabled]="pending() ? 'true' : null" (click)="approve()">Approve</button>
+        <button type="button" class="of-btn of-btn--secondary" data-testid="gate-deny" [disabled]="isUndecidable()" [attr.aria-disabled]="pending() ? 'true' : null" (click)="deny()">Deny</button>
         <button type="button" class="of-btn of-btn--secondary" data-testid="gate-always-allow" disabled [title]="alwaysAllowTooltip">
           Always allow for this session
         </button>
@@ -69,22 +71,29 @@ export class PermissionGateCardComponent {
   protected readonly formattedInput = computed(() => JSON.stringify(this.approval().toolInput, null, 2));
   protected readonly pending = signal(false);
   protected readonly error = signal<string | null>(null);
-  private shownApprovalId: string | null = null;
+  private readonly isJustReplaced = signal(false);
+  protected readonly isUndecidable = computed(() => this.isDisconnected() || this.isJustReplaced());
+  private readonly approvalId = computed(() => this.approval().id);
+  private hasShownARequest = false;
 
   private readonly card = viewChild<ElementRef<HTMLElement>>('card');
 
   constructor() {
-    // Approve and Deny are disabled by a lost connection: the card takes their focus, and Enter does nothing on it.
+    // Approve and Deny are disabled by a lost connection or a replaced request: the card takes their focus, and Enter does nothing on it.
     passFocusOnWhenControlLeaves(() => () => this.card()?.nativeElement);
     // The gate card can go straight from one pending approval to the next without ever being
     // destroyed (the session stays `waiting_permission` the whole time), so a decision still in
     // flight for the previous approval must not leave the new one disabled or errored.
-    effect(() => {
-      const approvalId = this.approval().id;
-      if (approvalId === this.shownApprovalId) return;
-      this.shownApprovalId = approvalId;
+    effect((onCleanup) => {
+      this.approvalId();
       this.pending.set(false);
       this.error.set(null);
+      const isFirstRequest = !this.hasShownARequest;
+      this.hasShownARequest = true;
+      if (isFirstRequest) return;
+      this.isJustReplaced.set(true);
+      const rearm = setTimeout(() => this.isJustReplaced.set(false), DISARM_AFTER_REPLACEMENT_MS);
+      onCleanup(() => clearTimeout(rearm));
     });
   }
 

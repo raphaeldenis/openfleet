@@ -517,10 +517,11 @@ describe('SessionViewComponent — the closed card while its request is in fligh
 });
 
 describe('SessionViewComponent permission gate while the connection is down', () => {
-  async function renderGate() {
+  async function renderGate({ isConnectedAtFirst = true } = {}) {
     const api = fakeApi();
     const events = fakeEvents([session({ state: 'waiting_permission' })], [approval()]);
     const connected = events.connected as ReturnType<typeof signal<boolean>>;
+    connected.set(isConnectedAtFirst);
     const { fixture } = await render(SessionViewComponent, {
       bindings: [inputBinding('sessionId', () => 's1')],
       providers: [{ provide: FleetApiService, useValue: api }, { provide: FleetEventsService, useValue: events }],
@@ -556,6 +557,48 @@ describe('SessionViewComponent permission gate while the connection is down', ()
   it.each(['Approve', 'Deny'])('passes the focus from %s to the permission card when the connection drops', async (name) => {
     const { setConnected } = await renderGate();
     screen.getByRole('button', { name }).focus();
+
+    await setConnected(false);
+
+    expect(screen.getByRole('group', { name: 'Permission needed' })).toHaveFocus();
+  });
+
+  it('leaves the focus in the terminal when the connection drops', async () => {
+    const { setConnected } = await renderGate();
+    terminalInput().focus();
+
+    await setConnected(false);
+
+    expect(terminalInput()).toHaveFocus();
+  });
+
+  it('lets Deny decide again after reconnecting', async () => {
+    const { api, setConnected } = await renderGate();
+    await setConnected(false);
+
+    await setConnected(true);
+    await userEvent.click(screen.getByRole('button', { name: 'Deny' }));
+
+    expect(api.decide).toHaveBeenCalledWith('a1', 'deny');
+  });
+
+  it('shows Approve and Deny disabled on a card that appears during an outage, and again at the next one', async () => {
+    const { setConnected } = await renderGate({ isConnectedAtFirst: false });
+    const deny = () => screen.getByRole('button', { name: 'Deny' });
+    expect(approve()).toBeDisabled();
+    expect(deny()).toBeDisabled();
+
+    await setConnected(true);
+    await setConnected(false);
+
+    expect(approve()).toBeDisabled();
+    expect(deny()).toBeDisabled();
+  });
+
+  it('passes the focus to the permission card when the connection drops while a decision is in flight', async () => {
+    const { api, setConnected } = await renderGate();
+    api.decide.mockReturnValue(new Promise(() => undefined));
+    await userEvent.click(approve());
 
     await setConnected(false);
 
