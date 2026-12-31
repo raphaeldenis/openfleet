@@ -257,11 +257,10 @@ const humanProofIsUnavailable = () => new ApiError(403, 'the desktop app gave no
     .chip { height: 1.375rem; padding: 0 .4375rem; border: 1px solid var(--line); border-radius: .6875rem; background: var(--panel); color: var(--fg); font: inherit; font-size: .6875rem; cursor: pointer; }
     .chip[aria-pressed='true'] { background: var(--sunk); }
     .row-meta, .muted, .meta { color: var(--mut); font-size: .8125rem; }
-    .detail { flex: 1; min-width: 0; overflow: auto; padding: 1rem; display: flex; flex-direction: column; gap: .5rem; }
+    .detail { flex: 1; min-width: 0; overflow: auto; overflow-wrap: anywhere; padding: 1rem; display: flex; flex-direction: column; gap: .5rem; }
     h2 { margin: 0; font-size: 1rem; } h3 { margin: .75rem 0 0; font-size: .875rem; }
-    .detail code { overflow-wrap: anywhere; }
     .rule { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: .25rem 1rem; margin: 0; }
-    .rule dt { color: var(--mut); } .rule dd { margin: 0; overflow-wrap: anywhere; }
+    .rule dt { color: var(--mut); } .rule dd { margin: 0; }
     .review { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: .25rem 1rem; margin: 0; }
     .review dt { color: var(--mut); } .review dd { margin: 0; }
     .review-text { white-space: pre-wrap; overflow-wrap: anywhere; }

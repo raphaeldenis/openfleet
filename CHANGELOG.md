@@ -10,9 +10,9 @@ The MCP tool contract of the OpenFleet server. One section per `contract_version
 
 - UI-BTN-NO-VARIANT-DARK01 (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: a button with no variant, as in the Audit log, the Toolkit and Triggers, takes the secondary button's colours in the light and the dark theme instead of the browser's own light look.
 
-- UI-AUDIT-LOADMORE-RETRY-FOCUS01 (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: in the Audit log, when "Load more" fails the keyboard focus lands on "Retry", and it returns to "Load more" when the next read starts.
+- UI-AUDIT-LOADMORE-RETRY-FOCUS01 (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: in the Audit log, when "Load more" fails the keyboard focus lands on "Retry", and it returns to "Load more" when the next read starts. When the last page arrives and the button leaves, the focus moves to the "Details" button of the first row that page brought.
 
-- UI-TRIGGER-DETAIL-CLIPPED-1280-01 (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: at 1280px wide with the right panel open, the detail of a trigger stays inside its pane and wraps.
+- UI-TRIGGER-DETAIL-CLIPPED-1280-01 (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: at 1280px wide with the right panel open, the detail of a trigger or of a playbook stays inside its pane and wraps, long names with no space included.
 
 - UI-ESCALATION-LOCKED-TICK01 (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: in a project's escalation policy, the ticks of the "Always escalated" boxes are no longer dimmed on top of the browser's disabled look. Only the boxes waiting for a save are dimmed.
 

@@ -6,7 +6,7 @@ for (const width of [1280, 1440]) {
     await page.setViewportSize({ width, height: 800 });
     const project = await (await request.post(`${api}/api/projects`, { headers: adminHeaders, data: { name: uniqueName('Fits') } })).json();
     await interceptDaemonGet(page, '/api/projects', (route) => fulfillWithJson(route, 200, { items: [project], total: 1, limit: 200, offset: 0 }));
-    const title = uniqueName('Nightly review of the release branch');
+    const title = uniqueName(`Nightly review of release_${'candidate_'.repeat(8)}branch`);
     const created = await request.post(`${api}/api/triggers`, {
       headers: adminHeaders,
       data: {

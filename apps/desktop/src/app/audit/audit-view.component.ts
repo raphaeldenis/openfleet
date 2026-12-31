@@ -254,6 +254,7 @@ export class AuditViewComponent {
   protected readonly fieldsOf = detailFieldsOf;
   private latestRequest = 0;
   private readonly injector = inject(Injector);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly loadMoreButton = viewChild<ElementRef<HTMLButtonElement>>('loadMoreButton');
   private readonly retryMoreButton = viewChild<ElementRef<HTMLButtonElement>>('retryMoreButton');
 
@@ -373,19 +374,30 @@ export class AuditViewComponent {
     try {
       const page = await this.api.listActivity(activityQueryOf({ filters: this.filters(), now: new Date(), cursor }));
       if (request !== this.latestRequest) return;
+      const rowToReadNext = page.items[0] ?? this.rows().at(-1);
       this.rows.update((shown) => [...shown, ...page.items]);
       this.nextCursor.set(page.nextCursor);
-      this.moreLoad.set('idle');
+      this.showMoreLoad('idle', { rowToReadNext });
     } catch {
       if (request === this.latestRequest) this.showMoreLoad('failed');
     }
   }
 
-  /** Load more and Retry take each other's place: the keyboard focus held by one passes to the one on screen. */
-  private showMoreLoad(state: MoreLoad): void {
+  /**
+   * Load more and Retry take each other's place: the keyboard focus held by one passes to the one on screen,
+   * or to the details button of `rowToReadNext` when the last page leaves neither.
+   */
+  private showMoreLoad(state: MoreLoad, { rowToReadNext }: { rowToReadNext?: ActivityRow } = {}): void {
     const holdsFocus = [this.loadMoreButton(), this.retryMoreButton()].some((button) => button?.nativeElement === document.activeElement);
     this.moreLoad.set(state);
     if (!holdsFocus) return;
-    afterNextRender(() => (this.loadMoreButton() ?? this.retryMoreButton())?.nativeElement.focus(), { injector: this.injector });
+    afterNextRender(() => {
+      const moreButton = (this.loadMoreButton() ?? this.retryMoreButton())?.nativeElement;
+      (moreButton ?? this.detailsButtonOf(rowToReadNext))?.focus();
+    }, { injector: this.injector });
+  }
+
+  private detailsButtonOf(row: ActivityRow | undefined): HTMLElement | null {
+    return this.host.nativeElement.querySelector(`[aria-controls="audit-detail-${row?.id}"]`);
   }
 }
