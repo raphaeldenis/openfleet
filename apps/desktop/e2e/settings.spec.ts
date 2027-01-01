@@ -113,6 +113,87 @@ test('the Diagnostics export is unavailable outside the desktop app and says so'
   await expect(page.getByTestId('diagnostics-copy-references')).toBeEnabled();
 });
 
+const diagnosticsPanel = (page: Page): Locator => page.getByTestId('settings-diagnostics');
+const logTextField = (page: Page): Locator => page.getByRole('textbox', { name: 'Text to find' });
+const computeTagButton = (page: Page): Locator => page.getByRole('button', { name: 'Compute tag' });
+
+async function expectInsideDiagnosticsPanel(page: Page, parts: Locator[]): Promise<void> {
+  const panel = (await diagnosticsPanel(page).boundingBox())!;
+  for (const part of parts) {
+    await expect(part).toBeVisible();
+    const box = (await part.boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(panel.x);
+    expect(box.x + box.width).toBeLessThanOrEqual(panel.x + panel.width + 0.5);
+  }
+}
+
+/** A block whose content is wider than itself spills it, even when the block stays inside the panel. */
+async function expectContentNotSpilling(blocks: Locator[]): Promise<void> {
+  for (const block of blocks) {
+    expect(await block.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0);
+  }
+}
+
+const logTextHelp = (page: Page): Locator => page.getByText('Type the text as the daemon wrote it');
+
+const setRootFontSize =(page: Page, fontSize: string) => page.evaluate((size) => { document.documentElement.style.fontSize = size; }, fontSize);
+
+// Set after the application started: under this marker at boot the stored admin token reads as empty.
+const fakeDesktopShell = (page: Page) => page.evaluate(() => {
+  const invoke = (_command: string, { records }: { records: string[] }) => records[0] === 'unreadable'
+    ? Promise.reject(new Error('refused'))
+    : Promise.resolve([{ ts: '', level: 'info', event: 'daemon_text', fields: { text: '[text:9:0a1b2c3d]' } }]);
+  Object.assign(window, { __TAURI_INTERNALS__: { invoke } });
+});
+
+test('the log tag tool is unavailable outside the desktop app and stays inside its panel', async ({ page }) => {
+  await openSettings(page);
+
+  await sectionTab(page, 'Diagnostics').click();
+
+  await expect(logTextField(page)).toBeDisabled();
+  await expect(computeTagButton(page)).toBeDisabled();
+  await expectInsideDiagnosticsPanel(page, [logTextField(page), computeTagButton(page), logTextHelp(page)]);
+  await expectContentNotSpilling([logTextHelp(page)]);
+});
+
+for (const rootFontSize of ['16px', '20px']) {
+  test(`the log tag tool keeps its result and its error inside the panel at a ${rootFontSize} root`, async ({ page }) => {
+    await openSettings(page);
+    await fakeDesktopShell(page);
+    await sectionTab(page, 'Diagnostics').click();
+    await setRootFontSize(page, rootFontSize);
+
+    await logTextField(page).fill('disk full');
+    await computeTagButton(page).click();
+
+    await expect(page.getByTestId('log-tag')).toHaveText('0a1b2c3d');
+    const result = page.getByTestId('log-tag-result');
+    const resultContent = await result.locator('span, code').all();
+    await expectInsideDiagnosticsPanel(page, [logTextField(page), computeTagButton(page), logTextHelp(page), result, ...resultContent]);
+    await expectContentNotSpilling([logTextHelp(page), result]);
+
+    await logTextField(page).fill('unreadable');
+    await computeTagButton(page).click();
+
+    const error = page.getByTestId('log-tag-error');
+    await expectInsideDiagnosticsPanel(page, [logTextField(page), computeTagButton(page), error, error.locator('of-error-line')]);
+    await expectContentNotSpilling([error]);
+  });
+}
+
+test('the computed log tag can be selected', async ({ page }) => {
+  await openSettings(page);
+  await fakeDesktopShell(page);
+  await sectionTab(page, 'Diagnostics').click();
+  await logTextField(page).fill('disk full');
+  await computeTagButton(page).click();
+
+  await page.getByTestId('log-tag').dblclick();
+
+  expect(await page.evaluate(() => window.getSelection()?.toString().trim())).toBe('0a1b2c3d');
+});
+
 test('the About section resolves both versions and keeps Reveal logs off outside the desktop app', async ({ page }) => {
   await openSettings(page);
 

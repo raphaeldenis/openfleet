@@ -73,6 +73,29 @@ describe('DiagnosticsExport under Tauri', () => {
     expect(await exporter.logTagOf('disk full')).toBeNull();
   });
 
+  it('sends the text untrimmed and unnormalised to the desktop shell', async () => {
+    invokeMock.mockResolvedValue([aDaemonTextRecord('[text:7:0a1b2c3d]')]);
+    const exporter = await injectFresh();
+
+    await exporter.logTagOf('  e\u0301  ');
+
+    expect(invokeMock).toHaveBeenCalledWith('project_daemon_records', { records: ['  e\u0301  '] });
+  });
+
+  it('keeps a tagged text out of the console and web storage', async () => {
+    const canary = 'zz-canary-lantern-7f3a';
+    const consoleSpies = (['log', 'info', 'warn', 'error', 'debug', 'trace'] as const).map((method) => vi.spyOn(console, method).mockImplementation(() => undefined));
+    const storageWrites = vi.spyOn(Storage.prototype, 'setItem');
+    invokeMock.mockResolvedValue([aDaemonTextRecord('[text:22:0a1b2c3d]')]);
+    const exporter = await injectFresh();
+
+    await exporter.logTagOf(canary);
+
+    const written = JSON.stringify([...consoleSpies.map((spy) => spy.mock.calls), storageWrites.mock.calls, { ...localStorage }, { ...sessionStorage }]);
+    expect(written).not.toContain(canary);
+    vi.restoreAllMocks();
+  });
+
   it('is unavailable in a plain browser', async () => {
     unsetTauriMarker();
 
