@@ -4,6 +4,7 @@ The MCP tool contract of the OpenFleet server. One section per `contract_version
 
 ## Unreleased — no contract_version change
 
+- TEST-PYRAMID-LAW01 (tooling only; no `contract_version` change): `scripts/open-pr.sh` refuses, with exit 2, a `fix/` branch that adds or changes no test file against its base as GitHub holds it.
 - IMPORT-SCAPE-RENAME-CONFLICT-ABORTS-RUN01 (Scape import only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: a re-import no longer fails with `IMPORT_WRITE_FAILED` when Scape renames a table, column or view to a name that is taken. That record keeps everything it held, old name included, counts as a conflict, and the report names it and how to get out. The rest is written, except what needs the kept name: a new table or column that asks for it, and the rows of that table, are not written until the name is free, and the report does not name them. No provisional names are used: two tables (or columns, or views) that swap names count 2 conflicts on every re-import until Scape gives them names that are free, and a name freed later in the same run counts a conflict and is applied by a later re-import.
 - PUBLIC-REPO-NAMES-LIST-NORMALIZE01 (development tooling only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): The pre-push forbidden-names check is stricter: it either searches the names, reports the step as skipped, or fails.
 
