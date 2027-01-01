@@ -11,7 +11,6 @@ const largeCorpus = () => [...maskingCorpus({ count: 20_000 }), ...exhaustivePla
 const recordedCorpus = () => [...maskingCorpus({ count: 800, seed: 4242 }), ...exhaustivePlacements(), ...longTexts()];
 
 const digestOf = (text: string): string => createHash('sha256').update(text).digest('hex').slice(0, 16);
-const digestsOf = (texts: readonly string[], mask: (text: string) => string): string => texts.map((text) => digestOf(mask(text))).join('\n');
 
 const lastLoggedRecordWithoutItsTime = (): string => {
   const { ts: _time, ...record } = JSON.parse(recentLogLines().at(-1)!) as Record<string, unknown>;

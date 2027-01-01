@@ -1,8 +1,8 @@
-import { applyRanges } from '@openfleet/shared';
+import { applyRanges, cleaningRules } from '@openfleet/shared';
 import { describe, expect, it } from 'vitest';
-import { cutHeadsOf, exhaustivePlacements, longTexts, maskingCorpus } from './__fixtures__/maskingCorpus.js';
+import { cutHeadsOf, exhaustivePlacements, historicalCleaning, longTexts, maskingCorpus } from './__fixtures__/maskingCorpus.js';
 import * as frozen from './__fixtures__/redactOnMain.js';
-import { cutCredentialRanges, secretRanges } from './redact.js';
+import { cutCredentialRanges, historicalReadingOf, secretRanges } from './redact.js';
 import { syntheticToken } from './syntheticTokens.js';
 
 const corpus = () => [...maskingCorpus({ count: 20_000 }), ...exhaustivePlacements(), ...longTexts()];
@@ -52,5 +52,35 @@ describe('cutCredentialRanges', () => {
     ['a token left under its minimum length', `key ${cutToken}`, range(4, 4 + cutToken.length)],
   ])('reports the exact range of %s', (_rule, head, expected) => {
     expect(cutCredentialRanges(head)).toEqual([expected]);
+  });
+});
+
+const TEXTS_PER_LONG_TEXT = 500;
+
+const joinedTexts = (texts: readonly string[]) =>
+  Array.from({ length: Math.ceil(texts.length / TEXTS_PER_LONG_TEXT) }, (_, index) => texts.slice(index * TEXTS_PER_LONG_TEXT, (index + 1) * TEXTS_PER_LONG_TEXT).join('\r\n'));
+
+const cleaned = (text: string) => text.replace(/\r\n?/g, '\n').replace(/[\p{Cc}\p{Cf}]/gu, '').replace(/[\n\t]+/g, ' ');
+
+describe('historicalReadingOf on long texts', () => {
+  const longCorpus = [...longTexts(), ...joinedTexts(maskingCorpus({ count: 8000, seed: 5 }))];
+  const readTexts = [...longCorpus, ...cutHeadsOf(longCorpus)];
+  const cleaning = cleaningRules(historicalCleaning);
+
+  const numbersOfTextsReadDifferently = (composition: Parameters<typeof historicalReadingOf>[1], chain: (text: string) => string) =>
+    readTexts.flatMap((text, number) => (applyRanges(text, historicalReadingOf(text, composition).ranges) === chain(text) ? [] : [number]));
+
+  it('replays a path that cleans before it masks', () => {
+    expect(numbersOfTextsReadDifferently([...cleaning, secretRanges], (text) => frozen.maskedSecrets(cleaned(text)))).toEqual([]);
+  });
+
+  it('replays a path that masks before it cleans', () => {
+    expect(numbersOfTextsReadDifferently([secretRanges, ...cleaning], (text) => cleaned(frozen.maskedSecrets(text)))).toEqual([]);
+  });
+
+  it('replays a path that masks a cut head, cleans it, then masks', () => {
+    const chain = (text: string) => frozen.maskedSecrets(cleaned(frozen.maskingCutCredential(text)));
+
+    expect(numbersOfTextsReadDifferently([cutCredentialRanges, ...cleaning, secretRanges], chain)).toEqual([]);
   });
 });
