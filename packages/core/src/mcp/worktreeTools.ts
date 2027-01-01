@@ -31,7 +31,7 @@ const AGENT_HINT_BY_REASON: Record<AgentRefusalReason, string | undefined> = {
 };
 
 // No remove_worktree here: an unfinished worktree has no project marker, so the tool refuses it.
-const UNFINISHED_ADD_AGENT_HINT = `${LEAVE_IT_TO_A_HUMAN} To go on, call create_worktree with a new branch name.`;
+const UNFINISHED_ADD_AGENT_HINT = `${LEAVE_IT_TO_A_HUMAN} Retry once with a new branch name (if the branch existed, use it as base_ref). If that stops too, stop and tell a human.`;
 
 /** The failure of a create_worktree as an agent reads it: a stopped `git worktree add` leaves its leftover to a human. */
 export function asAgentCreationFailure(error: unknown): unknown {

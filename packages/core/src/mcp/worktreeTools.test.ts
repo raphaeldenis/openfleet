@@ -5,6 +5,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { MANAGER_ROLE, type RemovedWorktree, type WorktreeList, type WorktreeRefusalReason } from '@openfleet/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { LONG_WALL_CLOCK_WAIT_MS } from '../__testing__/wallClockWait.js';
 import { startServer } from '../api/server.js';
 import { openDatabase } from '../db/database.js';
 import { EventBus } from '../events/eventBus.js';
@@ -327,16 +328,18 @@ describe('the growth guard on create_worktree', () => {
 });
 
 describe('a create_worktree stopped before it ends', () => {
-  /** Calls create_worktree with base_ref and stops git while its post-checkout hook runs, as a stopping daemon does. */
-  async function interruptedCreation(branchName: string) {
+  const AGENT_ADVICE = 'Do not commit, remove or change anything there. Leave it and tell a human. Retry once with a new branch name (if the branch existed, use it as base_ref). If that stops too, stop and tell a human.';
+  const postCheckoutHook = () => join(repoPath, '.git', 'hooks', 'post-checkout');
+
+  /** Calls create_worktree and stops git while its post-checkout hook runs, as a stopping daemon does. */
+  async function interruptedCreation(branchName: string, { baseRef }: { baseRef?: string } = { baseRef: 'main' }) {
     const hookStarted = join(tempDirs.make('of-mcp-out-'), 'started');
-    const hookPath = join(repoPath, '.git', 'hooks', 'post-checkout');
-    writeFileSync(hookPath, `#!/bin/sh\ntouch "${hookStarted}"\nexec sleep 60\n`);
-    chmodSync(hookPath, 0o755);
+    writeFileSync(postCheckoutHook(), `#!/bin/sh\ntouch "${hookStarted}"\nexec sleep 60\n`);
+    chmodSync(postCheckoutHook(), 0o755);
     const client = await connect(leadToken);
 
-    const creation = client.callTool({ name: 'create_worktree', arguments: { repo_path: repoPath, branch_name: branchName, base_ref: 'main' } });
-    await vi.waitFor(() => expect(existsSync(hookStarted)).toBe(true), { timeout: 15_000 });
+    const creation = client.callTool({ name: 'create_worktree', arguments: { repo_path: repoPath, branch_name: branchName, ...(baseRef && { base_ref: baseRef }) } });
+    await vi.waitFor(() => expect(existsSync(hookStarted)).toBe(true), { timeout: LONG_WALL_CLOCK_WAIT_MS });
     terminateRunningGitGroups();
 
     return { client, result: await creation };
@@ -348,12 +351,43 @@ describe('a create_worktree stopped before it ends', () => {
 
     expect(isError(result)).toBe(true);
     expect(textOf(result)).toContain('git_unavailable');
-    expect(textOf(result)).toContain('Do not commit, remove or change anything there. Leave it and tell a human. To go on, call create_worktree with a new branch name.');
+    expect(textOf(result)).toContain(AGENT_ADVICE);
     expect(textOf(result)).not.toMatch(DESTRUCTIVE_ADVICE);
     const removal = await client.callTool({ name: 'remove_worktree', arguments: { path: leftover } });
     expect(textOf(removal)).toContain('project_unverified');
     expect(existsSync(join(leftover, '.git'))).toBe(true);
-  }, 30_000);
+  }, LONG_WALL_CLOCK_WAIT_MS + 15_000);
+
+  it('can be retried on a new branch from the existing one, while what is left stays', async () => {
+    git(repoPath, 'checkout', '-b', 'task/existing');
+    git(repoPath, 'commit', '--allow-empty', '-m', 'existing work');
+    git(repoPath, 'checkout', 'main');
+    const { client } = await interruptedCreation('task/existing', {});
+    writeFileSync(postCheckoutHook(), '#!/bin/sh\n');
+
+    const retry = await client.callTool({ name: 'create_worktree', arguments: { repo_path: repoPath, branch_name: 'task/retry', base_ref: 'task/existing' } });
+
+    expect(isError(retry)).toBe(false);
+    expect(git(jsonOf<{ path: string }>(retry).path, 'rev-parse', 'HEAD')).toBe(git(repoPath, 'rev-parse', 'task/existing'));
+    expect(existsSync(join(worktreesRoot, 'task-existing', '.git'))).toBe(true);
+  }, LONG_WALL_CLOCK_WAIT_MS + 15_000);
+
+  it('serves the whole advice for a very long folder name, cutting the message before it', async () => {
+    const { result } = await interruptedCreation(`task/${'a'.repeat(150)}`);
+
+    expect(textOf(result)).toContain(`… ${AGENT_ADVICE} (retry: never)`);
+  }, LONG_WALL_CLOCK_WAIT_MS + 15_000);
+
+  it('leaves another git_unavailable its own advice', async () => {
+    // Git still answers where the repository is, and fails when it looks a branch up.
+    writeFileSync(join(repoPath, '.git', 'packed-refs'), 'not a packed-refs file\n');
+
+    const result = await (await connect(leadToken)).callTool({ name: 'create_worktree', arguments: { repo_path: repoPath, branch_name: 'task/unread' } });
+
+    expect(textOf(result)).toContain('git failed while reading the repository.');
+    expect(textOf(result)).toContain('Check that git is installed and runs on this repository');
+    expect(textOf(result)).not.toContain('Leave it and tell a human');
+  });
 });
 
 describe('the disk guard on the worktree tools', () => {
@@ -394,7 +428,7 @@ describe('what a refused create_worktree tells its caller', () => {
     {
       code: 'disk_space_low',
       arrange: () => { disk.freeGiB = 5; },
-      line: 'error disk_space_low: Disk space low: 5 GiB free, the threshold is 20 GiB. tell your manager or your human that the disk is almost full, and retry once it is fixed (retry: later)',
+      line: 'error disk_space_low: Disk space low: 5 GiB free, the threshold is 20 GiB. tell your manager, or whoever looks after this machine, that the disk is almost full, and retry once it is fixed (retry: later)',
     },
     {
       code: 'worktree_growth_limit',
@@ -402,11 +436,11 @@ describe('what a refused create_worktree tells its caller', () => {
         removableWorktreeCount = 2;
         projects.update(projectId, { worktreeAutoRemoval: true });
       },
-      line: () => `error worktree_growth_limit: Too many merged worktrees wait for removal in ${basename(repoPath)}: 2 removable, the limit is 2. tell your manager or your human that merged worktrees wait for removal, and retry once it is fixed (retry: later)`,
+      line: () => `error worktree_growth_limit: Too many merged worktrees wait for removal in ${basename(repoPath)}: 2 removable, the limit is 2. tell your manager, or whoever looks after this machine, that merged worktrees wait for removal, and retry once it is fixed (retry: later)`,
     },
   ];
 
-  it.each(refusals)('sends a $code refusal up to a manager or a human', async ({ arrange, line }) => {
+  it.each(refusals)('sends a $code refusal up to a manager or whoever looks after the machine',async ({ arrange, line }) => {
     arrange();
 
     const result = await (await connect(leadToken)).callTool({ name: 'create_worktree', arguments: { repo_path: repoPath, branch_name: 'task/zorbulax-refused' } });
