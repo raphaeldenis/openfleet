@@ -1,8 +1,9 @@
-import { existsSync, realpathSync, statSync } from 'node:fs';
+import { existsSync, readlinkSync, realpathSync, statSync } from 'node:fs';
 import { basename, dirname, join, resolve, sep } from 'node:path';
 import { OpenFleetError, type RemovedWorktree, type WorktreeRefusalReason } from '@openfleet/shared';
 import { findRevision, GitReadFailure, isMissingPathWithin, isOutsideAnyRepository, isPathWithin, run, WorktreeError, type GitRunOptions } from './worktrees.js';
 import { findProjectMarkerPath, projectIdInMarker } from './worktreeProjectMarker.js';
+import { isWorktreesRootReachable } from '../worktrees/worktreesRootReachability.js';
 
 const STATUS_TIMEOUT_MS = 30_000;
 const LISTING_TIMEOUT_MS = 15_000;
@@ -30,6 +31,8 @@ export interface RepoWorktree {
   isStatusUnknown: boolean;
   hasInitializedSubmodules: boolean;
   isUnderWorktreesRoot: boolean;
+  /** Under a worktrees root that cannot be reached: nothing about its folder is known. */
+  isUnreachable?: true;
 }
 
 export interface InventoryInput { repoPath: string; worktreesRoot: string; env?: NodeJS.ProcessEnv }
@@ -48,6 +51,15 @@ const canonicalPathOf = (path: string): string => {
     const parent = dirname(path);
     const isUnresolvable = parent === path || path.length > LONGEST_OS_PATH_CHARS || path.split(sep).includes('..');
     return isUnresolvable ? resolve(path) : join(canonicalPathOf(parent), basename(path));
+  }
+};
+
+/** Where the worktrees root leads, even while it is away: a root that is a link is followed to the folder it names. */
+const worktreesRootTargetOf = (root: string): string => {
+  try {
+    return canonicalPathOf(resolve(dirname(root), readlinkSync(root)));
+  } catch {
+    return canonicalPathOf(root);
   }
 };
 
@@ -116,11 +128,16 @@ export async function listRepoWorktrees(input: InventoryInput): Promise<RepoWork
   const listing = await listedWorktreesOf(input.repoPath, input.env);
   const mainPath = listing[0]?.path;
   if (mainPath === undefined) return [];
+  const unreachableRoot = isWorktreesRootReachable(input.worktreesRoot) ? undefined : worktreesRootTargetOf(input.worktreesRoot);
   return Promise.all(listing.map(async (listed, index): Promise<RepoWorktree> => {
+    const identity = { repoPath: mainPath, path: listed.path, branch: listed.branch, head: listed.head, isMain: index === 0, isDetached: listed.isDetached, isLocked: listed.isLocked };
+    const isUnreachable = unreachableRoot !== undefined && !identity.isMain && canonicalPathOf(listed.path).startsWith(`${unreachableRoot}${sep}`);
+    // git reads such a folder as gone or outside the root: neither is known, so it is not provably clean.
+    if (isUnreachable) return { ...identity, isPrunable: false, isDirty: true, isStatusUnknown: true, hasInitializedSubmodules: false, isUnderWorktreesRoot: true, isUnreachable };
     const hasDirectory = !listed.isPrunable && !listed.isBare && isDirectory(listed.path);
     const state = hasDirectory ? await workingTreeState(listed.path, input.env) : { isDirty: false, isStatusUnknown: false };
     return {
-      repoPath: mainPath, path: listed.path, branch: listed.branch, head: listed.head, isMain: index === 0, isDetached: listed.isDetached, isLocked: listed.isLocked,
+      ...identity,
       isPrunable: listed.isPrunable, ...state,
       hasInitializedSubmodules: hasDirectory && await hasInitializedSubmodules(listed.path, input.env),
       isUnderWorktreesRoot: (listed.isPrunable ? isMissingPathWithin : isPathWithin)(listed.path, input.worktreesRoot),
@@ -131,6 +148,7 @@ export async function listRepoWorktrees(input: InventoryInput): Promise<RepoWork
 /** The first reason, in this order, why the worktree must stay; undefined when it can be removed. */
 export function notRemovableReasonOf(worktree: RepoWorktree & { isInUse?: boolean }): WorktreeRefusalReason | undefined {
   if (worktree.isMain) return 'main';
+  if (worktree.isUnreachable) return 'removal_refused';
   if (!worktree.isUnderWorktreesRoot) return 'outside_root';
   // The advice for a missing worktree is to delete its directory: a session still working there is named first.
   if (worktree.isPrunable) return worktree.isInUse ? 'in_use' : 'missing';
@@ -225,10 +243,30 @@ const REFUSAL_TEXT: Record<Exclude<WorktreeRefusalReason, 'in_use'>, { message: 
   locked: { message: 'the worktree is locked.', hint: 'Unlock it with git first.' },
   detached: { message: 'the worktree has a detached HEAD: its commits would be lost.', hint: 'Check out a branch in it first.' },
   status_failed: { message: 'the worktree state cannot be read.', hint: 'Retry; check the worktree with git status.' },
-  dirty: { message: 'the worktree has uncommitted or untracked files.', hint: 'Commit, stash or delete them first.' },
+  dirty: { message: 'the worktree has uncommitted or untracked files.', hint: 'Commit or stash them first.' },
   submodules: { message: 'the worktree has initialized submodules.', hint: 'Deinitialize them first.' },
   removal_refused: { message: 'git refused to remove the worktree.', hint: 'Check it with git status.' },
 };
+
+/** A folder that goes away during a removal may be on a volume that comes back: the hint advises against removing anything. */
+function folderNotThereError(): OpenFleetError {
+  return new OpenFleetError('constraint_violation', 'the worktree folder is not there now: nothing was removed.', { hint: 'Do not remove or prune anything: check that the worktrees folder is mounted and readable.', detail: { reason: 'missing' } });
+}
+
+const unknownStateRefusals = new WeakSet<OpenFleetError>();
+
+/** Whether the refusal is of a worktree whose state cannot be known for now. */
+export const isUnknownStateRefusal = (error: OpenFleetError): boolean => unknownStateRefusals.has(error);
+
+export function unknownStateError(): OpenFleetError {
+  const error = new OpenFleetError(
+    'constraint_violation',
+    'OpenFleet cannot reach its worktrees folder for now (permissions, an unmounted volume, or a renamed, missing or empty folder), so the state of this worktree is unknown. Nothing was removed.',
+    { hint: 'Do not remove or prune anything: check that the worktrees folder is mounted and readable.', detail: { reason: 'removal_refused' } },
+  );
+  unknownStateRefusals.add(error);
+  return error;
+}
 
 function refusalFor(reason: WorktreeRefusalReason, liveSessionId: string | undefined): OpenFleetError {
   if (reason === 'in_use') {
@@ -253,20 +291,31 @@ async function projectCheckOf({ requiredProject, env }: RemoveWorktreeInput, wor
   return () => markerPath !== undefined && requiredProject.id !== undefined && projectIdInMarker(markerPath) === requiredProject.id;
 }
 
-/** A half-deleted worktree lists as dirty, whose advice is to commit: this message says the opposite first. */
+const partialRemovals = new WeakSet<OpenFleetError>();
+
+/** Whether the refusal is of a removal that leaves part of the worktree on disk. */
+export const isPartialRemoval = (error: OpenFleetError): boolean => partialRemovals.has(error);
+
+function partialRemovalError(message: string, hint: string): OpenFleetError {
+  const error = new OpenFleetError('constraint_violation', message, { hint, detail: { reason: 'removal_refused' } });
+  partialRemovals.add(error);
+  return error;
+}
+
+/** A half-removed worktree lists as dirty, whose advice is to commit: this message says the opposite first. */
 function stoppedRemovalError(): OpenFleetError {
-  return new OpenFleetError('constraint_violation', 'do not commit what is left: git was stopped while removing the worktree, which may be half deleted, and the missing files would be committed as deletions.', {
-    hint: 'First save files to keep (git status there; if it fails, look through the directory). Then delete the directory and run git worktree remove <path> in the repository. The branch is kept.',
-    detail: { reason: 'removal_refused' },
-  });
+  return partialRemovalError(
+    'do not commit what is left: git was stopped while removing the worktree, which may be half removed, and the missing files would be committed as deletions.',
+    'First save files to keep (git status there; if it fails, look through the directory). Then delete the directory and run git worktree remove <path> in the repository. The branch is kept.',
+  );
 }
 
 /** git dropped the worktree from its list, so no git command reads what remains in the directory. */
 function unregisteredLeftoverError(): OpenFleetError {
-  return new OpenFleetError('constraint_violation', 'do not commit what is left: git did not delete the whole worktree, files remain, and git no longer lists it as a worktree.', {
-    hint: 'First save any files to keep. Then run chmod -R u+w on the directory and delete the directory. The branch is kept.',
-    detail: { reason: 'removal_refused' },
-  });
+  return partialRemovalError(
+    'do not commit what is left: git removed only part of the worktree, files remain, and git no longer lists it as a worktree.',
+    'First save any files to keep. Then delete the directory; if the system refuses, make it writable first. The branch is kept.',
+  );
 }
 
 /** True only when git answers its list and the worktree is not on it while its directory is still there. */
@@ -315,6 +364,7 @@ export async function removeWorktree(input: RemoveWorktreeInput): Promise<Remove
   const worktrees = await listRepoWorktrees(input);
   const worktree = worktrees.find((candidate) => canonicalPathOf(candidate.path) === target);
   if (!worktree) throw new OpenFleetError('not_found', 'the worktree does not exist.');
+  if (worktree.isUnreachable) throw unknownStateError();
 
   const liveSessionId = input.findLiveSessionIn?.(worktree);
   const refusalReason = notRemovableReasonOf({ ...worktree, isInUse: liveSessionId !== undefined });
@@ -329,6 +379,8 @@ export async function removeWorktree(input: RemoveWorktreeInput): Promise<Remove
   input.afterChecks?.();
   const ignoredFileCount = await countIgnoredFiles(worktree.path, input.env);
   if (!isCreatedForRequiredProject()) throw projectUnverifiedError();
+  // git drops the registration of a folder that is not there: one that went away since the checks, as with its volume, is left registered.
+  if (!isDirectory(worktree.path)) throw folderNotThereError();
   const isRefusedAtTheLastMoment = input.isStillAllowed?.() === false;
   if (isRefusedAtTheLastMoment) throw refusalFor('removal_refused', undefined);
   try {

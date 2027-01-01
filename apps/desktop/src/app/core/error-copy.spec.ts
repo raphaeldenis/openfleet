@@ -308,6 +308,12 @@ describe('copyFor', () => {
       expect(copyOfProjectFailure('docs_folder_already_used', 'never')).toBe('Another project already uses that folder — pick another one.');
     });
 
+    it('tells the user to copy the old docs folder into the new one when notes have no file there', () => {
+      expect(copyOfProjectFailure('docs_folder_notes_unmatched', 'later')).toBe(
+        'Some notes have no file in that folder — copy the old docs folder into it, subfolders included, then try again.',
+      );
+    });
+
     it('tells the user a path inside the folder leaves it, without a retry', () => {
       expect(copyOfProjectFailure('path_escapes_docs_folder', 'never')).toBe('That folder contains a link that leads outside it — pick a folder without one.');
     });
@@ -323,6 +329,12 @@ describe('copyFor', () => {
     it('asks to check the connection when the daemon cannot be reached', () => {
       expect(copyFor(new TypeError('Failed to fetch'), { action: 'save_project' }).text).toBe('The project was not saved — check your connection, then try again.');
     });
+  });
+
+  it('asks to check the connection when a session cannot be resumed because the daemon is unreachable', () => {
+    const { text } = copyFor(new TypeError('Failed to fetch'), { action: 'resume' });
+
+    expect(text).toBe('Could not resume the session — check your connection, then try again.');
   });
 
   describe('the worktree actions', () => {

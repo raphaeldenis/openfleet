@@ -5,6 +5,8 @@ export interface LinearGrowthBudget {
   largeSize: number;
   rounds?: number;
   noiseFloorMilliseconds?: number;
+  /** A small run under the noise floor is a problem of its own: the budget never passes without a judged ratio. */
+  requiresMeasuredRatio?: boolean;
   maxGrowthRatio?: number;
   ceilingMilliseconds?: number;
 }
@@ -39,15 +41,19 @@ export const bestMillisecondsAtBothSizes = (
 /**
  * Returns the reasons the cost is not linear; an empty list means it is.
  * The growth ratio only counts when the fastest small run clears the noise floor: the ratio of two tiny times is noise.
+ * A budget that requires a measured ratio reports a small run under that floor.
  * The absolute ceiling on the large size always counts.
  * A contended run is only ever slower than the real cost, so a linear cost that fails after the base rounds gets extra rounds to show one clean run, and a superlinear cost stays over the bound however many rounds run.
  */
 export const linearGrowthProblems = (measure: MillisecondsAtSize, budget: LinearGrowthBudget): string[] => {
-  const { noiseFloorMilliseconds = DEFAULT_NOISE_FLOOR_MILLISECONDS, maxGrowthRatio = DEFAULT_MAX_GROWTH_RATIO, ceilingMilliseconds = DEFAULT_CEILING_MILLISECONDS } = budget;
+  const { noiseFloorMilliseconds = DEFAULT_NOISE_FLOOR_MILLISECONDS, maxGrowthRatio = DEFAULT_MAX_GROWTH_RATIO, ceilingMilliseconds = DEFAULT_CEILING_MILLISECONDS, requiresMeasuredRatio = false } = budget;
   const problemsOf = ({ small, large }: { small: number; large: number }) => {
     const problems: string[] = [];
     const isSmallRunReliable = small >= noiseFloorMilliseconds;
     const growthRatio = large / small;
+    if (requiresMeasuredRatio && !isSmallRunReliable) {
+      problems.push(`the small input took ${small.toFixed(1)} ms, under the noise floor of ${noiseFloorMilliseconds} ms: the growth ratio is not measured`);
+    }
     if (isSmallRunReliable && growthRatio >= maxGrowthRatio) {
       problems.push(`${budget.largeSize / budget.smallSize}x the input cost ${growthRatio.toFixed(1)}x (${large.toFixed(1)} ms against ${small.toFixed(1)} ms), the bound is ${maxGrowthRatio}x`);
     }

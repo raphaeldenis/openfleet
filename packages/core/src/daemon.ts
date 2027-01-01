@@ -75,6 +75,7 @@ import type { Harness } from './harness/harness.js';
 import { newId } from './ids.js';
 import { createNodeGitPort } from './git/nodeGitPort.js';
 import { terminateRunningGitGroups } from './git/processGroupGit.js';
+import { terminateRunningScriptGroups } from './git/scriptProcess.js';
 import { log } from './logger.js';
 import { createPtyUsageWarning, probeSystemPtyUsage } from './process/ptyUsageWarning.js';
 import { CaffeinatePowerApi } from './power/caffeinatePowerApi.js';
@@ -82,6 +83,7 @@ import type { PowerApi } from './power/powerApi.js';
 import { loadPowerSettings } from './power/powerSettings.js';
 import { SleepGuard } from './power/sleepGuard.js';
 import { DAEMON_VERSION } from './version.js';
+import { loadTeamPack, shippedTeamPackDirectory } from './teamPack/loadTeamPack.js';
 import { scapeImportStatusOfManager } from './import/scape/scapeManagerEditStatus.js';
 import { profileRecallOf } from './managers/managerProfileRecall.js';
 import { ManagerRepository } from './managers/managerRepository.js';
@@ -246,6 +248,8 @@ export interface DaemonOptions {
   usageIngestion?: boolean;
   /** Replaces the base this build ships, so a test can boot a daemon that ships a newer version. */
   managerBase?: ManagerBase;
+  /** Replaces the folder of the team pack this build ships, so a test can boot a daemon on an altered copy. */
+  teamPackDirectory?: string;
   /** Replaces the GitHub CLI the daemon polls the checks of watched pull requests with, so a test needs no network and no login. */
   gh?: GhPullRequestPort;
   /** Replaces what the worktree pass reads the pull requests of a repository with, how often it runs, and how it sees the processes working in a worktree, so a test needs no gh, no wait and no lsof. */
@@ -324,6 +328,8 @@ export async function startDaemon(config: Config, options: DaemonOptions = {}): 
   const { degraded = createDegradedRegistry() } = options;
   const shippedManagerBase = options.managerBase ?? loadManagerBase();
   const managerBase = managerBaseView(shippedManagerBase);
+  // Checked and not used yet: an invalid pack refuses the boot before the database is opened.
+  loadTeamPack({ directory: options.teamPackDirectory ?? shippedTeamPackDirectory(), daemonVersion: DAEMON_VERSION });
   const db = openDatabase(config.dbPath);
   const bus = new EventBus();
   const baseUrl = `http://${config.host}:${config.port}`;
@@ -709,12 +715,17 @@ export async function startDaemon(config: Config, options: DaemonOptions = {}): 
     await server.close();
   };
   const close = async () => {
-    // At once, in case the close never reaches its end, and again after it for a `git worktree add` started meanwhile.
-    terminateRunningGitGroups();
+    // At once, in case the close never reaches its end, and again after it for a `git worktree add` or a post-create script
+    // started meanwhile.
+    const terminateRunningWorktreeProcesses = () => {
+      terminateRunningGitGroups();
+      terminateRunningScriptGroups();
+    };
+    terminateRunningWorktreeProcesses();
     try {
       await closeServices();
     } finally {
-      terminateRunningGitGroups();
+      terminateRunningWorktreeProcesses();
     }
   };
   try {

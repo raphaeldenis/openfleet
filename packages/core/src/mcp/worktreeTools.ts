@@ -1,6 +1,7 @@
-import { MANAGER_ROLE, OpenFleetError, type Session } from '@openfleet/shared';
+import { MANAGER_ROLE, OpenFleetError, type Session, type WorktreeRefusalReason } from '@openfleet/shared';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
+import { isPartialRemoval, isUnknownStateRefusal } from '../git/worktreeInventory.js';
 import { sameGitRepository } from '../git/worktrees.js';
 import type { WorktreeService } from '../worktrees/worktreeService.js';
 import { ok, refuse } from './toolResults.js';
@@ -10,12 +11,38 @@ export interface RegisterWorktreeToolsDeps {
   caller: Session;
 }
 
-/** The refusal reason travels in the text an agent reads: the error line carries no structured detail. */
-function withReasonInMessage(error: unknown): unknown {
+const LEAVE_IT_TO_A_HUMAN = 'Do not commit, remove or change anything there. Leave it and tell a human.';
+
+type AgentRefusalReason = WorktreeRefusalReason | 'project_unverified';
+
+/** The hint an agent reads for each refusal reason; undefined keeps the hint of the error. */
+const AGENT_HINT_BY_REASON: Record<AgentRefusalReason, string | undefined> = {
+  main: 'This is the main checkout of the repository: leave it.',
+  outside_root: LEAVE_IT_TO_A_HUMAN,
+  missing: LEAVE_IT_TO_A_HUMAN,
+  locked: 'It is locked so that it is kept: do not commit, remove or change anything there. Leave it and tell a human.',
+  project_unverified: undefined,
+  detached: LEAVE_IT_TO_A_HUMAN,
+  in_use: 'A live session works there. Close it only if it is your own child; otherwise leave it and tell a human.',
+  status_failed: 'Check it with git status; if its state still cannot be read, leave it and tell a human.',
+  dirty: LEAVE_IT_TO_A_HUMAN,
+  submodules: LEAVE_IT_TO_A_HUMAN,
+  removal_refused: 'Check it with git status; if it is still refused, leave it and tell a human.',
+};
+
+function agentHintOf(error: OpenFleetError, reason: AgentRefusalReason): string | undefined {
+  if (isUnknownStateRefusal(error)) return 'Do not remove or prune anything: leave it and tell a human.';
+  if (isPartialRemoval(error)) return LEAVE_IT_TO_A_HUMAN;
+  return AGENT_HINT_BY_REASON[reason];
+}
+
+/** The refusal as an agent reads it: the reason travels in the text, as the error line carries no structured detail. */
+function asAgentRefusal(error: unknown): unknown {
   if (!(error instanceof OpenFleetError)) return error;
-  const detail = error.options.detail as { reason?: unknown } | undefined;
-  if (typeof detail?.reason !== 'string') return error;
-  return new OpenFleetError(error.code, `${error.message} (reason: ${detail.reason})`, { hint: error.options.hint, detail: error.options.detail });
+  const detail = error.options.detail as { reason?: AgentRefusalReason } | undefined;
+  if (detail?.reason === undefined) return error;
+  const reasonHint = agentHintOf(error, detail.reason);
+  return new OpenFleetError(error.code, `${error.message} (reason: ${detail.reason})`, { hint: reasonHint ?? error.options.hint, detail });
 }
 
 export function registerWorktreeTools(server: McpServer, deps: RegisterWorktreeToolsDeps): void {
@@ -46,7 +73,7 @@ export function registerWorktreeTools(server: McpServer, deps: RegisterWorktreeT
     try {
       return ok(await worktrees.removeFromRepository(repoPath, path, { requiredProject: { id: caller.projectId } }));
     } catch (error) {
-      throw withReasonInMessage(error);
+      throw asAgentRefusal(error);
     }
   });
 }

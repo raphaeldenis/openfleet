@@ -1,9 +1,9 @@
 import { execFileSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import { basename, join } from 'node:path';
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { basename, delimiter, join } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-import { MANAGER_ROLE, type RemovedWorktree, type WorktreeList } from '@openfleet/shared';
+import { MANAGER_ROLE, type RemovedWorktree, type WorktreeList, type WorktreeRefusalReason } from '@openfleet/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { startServer } from '../api/server.js';
 import { openDatabase } from '../db/database.js';
@@ -33,6 +33,7 @@ import { createTempDirTracker } from '../tempDirTracker.js';
 import { WorktreeGcStateRepository, type WorktreeGcRecord } from '../worktrees/worktreeGcStateRepository.js';
 import { WorktreeGrowthGuard, type WorktreeGrowthWarning } from '../worktrees/worktreeGrowthGuard.js';
 import { WorkingStateService } from '../workingState/workingStateService.js';
+import { WorktreeService } from '../worktrees/worktreeService.js';
 import { createMcpHandler } from './mcpServer.js';
 import { knowledgeSearchFor } from './knowledgeTools.testkit.js';
 import { governanceQueueFor } from '../governance/governanceQueueFor.testkit.js';
@@ -62,6 +63,7 @@ async function connect(token: string) {
 }
 type ToolResult = { content: { text: string }[]; isError?: boolean };
 const textOf = (result: unknown): string => (result as ToolResult).content[0]!.text;
+const DESTRUCTIVE_ADVICE = /delete|unlock|chmod|force|writable|git worktree remove/i;
 const jsonOf = <T = Record<string, unknown>>(result: unknown): T => JSON.parse(textOf(result)) as T;
 const isError = (result: unknown): boolean => (result as ToolResult).isError === true;
 
@@ -100,6 +102,7 @@ beforeEach(async () => {
     projects: { get: (id) => projects.get(id) }, heal: async () => {}, repositoryRootOf: async (directory) => directory, limit: 2,
     announce: (warning) => growthAnnouncements.push(warning), creatingProjectOf: async () => projectId,
   });
+  gcState = new WorktreeGcStateRepository(db);
   sessions = new SessionService({ db, bus, harnesses: [harness], baseUrl: 'http://127.0.0.1:0', worktreesRoot, submitKeystrokeDelayMs: 0, diskGuard, worktreeGrowth });
   const managerRepo = new ManagerRepository(db);
   const pulseScheduler = new PulseScheduler({ managers: managerRepo, sessions, bus });
@@ -108,7 +111,6 @@ beforeEach(async () => {
   const storeRepo = new DataStoreRepository(db);
   const stores = new DataStoreService({ repo: storeRepo, db, clock: () => new Date().toISOString(), newId });
   projects = new ProjectRepository(db);
-  gcState = new WorktreeGcStateRepository(db);
   const noteRepo = new NoteRepository(db);
   const notes = new NoteService({ repo: noteRepo, db, expandMentions, clock: () => new Date().toISOString(), newId });
   const docs = new DocsFolderService({ notes, noteRepo, projects, fs: nodeDocsFolderFs, clock: () => new Date().toISOString() });
@@ -142,6 +144,75 @@ describe('the project marker of the worktrees the daemon creates', () => {
     const session = await sessions.createInWorktree({ repoPath, branchName: 'task/session-marked', directory: repoPath, name: 'Marked', harness: 'fake', emoji: '🤖', projectId });
 
     expect(await creatingProjectOf({ worktreePath: session.directory })).toBe(projectId);
+  });
+});
+
+describe('remove_worktree, when the folder goes away just before the removal', () => {
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  it('tells the agent to leave it to a human, not what a human is told to check', async () => {
+    const linked = await aMarkedWorktree('task/gone-before-git');
+    const removeFromRepository = WorktreeService.prototype.removeFromRepository;
+    vi.spyOn(WorktreeService.prototype, 'removeFromRepository').mockImplementation(function (this: WorktreeService, repo, path, guards) {
+      return removeFromRepository.call(this, repo, path, { ...guards, afterChecks: () => renameSync(path, `${path}-away`) });
+    });
+
+    const result = await (await connect(leadToken)).callTool({ name: 'remove_worktree', arguments: { repo_path: repoPath, path: linked } });
+
+    expect(textOf(result)).toContain('the worktree folder is not there now: nothing was removed. (reason: missing) Do not commit, remove or change anything there. Leave it and tell a human.');
+    expect(textOf(result)).not.toContain('mounted');
+  });
+});
+
+describe('remove_worktree, while the worktrees root cannot be reached', () => {
+  it('tells the agent the state is unknown and to leave it to a human', async () => {
+    const linked = await aMarkedWorktree('task/root-away');
+    const client = await connect(leadToken);
+    renameSync(worktreesRoot, `${worktreesRoot}-away`);
+
+    let result: unknown;
+    try {
+      result = await client.callTool({ name: 'remove_worktree', arguments: { repo_path: repoPath, path: linked } });
+    } finally {
+      renameSync(`${worktreesRoot}-away`, worktreesRoot);
+    }
+
+    expect(textOf(result)).toBe('error constraint_violation: OpenFleet cannot reach its worktrees folder for now (permissions, an unmounted volume, or a renamed, missing or empty folder), so the state of this worktree is unknown. Nothing was removed. (reason: removal_refused) Do not remove or prune anything: leave it and tell a human. (retry: never)');
+    expect(existsSync(linked)).toBe(true);
+    expect(git(repoPath, 'worktree', 'list', '--porcelain')).toContain(linked);
+  });
+});
+
+describe('the recorded state of a path OpenFleet removes or creates a worktree at', () => {
+  const recordRefusedRemovalAt = (worktreePath: string): void =>
+    gcState.save({ worktreePath, repoPath, branch: 'task/recorded', githubRepository: '', decision: 'to_triage', reason: 'removal_refused', decidedAt: 'now' });
+
+  it('is forgotten once remove_worktree removes the worktree', async () => {
+    const linked = await aMarkedWorktree('task/recorded');
+    recordRefusedRemovalAt(linked);
+
+    await (await connect(leadToken)).callTool({ name: 'remove_worktree', arguments: { repo_path: repoPath, path: linked } });
+
+    expect(existsSync(linked)).toBe(false);
+    expect(gcState.get(linked)).toBeUndefined();
+  });
+
+  it('is forgotten once create_worktree creates a worktree there', async () => {
+    const path = join(worktreesRoot, 'task-recorded');
+    recordRefusedRemovalAt(path);
+
+    await (await connect(leadToken)).callTool({ name: 'create_worktree', arguments: { repo_path: repoPath, branch_name: 'task/recorded' } });
+
+    expect(gcState.get(path)).toBeUndefined();
+  });
+
+  it('is forgotten once a session is created in a new worktree there', async () => {
+    const path = join(worktreesRoot, 'task-recorded');
+    recordRefusedRemovalAt(path);
+
+    await sessions.createInWorktree({ repoPath, branchName: 'task/recorded', directory: repoPath, name: 'Recorded', harness: 'fake', emoji: '🤖', projectId });
+
+    expect(gcState.get(path)).toBeUndefined();
   });
 });
 
@@ -357,6 +428,33 @@ describe('the disk guard on the worktree tools', () => {
   });
 });
 
+describe('what a refused create_worktree tells its caller', () => {
+  const refusals = [
+    {
+      code: 'disk_space_low',
+      arrange: () => { disk.freeGiB = 5; },
+      line: 'error disk_space_low: Disk space low: 5 GiB free, the threshold is 20 GiB. tell your manager or your human that the disk is almost full, and retry once it is fixed (retry: later)',
+    },
+    {
+      code: 'worktree_growth_limit',
+      arrange: () => {
+        removableWorktreeCount = 2;
+        projects.update(projectId, { worktreeAutoRemoval: true });
+      },
+      line: () => `error worktree_growth_limit: Too many merged worktrees wait for removal in ${basename(repoPath)}: 2 removable, the limit is 2. tell your manager or your human that merged worktrees wait for removal, and retry once it is fixed (retry: later)`,
+    },
+  ];
+
+  it.each(refusals)('sends a $code refusal up to a manager or a human', async ({ arrange, line }) => {
+    arrange();
+
+    const result = await (await connect(leadToken)).callTool({ name: 'create_worktree', arguments: { repo_path: repoPath, branch_name: 'task/zorbulax-refused' } });
+
+    expect(textOf(result)).toBe(typeof line === 'function' ? line() : line);
+    expect(textOf(result)).not.toMatch(DESTRUCTIVE_ADVICE);
+  });
+});
+
 describe('list_worktrees', () => {
   it('lists the worktrees of the caller repository by default', async () => {
     const linked = await aWorktree('task/listed');
@@ -458,6 +556,7 @@ describe('remove_worktree', () => {
   ])('answers project_unverified, and nothing about its state, for a worktree of another project that is %s', async (_state, changeState) => {
     const linked = await aWorktree('task/of-another-project');
     await writeProjectMarker({ worktreePath: linked, projectId: newId() });
+    await aWorktree('task/neighbour');
     changeState(linked);
 
     const result = await removeTool(leadToken, linked);
@@ -592,6 +691,149 @@ describe('remove_worktree', () => {
     expect(description).toContain('node_modules');
     expect(description).toContain('.env');
     expect(description).toMatch(/never deletes the branch/i);
+  });
+});
+
+describe('what a refused remove_worktree tells an agent', () => {
+  const LEAVE_IT = 'Do not commit, remove or change anything there. Leave it and tell a human.';
+  const refusalTextFor = async (path: string) => textOf(await (await connect(leadToken)).callTool({ name: 'remove_worktree', arguments: { repo_path: repoPath, path } }));
+
+  const readOnlyFolders: string[] = [];
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    for (const folder of readOnlyFolders.splice(0)) if (existsSync(folder)) chmodSync(folder, 0o755);
+  });
+
+  const LOCKED_ON_PURPOSE = 'It is locked so that it is kept: do not commit, remove or change anything there. Leave it and tell a human.';
+  const UNVERIFIED_MESSAGE = 'the daemon cannot confirm that your project created this worktree.';
+  const UNVERIFIED_HINT = 'Leave it in place and tell the human which worktree it is.';
+  type RemovalRefusalReason = WorktreeRefusalReason | 'project_unverified';
+  /** A missing worktree has no marker of its own to read, so it answers `project_unverified` instead of `missing`. */
+  type AgentReadableReason = Exclude<RemovalRefusalReason, 'missing'>;
+
+  const errorLine = (message: string, reason: RemovalRefusalReason, advice: string, code = 'constraint_violation') =>
+    `error ${code}: ${message} (reason: ${reason}) ${advice} (retry: never)`;
+  const adviceOf = (text: string): string => text.slice(text.indexOf('(reason: ')).replace(/^\(reason: \w+\) /, '');
+  const stubGitWhoseRemovalRuns = (command: string) => {
+    const realGit = execFileSync('/bin/sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
+    const binDirectory = tempDirs.make('of-mcp-failing-removal-');
+    const script = ['#!/bin/sh', 'if [ "$1 $2" = "worktree remove" ]; then', `  ${command}`, 'fi', `exec "${realGit}" "$@"`, ''].join('\n');
+    writeFileSync(join(binDirectory, 'git'), script, { mode: 0o755 });
+    vi.stubEnv('PATH', `${binDirectory}${delimiter}${process.env['PATH']}`);
+  };
+
+  const aWorktreeOutsideTheRoot = (): string => {
+    const path = join(realpathSync(tempDirs.make('of-mcp-elsewhere-')), 'zorbulax');
+    git(repoPath, 'worktree', 'add', '-b', 'task/zorbulax-outside', path);
+    return path;
+  };
+  const addSubmoduleTo = async (branchName: string): Promise<string> => {
+    git(repoPath, '-c', 'protocol.file.allow=always', 'submodule', 'add', makeRepo(), 'zorbulax-module');
+    git(repoPath, 'commit', '-m', 'add a submodule');
+    const linked = await aMarkedWorktree(branchName);
+    git(linked, '-c', 'protocol.file.allow=always', 'submodule', 'update', '--init');
+    return linked;
+  };
+  const afterChange = async (branchName: string, change: (linked: string) => unknown): Promise<string> => {
+    const linked = await aMarkedWorktree(branchName);
+    await change(linked);
+    return linked;
+  };
+
+  const refusals: Record<AgentReadableReason, { arrange: () => Promise<string>; line: string }> = {
+    main: {
+      arrange: async () => repoPath,
+      line: errorLine('the main worktree cannot be removed.', 'main', 'This is the main checkout of the repository: leave it.'),
+    },
+    outside_root: {
+      arrange: async () => aWorktreeOutsideTheRoot(),
+      line: errorLine('only worktrees that OpenFleet created can be removed.', 'outside_root', LEAVE_IT),
+    },
+    project_unverified: {
+      arrange: () => aWorktree('task/zorbulax-unmarked'),
+      line: errorLine(UNVERIFIED_MESSAGE, 'project_unverified', UNVERIFIED_HINT),
+    },
+    locked: {
+      arrange: () => afterChange('task/zorbulax-locked', (linked) => git(repoPath, 'worktree', 'lock', linked)),
+      line: errorLine('the worktree is locked.', 'locked', LOCKED_ON_PURPOSE),
+    },
+    detached: {
+      arrange: () => afterChange('task/zorbulax-detached', (linked) => git(linked, 'checkout', '--detach')),
+      line: errorLine('the worktree has a detached HEAD: its commits would be lost.', 'detached', LEAVE_IT),
+    },
+    in_use: {
+      arrange: () => afterChange('task/zorbulax-busy', (linked) => startSession({ directory: linked })),
+      line: errorLine('a live session works in this worktree.', 'in_use', 'A live session works there. Close it only if it is your own child; otherwise leave it and tell a human.', 'directory_in_use'),
+    },
+    status_failed: {
+      arrange: () => afterChange('task/zorbulax-unreadable', (linked) => writeFileSync(join(repoPath, '.git', 'worktrees', basename(linked), 'index'), 'zorbulax')),
+      line: errorLine('the worktree state cannot be read.', 'status_failed', 'Check it with git status; if its state still cannot be read, leave it and tell a human.'),
+    },
+    dirty: {
+      arrange: () => afterChange('task/zorbulax-dirty', (linked) => writeFileSync(join(linked, 'wip.txt'), 'x')),
+      line: errorLine('the worktree has uncommitted or untracked files.', 'dirty', LEAVE_IT),
+    },
+    submodules: {
+      arrange: () => addSubmoduleTo('task/zorbulax-submodules'),
+      line: errorLine('the worktree has initialized submodules.', 'submodules', LEAVE_IT),
+    },
+    removal_refused: {
+      arrange: () => afterChange('task/zorbulax-refused', () => stubGitWhoseRemovalRuns('exit 1')),
+      line: errorLine('git refused to remove the worktree.', 'removal_refused', 'Check it with git status; if it is still refused, leave it and tell a human.'),
+    },
+  };
+
+  const agentReadableReasons = Object.keys(refusals) as AgentReadableReason[];
+
+  it.each(agentReadableReasons)('answers the whole %s refusal line', async (reason) => {
+    const path = await refusals[reason].arrange();
+
+    const text = await refusalTextFor(path);
+
+    expect(text).toBe(refusals[reason].line);
+  });
+
+  it('answers project_unverified, not missing, for a worktree of its own project that is gone from disk', async () => {
+    await aWorktree('task/neighbour');
+    const linked = await afterChange('task/zorbulax-missing', (path) => rmSync(path, { recursive: true }));
+
+    const text = await refusalTextFor(linked);
+
+    expect(text).toBe(errorLine(UNVERIFIED_MESSAGE, 'project_unverified', UNVERIFIED_HINT));
+  });
+
+  it.each(agentReadableReasons)('advises nothing destructive for %s', async (reason) => {
+    const path = await refusals[reason].arrange();
+
+    const text = await refusalTextFor(path);
+
+    expect(text).toContain(`(reason: ${reason})`);
+    expect(adviceOf(text)).not.toMatch(DESTRUCTIVE_ADVICE);
+  });
+
+  it('leaves a worktree to a human when git is stopped part way through the removal', async () => {
+    const linked = await aMarkedWorktree('task/zorbulax-stopped');
+    stubGitWhoseRemovalRuns('kill -TERM $$');
+
+    const text = await refusalTextFor(linked);
+
+    expect(text).toBe(errorLine('do not commit what is left: git was stopped while removing the worktree, which may be half removed, and the missing files would be committed as deletions.', 'removal_refused', LEAVE_IT));
+    expect(adviceOf(text)).not.toMatch(DESTRUCTIVE_ADVICE);
+  });
+
+  it('leaves a worktree to a human when git removes only part of it', async () => {
+    const linked = await aMarkedWorktree('task/zorbulax-partial');
+    writeFileSync(join(repoPath, '.git', 'info', 'exclude'), 'cache/\n');
+    const cache = join(linked, 'cache');
+    mkdirSync(cache);
+    writeFileSync(join(cache, 'entry.bin'), 'x');
+    chmodSync(cache, 0o555);
+    readOnlyFolders.push(cache);
+
+    const text = await refusalTextFor(linked);
+
+    expect(text).toBe(errorLine('do not commit what is left: git removed only part of the worktree, files remain, and git no longer lists it as a worktree.', 'removal_refused', LEAVE_IT));
+    expect(adviceOf(text)).not.toMatch(DESTRUCTIVE_ADVICE);
   });
 });
 
