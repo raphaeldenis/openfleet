@@ -117,6 +117,12 @@ describe('InboxComponent escalations', () => {
       expect(screen.getByText(otherTicketLine)).toBeVisible();
     });
 
+    it('user does not see the line of an escalation the snapshot lists as already answered', async () => {
+      await renderInbox([escalationOf('1', { status: 'answered' })], [stateWith([LINE_OF_1])]);
+
+      expect(screen.queryByText(LINE_OF_1)).toBeNull();
+    });
+
     it('user still sees a free question the manager asked next to the escalation line', async () => {
       await renderInbox([escalationOf('1')], [stateWith([LINE_OF_1, 'A free question'])]);
 

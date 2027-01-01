@@ -19,14 +19,17 @@ const CARD_SELECTOR = '[data-escalation-id]';
 
 const isAwaitingHuman = ({ status }: EscalationQuestionView): boolean => status === 'pending_human';
 
-const readableOptional = (text: string | undefined): string | undefined => (text === undefined ? undefined : showBidiControlsAsEscapes(text));
+const isProvided = (text: string | undefined): text is string => text !== undefined && text.trim() !== '';
+
+const readableIfProvided = (text: string | undefined): string | undefined => (isProvided(text) ? showBidiControlsAsEscapes(text) : undefined);
 
 const MIN_OPTIONS_TO_CHOOSE_FROM = 2;
 
-const isMissingADecisionField = ({ context, whyNow, options = [], recommendation, expectedAnswer }: EscalationQuestionView): boolean => {
-  const distinctOptions = new Set(options.map((option) => option.trim()).filter((option) => option !== ''));
+const isMissingADecisionField = ({ text, context, whyNow, options = [], recommendation, expectedAnswer }: EscalationQuestionView): boolean => {
+  const distinctOptions = new Set(options.filter(isProvided).map((option) => option.trim()));
   const offersNoChoice = distinctOptions.size < MIN_OPTIONS_TO_CHOOSE_FROM;
-  return !context || !whyNow || offersNoChoice || !recommendation || !expectedAnswer;
+  const hasABlankText = [text, context, whyNow, recommendation, expectedAnswer].some((value) => !isProvided(value));
+  return hasABlankText || offersNoChoice;
 };
 
 const oldestFirstThenById = (first: EscalationView, second: EscalationView): number => {
@@ -65,7 +68,7 @@ const classesLabelOf = ({ effectiveClasses, reason }: EscalationQuestionView): s
               <div class="question" data-testid="escalation-question">
                 <div class="section" data-testid="escalation-section">
                   <span class="section-title" data-testid="escalation-section-title">Decision</span>
-                  <label class="question-text" [for]="field.fieldId">{{ field.text }}</label>
+                  <label class="question-text" [for]="field.fieldId">{{ field.text ?? notProvided }}</label>
                   <span class="classes" data-testid="escalation-classes">{{ field.classes }}</span>
                 </div>
                 <div class="section" data-testid="escalation-section">
@@ -213,13 +216,13 @@ export class EscalationCardsComponent {
       const fields = escalation.questions.filter(isAwaitingHuman).map((question) => ({
         questionId: question.questionId,
         fieldId: `escalation-answer-${escalation.id}-${question.questionId}`,
-        text: showBidiControlsAsEscapes(question.text),
+        text: readableIfProvided(question.text),
         classes: showBidiControlsAsEscapes(classesLabelOf(question)),
-        context: readableOptional(question.context),
-        whyNow: readableOptional(question.whyNow),
-        options: (question.options ?? []).map(showBidiControlsAsEscapes),
-        recommendation: readableOptional(question.recommendation),
-        expectedAnswer: readableOptional(question.expectedAnswer),
+        context: readableIfProvided(question.context),
+        whyNow: readableIfProvided(question.whyNow),
+        options: (question.options ?? []).filter(isProvided).map(showBidiControlsAsEscapes),
+        recommendation: readableIfProvided(question.recommendation),
+        expectedAnswer: readableIfProvided(question.expectedAnswer),
         answer: drafts[draftKeyOf(escalation.id, question.questionId)] ?? '',
       }));
       const areAllQuestionsAnswered = fields.length > 0 && fields.every(({ answer }) => answer.trim() !== '');

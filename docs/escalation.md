@@ -22,10 +22,10 @@ The manager finds one item `[esc:<id>] Escalation on <ticket>: …` in its `ques
 | Expected answer | `expected_answer` | required, 300 characters |
 
 - `submit_plan_questions` refuses the whole batch with `invalid_body`, naming the question ids and the fields, when a question first routed to a human (a human class, an unknown class, a second reopen) lacks one of them or has one that is empty once cleaned. Nothing is stored and no arbiter starts; the manager submits the whole batch again.
-- `technical` and `factual` questions are accepted without them. A question that reaches the human later (arbiter verdict, arbiter unavailable, quota used up) and a question stored before migration 080 can lack them: the card shows "Not provided" and "Incomplete", and can still be answered. No tool completes a question. The quota can hand a question over during the manager's own call.
+- `technical` and `factual` questions are accepted without them. A question that reaches the human later (arbiter verdict, arbiter unavailable, quota used up) and a question stored before migration 080 can lack them: the card shows "Not provided" and "Incomplete", and can still be answered. A blank value counts as missing, and the card also reads "Incomplete" when a question offers fewer than two distinct options. No tool completes a question. The quota can hand a question over during the manager's own call.
 - `context`, `why_now` and `expected_answer` are masked and cleaned like the other texts, and the floor classes read them.
 - The daemon checks that the fields are there, not what they say.
-- A question written in `questions_for_human` or `blockers` has no such fields: its card reads "Free text: no decision fields". Only the exact line the daemon writes, with the id and the ticket of the escalation, is hidden; any other text is shown, even behind the same `[esc:<id>]` prefix. The daemon warns and counts only the `questions_for_human` of a manager whose `askUserGate` is not `off`, and it leaves without a warning only the exact line of an escalation of that manager. `blockers` are shown, never counted.
+- A question written in `questions_for_human` or `blockers` has no such fields: its card reads "Free text: no decision fields". The daemon warns about and counts only the lines newly added to `questions_for_human` by a manager whose `askUserGate` is not `off`; the exact line of one of its escalations is not counted.
 
 `EscalationView` (`@openfleet/shared`):
 
