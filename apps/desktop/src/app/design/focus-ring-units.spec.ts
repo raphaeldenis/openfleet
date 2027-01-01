@@ -15,6 +15,7 @@ import { NoteListComponent } from '../notes/note-list.component';
 import { NotesViewComponent } from '../notes/notes-view.component';
 import { DaemonStepComponent } from '../onboarding/daemon-step.component';
 import { OnboardingComponent } from '../onboarding/onboarding.component';
+import { DocsFolderTilesComponent } from '../projects/docs-folder-tiles.component';
 import { ProjectHomeComponent } from '../projects/project-home.component';
 import { ProjectWorktreesComponent } from '../projects/project-worktrees.component';
 import { ChoiceCardsComponent } from '../sessions/choice-cards.component';
@@ -110,6 +111,7 @@ const notesComponents: [string, Type<unknown>][] = [
 
 const projectsComponents: [string, Type<unknown>][] = [
   ['the project home', ProjectHomeComponent],
+  ['the docs folder tiles', DocsFolderTilesComponent],
   ['the project worktrees', ProjectWorktreesComponent],
 ];
 
