@@ -79,7 +79,7 @@ export interface WorktreeList {
 
 /** Why a linked worktree is, or is not, proposed for removal; `fully_pushed` is the only reason that makes it eligible. */
 export const STALE_WORKTREE_PUSH_REASONS = ['fully_pushed', 'unpushed_commits', 'no_upstream'] as const;
-export type StaleWorktreeReason = (typeof STALE_WORKTREE_PUSH_REASONS)[number] | WorktreeRefusalReason;
+export type StaleWorktreeReason = (typeof STALE_WORKTREE_PUSH_REASONS)[number] | WorktreeRefusalReason | 'project_unverified';
 
 /** `proposed`: eligible, dry run. `removed`: eligible and removed. `kept`: not removed (not eligible, or git refused at the last moment). */
 export type StaleWorktreeOutcome = 'proposed' | 'removed' | 'kept';
