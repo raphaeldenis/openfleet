@@ -3,7 +3,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, w
 import { basename, delimiter, join } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-import { MANAGER_ROLE, type RemovedWorktree,type WorktreeList, type WorktreeRefusalReason } from '@openfleet/shared';
+import { MANAGER_ROLE, type RemovedWorktree, type WorktreeList, type WorktreeRefusalReason } from '@openfleet/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { startServer } from '../api/server.js';
 import { openDatabase } from '../db/database.js';
@@ -696,7 +696,7 @@ describe('what a refused remove_worktree tells an agent', () => {
     },
     status_failed: {
       arrange: () => afterChange('task/zorbulax-unreadable', (linked) => writeFileSync(join(repoPath, '.git', 'worktrees', basename(linked), 'index'), 'zorbulax')),
-      line: errorLine('the worktree state cannot be read.', 'status_failed', 'Retry; check the worktree with git status.'),
+      line: errorLine('the worktree state cannot be read.', 'status_failed', 'Check it with git status; if its state still cannot be read, leave it and tell a human.'),
     },
     dirty: {
       arrange: () => afterChange('task/zorbulax-dirty', (linked) => writeFileSync(join(linked, 'wip.txt'), 'x')),
@@ -708,7 +708,7 @@ describe('what a refused remove_worktree tells an agent', () => {
     },
     removal_refused: {
       arrange: () => afterChange('task/zorbulax-refused', () => stubGitWhoseRemovalRuns('exit 1')),
-      line: errorLine('git refused to remove the worktree.', 'removal_refused', 'Check it with git status.'),
+      line: errorLine('git refused to remove the worktree.', 'removal_refused', 'Check it with git status; if it is still refused, leave it and tell a human.'),
     },
   };
 

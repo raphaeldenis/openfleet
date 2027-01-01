@@ -24,10 +24,10 @@ const AGENT_HINT_BY_REASON: Record<AgentRefusalReason, string | undefined> = {
   project_unverified: undefined,
   detached: LEAVE_IT_TO_A_HUMAN,
   in_use: 'A live session works there. Close it only if it is your own child; otherwise leave it and tell a human.',
-  status_failed: undefined,
+  status_failed: 'Check it with git status; if its state still cannot be read, leave it and tell a human.',
   dirty: LEAVE_IT_TO_A_HUMAN,
   submodules: LEAVE_IT_TO_A_HUMAN,
-  removal_refused: undefined,
+  removal_refused: 'Check it with git status; if it is still refused, leave it and tell a human.',
 };
 
 /** The refusal as an agent reads it: the reason travels in the text, as the error line carries no structured detail. */
