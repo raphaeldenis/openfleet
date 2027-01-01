@@ -168,6 +168,22 @@ describe('EscalationCardsComponent', () => {
       expect(screen.getByText('Incomplete')).toBeVisible();
     });
 
+    it('escapes a right-to-left override in an option and in the context', async () => {
+      const options = [`${RIGHT_TO_LEFT_OVERRIDE}Per team`, 'One file'];
+      await setup([escalationOf({ questions: [{ ...completeQuestion(), options, context: `${RIGHT_TO_LEFT_OVERRIDE}Two teams` }] })]);
+
+      for (const title of ['Options', 'Context']) {
+        expect(sectionTitled(title).textContent).not.toContain(RIGHT_TO_LEFT_OVERRIDE);
+      }
+      expect(within(sectionTitled('Options')).getByText(/Per team/)).toBeVisible();
+    });
+
+    it('does not mark a question with two distinct options beside blank ones as incomplete', async () => {
+      await setup([escalationOf({ questions: [{ ...completeQuestion(), options: ['Per team', '', 'One file', '  '] }] })]);
+
+      expect(screen.queryByText('Incomplete')).toBeNull();
+    });
+
     it('lists only the options that are not blank', async () => {
       await setup([escalationOf({ questions: [{ ...completeQuestion(), options: ['One file', '', 'Per team', '  '] }] })]);
 
