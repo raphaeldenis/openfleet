@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { chmodSync, mkdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { loadConfig } from '../config.js';
@@ -184,6 +184,18 @@ describe('the worktree records while a folder is missing', () => {
     expect(isRootAway).toBe(true);
     expect.soft(registeredWorktreePaths()).toContain(worktree.path);
     expect.soft(state.get(worktree.path)).toBeDefined();
+  });
+
+  it('removes and records nothing in a removing pass over worktrees never judged, while the worktrees root is away', async () => {
+    const worktree = await aWorktree('feat-merged');
+    ghListsMergedPullRequestOf(worktree);
+    turnAutoRemovalOn();
+
+    await whileTheWorktreesRootIsAway(() => service.runAllProjects());
+
+    expect(registeredWorktreePaths()).toContain(worktree.path);
+    expect(existsSync(join(worktree.path, 'feat-merged.txt'))).toBe(true);
+    expect(state.listOfRepository(repoPath)).toEqual([]);
   });
 
   it('advises removing nothing when the folder goes away just before a removal', async () => {

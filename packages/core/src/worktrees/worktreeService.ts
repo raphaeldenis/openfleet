@@ -110,18 +110,19 @@ export class WorktreeService {
     const removal = await removeWorktree({
       repoPath, worktreePath, worktreesRoot: this.deps.worktreesRoot, env: this.deps.env,
       findLiveSessionIn: (worktree) => this.liveSessionIn(worktree.path), ...guards,
-    }).catch((error: unknown) => {
+    }).catch(async (error: unknown) => {
       const isNotListed = error instanceof OpenFleetError && error.code === 'not_found';
-      throw isNotListed && this.isListedAsUnreachable(worktreePath) ? unknownStateError() : error;
+      throw isNotListed && await this.isListedAsUnreachable(repoPath, worktreePath) ? unknownStateError() : error;
     });
     this.deps.gcState?.forget(removal.removed);
     return removal;
   }
 
   /** A refused removal git no longer lists, at a path that cannot be read for now. */
-  private isListedAsUnreachable(worktreePath: string): boolean {
+  private async isListedAsUnreachable(repoPath: string, worktreePath: string): Promise<boolean> {
     const record = this.deps.gcState?.get(worktreePath);
-    return record !== undefined && refusedRemovalsOf({ records: [record], listed: [], worktreesRoot: this.deps.worktreesRoot }).unreachable.length > 0;
+    const isRecordedForThisRepository = record !== undefined && record.repoPath === await mainWorktreeOf(repoPath, this.deps.env);
+    return isRecordedForThisRepository && refusedRemovalsOf({ records: [record], listed: [], worktreesRoot: this.deps.worktreesRoot }).unreachable.length > 0;
   }
 
   /**

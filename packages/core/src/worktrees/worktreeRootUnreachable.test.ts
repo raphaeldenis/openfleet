@@ -159,6 +159,14 @@ describe('removing while the worktrees root cannot be reached', () => {
     expect(gcState.get(path)).toBeDefined();
   });
 
+  it('does not find, in one repository, a recorded removal of another', async () => {
+    const path = join(worktreesRoot, 'gone');
+    const otherRepoPath = realpathSync(makeRepo());
+    gcState.save({ worktreePath: path, repoPath: otherRepoPath, branch: 'feat-gone', githubRepository: '', decision: 'to_triage', reason: 'removal_refused', decidedAt: 'now' });
+
+    await expect(worktrees.removeFromRepository(repoPath, path)).rejects.toMatchObject({ code: 'not_found' });
+  });
+
   it('keeps it through the stale cleanup with apply', async () => {
     const path = await aWorktree('feat-healthy');
     renameAway(worktreesRoot);
