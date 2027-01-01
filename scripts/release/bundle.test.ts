@@ -99,6 +99,12 @@ describe('bundle layout', () => {
     }
   });
 
+  it('copies the team pack byte for byte', () => {
+    for (const name of ['pack.json', 'roles/dev.md', 'profiles/dev.json', 'permissions/worker.json']) {
+      expect(readFileSync(join(arm64Out, 'templates/team', name)).equals(readFileSync(join(SOURCE_TEMPLATES, 'team', name)))).toBe(true);
+    }
+  });
+
   it('ships node-pty with its package.json, lib and only the target prebuilds', () => {
     const nodePty = join(arm64Out, 'node_modules/node-pty');
 
