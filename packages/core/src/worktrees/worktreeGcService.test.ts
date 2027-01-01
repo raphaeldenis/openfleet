@@ -529,42 +529,88 @@ describe('a removal that leaves files behind, once git no longer lists the workt
     expect(await inventoryOf(worktree.path)).toBeUndefined();
   });
 
-  /** The paths of the two worktree lists: the project's and the repository's. */
-  const listedPaths = async (): Promise<string[]> => {
+  /** The entry of a path in the two worktree lists: the project's and the repository's. */
+  const entriesInBothLists = async (path: string) => {
     const lists = await Promise.all([worktrees.listForProject(PROJECT_ID), worktrees.listForRepository(repoPath)]);
-    return lists.flatMap(({ items }) => items.map(({ path }) => path));
+    return lists.map(({ items }) => items.find((entry) => entry.path === path));
   };
 
-  it('keeps its record while the folder cannot be reached, lists it in neither list, and lists it again after', async () => {
-    const worktree = await aPartlyRemovedWorktree();
-    announced = [];
+  const unreachableEntryOf = ({ path }: LinkedWorktree) => ({
+    repoPath, path, branch: 'feat-a', head: '', isUnreachable: true, removable: false, notRemovableReason: 'removal_refused', isDirty: true,
+    prState: 'MERGED', decision: 'to_triage', reason: 'removal_refused',
+  });
 
+  const whileTheRootCannotBeRead = async (read: () => Promise<void>): Promise<void> => {
     chmodSync(worktreesRoot, 0o000);
     try {
-      await service.runAllProjects();
-
-      expect(await listedPaths()).not.toContain(worktree.path);
+      await read();
     } finally {
       chmodSync(worktreesRoot, 0o755);
     }
+  };
 
-    expect(await inventoryOf(worktree.path)).toMatchObject({ decision: 'to_triage', reason: 'removal_refused' });
+  it('keeps its record while the folder cannot be reached, lists it as unreachable in both lists, and as leftover files after', async () => {
+    const worktree = await aPartlyRemovedWorktree();
+    announced = [];
+
+    await whileTheRootCannotBeRead(async () => {
+      await service.runAllProjects();
+
+      const [inProject, inRepository] = await entriesInBothLists(worktree.path);
+      expect(inProject).toMatchObject(unreachableEntryOf(worktree));
+      expect(inRepository).toMatchObject(unreachableEntryOf(worktree));
+    });
+
+    const reachedAgain = await inventoryOf(worktree.path);
+    expect(reachedAgain).toMatchObject({ decision: 'to_triage', reason: 'removal_refused' });
+    expect(reachedAgain).not.toHaveProperty('isUnreachable');
     expect(announced).toEqual([]);
   });
 
-  it('keeps its record while the whole worktrees root is away, as on an unmounted volume', async () => {
+  it('lists it as unreachable while the whole worktrees root is away, as on an unmounted volume', async () => {
     const worktree = await aPartlyRemovedWorktree();
 
     renameSync(worktreesRoot, `${worktreesRoot}-away`);
     try {
       await service.runAllProjects();
 
-      expect(await listedPaths()).not.toContain(worktree.path);
+      const [inProject, inRepository] = await entriesInBothLists(worktree.path);
+      expect(inProject).toMatchObject(unreachableEntryOf(worktree));
+      expect(inRepository).toMatchObject(unreachableEntryOf(worktree));
     } finally {
       renameSync(`${worktreesRoot}-away`, worktreesRoot);
     }
 
     expect(await inventoryOf(worktree.path)).toMatchObject({ decision: 'to_triage', reason: 'removal_refused' });
+  });
+
+  it('finds an unreachable folder by its branch and counts it in the total', async () => {
+    const worktree = await aPartlyRemovedWorktree();
+
+    await whileTheRootCannotBeRead(async () => {
+      const { items, total } = await worktrees.listForRepository(repoPath, 'feat-a');
+
+      expect(items.map((entry) => entry.path)).toEqual([worktree.path]);
+      expect(total).toBe(1);
+    });
+  });
+
+  it('lists an unreachable folder as in use by a session that works in it', async () => {
+    const worktree = await aPartlyRemovedWorktree();
+    sessionList.push({ id: 'reopened', projectId: PROJECT_ID, directory: worktree.path, state: 'idle' });
+
+    await whileTheRootCannotBeRead(async () => {
+      expect(await inventoryOf(worktree.path)).toMatchObject({ isUnreachable: true, isInUse: true, inUseBySessionId: 'reopened' });
+    });
+  });
+
+  it('gives the field to no reachable entry, leftover files included', async () => {
+    const leftover = await aPartlyRemovedWorktree();
+
+    const { items } = await worktrees.listForRepository(repoPath);
+
+    expect(items.map((entry) => entry.path)).toContain(leftover.path);
+    for (const entry of items) expect(entry).not.toHaveProperty('isUnreachable');
   });
 });
 

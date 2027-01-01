@@ -4,6 +4,8 @@ The MCP tool contract of the OpenFleet server. One section per `contract_version
 
 ## Unreleased — no contract_version change
 
+- UI-WORKTREE-UNREACHABLE-NOT-LISTED01 (core and desktop; additive output field of contract 15; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: a folder left by an incomplete automatic removal that could not be reached (permissions, an unmounted volume, a missing parent folder) was kept and counted but shown in no list. `list_worktrees` and `GET /api/projects/:id/worktrees` now answer its entry with `isUnreachable: true`, not removable, and the project page shows it as "Unreachable" without a Remove button. Other entries do not have the field.
+
 - SEC-MASKING-STEP1-ENGINE01 (core and shared; no tool, route, input schema, migration, error code or `contract_version` change; no visible change): Changed: the secret masking rules report the ranges of text they replace, and the masked text is built from those ranges. The output is the same as before.
 
 - TEST-CORE-WORKTREE-ADD-SHUTDOWN01 (core tests only; no production, tool, route, input schema, migration, error code or `contract_version` change): a failure of `daemon.worktreeAddShutdown.test.ts` on a process still alive after the shutdown names it, gives the recorded process id of the hook, of git and of the sleep, says whether the hook recorded its SIGTERM, and gives the load average.
