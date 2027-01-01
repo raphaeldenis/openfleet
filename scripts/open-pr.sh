@@ -42,15 +42,26 @@ refuse() {
   exit 2
 }
 
+# Prints the path a file has in the base: its old one when the branch renames it.
+path_in_base() {
+  local status from to
+  local base_path="$1"
+  while IFS= read -r -d '' status && IFS= read -r -d '' from && IFS= read -r -d '' to; do
+    [ "$to" != "$1" ] || base_path="$from"
+  done <"$renamed_files"
+  printf '%s' "$base_path"
+}
+
 # Succeeds when the branch adds or changes lines of the `mod tests` closing a Rust source file.
 brings_rust_test_module_lines() {
   local path="$1"
-  local module_line
+  local base_path module_line
+  base_path="$(path_in_base "$path")"
   module_line="$(git -C "$worktree" show "refs/heads/$head:$path" |
     awk '/^mod tests [{]/ && previous == "#[cfg(test)]" { found = NR - 1 } { previous = $0 } END { print found + 0 }')" || return 1
   [ "$module_line" -gt 0 ] || return 1
   # A hunk header reads "@@ -a,b +start,count @@": count is 1 when left out and 0 for a pure deletion.
-  git -C "$worktree" diff --no-color --no-ext-diff --unified=0 --inter-hunk-context=0 "$run_ref...refs/heads/$head" -- ":(top,literal)$path" |
+  git -C "$worktree" diff --find-renames -l0 --no-color --no-ext-diff --unified=0 --inter-hunk-context=0 "$run_ref...refs/heads/$head" -- ":(top,literal)$base_path" ":(top,literal)$path" |
     awk -v module_line="$module_line" '
       /^@@ / { split($3, added, "[+,]"); count = added[3] == "" ? 1 : added[3]; if (count > 0 && added[2] + count > module_line) found = 1 }
       END { exit !found }'
@@ -74,12 +85,16 @@ require_test_change() {
     refuse "git config rewrites $base_url (url.*.insteadOf), so $base cannot be fetched from it"
   run_ref="refs/open-pr/$$"
   changed_files=''
-  trap 'git -C "$worktree" update-ref -d "$run_ref"; rm -f "$changed_files"' EXIT
+  renamed_files=''
+  trap 'git -C "$worktree" update-ref -d "$run_ref"; rm -f "$changed_files" "$renamed_files"' EXIT
   GIT_TERMINAL_PROMPT=0 git -C "$worktree" fetch --quiet --no-tags "$base_url" "+refs/heads/$base:$run_ref" ||
     refuse "cannot fetch $base from $base_url"
   changed_files="$(mktemp)" || refuse 'cannot create a temporary file'
   git -C "$worktree" diff --find-renames=100% --diff-filter=AM --name-only -z "$run_ref...refs/heads/$head" >"$changed_files" ||
     refuse "cannot list the files $head changes since $base"
+  renamed_files="$(mktemp)" || refuse 'cannot create a temporary file'
+  git -C "$worktree" diff --find-renames -l0 --diff-filter=R --name-status -z "$run_ref...refs/heads/$head" >"$renamed_files" ||
+    refuse "cannot list the files $head renames since $base"
   while IFS= read -r -d '' path; do
     if is_test_change "$path"; then return 0; fi
   done <"$changed_files"

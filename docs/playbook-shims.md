@@ -188,6 +188,9 @@ environment variable skips the check. Other branches are not checked.
   changed lines in the `#[cfg(test)] mod tests` that ends it.
 - A deleted test, a test renamed without a content change, testkits, fixtures
   and e2e support do not count.
+- Limit: lines only removed from a `mod tests` do not count, so a fix that just
+  removes an `#[ignore]` is refused.
+- Renamed files are judged like the others.
 - The base is `--base` as GitHub holds it now: the shim fetches it from
   `https://github.com/<owner/repo>.git`, without a password prompt, into a ref
   of the run that it deletes on exit. The local `origin/<base>` is not used.

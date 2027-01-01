@@ -42,7 +42,7 @@ bash scripts/open-pr.sh --repo <owner/repo> --title <title> --body-file <file> -
 - Required: `--repo`, `--title`, `--body-file` (an existing file), `--head`. Defaults: `--base main`, `--worktree .` (`scripts/open-pr.sh:4-34`).
 - It never pushes. Push first (`git push -u origin <branch>`), then fetch. It refuses a branch missing from `origin`, or whose local commit differs from `origin/<branch>`, with exit 2 (`scripts/shim-guards.sh:13-23`, `docs/playbook-shims.md:40-46`).
 - It refuses a directory that is not a git worktree, exit 2 (`scripts/shim-guards.sh:3-11`).
-- It calls `gh pr create --repo … --head …`; authentication is your configured GitHub CLI (`scripts/open-pr.sh:94`).
+- It calls `gh pr create --repo … --head …`; authentication is your configured GitHub CLI (`scripts/open-pr.sh:109`).
 - On a `fix/` branch (any letter case), it exits 2 when the change against `--base`, as GitHub holds it, adds or changes no test file. No flag skips this (`docs/playbook-shims.md`).
 - For a session driven by a manager, `gh pr create` typed in the session is judged by the findings gate; a call hidden inside a script such as `open-pr.sh` is not seen by it (`docs/command-policy.md:74`). The effect on `open-pr.sh` is UNVERIFIED.
 

@@ -72,6 +72,8 @@ const cleanEnv = () => {
     HOME: fixture,
     FIXTURE: fixture,
     GIT_ALLOW_PROTOCOL: 'file',
+    GIT_CONFIG_NOSYSTEM: '1',
+    XDG_CONFIG_HOME: join(fixture, 'xdg'),
     PATH: `${join(fixture, 'bin')}:/usr/bin:/bin`,
   };
 };
@@ -108,7 +110,15 @@ const publishBranch = (branch: string, change: () => void = () => undefined) => 
 
 const editRustFile = (from: string, to: string) => writeRepoFile(RUST_FILE, RUST_SOURCE.replace(from, to));
 
-const logged = (name: string) => (existsSync(join(fixture, name)) ? readFileSync(join(fixture, name), 'utf8') : '');
+const moveRustFile = (change: (source: string) => string = (source) => source) => {
+  const movedFile = 'apps/desktop/src-tauri/src/wheel.rs';
+  git('mv', RUST_FILE, movedFile);
+  writeRepoFile(movedFile, change(RUST_SOURCE));
+};
+const changeCode = (source: string) => source.replace('    1\n', '    2\n');
+const changeModTests = (source: string) => source.replace('wheel_turns(), 1', 'wheel_turns(), 2');
+
+const logged =(name: string) => (existsSync(join(fixture, name)) ? readFileSync(join(fixture, name), 'utf8') : '');
 
 const openPr = ({ head, base = 'main', cwd = repo, extraArgs = [] }: { head: string; base?: string; cwd?: string; extraArgs?: string[] }) => {
   const bodyFile = join(fixture, 'body.md');
@@ -230,6 +240,7 @@ describe('open-pr.sh on a fix/ branch', () => {
     { label: 'changes a line of mod tests', change: () => editRustFile('wheel_turns(), 1', 'wheel_turns(), 2') },
     { label: 'changes code and mod tests', change: () => writeRepoFile(RUST_FILE, RUST_SOURCE.replace('    1\n', '    2\n').replace('wheel_turns(), 1', 'wheel_turns(), 2')) },
     { label: 'adds a file holding a mod tests', change: () => writeRepoFile('apps/desktop/src-tauri/src/rope.rs', RUST_SOURCE) },
+    { label: 'renames a file and changes its code and mod tests', change: () => moveRustFile((source) => changeModTests(changeCode(source))) },
   ])('opens the PR when a Rust fix $label', ({ change }) => {
     publishBranch('fix/wheel', change);
 
@@ -241,6 +252,9 @@ describe('open-pr.sh on a fix/ branch', () => {
     { label: 'only changes code between an earlier cfg(test) and mod tests', change: () => editRustFile('    8\n}', '    9\n}') },
     { label: 'only removes a test from mod tests', change: () => editRustFile('\n    #[test]\n    fn has_teeth() {\n        assert_eq!(wheel_teeth(), 8);\n    }\n', '') },
     { label: 'only adds a mod tests outside the desktop sources', change: () => writeRepoFile('tools/pulley/src/rope.rs', RUST_SOURCE) },
+    { label: 'renames a file and changes only code above mod tests', change: () => moveRustFile(changeCode) },
+    { label: 'only renames a file', change: () => moveRustFile() },
+    { label: 'only adds a file without a mod tests', change: () => writeRepoFile('apps/desktop/src-tauri/src/rope.rs', 'pub fn knots() -> u32 {\n    3\n}\n') },
   ])('refuses a Rust fix that $label', ({ change }) => {
     publishBranch('fix/wheel', change);
 
@@ -288,6 +302,26 @@ describe('open-pr.sh on a fix/ branch', () => {
       publishFixOfRelease(() => writeRepoFile('scripts/pulley-report.test.ts'));
 
       expectOpened(openPr({ head: 'fix/wheel', base: 'release/pulley' }));
+    });
+  });
+
+  describe('when another branch is checked out', () => {
+    const addTest = () => writeRepoFile('scripts/pulley-report.test.ts');
+
+    it('refuses a head without a test, whatever the checked out branch holds', () => {
+      publishBranch('fix/wheel');
+      startBranch('feat/rope', 'fix/wheel');
+      addTest();
+      commitAll('a test on another branch');
+
+      expectRefused(openPr({ head: 'fix/wheel' }));
+    });
+
+    it('opens the PR of a head with a test, whatever the checked out branch lacks', () => {
+      publishBranch('fix/wheel', addTest);
+      git('checkout', '-q', 'main');
+
+      expectOpened(openPr({ head: 'fix/wheel' }));
     });
   });
 
@@ -355,7 +389,7 @@ describe('open-pr.sh on a fix/ branch', () => {
 });
 
 describe('open-pr.sh on another branch', () => {
-  it.each(['chore/wheel', 'docs/wheel', 'feat/fix/wheel'])('opens the PR of %s without a test and without reading the base', (branch) => {
+  it.each(['chore/wheel', 'docs/wheel', 'feat/fix/wheel', 'fixes/wheel', 'fix-wheel'])('opens the PR of %s without a test and without reading the base', (branch) => {
     publishBranch(branch);
     rmSync(join(fixture, 'origin.git'), { recursive: true });
 
