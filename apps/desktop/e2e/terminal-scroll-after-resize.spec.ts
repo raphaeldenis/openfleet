@@ -1,6 +1,6 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import { adminHeaders, api, exitFakeCli, proxyDaemonSocket, sessionStateLabel, signInAsAdmin, uniqueName, useFakeSessions } from './support/daemon';
-import { terminalInput, terminalRows, terminalScreen, waitForGrownTerminal, waitForRewrappedTerminal, waitForShrunkTerminal, waitForTwoFrames, watchSentFrames } from './support/terminal';
+import { pressAndWaitForDraw, terminalInput, terminalRows, terminalScreen, waitForGrownTerminal, waitForRewrappedTerminal, waitForShrunkTerminal, waitForTwoFrames, watchSentFrames } from './support/terminal';
 
 const fakeSessions = useFakeSessions();
 
@@ -70,7 +70,7 @@ async function scrollToAContinuationRow(page: Page): Promise<void> {
   await terminalInput(page).focus();
   await expect.poll(async () => {
     const startsALine = (await firstRowText(page)).startsWith('line ');
-    if (startsALine) await page.keyboard.press('ArrowUp');
+    if (startsALine) await pressAndWaitForDraw(page, ['ArrowUp']);
     return startsALine;
   }).toBe(false);
 }
@@ -113,7 +113,7 @@ test('a terminal read from the middle of a wrapped line stays on that line when 
   await openClosedSessionScrolledUp(page, request, { rightPanel: 'open' });
   // Far enough from the end for the line read to be the first one of the wider terminal too.
   await terminalInput(page).focus();
-  for (const key of ['PageUp', 'PageUp', 'PageUp']) await page.keyboard.press(key);
+  await pressAndWaitForDraw(page, ['PageUp', 'PageUp', 'PageUp']);
   await expect.poll(async () => Number((await firstRowText(page)).match(/\d{3}/)?.[0])).toBeLessThan(140);
   await scrollToAContinuationRow(page);
   const readingLine = (await firstRowText(page)).slice(-3);
@@ -155,12 +155,11 @@ test('a terminal read deep inside a line longer than the screen keeps that text 
     await page.keyboard.press('PageUp');
     return terminalScreen(page).innerText();
   }, { intervals: [50] }).toContain('s0000');
-  for (const key of ['PageDown', 'PageDown', 'PageDown']) await page.keyboard.press(key);
-  const textBeingRead = async () => (await firstRowText(page)).match(/s\d{4} /)![0].trim();
-  await expect.poll(async () => Number((await textBeingRead()).slice(1))).toBeGreaterThan(1000);
+  await pressAndWaitForDraw(page, ['PageDown', 'PageDown', 'PageDown']);
 
   const rowReadWithThePanelOpen = await firstRowText(page);
-  const readingText = await textBeingRead();
+  const readingText = rowReadWithThePanelOpen.match(/s\d{4}/)?.[0] ?? '';
+  expect(Number(readingText.slice(1)), `deep in the long line: ${rowReadWithThePanelOpen}`).toBeGreaterThan(1000);
   const narrowWidth = await rowWidth(page);
   await rightPanelToggle(page).click();
   await waitForRewrappedTerminal(page, narrowWidth);
