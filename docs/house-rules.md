@@ -13,6 +13,7 @@ Rules for anyone changing this repository. Each one restates what the repo alrea
 - `pnpm install` installs the husky `pre-push` hook (`scripts/pre-push.sh`). Every step runs on every push, documentation included; only `scripts/pre-push.conf` cuts a step off, with its date and reason (README, "Pre-push hook").
 - A push goes through the hook. A worktree created outside OpenFleet needs one `pnpm install` (or `pnpm prepare`) to get the hook; check with `test -f .husky/_/pre-push`.
 - The hook fails on untracked, non-ignored files under `packages/`, `apps/` and `scripts/`: `git add` them or list them in `.gitignore`.
+- A push that includes `HEAD` from a dirty tree fails before any step: commit or ignore every change first.
 - `scripts/ci-hook-parity.test.ts` fails when `ci.yml` (workflow disabled) lists a `pnpm` command the hook does not run. Change both together, or list the exception with its reason.
 - Node 26 or newer is required (`engines` in `package.json`); the exact version is `scripts/release/node-version.txt` (repeated in `.nvmrc`). The hook refuses any other version.
 

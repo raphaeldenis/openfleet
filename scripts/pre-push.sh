@@ -9,6 +9,7 @@ PINNED_NODE_VERSION_FILE=scripts/release/node-version.txt
 SETTINGS_FILE=scripts/pre-push.conf
 TAURI_MANIFEST=apps/desktop/src-tauri/Cargo.toml
 CLIPPY_RUST_VERSION=1.99.0
+DIRTY_TREE_REFUSAL="the working tree is not clean"
 
 fail() {
   echo "pre-push: $1" >&2
@@ -60,10 +61,17 @@ check_proof_preconditions() {
   elif ! is_head_pushed "$proven_sha"; then
     proof_refusal="the push does not include HEAD"
   elif ! is_working_tree_clean; then
-    proof_refusal="the working tree is not clean"
+    proof_refusal=$DIRTY_TREE_REFUSAL
   elif [ "$(git rev-parse HEAD)" != "$proven_sha" ]; then
     proof_refusal="HEAD moved during the run"
   fi
+}
+
+# A push that would prove HEAD stops here on a dirty tree: every step would run for no proof. Counts the paths, never names them.
+refuse_dirty_tree_push() {
+  [ "$is_dry_run" = no ] && [ "$proof_refusal" = "$DIRTY_TREE_REFUSAL" ] || return 0
+  dirty_path_count=$(printf '%s' "$changes" | grep -c '')
+  fail "✖ no proof written: $proof_refusal ($dirty_path_count paths) — push aborted"
 }
 
 remove_proofs_of_pushed_commits() {
@@ -162,16 +170,19 @@ assert_pinned_node "$PINNED_NODE_VERSION_FILE" || exit 1
 command -v pnpm >/dev/null 2>&1 || fail "pnpm not found in PATH"
 
 assert_no_untracked_test_inputs
-warn_about_uncommitted_test_inputs
-printf '%s\n' "$pushed_refs" | report_forbidden_names_check "$1" || exit $?
 
-started_at=$(date +%s)
-
-proof_body=
 proven_sha=$(git rev-parse HEAD)
 proof_file=$proof_dir/$proven_sha
 check_proof_preconditions
 proof_refusal_at_start=$proof_refusal
+# Before the warning below, which names files.
+refuse_dirty_tree_push
+
+warn_about_uncommitted_test_inputs
+printf '%s\n' "$pushed_refs" | report_forbidden_names_check "$1" || exit $?
+
+started_at=$(date +%s)
+proof_body=
 
 run_step "install" pnpm install --frozen-lockfile
 run_step "architecture" pnpm arch
