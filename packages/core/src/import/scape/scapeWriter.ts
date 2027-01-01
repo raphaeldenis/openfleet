@@ -1,6 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { inTransaction } from '../../db/transaction.js';
-import { countOutcome, type EntityName, type ImportReport } from './importReport.js';
+import { addNameKept, countOutcome, type EntityName,type ImportReport } from './importReport.js';
 import { ACTOR_LABEL_PREFIX, currentVersionIdPatternOf, IMPORT_AUTHOR } from './scapeMappers.js';
 import { renumberPlannedVersionsAfterStoredOnes } from './scapeNoteRevisions.js';
 import type { ImportPlan, PlannedRecord } from './scapePlan.js';
@@ -147,18 +147,30 @@ function columnRecordWithoutStoredCycle(db: DatabaseSync, input: { column: Plann
   return { ...column.record, display_column_id: storedDisplayColumnIdOf(db, column.id) };
 }
 
+const storedTableNameOf = (db: DatabaseSync, storeId: string): string =>
+  (db.prepare('SELECT display_name AS name FROM data_stores WHERE id = ?').get(storeId) as { name: string }).name;
+
+/** Reports the record that keeps its old name when the Scape one is taken. */
+const reportingTheNameKept = (input: { db: DatabaseSync; report: ImportReport; kind: 'table' | 'column' | 'view'; planned: PlannedRecord<unknown> }): Pick<WritePolicy, 'onUpdateRefusedForTakenName'> => ({
+  onUpdateRefusedForTakenName: ({ stored }) => {
+    const { db, report, kind, planned } = input;
+    const tableName = kind === 'table' ? undefined : storedTableNameOf(db, String(planned.record.store_id));
+    addNameKept(report, { kind, oldName: String(stored.display_name), scapeName: String(planned.record.display_name), tableName });
+  },
+});
+
 function writeDataStoreDefinitions(input: { db: DatabaseSync; ledger: ImportLedger; plan: ImportPlan; report: ImportReport }): Set<string> {
   const { db, plan, report } = input;
-  writeEntities({ ...input, entity: 'dataStores', kind: 'data_store', table: 'data_stores', planned: plan.dataStores, policyOf: () => DATA_STORE_WRITE_POLICY });
+  writeEntities({ ...input, entity: 'dataStores', kind: 'data_store', table: 'data_stores', planned: plan.dataStores, policyOf: (store) => ({ ...DATA_STORE_WRITE_POLICY, ...reportingTheNameKept({ db, report, kind: 'table', planned: store }) }) });
   const storesWithoutRecord = new Set(plan.dataStores.filter((store) => !isStored(db, 'data_stores', store.id)).map((store) => store.id));
   const onlyWhereTheStoreExists = (planned: PlannedRecord): WritePolicy => ({ canInsert: () => !storesWithoutRecord.has(String(planned.record.store_id)) });
   writeEntities({
     ...input, entity: 'columns', kind: 'column', table: 'ds_columns', planned: plan.columns,
     recordOf: (column) => columnRecordWithoutStoredCycle(db, { column, report }),
-    policyOf: (column) => ({ ...onlyWhereTheStoreExists(column), columnsOmittedFromHashWhenEmpty: COLUMN_COLUMNS_ADDED_AFTER_FIRST_IMPORTS }),
+    policyOf: (column) => ({ ...onlyWhereTheStoreExists(column), ...reportingTheNameKept({ db, report, kind: 'column', planned: column }), columnsOmittedFromHashWhenEmpty: COLUMN_COLUMNS_ADDED_AFTER_FIRST_IMPORTS }),
     isNotConverted: (extra) => extra.hasUnconvertedPart,
   });
-  writeEntities({ ...input, entity: 'views', kind: 'view', table: 'ds_views', planned: plan.views, policyOf: onlyWhereTheStoreExists, isNotConverted: (extra) => extra.hasDroppedFields });
+  writeEntities({ ...input, entity: 'views', kind: 'view', table: 'ds_views', planned: plan.views, policyOf: (view) => ({ ...onlyWhereTheStoreExists(view), ...reportingTheNameKept({ db, report, kind: 'view', planned: view }) }),isNotConverted: (extra) => extra.hasDroppedFields });
   report.counts.views.expected += plan.skippedViewCount;
   report.counts.views.notConverted += plan.skippedViewCount;
   return storesBlockedByAMissingDefinition(db, plan);
