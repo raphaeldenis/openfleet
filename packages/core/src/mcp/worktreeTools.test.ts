@@ -10,6 +10,7 @@ import { openDatabase } from '../db/database.js';
 import { EventBus } from '../events/eventBus.js';
 import { ApprovalService } from '../governance/approvalService.js';
 import { DiskGuard, GIB } from '../diskGuard/diskGuard.js';
+import { terminateRunningGitGroups } from '../git/processGroupGit.js';
 import { creatingProjectOf, writeProjectMarker } from '../git/worktreeProjectMarker.js';
 import { createWorktree } from '../git/worktrees.js';
 import { makeRepo } from '../git/testRepo.js';
@@ -323,6 +324,36 @@ describe('the growth guard on create_worktree', () => {
     expect(existsSync(join(worktreesRoot, 'task-refused'))).toBe(false);
     expect(git(repoPath, 'branch', '--list', 'task/refused')).toBe('');
   });
+});
+
+describe('a create_worktree stopped before it ends', () => {
+  /** Calls create_worktree with base_ref and stops git while its post-checkout hook runs, as a stopping daemon does. */
+  async function interruptedCreation(branchName: string) {
+    const hookStarted = join(tempDirs.make('of-mcp-out-'), 'started');
+    const hookPath = join(repoPath, '.git', 'hooks', 'post-checkout');
+    writeFileSync(hookPath, `#!/bin/sh\ntouch "${hookStarted}"\nexec sleep 60\n`);
+    chmodSync(hookPath, 0o755);
+    const client = await connect(leadToken);
+
+    const creation = client.callTool({ name: 'create_worktree', arguments: { repo_path: repoPath, branch_name: branchName, base_ref: 'main' } });
+    await vi.waitFor(() => expect(existsSync(hookStarted)).toBe(true), { timeout: 15_000 });
+    terminateRunningGitGroups();
+
+    return { client, result: await creation };
+  }
+
+  it('tells the agent to leave what is left to a human, whom remove_worktree cannot replace', async () => {
+    const { client, result } = await interruptedCreation('task/stopped');
+    const leftover = join(worktreesRoot, 'task-stopped');
+
+    expect(isError(result)).toBe(true);
+    expect(textOf(result)).toContain('git_unavailable');
+    expect(textOf(result)).toContain('Do not commit, remove or change anything there. Leave it and tell a human. To go on, call create_worktree with a new branch name.');
+    expect(textOf(result)).not.toMatch(DESTRUCTIVE_ADVICE);
+    const removal = await client.callTool({ name: 'remove_worktree', arguments: { path: leftover } });
+    expect(textOf(removal)).toContain('project_unverified');
+    expect(existsSync(join(leftover, '.git'))).toBe(true);
+  }, 30_000);
 });
 
 describe('the disk guard on the worktree tools', () => {

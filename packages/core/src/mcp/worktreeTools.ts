@@ -2,7 +2,7 @@ import { MANAGER_ROLE, OpenFleetError, type Session, type WorktreeRefusalReason 
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { isPartialRemoval } from '../git/worktreeInventory.js';
-import { sameGitRepository } from '../git/worktrees.js';
+import { isUnfinishedAdd, sameGitRepository, WorktreeError } from '../git/worktrees.js';
 import type { WorktreeService } from '../worktrees/worktreeService.js';
 import { ok, refuse } from './toolResults.js';
 
@@ -29,6 +29,16 @@ const AGENT_HINT_BY_REASON: Record<AgentRefusalReason, string | undefined> = {
   submodules: LEAVE_IT_TO_A_HUMAN,
   removal_refused: 'Check it with git status; if it is still refused, leave it and tell a human.',
 };
+
+// No remove_worktree here: an unfinished worktree has no project marker, so the tool refuses it.
+const UNFINISHED_ADD_AGENT_HINT = `${LEAVE_IT_TO_A_HUMAN} To go on, call create_worktree with a new branch name.`;
+
+/** The failure of a create_worktree as an agent reads it: a stopped `git worktree add` leaves its leftover to a human. */
+export function asAgentCreationFailure(error: unknown): unknown {
+  const isStoppedCreation = error instanceof WorktreeError && isUnfinishedAdd(error);
+  if (!isStoppedCreation) return error;
+  return new WorktreeError(error.code, error.message, UNFINISHED_ADD_AGENT_HINT);
+}
 
 /** The refusal as an agent reads it: the reason travels in the text, as the error line carries no structured detail. */
 function asAgentRefusal(error: unknown): unknown {
