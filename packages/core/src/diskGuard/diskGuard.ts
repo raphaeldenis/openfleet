@@ -66,7 +66,7 @@ export class DiskGuard {
       this.deps.onLow(alert, { alertId: this.raisedAlert.alertId, isLoggedByCaller });
     }
     throw new OpenFleetError('disk_space_low', diskLowAlertText(alert), {
-      hint: 'free disk space (remove worktrees you no longer need), then retry',
+      hint: 'tell your manager or your human that the disk is almost full, and retry once it is fixed',
       detail: alert,
     });
   }

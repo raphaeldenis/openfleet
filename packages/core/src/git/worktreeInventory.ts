@@ -225,10 +225,15 @@ const REFUSAL_TEXT: Record<Exclude<WorktreeRefusalReason, 'in_use'>, { message: 
   locked: { message: 'the worktree is locked.', hint: 'Unlock it with git first.' },
   detached: { message: 'the worktree has a detached HEAD: its commits would be lost.', hint: 'Check out a branch in it first.' },
   status_failed: { message: 'the worktree state cannot be read.', hint: 'Retry; check the worktree with git status.' },
-  dirty: { message: 'the worktree has uncommitted or untracked files.', hint: 'Commit, stash or delete them first.' },
+  dirty: { message: 'the worktree has uncommitted or untracked files.', hint: 'Commit or stash them first.' },
   submodules: { message: 'the worktree has initialized submodules.', hint: 'Deinitialize them first.' },
   removal_refused: { message: 'git refused to remove the worktree.', hint: 'Check it with git status.' },
 };
+
+/** A folder that goes away during a removal may be on a volume that comes back: the hint advises against removing anything. */
+function folderNotThereError(): OpenFleetError {
+  return new OpenFleetError('constraint_violation', 'the worktree folder is not there now: nothing was removed.', { hint: 'Do not remove or prune anything: check that the worktrees folder is mounted and readable.', detail: { reason: 'missing' } });
+}
 
 function refusalFor(reason: WorktreeRefusalReason, liveSessionId: string | undefined): OpenFleetError {
   if (reason === 'in_use') {
@@ -253,20 +258,31 @@ async function projectCheckOf({ requiredProject, env }: RemoveWorktreeInput, wor
   return () => markerPath !== undefined && requiredProject.id !== undefined && projectIdInMarker(markerPath) === requiredProject.id;
 }
 
-/** A half-deleted worktree lists as dirty, whose advice is to commit: this message says the opposite first. */
+const partialRemovals = new WeakSet<OpenFleetError>();
+
+/** Whether the refusal is of a removal that leaves part of the worktree on disk. */
+export const isPartialRemoval = (error: OpenFleetError): boolean => partialRemovals.has(error);
+
+function partialRemovalError(message: string, hint: string): OpenFleetError {
+  const error = new OpenFleetError('constraint_violation', message, { hint, detail: { reason: 'removal_refused' } });
+  partialRemovals.add(error);
+  return error;
+}
+
+/** A half-removed worktree lists as dirty, whose advice is to commit: this message says the opposite first. */
 function stoppedRemovalError(): OpenFleetError {
-  return new OpenFleetError('constraint_violation', 'do not commit what is left: git was stopped while removing the worktree, which may be half deleted, and the missing files would be committed as deletions.', {
-    hint: 'First save files to keep (git status there; if it fails, look through the directory). Then delete the directory and run git worktree remove <path> in the repository. The branch is kept.',
-    detail: { reason: 'removal_refused' },
-  });
+  return partialRemovalError(
+    'do not commit what is left: git was stopped while removing the worktree, which may be half removed, and the missing files would be committed as deletions.',
+    'First save files to keep (git status there; if it fails, look through the directory). Then delete the directory and run git worktree remove <path> in the repository. The branch is kept.',
+  );
 }
 
 /** git dropped the worktree from its list, so no git command reads what remains in the directory. */
 function unregisteredLeftoverError(): OpenFleetError {
-  return new OpenFleetError('constraint_violation', 'do not commit what is left: git did not delete the whole worktree, files remain, and git no longer lists it as a worktree.', {
-    hint: 'First save any files to keep. Then run chmod -R u+w on the directory and delete the directory. The branch is kept.',
-    detail: { reason: 'removal_refused' },
-  });
+  return partialRemovalError(
+    'do not commit what is left: git removed only part of the worktree, files remain, and git no longer lists it as a worktree.',
+    'First save any files to keep. Then delete the directory; if the system refuses, make it writable first. The branch is kept.',
+  );
 }
 
 /** True only when git answers its list and the worktree is not on it while its directory is still there. */
@@ -329,6 +345,8 @@ export async function removeWorktree(input: RemoveWorktreeInput): Promise<Remove
   input.afterChecks?.();
   const ignoredFileCount = await countIgnoredFiles(worktree.path, input.env);
   if (!isCreatedForRequiredProject()) throw projectUnverifiedError();
+  // git drops the registration of a folder that is not there: one that went away since the checks, as with its volume, is left registered.
+  if (!isDirectory(worktree.path)) throw folderNotThereError();
   const isRefusedAtTheLastMoment = input.isStillAllowed?.() === false;
   if (isRefusedAtTheLastMoment) throw refusalFor('removal_refused', undefined);
   try {

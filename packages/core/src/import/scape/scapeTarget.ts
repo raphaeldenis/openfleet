@@ -25,6 +25,8 @@ export interface WritePolicy {
   canInsert?(): boolean;
   /** False when the record must not be changed although OpenFleet has not touched its own columns (a note with a version from someone else, for instance). */
   canUpdate?(): boolean;
+  /** Called when a unique name refuses an update: the record keeps everything it holds, its old name included. */
+  onUpdateRefusedForTakenName?(input: { stored: RecordValues }): void;
   /** Columns OpenFleet maintains itself: they take no part in telling an OpenFleet edit from none. */
   ignoredColumns?: readonly string[];
   /** Columns added after records were first imported: left out of the hash while null or 0, so those records still match what the ledger holds. */
@@ -222,10 +224,18 @@ export function reconcileRecord(input: ReconcileInput): UpsertOutcome {
   const isUntouchedInOpenFleet = storedHash === lastImportedHash;
   const mayUpdate = isUntouchedInOpenFleet && (policy.canUpdate?.() ?? true);
   if (!mayUpdate) return 'conflict';
-  gateway.update({ stored });
+  try {
+    gateway.update({ stored });
+  } catch (error) {
+    if (!isTakenNameError(error)) throw error;
+    policy.onUpdateRefusedForTakenName?.({ stored });
+    return 'conflict';
+  }
   ledger.remember({ kind, id, hash: plannedHash });
   return 'updated';
 }
+
+const isTakenNameError = (error: unknown) => /UNIQUE constraint failed/i.test((error as Error).message);
 
 function insertRecord(input: ReconcileInput & { plannedHash: string }): UpsertOutcome {
   const mayInsert = input.policy.canInsert?.() ?? true;
@@ -233,8 +243,7 @@ function insertRecord(input: ReconcileInput & { plannedHash: string }): UpsertOu
   try {
     input.gateway.insert();
   } catch (error) {
-    const isNameTakenInOpenFleet = /UNIQUE constraint failed/i.test((error as Error).message);
-    if (isNameTakenInOpenFleet) return 'conflict';
+    if (isTakenNameError(error)) return 'conflict';
     throw error;
   }
   input.ledger.remember({ kind: input.kind, id: input.id, hash: input.plannedHash });

@@ -207,6 +207,20 @@ describe('the causal loop guard', () => {
     expect(statesOf(triggerId)).toEqual(['completed']);
   });
 
+  it('recognises the author when its agent label differs from the stored name and emoji', async () => {
+    world = await startTriggerWorld();
+    const lead = await world.createSession(' Lead ', { emoji: '', manager: world.managerSpec });
+    const table = world.createTable(['status']);
+    const triggerId = await armTableTrigger({ storeId: table.storeId, managerId: lead.id, when: { event: 'new_matching_rows' } });
+    const leadClient = await world.connect(lead.id);
+
+    table.insert({ status: 'by a human' });
+    await writeThroughMcp(leadClient, table, 'written by the manager after the prompt');
+
+    expect(statesOf(triggerId)).toEqual(['completed']);
+    expect(suppressedOffersOf(triggerId)).toBe(1);
+  });
+
   it('never attributes the write of a human to a trigger, even under the label of a session that was prompted', async () => {
     const { world, lead } = await worldWithLead();
     const table = world.createTable(['status']);

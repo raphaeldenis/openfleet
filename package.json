@@ -13,6 +13,7 @@
     "lint": "oxlint -c .oxlintrc.json packages apps/desktop/src apps/desktop/e2e scripts",
     "arch": "depcruise packages/core/src packages/shared/src apps/desktop/src --config .dependency-cruiser.cjs --ts-pre-compilation-deps --ignore-known .dependency-cruiser-known-violations.json",
     "docs:errors": "pnpm --filter @openfleet/core exec tsx ../../scripts/errors/generateErrorReference.ts",
+    "team:hash": "pnpm --filter @openfleet/core exec tsx ../../scripts/team/hashTeamPack.ts",
     "dev:core": "pnpm --filter @openfleet/core exec tsx ../../scripts/dev/dev-core.ts",
     "dev:desktop": "pnpm --filter @openfleet/desktop tauri dev",
     "dev": "concurrently -k \"pnpm dev:core\" \"pnpm dev:desktop\"",
