@@ -16,8 +16,9 @@ const BUDGET = { smallSize: 256 * KIB, largeSize: MIB, rounds: 3, ceilingMillise
 const TIMEOUT_MILLISECONDS = 300_000;
 // Below 1 MiB some readings take a few milliseconds, near the noise floor: they are measured on larger texts, same factor and same bound, and a ratio that goes unjudged fails.
 const COMMAND_BUDGET = { ...BUDGET, smallSize: MIB, largeSize: 4 * MIB, requiresMeasuredRatio: true };
-// The reading with a cleaning allocates enough for one collection to weigh on a pass: it keeps the best of more passes.
-const CLEANED_READING_BUDGET = { ...COMMAND_BUDGET, rounds: 15 };
+// The reading with a cleaning allocates enough for one collection to weigh on a pass: it keeps the best of more passes,
+// and its bound is 10x, between the 4x of a linear cost and the 16x of a quadratic one.
+const CLEANED_READING_BUDGET = { ...COMMAND_BUDGET, rounds: 15, maxGrowthRatio: 10 };
 const BUDGETS_BY_RUN: Partial<Record<string, typeof BUDGET>> = { maskedCommandSecrets: COMMAND_BUDGET, 'a historical reading with a cleaning': CLEANED_READING_BUDGET };
 const budgetOf = (runName: string) => BUDGETS_BY_RUN[runName] ?? BUDGET;
 
