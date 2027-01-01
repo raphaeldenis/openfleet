@@ -199,11 +199,19 @@ commit_mentions_forbidden_name() {
   file_mentions_forbidden_name "commit file names" commit-paths && return 0
   run_scan_step "commit files" git diff-tree -r -m --root --no-commit-id --no-renames --no-abbrev --diff-filter=AMT "$1"
   cp "$scan_output" "$scan_dir/changes" || abort_forbidden_names_check "commit files"
+  blobs_mention_forbidden_name "$scan_dir/changes"
+}
+
+# Succeeds when a blob listed by the raw diff-tree output of file $1 contains a listed name; all blobs go to one search, submodule entries aside.
+blobs_mention_forbidden_name() {
+  changes_file=$1
+  set --
   while read -r _old_mode new_mode _old_id new_id _change; do
-    [ "$new_mode" != 160000 ] || continue
-    grep_for_names "commit files" . -q "$new_id" && return 0
-  done <"$scan_dir/changes"
-  return 1
+    [ "$new_mode" = 160000 ] || set -- "$@" "$new_id"
+  done <"$changes_file"
+  # Without an object, git grep reads the working tree.
+  [ $# -gt 0 ] || return 1
+  grep_for_names "commit files" . -q "$@"
 }
 
 refuse_names_in_pushed_ref() {
