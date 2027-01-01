@@ -84,7 +84,7 @@ export function rangesOfChain(text: string, rules: readonly RangeFinder[]): read
 }
 
 const rulesOfCleaningStep = ([pattern, replacement]: CleaningStep): RangeFinder => (text) =>
-  Array.from(text.matchAll(pattern), (match) => ({
+  Array.from(text.matchAll(new RegExp(pattern)), (match) => ({
     start: match.index,
     end: match.index + match[0].length,
     mask: typeof replacement === 'string' ? replacement : replacement(match[0]),
