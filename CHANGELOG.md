@@ -4,6 +4,7 @@ The MCP tool contract of the OpenFleet server. One section per `contract_version
 
 ## Unreleased — no contract_version change
 
+- TEST-PYRAMID-LAW01 (tooling only; no `contract_version` change): `scripts/open-pr.sh` refuses, with exit 2, a `fix/` branch that adds or changes no test file against its base as GitHub holds it.
 - CORE-WORKTREE-BROKEN-REF-AUTO-REMOVE01 (core only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: a remote-tracking ref that is there and cannot be read (broken, empty, naming a missing object or a missing ref) no longer reads as a gone upstream. The automatic removal keeps that worktree, ignored files included, and leaves it to triage as `status_failed`; the stale cleanup reports `status_failed` too. A deleted remote-tracking ref still reads as a gone upstream.
 
 - ERR-11 (documentation and generator only; no tool, route, input schema, migration, error code or `contract_version` change; no visible change): `docs/errors.md` also lists the default message and hint `describeError` answers for each typed error, with the class that raises it, and the desktop app's generic copy by code.

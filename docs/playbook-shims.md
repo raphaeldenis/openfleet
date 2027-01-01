@@ -179,6 +179,22 @@ pushing from another clone). It then calls `gh pr create --head`, which keeps
 `gh` from offering to push or fork. It sends an existing body file;
 authentication stays with the user's configured GitHub CLI.
 
+A `fix/` branch (any letter case) must add or change a test file, or
+`open-pr.sh` exits 2 without calling `gh` and says what to do. No flag or
+environment variable skips the check. Other branches are not checked.
+
+- Test files are `*.test.ts` (not `*.live.test.ts`), `*.spec.ts` and, under
+  `apps/desktop/src-tauri/src`, `*_test.rs` or a `.rs` file with added or
+  changed lines in the `#[cfg(test)] mod tests` that ends it.
+- A deleted test, a test renamed without a content change, testkits, fixtures
+  and e2e support do not count.
+- The base is `--base` as GitHub holds it now: the shim fetches it from
+  `https://github.com/<owner/repo>.git`, without a password prompt, into a ref
+  of the run that it deletes on exit. The local `origin/<base>` is not used.
+  The compared change is `base...head`.
+- A base that cannot be fetched or compared, or git config that rewrites that
+  URL (`url.*.insteadOf`), is a refusal with its cause.
+
 The importer archives playbook text with `@` and line-start Markdown markers
 written as numeric entities, so an archived `@note:…` never expands and no
 description renders as a code, heading, list or quote block.
