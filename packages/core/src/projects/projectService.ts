@@ -2,8 +2,9 @@ import { OpenFleetError, projectNoteTitle, renderProjectNote, type CreateProject
 import { unrunnableReasonOf } from '../git/postCreateHook.js';
 import { log } from '../logger.js';
 import type { DocsFolderService, NoteRepoint } from '../notes/docsFolderService.js';
-import { withoutRedundantSlashes, type DocsRootSettings } from '../notes/docsRootSettings.js';
+import type { DocsRootSettings } from '../notes/docsRootSettings.js';
 import type { NoteRepository } from '../notes/noteRepository.js';
+import { withoutRedundantSlashes } from '../notes/redundantSlashes.js';
 import { nodeDocsFolderIdentity, type DocsFolderIdentity } from './docsFolderIdentity.js';
 import { ProjectNotFoundError } from './projectErrors.js';
 import type { ProjectPatch, ProjectRecord, ProjectRepository } from './projectRepository.js';

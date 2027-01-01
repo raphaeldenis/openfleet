@@ -6,8 +6,8 @@ import { ProjectNotFoundError } from '../projects/projectErrors.js';
 import type { ProjectRecord, ProjectRepository } from '../projects/projectRepository.js';
 import type { DocsFolderFs } from './docsFolderFs.js';
 import { MAX_BODY_BYTES, NoteNotFoundError, NoteTooLargeError, StaleRevisionError, type NoteService } from './noteService.js';
-import { withoutRedundantSlashes } from './docsRootSettings.js';
 import type { NoteRepository } from './noteRepository.js';
+import { withoutRedundantSlashes } from './redundantSlashes.js';
 
 const MAX_TRACKED_UNREADABLE_PATHS = 100;
 const IMPORT_AUTHOR = 'import';
