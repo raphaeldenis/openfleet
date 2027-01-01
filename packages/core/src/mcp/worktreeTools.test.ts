@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, delimiter, join } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
@@ -33,6 +33,7 @@ import { createTempDirTracker } from '../tempDirTracker.js';
 import { WorktreeGcStateRepository, type WorktreeGcRecord } from '../worktrees/worktreeGcStateRepository.js';
 import { WorktreeGrowthGuard, type WorktreeGrowthWarning } from '../worktrees/worktreeGrowthGuard.js';
 import { WorkingStateService } from '../workingState/workingStateService.js';
+import { WorktreeService } from '../worktrees/worktreeService.js';
 import { createMcpHandler } from './mcpServer.js';
 import { knowledgeSearchFor } from './knowledgeTools.testkit.js';
 import { governanceQueueFor } from '../governance/governanceQueueFor.testkit.js';
@@ -101,6 +102,7 @@ beforeEach(async () => {
     projects: { get: (id) => projects.get(id) }, heal: async () => {}, repositoryRootOf: async (directory) => directory, limit: 2,
     announce: (warning) => growthAnnouncements.push(warning), creatingProjectOf: async () => projectId,
   });
+  gcState = new WorktreeGcStateRepository(db);
   sessions = new SessionService({ db, bus, harnesses: [harness], baseUrl: 'http://127.0.0.1:0', worktreesRoot, submitKeystrokeDelayMs: 0, diskGuard, worktreeGrowth });
   const managerRepo = new ManagerRepository(db);
   const pulseScheduler = new PulseScheduler({ managers: managerRepo, sessions, bus });
@@ -109,7 +111,6 @@ beforeEach(async () => {
   const storeRepo = new DataStoreRepository(db);
   const stores = new DataStoreService({ repo: storeRepo, db, clock: () => new Date().toISOString(), newId });
   projects = new ProjectRepository(db);
-  gcState = new WorktreeGcStateRepository(db);
   const noteRepo = new NoteRepository(db);
   const notes = new NoteService({ repo: noteRepo, db, expandMentions, clock: () => new Date().toISOString(), newId });
   const docs = new DocsFolderService({ notes, noteRepo, projects, fs: nodeDocsFolderFs, clock: () => new Date().toISOString() });
@@ -143,6 +144,56 @@ describe('the project marker of the worktrees the daemon creates', () => {
     const session = await sessions.createInWorktree({ repoPath, branchName: 'task/session-marked', directory: repoPath, name: 'Marked', harness: 'fake', emoji: '🤖', projectId });
 
     expect(await creatingProjectOf({ worktreePath: session.directory })).toBe(projectId);
+  });
+});
+
+describe('remove_worktree, when the folder goes away just before the removal', () => {
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  it('tells the agent to leave it to a human, not what a human is told to check', async () => {
+    const linked = await aMarkedWorktree('task/gone-before-git');
+    const removeFromRepository = WorktreeService.prototype.removeFromRepository;
+    vi.spyOn(WorktreeService.prototype, 'removeFromRepository').mockImplementation(function (this: WorktreeService, repo, path, guards) {
+      return removeFromRepository.call(this, repo, path, { ...guards, afterChecks: () => renameSync(path, `${path}-away`) });
+    });
+
+    const result = await (await connect(leadToken)).callTool({ name: 'remove_worktree', arguments: { repo_path: repoPath, path: linked } });
+
+    expect(textOf(result)).toContain('the worktree folder is not there now: nothing was removed. (reason: missing) Do not commit, remove or change anything there. Leave it and tell a human.');
+    expect(textOf(result)).not.toContain('mounted');
+  });
+});
+
+describe('the recorded state of a path OpenFleet removes or creates a worktree at', () => {
+  const recordRefusedRemovalAt = (worktreePath: string): void =>
+    gcState.save({ worktreePath, repoPath, branch: 'task/recorded', githubRepository: '', decision: 'to_triage', reason: 'removal_refused', decidedAt: 'now' });
+
+  it('is forgotten once remove_worktree removes the worktree', async () => {
+    const linked = await aMarkedWorktree('task/recorded');
+    recordRefusedRemovalAt(linked);
+
+    await (await connect(leadToken)).callTool({ name: 'remove_worktree', arguments: { repo_path: repoPath, path: linked } });
+
+    expect(existsSync(linked)).toBe(false);
+    expect(gcState.get(linked)).toBeUndefined();
+  });
+
+  it('is forgotten once create_worktree creates a worktree there', async () => {
+    const path = join(worktreesRoot, 'task-recorded');
+    recordRefusedRemovalAt(path);
+
+    await (await connect(leadToken)).callTool({ name: 'create_worktree', arguments: { repo_path: repoPath, branch_name: 'task/recorded' } });
+
+    expect(gcState.get(path)).toBeUndefined();
+  });
+
+  it('is forgotten once a session is created in a new worktree there', async () => {
+    const path = join(worktreesRoot, 'task-recorded');
+    recordRefusedRemovalAt(path);
+
+    await sessions.createInWorktree({ repoPath, branchName: 'task/recorded', directory: repoPath, name: 'Recorded', harness: 'fake', emoji: '🤖', projectId });
+
+    expect(gcState.get(path)).toBeUndefined();
   });
 });
 

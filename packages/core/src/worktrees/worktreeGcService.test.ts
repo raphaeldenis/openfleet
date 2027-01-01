@@ -490,6 +490,7 @@ describe('a removal that leaves files behind, once git no longer lists the workt
 
   it('lists it in the inventory with its decision, not removable, until the folder is deleted', async () => {
     const worktree = await aPartlyRemovedWorktree();
+    await aWorktree('feat-other');
 
     await service.runAllProjects();
 
@@ -499,16 +500,6 @@ describe('a removal that leaves files behind, once git no longer lists the workt
     chmodSync(join(worktree.path, 'cache'), 0o755);
     rmSync(worktree.path, { recursive: true });
     expect(await inventoryOf(worktree.path)).toBeUndefined();
-  });
-
-  it('forgets it once the folder is deleted', async () => {
-    const worktree = await aPartlyRemovedWorktree();
-    chmodSync(join(worktree.path, 'cache'), 0o755);
-    rmSync(worktree.path, { recursive: true });
-
-    await service.runAllProjects();
-
-    expect(state.get(worktree.path)).toBeUndefined();
   });
 
   /** The leftover folder is gone and something of someone else stands at its path. */
@@ -1164,6 +1155,7 @@ describe('the sweep of every project', () => {
 
   it('records a worktree that leaves the listing before its removal as kept and missing', async () => {
     const worktree = await aWorktree('feat-a');
+    await aWorktree('feat-b');
     ghListsPullRequests(mergedFor(worktree));
     turnAutoRemovalOn();
     beforeRemoval = (path) => git(repoPath, 'worktree', 'remove', path);

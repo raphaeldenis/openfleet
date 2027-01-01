@@ -230,6 +230,11 @@ const REFUSAL_TEXT: Record<Exclude<WorktreeRefusalReason, 'in_use'>, { message: 
   removal_refused: { message: 'git refused to remove the worktree.', hint: 'Check it with git status.' },
 };
 
+/** A folder that goes away during a removal may be on a volume that comes back: the hint advises against removing anything. */
+function folderNotThereError(): OpenFleetError {
+  return new OpenFleetError('constraint_violation', 'the worktree folder is not there now: nothing was removed.', { hint: 'Do not remove or prune anything: check that the worktrees folder is mounted and readable.', detail: { reason: 'missing' } });
+}
+
 function refusalFor(reason: WorktreeRefusalReason, liveSessionId: string | undefined): OpenFleetError {
   if (reason === 'in_use') {
     return new OpenFleetError('directory_in_use', 'a live session works in this worktree.', { hint: 'Close the session first.', detail: { reason, ...(liveSessionId && { sessionId: liveSessionId }) } });
@@ -340,6 +345,8 @@ export async function removeWorktree(input: RemoveWorktreeInput): Promise<Remove
   input.afterChecks?.();
   const ignoredFileCount = await countIgnoredFiles(worktree.path, input.env);
   if (!isCreatedForRequiredProject()) throw projectUnverifiedError();
+  // git drops the registration of a folder that is not there: one that went away since the checks, as with its volume, is left registered.
+  if (!isDirectory(worktree.path)) throw folderNotThereError();
   const isRefusedAtTheLastMoment = input.isStillAllowed?.() === false;
   if (isRefusedAtTheLastMoment) throw refusalFor('removal_refused', undefined);
   try {
