@@ -352,6 +352,35 @@ describe('the laws of a manager', () => {
     });
   });
 
+  describe('where the keyboard focus goes when the editor closes', () => {
+    async function openEditor() {
+      const rendered = await renderSection([law(), law({ id: 'law-2', text: 'Always open a pull request' })]);
+      await lawsSection();
+      editButton('Never force-push').focus();
+      await userEvent.keyboard('{Enter}');
+      return rendered;
+    }
+
+    const expectFocusOnEdit = () => waitFor(() => expect(editButton('Never force-push')).toHaveFocus());
+
+    it('returns to Edit when Escape closes the editor', async () => {
+      await openEditor();
+
+      await userEvent.keyboard('{Escape}');
+
+      await expectFocusOnEdit();
+    });
+
+    it.each(['Cancel', 'Save law'])('returns to Edit after %s', async (name) => {
+      await openEditor();
+
+      screen.getByRole('button', { name }).focus();
+      await userEvent.keyboard('{Enter}');
+
+      await expectFocusOnEdit();
+    });
+  });
+
   describe('withdrawing', () => {
     it('asks for a confirmation before anything is sent', async () => {
       const { api } = await renderSection([law()]);

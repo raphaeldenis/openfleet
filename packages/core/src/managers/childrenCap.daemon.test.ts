@@ -140,6 +140,41 @@ describe('spawning children against the cap', () => {
   }, 60_000);
 });
 
+const reopen = (childId: string) => api(`/api/sessions/${childId}/reopen`, { method: 'POST', body: '{}' });
+
+describe('a human reopening a closed child at the cap', () => {
+  it.each([
+    { cap: 'per-manager', childrenCap: 1, openChildren: 1 },
+    { cap: 'global', childrenCap: 64, openChildren: 12 },
+  ])('is never refused at the $cap cap: it answers 200 and one child more than the cap is open', async ({ childrenCap, openChildren }) => {
+    const { id, client } = await aManagerWithCap(childrenCap);
+    const closedChild = await spawnChild(client);
+    await closeChild(client, closedChild.childId);
+    for (let index = 0; index < openChildren; index += 1) await spawnChild(client);
+
+    const reopening = await reopen(closedChild.childId);
+
+    expect(reopening.status).toBe(200);
+    expect(liveChildrenCountOf(id)).toBe(openChildren + 1);
+  }, 60_000);
+});
+
+describe('a child posted over REST with a parentId', () => {
+  it('is held to the global cap alone, not to the cap of its parent manager', async () => {
+    const { id } = await aManagerWithCap(1);
+    const postChild = (index: number) =>
+      api('/api/sessions', { method: 'POST', body: JSON.stringify({ directory: '/tmp', harness: 'fake', name: `posted-child-${index}`, parentId: id }) });
+
+    const statuses: number[] = [];
+    for (let index = 0; index < 12; index += 1) statuses.push((await postChild(index)).status);
+    const thirteenth = await postChild(12);
+
+    expect(statuses).toEqual(Array(12).fill(201));
+    expect(thirteenth.status).toBe(409);
+    expect(await thirteenth.text()).toContain('global children cap reached (12/12)');
+  }, 60_000);
+});
+
 describe('a cap edited through the API', () => {
   it('shows the manager the new cap and the new headroom', async () => {
     const { id, client } = await aManagerWithCap(2);

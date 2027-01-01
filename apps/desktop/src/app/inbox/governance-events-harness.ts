@@ -1,4 +1,4 @@
-import type { EscalationView, GovernanceProposalView, LawView, ManagerView, Session, WorkingState } from '@openfleet/shared';
+import type { Approval, EscalationView, GovernanceProposalView, LawView, ManagerView, Session, SessionCloseReason, WorkingState } from '@openfleet/shared';
 import { vi } from 'vitest';
 import { FleetEventsService } from '../core/fleet-events.service';
 
@@ -22,6 +22,10 @@ class FakeWebSocket {
 
   close(): void {}
 
+  drop(): void {
+    for (const listener of this.listeners['close'] ?? []) listener({ data: '' });
+  }
+
   open(): void {
     for (const listener of this.listeners['open'] ?? []) listener({ data: '' });
   }
@@ -33,6 +37,7 @@ class FakeWebSocket {
 
 export interface DaemonSnapshot {
   readonly sessions?: readonly Session[];
+  readonly approvals?: readonly Approval[];
   readonly managers?: readonly ManagerView[];
   readonly proposals?: readonly GovernanceProposalView[];
   readonly escalations?: readonly EscalationView[];
@@ -47,17 +52,19 @@ export async function connectToScriptedDaemon(initial: DaemonSnapshot = {}) {
   const events = new FleetEventsService();
   await events.connect();
   const dispatch = (event: unknown) => FakeWebSocket.current!.dispatchMessage(event);
-  const sendSnapshot = ({ sessions = [], managers = [], proposals = [], escalations = [], workingStates, queuedCounts }: DaemonSnapshot) =>
-    dispatch({ type: 'snapshot', sessions, approvals: [], managers, proposals, escalations, workingStates, queuedCounts });
+  const sendSnapshot = ({ sessions = [], approvals = [], managers = [], proposals = [], escalations = [], workingStates, queuedCounts }: DaemonSnapshot) =>
+    dispatch({ type: 'snapshot', sessions, approvals, managers, proposals, escalations, workingStates, queuedCounts });
   FakeWebSocket.current!.open();
   sendSnapshot(initial);
   return {
+    disconnectFromDaemon: () => FakeWebSocket.current!.drop(),
     reconnectOnDaemon: (snapshot: DaemonSnapshot = {}) => {
       FakeWebSocket.current!.open();
       sendSnapshot(snapshot);
     },
     events,
     sendSnapshot,
+    closeSessionOnDaemon: (sessionId: string, reason: SessionCloseReason) => dispatch({ type: 'session.closed', sessionId, reason }),
     proposeOnDaemon: (proposal: GovernanceProposalView) => dispatch({ type: 'governance.proposed', proposal }),
     raiseEscalationOnDaemon: (escalation: EscalationView) => dispatch({ type: 'escalation.raised', escalation }),
     resolveEscalationOnDaemon: (escalation: EscalationView) =>

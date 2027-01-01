@@ -11,6 +11,13 @@ const ZEROS = '0'.repeat(40);
 const INVENTED_NAME = 'Zorbulax';
 const OTHER_INVENTED_NAME = 'quenthira';
 const NOT_IN_CI = '';
+const ACCENTED_NAME = 'Quorvélin';
+const ACCENTED_NAME_OTHER_CASE = 'QUORVÉLIN';
+const NEUTRAL_MESSAGE = 'update a file';
+const BYTE_OUTSIDE_UTF8 = Buffer.from([0xe9, 0x20]);
+const CALLER_IN_C = { LC_ALL: 'C' };
+const CALLER_IN_UTF8 = { LC_ALL: 'en_US.UTF-8' };
+const FOUND = 'personal or client-specific name found:';
 
 let repo: string;
 let scratch: string;
@@ -29,7 +36,7 @@ const git = (...args: string[]): string => {
   return result.stdout.trim();
 };
 
-const commitFile = ({ path, content, message = `add ${path}` }: { path: string; content: string; message?: string }): string => {
+const commitFile = ({ path, content, message = `add ${path}` }: { path: string; content: string | Buffer; message?: string }): string => {
   mkdirSync(join(repo, dirname(path)), { recursive: true });
   writeFileSync(join(repo, path), content);
   git('add', '-A');
@@ -37,7 +44,7 @@ const commitFile = ({ path, content, message = `add ${path}` }: { path: string; 
   return git('rev-parse', 'HEAD');
 };
 
-const writeNamesList = (content: string): string => {
+const writeNamesList = (content: string | Buffer): string => {
   const listPath = join(scratch, 'names.txt');
   writeFileSync(listPath, content);
   return listPath;
@@ -53,8 +60,46 @@ const refuseForbiddenNames = ({ stdin, env, remote = 'origin', command = 'refuse
   return { status: result.status, stdout: result.stdout, stderr: result.stderr };
 };
 
-const refusalOutputOf = (namesFileContent: string, stdin: string, extra: { env?: Record<string, string>; remote?: string } = {}) =>
+const refusalOutputOf = (namesFileContent: string | Buffer, stdin: string, extra: { env?: Record<string, string>; remote?: string } = {}) =>
   refuseForbiddenNames({ stdin, remote: extra.remote, env: { OPENFLEET_FORBIDDEN_NAMES_FILE: writeNamesList(namesFileContent), CI: NOT_IN_CI, ...extra.env } });
+
+const commitThenRemove = ({ path, content }: { path: string; content: string | Buffer }) => {
+  const addingSha = commitFile({ path, content, message: NEUTRAL_MESSAGE });
+  git('rm', '-q', path);
+  git('commit', '-q', '-m', NEUTRAL_MESSAGE);
+  return { addingSha, localSha: git('rev-parse', 'HEAD') };
+};
+
+const shortSha = (sha: string) => git('rev-parse', '--short', sha);
+
+const printedLines = (stderr: string) => stderr.split('\n').filter(Boolean);
+
+const entryRefusal = (entry: number, sha: string) => `${FOUND} file or folder name, entry ${entry} of git ls-tree -r --name-only ${shortSha(sha)}`;
+
+const commitRefusal = (sha: string) => `${FOUND} commit ${shortSha(sha)}`;
+
+const shimFolderWith = (tool: string, script: string): string => {
+  const shimFolder = join(scratch, `shim-${tool}`);
+  mkdirSync(shimFolder);
+  writeFileSync(join(shimFolder, tool), `#!/bin/sh\n${script}\n`);
+  chmodSync(join(shimFolder, tool), 0o755);
+  return shimFolder;
+};
+
+const pathWithShim = (tool: string, script: string) => `${shimFolderWith(tool, script)}:${process.env.PATH}`;
+
+const pathWithGitShim = (interception: string) => {
+  const realGit = spawnSync('/bin/sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim();
+  return pathWithShim('git', `${interception}\nexec "${realGit}" "$@"`);
+};
+
+const removeAndCommit = (path: string): string => {
+  git('rm', '-q', path);
+  git('commit', '-q', '-m', NEUTRAL_MESSAGE);
+  return git('rev-parse', 'HEAD');
+};
+
+const publish = (sha: string) => git('update-ref', 'refs/remotes/origin/main', sha);
 
 beforeEach(() => {
   repo = mkdtempSync(join(tmpdir(), 'forbidden-names-repo-'));
@@ -118,14 +163,31 @@ describe('refuse_forbidden_names', () => {
       expect(stderr).toBe('forbidden-names list not found: step skipped\n');
     });
 
-    it.each([['an empty file', ''], ['blank lines only', '\n  \n\t\n']])('passes with %s, a blank line never matching everything', (_label, content) => {
+    it.each([['an empty file', ''], ['blank lines only', '\n  \n\t\n']])('reports the step as skipped with %s', (_label, content) => {
       const localSha = commitFile({ path: 'notes/e.md', content: `${INVENTED_NAME}\n` });
-      const namesList = writeNamesList(content);
 
-      const { status, stderr } = refuseForbiddenNames({ stdin: pushLine({ localSha }), env: { OPENFLEET_FORBIDDEN_NAMES_FILE: namesList, CI: NOT_IN_CI } });
+      const { status, stderr } = refusalOutputOf(content, pushLine({ localSha }));
+
+      expect(status).toBe(0);
+      expect(stderr).toBe('forbidden-names list holds no name: step skipped\n');
+    });
+
+    it('prints nothing for a clean push when the list holds names and blank lines', () => {
+      const localSha = commitFile({ path: 'notes/e2.md', content: 'clean\n' });
+
+      const { status, stderr } = refusalOutputOf(`\n${INVENTED_NAME}\n  \n\n`, pushLine({ localSha }));
 
       expect(status).toBe(0);
       expect(stderr).toBe('');
+    });
+
+    it.each([['nothing around it', INVENTED_NAME], ['spaces around it', `  ${INVENTED_NAME}  `], ['tabs around it', `\t${INVENTED_NAME}\t`]])('finds an entry written with %s', (_label, entry) => {
+      const localSha = commitFile({ path: 'notes/e3.md', content: `by ${INVENTED_NAME}.\n`, message: NEUTRAL_MESSAGE });
+
+      const { status, stderr } = refusalOutputOf(`${entry}\n`, pushLine({ localSha }));
+
+      expect(status).toBe(1);
+      expect(printedLines(stderr)).toEqual([commitRefusal(localSha), `${FOUND} notes/e3.md:1`]);
     });
 
     it('defaults to ~/.config/openfleet/forbidden-names.txt', () => {
@@ -304,15 +366,11 @@ describe('refuse_forbidden_names', () => {
 
     it('fails when a tool of the masking step errors, instead of losing the refusal', () => {
       const localSha = commitFile({ path: 'notes/ma.md', content: `${INVENTED_NAME}\n` });
-      const shimFolder = join(scratch, 'shim');
-      mkdirSync(shimFolder);
-      const shimmedGrep = join(shimFolder, 'grep');
-      writeFileSync(shimmedGrep, '#!/bin/sh\nfor argument in "$@"; do case $argument in */candidate) exit 2 ;; esac; done\nexec /usr/bin/grep "$@"\n');
-      chmodSync(shimmedGrep, 0o755);
+      const path = pathWithGitShim('for argument in "$@"; do case $argument in candidate|*/candidate) exit 2 ;; esac; done');
 
       const refWithoutBranchName = `refs/pull/1/head ${localSha} refs/pull/1/head ${ZEROS}\n`;
 
-      const { status, stderr } = refuseForbiddenNames({ stdin: refWithoutBranchName, env: { OPENFLEET_FORBIDDEN_NAMES_FILE: writeNamesList(`${INVENTED_NAME}\n`), CI: NOT_IN_CI, PATH: `${shimFolder}:${process.env.PATH}` } });
+      const { status, stderr } = refuseForbiddenNames({ stdin: refWithoutBranchName, env: { OPENFLEET_FORBIDDEN_NAMES_FILE: writeNamesList(`${INVENTED_NAME}\n`), CI: NOT_IN_CI, PATH: path } });
 
       expect(status).toBe(2);
       expect(stderr).toContain('forbidden-names check failed: ref and path names');
@@ -423,6 +481,70 @@ describe('refuse_forbidden_names', () => {
     });
   });
 
+  describe('one search over all the files of a commit', () => {
+    it('refuses a root commit whose content holds a listed name', () => {
+      git('checkout', '-q', '--orphan', 'rooted');
+      git('rm', '-q', '-r', '-f', '.');
+      writeFileSync(join(repo, 'keep.md'), 'clean\n');
+      const rootSha = commitFile({ path: 'notes/root.md', content: `${INVENTED_NAME}\n`, message: NEUTRAL_MESSAGE });
+      const localSha = removeAndCommit('notes/root.md');
+
+      const { status, stderr } = refusalOutputOf(`${INVENTED_NAME}\n`, pushLine({ localSha }));
+
+      expect(status).toBe(1);
+      expect(printedLines(stderr)).toEqual([commitRefusal(rootSha)]);
+    });
+
+    it('refuses a commit that holds a name in one file among several', () => {
+      writeFileSync(join(repo, 'a-first.md'), 'clean\n');
+      writeFileSync(join(repo, 'b-second.md'), `${INVENTED_NAME}\n`);
+      writeFileSync(join(repo, 'c-third.md'), 'clean too\n');
+      git('add', '-A');
+      git('commit', '-q', '-m', NEUTRAL_MESSAGE);
+      const addingSha = git('rev-parse', 'HEAD');
+      const localSha = removeAndCommit('b-second.md');
+
+      const { status, stderr } = refusalOutputOf(`${INVENTED_NAME}\n`, pushLine({ localSha }));
+
+      expect(status).toBe(1);
+      expect(printedLines(stderr)).toEqual([commitRefusal(addingSha)]);
+    });
+
+    it('leaves the working copy out of a commit that only removes files', () => {
+      commitFile({ path: 'notes/keep.md', content: 'clean\n' });
+      commitFile({ path: 'notes/gone.md', content: 'clean\n' });
+      const localSha = removeAndCommit('notes/gone.md');
+      writeFileSync(join(repo, 'notes/keep.md'), `${INVENTED_NAME}\n`);
+
+      const { status, stderr } = refusalOutputOf(`${INVENTED_NAME}\n`, pushLine({ localSha }));
+
+      expect(status).toBe(0);
+      expect(stderr).toBe('');
+    });
+
+    it('passes a commit that adds a submodule entry whose object is absent', () => {
+      git('update-index', '--add', '--cacheinfo', `160000,${'1'.repeat(40)},vendor/sub`);
+      git('commit', '-q', '-m', NEUTRAL_MESSAGE);
+      const localSha = git('rev-parse', 'HEAD');
+
+      const { status, stderr } = refusalOutputOf(`${INVENTED_NAME}\n`, pushLine({ localSha }));
+
+      expect(status).toBe(0);
+      expect(stderr).toBe('');
+    });
+
+    it('fails when the search of the files of a commit cannot run', () => {
+      const localSha = commitFile({ path: 'notes/big.md', content: 'clean\n', message: NEUTRAL_MESSAGE });
+      const blob = git('rev-parse', `${localSha}:notes/big.md`);
+      const path = pathWithGitShim(`case " $* " in *" grep "*" ${blob}"*) exit 126 ;; esac`);
+
+      const { status, stderr } = refusalOutputOf(`${INVENTED_NAME}\n`, pushLine({ localSha }), { env: { PATH: path } });
+
+      expect(status).toBe(2);
+      expect(stderr).toBe('forbidden-names check failed: commit files\n');
+    });
+  });
+
   describe('the remote the push targets', () => {
     it('checks a commit another remote already holds when the target remote lacks it', () => {
       const localSha = commitFile({ path: 'notes/p.md', content: 'clean\n', message: `for ${INVENTED_NAME}` });
@@ -459,7 +581,7 @@ describe('refuse_forbidden_names', () => {
       const { status, stderr } = refusalOutputOf(`${OTHER_INVENTED_NAME}\n`, deletion);
 
       expect(status).toBe(0);
-      expect(stderr).toBe('');
+      expect(stderr).toBe('forbidden-names check: no pushed ref to compare: step skipped\n');
     });
 
     it('compares the short branch name, never the refs/heads/ prefix', () => {
@@ -519,15 +641,276 @@ describe('refuse_forbidden_names', () => {
   });
 
   describe('CI', () => {
-    it('does not run the step when CI is set, even with a matching name and an absent list', () => {
+    it('reports the step as skipped when CI is set, with a matching name and with an absent list', () => {
       const localSha = commitFile({ path: 'notes/j.md', content: `${INVENTED_NAME}\n` });
       const namesList = writeNamesList(`${INVENTED_NAME}\n`);
+      const skipped = { status: 0, stdout: '', stderr: 'forbidden-names check: CI is set: step skipped\n' };
 
       const withMatch = refuseForbiddenNames({ stdin: pushLine({ localSha }), env: { OPENFLEET_FORBIDDEN_NAMES_FILE: namesList, CI: 'true' } });
-      const withAbsentList = refuseForbiddenNames({ stdin: pushLine({ localSha }), env: { OPENFLEET_FORBIDDEN_NAMES_FILE: join(scratch, 'absent.txt'), CI: 'true' } });
+      const withAbsentList = refuseForbiddenNames({ stdin: pushLine({ localSha }), env: { OPENFLEET_FORBIDDEN_NAMES_FILE: join(scratch, 'absent.txt'), CI: 'false' } });
 
-      expect(withMatch).toEqual({ status: 0, stdout: '', stderr: '' });
-      expect(withAbsentList).toEqual({ status: 0, stdout: '', stderr: '' });
+      expect(withMatch).toEqual(skipped);
+      expect(withAbsentList).toEqual(skipped);
+    });
+  });
+
+  describe('nothing to compare', () => {
+    it('reports the step as skipped when the push carries no ref line', () => {
+      const { status, stderr } = refusalOutputOf(`${INVENTED_NAME}\n`, '');
+
+      expect(status).toBe(0);
+      expect(stderr).toBe('forbidden-names check: no pushed ref to compare: step skipped\n');
+    });
+  });
+
+  describe('file and folder names', () => {
+    it.each([['a file name', `notes/${INVENTED_NAME}-plan.md`], ['a folder name', `${INVENTED_NAME}/a.md`]])('refuses a listed name in %s, by entry number', (_label, path) => {
+      const localSha = commitFile({ path, content: 'clean\n', message: NEUTRAL_MESSAGE });
+
+      const { status, stdout, stderr } = refusalOutputOf(`${INVENTED_NAME}\n`, pushLine({ localSha }));
+
+      expect(status).toBe(1);
+      expect(printedLines(stderr)).toEqual([commitRefusal(localSha), entryRefusal(2, localSha)]);
+      expect(`${stdout}${stderr}`.toLowerCase()).not.toContain(INVENTED_NAME.toLowerCase());
+    });
+
+    it('refuses a commit that adds a listed file name which a later commit removes', () => {
+      const { addingSha, localSha } = commitThenRemove({ path: `notes/${INVENTED_NAME}-plan.md`, content: 'clean\n' });
+
+      const { status, stdout, stderr } = refusalOutputOf(`${INVENTED_NAME}\n`, pushLine({ localSha }));
+
+      expect(status).toBe(1);
+      expect(printedLines(stderr)).toEqual([commitRefusal(addingSha)]);
+      expect(`${stdout}${stderr}`.toLowerCase()).not.toContain(INVENTED_NAME.toLowerCase());
+    });
+
+    const refusesOnlyCommit = (sha: string) => {
+      const { status, stderr } = refusalOutputOf(`${INVENTED_NAME}\n`, pushLine({ localSha: git('rev-parse', 'HEAD') }));
+
+      expect(status).toBe(1);
+      expect(printedLines(stderr)).toEqual([commitRefusal(sha)]);
+    };
+    const namedPath = `notes/${INVENTED_NAME}-plan.md`;
+
+    it('refuses a merge commit that introduces a listed file name', () => {
+      commitFile({ path: 'notes/base.md', content: 'base\n', message: NEUTRAL_MESSAGE });
+      git('checkout', '-q', '-b', 'side');
+      commitFile({ path: 'notes/side.md', content: 'side\n', message: NEUTRAL_MESSAGE });
+      git('checkout', '-q', 'feature');
+      commitFile({ path: 'notes/own.md', content: 'own\n', message: NEUTRAL_MESSAGE });
+      git('merge', '-q', '--no-ff', '--no-commit', 'side');
+      const mergeSha = commitFile({ path: namedPath, content: 'clean\n', message: NEUTRAL_MESSAGE });
+      removeAndCommit(namedPath);
+
+      refusesOnlyCommit(mergeSha);
+    });
+
+    it('refuses a root commit that adds a listed file name', () => {
+      git('checkout', '-q', '--orphan', 'rooted');
+      git('rm', '-q', '-r', '-f', '.');
+      writeFileSync(join(repo, 'keep.md'), 'clean\n');
+      const rootSha = commitFile({ path: namedPath, content: 'clean\n', message: NEUTRAL_MESSAGE });
+      removeAndCommit(namedPath);
+
+      refusesOnlyCommit(rootSha);
+    });
+
+    it('refuses a commit that modifies a file with a listed name', () => {
+      publish(commitFile({ path: namedPath, content: 'clean\n', message: NEUTRAL_MESSAGE }));
+      const modifyingSha = commitFile({ path: namedPath, content: 'still clean\n', message: NEUTRAL_MESSAGE });
+      removeAndCommit(namedPath);
+
+      refusesOnlyCommit(modifyingSha);
+    });
+
+    it('refuses a commit that changes the type of a file with a listed name', () => {
+      publish(commitFile({ path: namedPath, content: 'clean\n', message: NEUTRAL_MESSAGE }));
+      unlinkSync(join(repo, namedPath));
+      symlinkSync('../README.md', join(repo, namedPath));
+      git('add', '-A');
+      git('commit', '-q', '-m', NEUTRAL_MESSAGE);
+      const typeChangingSha = git('rev-parse', 'HEAD');
+      removeAndCommit(namedPath);
+
+      refusesOnlyCommit(typeChangingSha);
+    });
+
+    it('fails on a control character in a file name that a later commit removes', () => {
+      const { localSha } = commitThenRemove({ path: 'notes/line\nfeed.md', content: 'clean\n' });
+
+      const { status, stderr } = refusalOutputOf(`${INVENTED_NAME}\n`, pushLine({ localSha }));
+
+      expect(status).toBe(2);
+      expect(stderr).toBe('forbidden-names check failed: unsupported file name (control character)\n');
+    });
+  });
+
+  describe('a names list that is read safely or not at all', () => {
+    const cleanPush = () => pushLine({ localSha: commitFile({ path: 'notes/clean.md', content: 'clean\n' }) });
+    const listFailure = (reason: string) => `forbidden-names check failed: names list: ${reason}\n`;
+
+    it('reads every name of a list with CR line endings', () => {
+      const localSha = commitFile({ path: 'notes/cr.md', content: `${INVENTED_NAME}\n`, message: NEUTRAL_MESSAGE });
+
+      const { status, stderr } = refusalOutputOf(`${OTHER_INVENTED_NAME}\r${INVENTED_NAME}\r`, pushLine({ localSha }));
+
+      expect(status).toBe(1);
+      expect(printedLines(stderr)).toEqual([commitRefusal(localSha), `${FOUND} notes/cr.md:1`]);
+    });
+
+    it.each([['a NUL byte', '\0'], ['another control byte', '\u0001']])('fails on %s', (_label, byte) => {
+      const { status, stderr } = refusalOutputOf(`${INVENTED_NAME}${byte}\n`, cleanPush());
+
+      expect(status).toBe(2);
+      expect(stderr).toBe(listFailure('control character'));
+    });
+
+    it.each([['U+00A0', '\u00a0'], ['U+2009', '\u2009'], ['U+200B', '\u200b'], ['U+200E', '\u200e'], ['U+202C', '\u202c'], ['U+FEFF', '\ufeff'], ['U+00AD', '\u00ad'], ['U+3000', '\u3000'], ['the C1 control U+0085', '\u0085']])('fails on %s inside the list', (_label, character) => {
+      const { status, stderr } = refusalOutputOf(`${OTHER_INVENTED_NAME}\n${INVENTED_NAME}${character}\nplain\n`, cleanPush());
+
+      expect(status).toBe(2);
+      expect(stderr).toBe(listFailure('unsupported space character'));
+    });
+
+    it('fails on a list that is not UTF-8', () => {
+      const { status, stderr } = refusalOutputOf(Buffer.from(`${ACCENTED_NAME}\n`, 'latin1'), cleanPush(), { env: CALLER_IN_C });
+
+      expect(status).toBe(2);
+      expect(stderr).toBe(listFailure('not UTF-8'));
+    });
+
+    it('fails on a tab inside a name', () => {
+      const { status, stderr } = refusalOutputOf('Zor\tbulax\n', cleanPush());
+
+      expect(status).toBe(2);
+      expect(stderr).toBe(listFailure('tab inside a name'));
+    });
+
+    it.each([['a plain name', 'Zorbu\\lax'], ['an accented name', 'Quorvé\\lin']])('fails on a backslash inside %s, without printing it', (_label, listed) => {
+      const localSha = commitFile({ path: 'notes/backslash.md', content: `${listed}\n`, message: NEUTRAL_MESSAGE });
+
+      const { status, stdout, stderr } = refusalOutputOf(`${listed}\n`, pushLine({ localSha }));
+
+      expect(status).toBe(2);
+      expect(stderr).toBe(listFailure('backslash inside a name'));
+      expect(stdout).toBe('');
+    });
+
+    it.each([['is absent or fails', 'exit 127'], ['accepts an invalid byte', 'exec cat']])('fails when iconv %s', (_label, script) => {
+      const path = pathWithShim('iconv', script);
+
+      const { status, stderr } = refusalOutputOf(`${INVENTED_NAME}\n`, cleanPush(), { env: { PATH: path } });
+
+      expect(status).toBe(2);
+      expect(stderr).toBe(listFailure('iconv cannot be used'));
+    });
+
+    it('fails when the search for unsupported characters errors', () => {
+      const realGrep = spawnSync('/bin/sh', ['-c', 'command -v grep'], { encoding: 'utf8' }).stdout.trim();
+      const path = pathWithShim('grep', `for argument in "$@"; do case $argument in */space-patterns) exit 2 ;; esac; done\nexec "${realGrep}" "$@"`);
+
+      const { status, stderr } = refusalOutputOf(`${INVENTED_NAME}\n`, cleanPush(), { env: { PATH: path } });
+
+      expect(status).toBe(2);
+      expect(stderr).toBe('forbidden-names check failed: names list\n');
+    });
+  });
+
+  describe('comparisons in both locales', () => {
+    const afterInvalidByte = (name: string) => Buffer.concat([BYTE_OUTSIDE_UTF8, Buffer.from(`${name}\n`)]);
+
+    it.each([
+      ['a name', INVENTED_NAME, INVENTED_NAME],
+      ['an accented name in another case', ACCENTED_NAME, ACCENTED_NAME_OTHER_CASE],
+    ])('refuses %s after a byte outside UTF-8 in a file of an intermediate commit', (_label, listed, written) => {
+      const { addingSha, localSha } = commitThenRemove({ path: 'notes/bytes.txt', content: afterInvalidByte(written) });
+
+      const { status, stderr } = refusalOutputOf(`${listed}\n`, pushLine({ localSha }), { env: CALLER_IN_UTF8 });
+
+      expect(status).toBe(1);
+      expect(printedLines(stderr)).toEqual([commitRefusal(addingSha)]);
+    });
+
+    it.each([
+      ['the C locale', '[ "$LC_ALL" = C ]'],
+      ['a UTF-8 locale', '[ "$LC_ALL" != C ]'],
+    ])('still refuses a name in the tree and in the commit when the search in %s finds nothing', (_label, isBlindLocale) => {
+      const localSha = commitFile({ path: 'notes/both.md', content: `${INVENTED_NAME}\n`, message: NEUTRAL_MESSAGE });
+      const path = pathWithGitShim(`case " $* " in *" grep "*" -f "*) ${isBlindLocale} && exit 1 ;; esac`);
+
+      const { status, stderr } = refusalOutputOf(`${INVENTED_NAME}\n`, pushLine({ localSha }), { env: { PATH: path } });
+
+      expect(status).toBe(1);
+      expect(printedLines(stderr)).toEqual([commitRefusal(localSha), `${FOUND} notes/both.md:1`]);
+    });
+
+    it('refuses an accented name in another case after a byte outside UTF-8 in the pushed tree', () => {
+      const localSha = commitFile({ path: 'notes/tree-bytes.txt', content: afterInvalidByte(ACCENTED_NAME_OTHER_CASE), message: NEUTRAL_MESSAGE });
+
+      const { status, stderr } = refusalOutputOf(`${ACCENTED_NAME}\n`, pushLine({ localSha }), { env: CALLER_IN_UTF8 });
+
+      expect(status).toBe(1);
+      expect(printedLines(stderr)).toEqual([commitRefusal(localSha), `${FOUND} notes/tree-bytes.txt:1`]);
+    });
+
+    it('refuses an accented name in another case in the pushed tree for a caller in the C locale', () => {
+      const localSha = commitFile({ path: 'notes/tree.md', content: `${ACCENTED_NAME_OTHER_CASE}\n`, message: NEUTRAL_MESSAGE });
+
+      const { status, stderr } = refusalOutputOf(`${ACCENTED_NAME}\n`, pushLine({ localSha }), { env: CALLER_IN_C });
+
+      expect(status).toBe(1);
+      expect(printedLines(stderr)).toEqual([commitRefusal(localSha), `${FOUND} notes/tree.md:1`]);
+    });
+
+    it('refuses an accented name in another case in a commit message for a caller in the C locale', () => {
+      const localSha = commitFile({ path: 'notes/msg.md', content: 'clean\n', message: `for ${ACCENTED_NAME_OTHER_CASE}` });
+
+      const { status, stderr } = refusalOutputOf(`${ACCENTED_NAME}\n`, pushLine({ localSha }), { env: CALLER_IN_C });
+
+      expect(status).toBe(1);
+      expect(printedLines(stderr)).toEqual([commitRefusal(localSha)]);
+    });
+
+    it('reads a commit message as UTF-8 whatever the repository sets for log output', () => {
+      git('config', 'i18n.logOutputEncoding', 'ISO-8859-1');
+      const localSha = commitFile({ path: 'notes/enc.md', content: 'clean\n', message: `for ${ACCENTED_NAME}` });
+
+      const { status, stderr } = refusalOutputOf(`${ACCENTED_NAME}\n`, pushLine({ localSha }));
+
+      expect(status).toBe(1);
+      expect(printedLines(stderr)).toEqual([commitRefusal(localSha)]);
+    });
+
+    it.each([['UTF-8', CALLER_IN_UTF8], ['C', CALLER_IN_C]])('passes binary and Latin-1 files that hold no listed name, for a caller in the %s locale', (_label, env) => {
+      commitThenRemove({ path: 'data/old.bin', content: Buffer.from([0x00, 0x01, 0xff, 0xe9, 0x0a]) });
+      commitThenRemove({ path: 'notes/old-latin1.txt', content: Buffer.from('café\n', 'latin1') });
+      commitFile({ path: 'data/new.bin', content: Buffer.from([0x00, 0xc3, 0x28, 0x0a]) });
+      const localSha = commitFile({ path: 'notes/new-latin1.txt', content: Buffer.from('déjà\n', 'latin1') });
+
+      const { status, stderr } = refusalOutputOf(`${ACCENTED_NAME}\n`, pushLine({ localSha }), { env });
+
+      expect(status).toBe(0);
+      expect(stderr).toBe('');
+    });
+
+    it('fails when no UTF-8 locale folds accented case', () => {
+      const localSha = commitFile({ path: 'notes/locale.md', content: 'clean\n' });
+      const namesList = writeNamesList(`${INVENTED_NAME}\n`);
+
+      const { status, stderr } = refuseForbiddenNames({ stdin: pushLine({ localSha }), command: 'NAMES_UTF8_LOCALES=C; refuse_forbidden_names', env: { OPENFLEET_FORBIDDEN_NAMES_FILE: namesList, CI: NOT_IN_CI } });
+
+      expect(status).toBe(2);
+      expect(stderr).toBe('forbidden-names check failed: UTF-8 locale\n');
+    });
+
+    it('takes the first locale that folds accented case', () => {
+      const localSha = commitFile({ path: 'notes/second.md', content: 'clean\n', message: `for ${ACCENTED_NAME_OTHER_CASE}` });
+      const namesList = writeNamesList(`${ACCENTED_NAME}\n`);
+
+      const { status, stderr } = refuseForbiddenNames({ stdin: pushLine({ localSha }), command: 'NAMES_UTF8_LOCALES="C en_US.UTF-8"; refuse_forbidden_names', env: { OPENFLEET_FORBIDDEN_NAMES_FILE: namesList, CI: NOT_IN_CI, ...CALLER_IN_C } });
+
+      expect(status).toBe(1);
+      expect(printedLines(stderr)).toEqual([commitRefusal(localSha)]);
     });
   });
 });

@@ -134,6 +134,13 @@ const withDatabase = (path: string, work: (db: DatabaseSync) => void) => {
 /** Runs statements against the fixture's notes.sqlite (a test changing Scape between two imports). */
 export const editScapeNotes = (fixture: ScapeFixture, work: (db: DatabaseSync) => void) => withDatabase(join(fixture.scapeDir, 'notes.sqlite'), work);
 
+export const renameScapeTable = (fixture: ScapeFixture, storeId: string, name: string) =>
+  editScapeNotes(fixture, (db) => db.prepare('UPDATE data_store_meta SET displayName = ? WHERE id = ?').run(name, storeId));
+
+export const createTableInOpenFleet = (home: string, name: string) => withDatabase(join(home, 'openfleet.db'), (db) => {
+  db.prepare('INSERT INTO data_stores (id, project_id, display_name, created_at, updated_at) VALUES (?, ?, ?, ?, ?)').run('made-in-openfleet', CCM_PROJECT_ID, name, '2026-09-15T00:00:00.000Z', '2026-09-15T00:00:00.000Z');
+});
+
 /** Runs statements against the fixture's CCM datastore file. */
 export const editScapeDatastore = (fixture: ScapeFixture, work: (db: DatabaseSync) => void) =>
   withDatabase(join(fixture.scapeDir, 'datastores', `${CCM_PROJECT_ID}.sqlite`), work);

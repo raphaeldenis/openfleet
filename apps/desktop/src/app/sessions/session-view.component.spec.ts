@@ -290,9 +290,9 @@ describe('SessionViewComponent', () => {
     await waitFor(() => expect(screen.getByTestId('lifecycle-message')).toHaveTextContent(message));
   });
 
-  it('shows a generic error for a reopen failure with no recognized code', async () => {
+  it('asks to check the connection when the daemon cannot be reached on resume', async () => {
     const api = fakeApi();
-    api.reopenSession = vi.fn().mockRejectedValue(new Error('network down'));
+    api.reopenSession = vi.fn().mockRejectedValue(new TypeError('Failed to fetch'));
     await render(SessionViewComponent, {
       bindings: [inputBinding('sessionId', () => 's1')],
       providers: [{ provide: FleetApiService, useValue: api }, { provide: FleetEventsService, useValue: fakeEvents([session({ state: 'closed', exitCode: 0 })]) }],
@@ -300,7 +300,7 @@ describe('SessionViewComponent', () => {
 
     await userEvent.click(screen.getByTestId('resume-session'));
 
-    await waitFor(() => expect(screen.getByTestId('lifecycle-message')).toHaveTextContent('Could not resume the session — try again.'));
+    await waitFor(() => expect(screen.getByTestId('lifecycle-message')).toHaveTextContent('Could not resume the session — check your connection, then try again.'));
   });
 
   it('shows an error banner when the session closed with a non-zero exit code', async () => {
@@ -627,5 +627,109 @@ describe('SessionViewComponent permission gate while the connection is down', ()
     await setConnected(false);
 
     expect(screen.getByRole('group', { name: 'Permission needed' })).toHaveFocus();
+  });
+});
+
+describe('SessionViewComponent with several permission requests', () => {
+  const first = approval({ id: 'a1', toolInput: { command: 'first-command' } });
+  const second = approval({ id: 'a2', toolInput: { command: 'second-command' } });
+
+  async function renderGate(approvals: Approval[]) {
+    const api = fakeApi();
+    const events = fakeEvents([session({ state: 'waiting_permission' })], approvals);
+    const { fixture } = await render(SessionViewComponent, {
+      bindings: [inputBinding('sessionId', () => 's1')],
+      providers: [{ provide: FleetApiService, useValue: api }, { provide: FleetEventsService, useValue: events }],
+    });
+    /** What the daemon sends once a request is answered: the request leaves and the session generates again. */
+    const answerOnDaemon = (remaining: Approval[]) => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      events.approvals.set(remaining);
+      events.sessions.set([session({ state: 'generating' })]);
+      fixture.detectChanges();
+    };
+    return { api, events, fixture, answerOnDaemon };
+  }
+  afterEach(() => void vi.useRealTimers());
+  const card = () => screen.queryByTestId('permission-gate-card');
+  const approve = () => screen.getByRole('button', { name: 'Approve' });
+
+  it('shows the second request after the first is approved, disarmed like a replacement', async () => {
+    const { api, fixture, answerOnDaemon } = await renderGate([first, second]);
+    expect(card()).toHaveTextContent('first-command');
+    await userEvent.click(approve());
+
+    answerOnDaemon([second]);
+    expect(card()).toHaveTextContent('second-command');
+    approve().click();
+
+    expect(api.decide).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(500);
+    fixture.detectChanges();
+    approve().click();
+    expect(api.decide).toHaveBeenLastCalledWith('a2', 'allow');
+  });
+
+  it('removes the card of a request that no longer waits and says it is already resolved', async () => {
+    const { api } = await renderGate([first]);
+    api.decide.mockRejectedValue(new ApiError(409, 'POST → 409', 'already_resolved'));
+
+    await userEvent.click(approve());
+
+    await waitFor(() => expect(card()).toBeNull());
+    expect(screen.getByRole('status', { name: 'Permission request' })).toHaveTextContent('Already resolved — no action taken.');
+    expect(api.decide).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the next request of the session when the one decided is already resolved, disarmed and then decidable', async () => {
+    const { api, fixture } = await renderGate([first, second]);
+    api.decide.mockRejectedValueOnce(new ApiError(409, 'POST → 409', 'already_resolved'));
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+
+    approve().click();
+    await vi.advanceTimersByTimeAsync(0);
+    fixture.detectChanges();
+
+    expect(card()).toHaveTextContent('second-command');
+    approve().click();
+    expect(api.decide.mock.calls).toEqual([['a1', 'allow']]);
+    await vi.advanceTimersByTimeAsync(500);
+    fixture.detectChanges();
+    approve().click();
+    expect(api.decide.mock.calls).toEqual([['a1', 'allow'], ['a2', 'allow']]);
+  });
+
+  async function renderOneOfTwoSessions(approvals: Approval[]) {
+    const api = fakeApi();
+    const shownSessionId = signal('s1');
+    const events = fakeEvents([session({ id: 's1' }), session({ id: 's2' })], approvals);
+    const { fixture } = await render(SessionViewComponent, {
+      bindings: [inputBinding('sessionId', shownSessionId)],
+      providers: [{ provide: FleetApiService, useValue: api }, { provide: FleetEventsService, useValue: events }],
+    });
+    const show = (sessionId: string) => {
+      shownSessionId.set(sessionId);
+      fixture.detectChanges();
+    };
+    return { api, show };
+  }
+  const requestOfOtherSession = approval({ id: 'b1', sessionId: 's2', toolInput: { command: 'other-session-command' } });
+
+  it('shows no card for a request pending on another session', async () => {
+    await renderOneOfTwoSessions([requestOfOtherSession]);
+
+    expect(card()).toBeNull();
+  });
+
+  it('disarms the card when the session shown changes', async () => {
+    const { api, show } = await renderOneOfTwoSessions([first, requestOfOtherSession]);
+    expect(card()).toHaveTextContent('first-command');
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+
+    show('s2');
+
+    expect(card()).toHaveTextContent('other-session-command');
+    approve().click();
+    expect(api.decide).not.toHaveBeenCalled();
   });
 });

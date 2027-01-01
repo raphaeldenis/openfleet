@@ -109,6 +109,20 @@ The `SendMessage` tool of the Claude harness reaches only the sub-agents of the 
 - **Known limit.** A sub-agent given the same name as a manager session is refused; rename the sub-agent. A sub-agent whose name is exactly 8 hexadecimal characters (`deadbeef`) is refused too, because it reads as a session uuid prefix. A non-manager session addressed by name is not recognised (only managers and uuids are), so that call still gets the harness error.
 - **Predicate.** `recipientIsFleetSession: true` in a rule's `when`; it reads `recipient` (the `to` of the call) and `recipientNamesManager` of the policy request, and holds for no other tool.
 - **Mode.** Follows the policy mode: `observe` journals and lets the call pass, `off` or disabling the rule switches it off. The journal records the tool `SendMessage` with the recipient as the command excerpt.
+## Command policy: the automatic approval of read-only commands
+
+The delivered rule `allow-read-only-pipelines` answers an allow for a command that only reads inside the working directories, through the predicate `readsOnlyWithin`. It vouches only for what follows; any other text gets no automatic approval and follows the permission mode of the session. Paths are judged from the text: links are not resolved.
+
+**Shell text.** Simple commands made of plain words, quoted text and escaped characters, within further limits on what the shell could expand. Commands are separated by `|`, `||`, `&&`, `;` or a newline. A short closed list of redirections is accepted: output to `/dev/null`, one standard output joined to the other, and input from a file. A line longer than 8192 characters gets no automatic approval.
+
+**Programs.** `cat`, `head`, `tail`, `wc`, `ls`, `cut`, `tr`, `sort`, `uniq`, `sed`, `grep`, `rg`, written as such, without quotes or path. Each program has a closed list of options and further limits on its operands. `sed` is limited to scripts that select lines.
+
+**Working directory.** A command that reads the working directory without naming it needs that directory inside the roots.
+
+**Substitutions.** A `sed` that substitutes is outside this list, so it asks for an approval.
+
+**Custom rules.** This stricter reading applies only where the predicate grants: in an `allow` rule, outside any `not`. It reads the whole line, so a custom rule that combines the predicate with other conditions, to approve a line of mixed commands, approves fewer of them.
+
 ## Command policy: file writes go through the edit tools
 
 The delivered rule `no-shell-file-writes` (profile `default`, so every role; `Bash` only; unattended sessions only) refuses a command that writes file content through the shell and answers with a guidance: create or change the file with the `Write` tool (a whole file) or the `Edit` tool (a replacement), `NotebookEdit` for a notebook. The point is to keep a child out of the permission dialog nobody reads. Under `observe` the refusal is journaled and the command passes.

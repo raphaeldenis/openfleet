@@ -5,6 +5,7 @@ import { waitingTimeLabel } from './waiting-time';
 import type { Approval } from '@openfleet/shared';
 import { decideApproval } from '../core/decide-approval';
 import { FleetApiService } from '../core/fleet-api.service';
+import { FleetEventsService } from '../core/fleet-events.service';
 import { ErrorLineComponent } from '../design/error-line.component';
 
 const ALWAYS_ALLOW_TOOLTIP = 'Always-allow lists for a session are a later phase feature.';
@@ -62,6 +63,9 @@ export class PermissionGateCardComponent {
   readonly approval = input.required<Approval>();
   readonly directory = input('');
   readonly isDisconnected = input(false);
+  /** Told the session of a request that no longer waits when it is answered; the card of that request may be gone by then. */
+  readonly reportAlreadyResolved = input<(sessionId: string) => void>(() => undefined);
+  private readonly events = inject(FleetEventsService);
   private readonly now = tickingNow();
   protected readonly waitingTime = computed(() => waitingTimeLabel({ since: this.approval().createdAt, nowMs: this.now() }));
   private readonly api = inject(FleetApiService);
@@ -98,13 +102,18 @@ export class PermissionGateCardComponent {
 
   private async decide(behavior: 'allow' | 'deny'): Promise<void> {
     if (this.pending()) return;
-    const approvalIdAtDecision = this.approval().id;
+    const { id: approvalIdAtDecision, sessionId } = this.approval();
+    const reportAlreadyResolved = this.reportAlreadyResolved();
     this.pending.set(true);
     this.error.set(null);
     const result = await decideApproval(this.api, approvalIdAtDecision, behavior);
+    if (result.outcome === 'already-resolved') {
+      this.events.approvals.update((all) => all.filter((approval) => approval.id !== approvalIdAtDecision));
+      reportAlreadyResolved(sessionId);
+      return;
+    }
     if (this.approval().id !== approvalIdAtDecision) return;
     if (result.outcome === 'failed') this.error.set(result.message);
-    else if (result.outcome === 'already-resolved') this.error.set('Already resolved — no action taken.');
     this.pending.set(false);
   }
 }

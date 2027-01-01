@@ -1,5 +1,7 @@
-import { appendFileSync, mkdirSync } from 'node:fs';
+import { appendFileSync, mkdirSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { E2E_FLAG_ENV, E2E_FLAG_ON } from '@openfleet/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LONG_WALL_CLOCK_WAIT_MS } from './__testing__/wallClockWait.js';
@@ -42,11 +44,14 @@ const tempDirs = createTempDirTracker();
 let daemon: Daemon | undefined;
 let config: Config;
 let projectDirectory: string;
+let userHome: string;
 
 beforeEach(() => {
   heldReads.until = undefined;
   heldReads.asked = 0;
-  const claudeConfigDirectory = tempDirs.make('of-usage-close-claude-');
+  userHome = realpathSync(tempDirs.make('of-usage-close-user-'));
+  vi.stubEnv('HOME', userHome);
+  const claudeConfigDirectory = join(userHome, '.claude');
   vi.stubEnv('CLAUDE_CONFIG_DIR', claudeConfigDirectory);
   projectDirectory = join(claudeConfigDirectory, 'projects', 'proj');
   mkdirSync(projectDirectory, { recursive: true });
@@ -74,6 +79,21 @@ const reopenSession = (id: string) => post(`/api/sessions/${id}/reopen`);
 const usageOf = (id: string) => api(`/api/sessions/${id}/usage`);
 
 const transcriptOf = (id: string) => join(projectDirectory, `${id}.jsonl`);
+
+// Only the MCP tool `create_session` takes a config_dir.
+const spawnChildWithConfigDir = async (configDir: string) => {
+  const parentId = await createSession();
+  const { mcp_token: mcpToken } = daemon!.db.prepare('SELECT mcp_token FROM sessions WHERE id = ?').get(parentId) as { mcp_token: string };
+  const client = new Client({ name: 'usage-config-dir', version: '0.0.0' });
+  await client.connect(new StreamableHTTPClientTransport(new URL(`${daemon!.server.url}/mcp`), { requestInit: { headers: { Authorization: `Bearer ${mcpToken}` } } }));
+  const directory = join(config.worktreesRoot, 'zorbulax');
+  mkdirSync(directory, { recursive: true });
+  const result = await client.callTool({ name: 'create_session', arguments: { directory, name: 'Zorbulax', config_dir: configDir } });
+  await client.close();
+  const [{ text }] = result.content as [{ text: string }];
+  expect(result.isError, text).not.toBe(true);
+  return (JSON.parse(text) as { id: string }).id;
+};
 
 const writeAssistantLine = (sessionId: string, messageId: string) =>
   appendFileSync(transcriptOf(sessionId), `${JSON.stringify({ type: 'assistant', timestamp: new Date().toISOString(), message: { id: messageId, model: 'model-a', usage: { input_tokens: 100, output_tokens: 10 } } })}\n`);
@@ -104,6 +124,28 @@ describe('the usage of the last transcript lines of a session', () => {
     await closeSession(id);
 
     await waitForDaemon(async () => expect(await usageOf(id)).toEqual(countedOnce(2)));
+  });
+
+  it.each([
+    { where: 'outside the Claude directory of the daemon', folder: '.claude-quenthira' },
+    { where: 'inside it, but outside its projects folder', folder: '.claude/profiles/work' },
+  ])('is deliberately not counted for a config_dir $where: the route answers null', async ({ folder }) => {
+    await bootDaemon();
+    const configDir = join(userHome, folder);
+    mkdirSync(configDir, { recursive: true });
+    const id = await spawnChildWithConfigDir(configDir);
+    projectDirectory = join(configDir, 'projects', 'proj');
+    mkdirSync(projectDirectory, { recursive: true });
+    await postHook(id, 'UserPromptSubmit');
+    writeAssistantLine(id, 'm1');
+    await postHook(id, 'Stop');
+    await closeSession(id);
+
+    // A shutdown waits for the reads a close starts.
+    await stopDaemon();
+    await bootDaemon();
+
+    expect(await usageOf(id)).toBeNull();
   });
 
   it('is counted when the session closes before any Stop', async () => {
