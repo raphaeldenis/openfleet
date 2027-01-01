@@ -33,7 +33,7 @@ const BUSY_NOTE = 'This session is mid-turn — your message is delivered next t
           [placeholder]="placeholder()"
         ></textarea>
         <div class="actions">
-          <button type="button" class="of-btn of-btn--primary" data-testid="composer-send" [disabled]="isDisconnected()" [attr.aria-disabled]="isSending() ? 'true' : null" [attr.aria-busy]="isSending()" (click)="send()">{{ sendLabel() }}</button>
+          <button type="button" class="of-btn of-btn--primary" data-testid="composer-send" [disabled]="!isConnected()" [attr.aria-disabled]="isSending() ? 'true' : null" [attr.aria-busy]="isSending()" (click)="send()">{{ sendLabel() }}</button>
           @if (busy()) {
             <span class="status" data-testid="composer-busy-note">{{ busyNote }}</span>
           }
@@ -59,7 +59,7 @@ export class ComposerComponent {
   readonly busy = input<boolean>(false);
   private readonly api = inject(FleetApiService);
   private readonly events = inject(FleetEventsService);
-  protected readonly isDisconnected = computed(() => !this.events.connected());
+  protected readonly isConnected = this.events.connected;
   private readonly replies = inject(ReplyDraftStore);
   private readonly answeredReplies = inject(AnsweredRepliesStore);
   protected readonly draft = computed(() => this.replies.draftOf(this.sessionId()));
@@ -110,7 +110,7 @@ export class ComposerComponent {
     const draftAtSend = this.draft();
     const body = draftAtSend.trim();
     const isAlreadySending = this.replies.isSending(sessionIdAtSend);
-    if (!body || isAlreadySending || this.isDisconnected()) return;
+    if (!body || isAlreadySending || !this.isConnected()) return;
     this.replies.dismissFailure(sessionIdAtSend);
     this.replies.markSending(sessionIdAtSend, true);
     this.pending.set(null);

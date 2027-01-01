@@ -296,4 +296,29 @@ describe('InboxComponent question replies while the daemon connection is lost', 
 
     expect(api.sendMessage).toHaveBeenCalledWith('s1', 'Port 8080 only', expect.any(String));
   });
+
+  it('shows the unsent reply again once the session is back after a daemon shutdown, without sending it', async () => {
+    const { api, closeSessionOnDaemon, disconnectFromDaemon, reconnectOnDaemon } = await renderInboxWithQuestion();
+    await userEvent.type(replyField(), 'Port 8080');
+
+    closeSessionOnDaemon('s1', 'daemon_shutdown');
+    await waitFor(() => expect(screen.queryByRole('textbox')).toBeNull());
+    disconnectFromDaemon();
+    reconnectOnDaemon(questionSnapshotOf('idle'));
+
+    await waitFor(() => expect(replyField()).toHaveValue('Port 8080'));
+    expect(api.sendMessage).not.toHaveBeenCalled();
+  });
+
+  it.each(['closed_by_user', 'harness_exit'] as const)('forgets the unsent reply of a session closed with %s', async (reason) => {
+    const { closeSessionOnDaemon, disconnectFromDaemon, reconnectOnDaemon } = await renderInboxWithQuestion();
+    await userEvent.type(replyField(), 'Port 8080');
+
+    closeSessionOnDaemon('s1', reason);
+    await waitFor(() => expect(screen.queryByRole('textbox')).toBeNull());
+    disconnectFromDaemon();
+    reconnectOnDaemon(questionSnapshotOf('idle'));
+
+    await waitFor(() => expect(replyField()).toHaveValue(''));
+  });
 });
