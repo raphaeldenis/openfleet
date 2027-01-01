@@ -38,12 +38,12 @@ Anything not backed by a file reference is marked `UNVERIFIED`: this guide was w
 ### Unit tests
 
 - `pnpm test` runs `ng test` (`package.json:10`): builder `@angular/build:unit-test`, setup file `src/test-setup.ts`, one isolated environment per spec (`angular.json:73-78`). The runner is Vitest (`package.json:41`); the DOM is `jsdom` (`package.json:38`).
-- From the root: `pnpm --filter @openfleet/desktop test` (root `README.md:64`). The pre-push hook runs it (root `README.md:132,146`).
+- From the root: `pnpm --filter @openfleet/desktop test` (root `README.md:130`). The pre-push hook runs it (root `README.md:198`).
 - Specs sit next to the code as `*.spec.ts`. Components are tested with `@testing-library/angular` (`package.json:35`).
 
 ### End-to-end tests
 
-- From the root: `pnpm e2e` (root `package.json:20`) = `playwright test` in this folder, with the fake harness and no Claude cost (root `README.md:131`).
+- From the root: `pnpm e2e` (root `package.json:21`) = `playwright test` in this folder, with the fake harness and no Claude cost (root `README.md:131`).
 - Specs are in `e2e/` (`playwright.config.ts:17`), helpers in `e2e/support/`.
 - The config starts two servers per run (`playwright.config.ts:19-32`) and never reuses one already running (`reuseExistingServer: false`):
   1. the daemon, `pnpm --filter @openfleet/core exec tsx src/main.ts`, polled on `/health` (`:21-25`);

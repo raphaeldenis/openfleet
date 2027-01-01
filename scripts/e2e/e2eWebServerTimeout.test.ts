@@ -10,7 +10,7 @@ import { resolveE2eWebServerTimeout } from './e2eWebServerTimeout.js';
 const TIMEOUT_ENV = 'OPENFLEET_E2E_WEBSERVER_TIMEOUT_MS';
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 /** Under the 20 s of the scripts suites, so a stuck command fails on its own output. */
-const LIST_COMMAND_TIMEOUT_MILLISECONDS = 15_000;
+const CHILD_COMMAND_TIMEOUT_MILLISECONDS = 15_000;
 
 describe('resolveE2eWebServerTimeout', () => {
   it('keeps the default of the library when the variable is absent', () => {
@@ -38,7 +38,7 @@ describe('resolveE2eWebServerTimeout', () => {
   });
 });
 
-describe('playwright test --list', () => {
+describe('the Playwright config', () => {
   let temporaryRoot: string;
   let e2eHome: string;
 
@@ -50,6 +50,23 @@ describe('playwright test --list', () => {
     rmSync(temporaryRoot, { recursive: true, force: true });
   });
 
+  it('gives both web servers the start-up timeout of the variable', () => {
+    const env: NodeJS.ProcessEnv = { ...process.env, [E2E_HOME_ENV]: e2eHome, OPENFLEET_E2E_SEEDED: '1', [TIMEOUT_ENV]: '180000' };
+    const configPath = JSON.stringify(join(repoRoot, 'apps/desktop/playwright.config.ts'));
+    const printWebServerTimeouts = `console.log(JSON.stringify(require(${configPath}).default.webServer.map((server) => server.timeout)))`;
+
+    const loading = spawnSync('pnpm', ['--filter', '@openfleet/core', 'exec', 'tsx', '-e', printWebServerTimeouts], {
+      cwd: repoRoot,
+      env,
+      encoding: 'utf8',
+      timeout: CHILD_COMMAND_TIMEOUT_MILLISECONDS,
+    });
+
+    expect(loading.error).toBeUndefined();
+    expect(loading.status, loading.stderr).toBe(0);
+    expect(JSON.parse(loading.stdout)).toEqual([180_000, 180_000]);
+  });
+
   it('fails on an invalid timeout, naming the variable, before any e2e data is written', () => {
     const env: NodeJS.ProcessEnv = { ...process.env, TMPDIR: temporaryRoot, [E2E_HOME_ENV]: e2eHome, [TIMEOUT_ENV]: 'abc' };
     delete env.OPENFLEET_E2E_SEEDED;
@@ -58,9 +75,10 @@ describe('playwright test --list', () => {
       cwd: repoRoot,
       env,
       encoding: 'utf8',
-      timeout: LIST_COMMAND_TIMEOUT_MILLISECONDS,
+      timeout: CHILD_COMMAND_TIMEOUT_MILLISECONDS,
     });
 
+    expect(listing.error).toBeUndefined();
     expect(listing.status).not.toBe(0);
     expect(`${listing.stdout}${listing.stderr}`).toContain(TIMEOUT_ENV);
     expect(existsSync(join(e2eHome, 'openfleet.db'))).toBe(false);
