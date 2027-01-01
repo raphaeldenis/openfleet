@@ -71,11 +71,15 @@ A re-import that finds the new Scape name of a table, column or view taken leave
 that record as it was (old name and everything else), counts a conflict, names it
 under "Names kept because the new one is taken". The rest is written, except what
 needs the kept name: a new table or column that asks for it, and the rows of that
-table, are not written until the name is free. For a table or view that asks for
-it, the report has no line. A column that OpenFleet lacks (its name is held by
-another column, or it was deleted there) is listed under "Columns missing from
-OpenFleet" (`missingColumnLines` in JSON), as is a table that has a row held back
-by it alone. The section is absent when there is nothing to list.
+table, are not written until the name is free. The report has no line for a new
+table or a view refused that way.
+
+The section "Columns missing from OpenFleet" (`missingColumnLines` in JSON) lists
+each column that the import cannot write into a table OpenFleet holds, because
+another column of that table holds its name or because the column was deleted in
+OpenFleet. It also names the table when a row is held back for that reason alone.
+The columns of a table that OpenFleet lacks are never listed. The section is
+absent when there is nothing to list.
 No provisional names are used: a swap counts 2 conflicts on each re-import until,
 in Scape, both have names nothing in the project holds (give provisional names,
 re-import, give the final names, re-import). A name freed later in the same run

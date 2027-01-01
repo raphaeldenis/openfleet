@@ -96,7 +96,7 @@ export function addNameKept(report: ImportReport, kept: { kind: 'table' | 'colum
 }
 
 const REASON_A_COLUMN_IS_NOT_IMPORTED = {
-  conflict: 'another column of the table holds its name, letter case ignored. In Scape, give one of the two a name the table does not hold, then re-import',
+  conflict: 'another column of the table holds its name, letter case ignored. Re-import once; if this line stays, give this column a name the table does not hold in Scape, then re-import',
   deletedInOpenFleet: 'deleted in OpenFleet, so it is never written again',
 } as const;
 

@@ -207,7 +207,7 @@ function writeRows(input: { db: DatabaseSync; ledger: ImportLedger; plan: Import
     ...input, entity: 'rows', kind: 'row', table: 'ds_rows', planned: input.plan.rows, isNotConverted: (extra) => extra.hasStaleSelectValue,
     policyOf: (row) => {
       const storeId = String(row.record.store_id);
-      const usesAnOptionTheStoredColumnLacks = row.extra.selectedOptions.some(({ columnId, optionId }) => !storedOptionIds.get(columnId)?.has(optionId));
+      const usesAnOptionTheStoredColumnLacks = row.extra.selectedOptions.some(({ columnId, optionId }) => isStored(db, 'ds_columns', columnId) && !storedOptionIds.get(columnId)?.has(optionId));
       return {
         canInsert: () => unlessTheStoreIsBlocked(storeId, !usesAnOptionTheStoredColumnLacks && !hasRowDeletedInOpenFleet(db, row.id)),
         canUpdate: () => unlessTheStoreIsBlocked(storeId, !usesAnOptionTheStoredColumnLacks && !hasHistoryFromOpenFleet(db, row.id)),
