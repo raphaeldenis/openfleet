@@ -25,7 +25,7 @@ Retry rules: `never` means fix the input; `after_refresh` means reload what move
 | `invalid_request` | 400 | 34 |
 | `unauthorized` | 401 | 3 |
 | `not_found` | 404 | 26 |
-| `conflict` | 409 | 60 |
+| `conflict` | 409 | 61 |
 | `too_large` | 413 | 4 |
 | `unavailable` | 503 | 16 |
 | `internal` | 500 | 4 |
@@ -172,6 +172,7 @@ Retry rules: `never` means fix the input; `after_refresh` means reload what move
 | `not_file_backed` | 409 | `never` |
 | `docs_folder_not_writable` | 409 | `later` |
 | `docs_folder_already_used` | 409 | `never` |
+| `docs_folder_notes_unmatched` | 409 | `later` |
 | `docs_root_not_writable` | 409 | `later` |
 | `too_many_watched_prs` | 409 | `later` |
 
@@ -437,6 +438,7 @@ hint instead of its row, whatever the action.
 | `not_file_backed` | This note does not live in a file |  |
 | `docs_folder_not_writable` | The docs folder is not writable | fix the folder permissions |
 | `docs_folder_already_used` | Another project already uses that docs folder | pick another folder |
+| `docs_folder_notes_unmatched` | Some notes have no file in that folder | copy the old docs folder into it, subfolders included |
 | `docs_root_not_writable` | That docs root is not writable | fix the folder permissions |
 | `payload_too_large` | The request is too large |  |
 | `note_too_large` | This note is too large | shorten it |

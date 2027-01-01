@@ -1,6 +1,6 @@
 import { OpenFleetError, projectNoteTitle, renderProjectNote, type CreateProjectRequest, type NoteFolder, type ProjectProfile, type UpdateProjectRequest } from '@openfleet/shared';
 import { unrunnableReasonOf } from '../git/postCreateHook.js';
-import type { DocsFolderService } from '../notes/docsFolderService.js';
+import type { DocsFolderService, NoteRepointPlan } from '../notes/docsFolderService.js';
 import { withoutRedundantSlashes, type DocsRootSettings } from '../notes/docsRootSettings.js';
 import type { NoteRepository } from '../notes/noteRepository.js';
 import { nodeDocsFolderIdentity, type DocsFolderIdentity } from './docsFolderIdentity.js';
@@ -19,7 +19,7 @@ const PROJECT_NOTE_AUTHOR = 'onboarding';
 
 export interface ProjectServiceDeps {
   projects: ProjectRepository;
-  docs: Pick<DocsFolderService, 'prepareFolder' | 'attachFolder' | 'createFileBackedNote'>;
+  docs: Pick<DocsFolderService, 'prepareFolder' | 'checkFolder' | 'planNoteRepoint' | 'repointNotes' | 'runAtomically' | 'attachFolder' | 'createFileBackedNote'>;
   noteRepo: Pick<NoteRepository, 'list' | 'delete'>;
   /** Creates the folder of a new project under the docs root; without it a new project needs an existing folder. */
   docsRoot?: Pick<DocsRootSettings, 'ensureProjectFolder' | 'refuseDotSegments'>;
@@ -76,9 +76,13 @@ export class ProjectService {
     const docsFolderPath = patch.docsFolderPath === undefined ? undefined : withoutRedundantSlashes(patch.docsFolderPath);
     const hookSetting = this.acceptedHookSetting(current, patch);
     if (docsFolderPath !== undefined) this.deps.docsRoot?.refuseDotSegments(docsFolderPath);
-    if (docsFolderPath !== undefined) this.acceptFolderChange(current, docsFolderPath);
+    const repoints = docsFolderPath === undefined ? [] : this.acceptFolderChange(current, docsFolderPath);
     const normalisedPatch = docsFolderPath === undefined ? patch : { ...patch, docsFolderPath };
-    this.deps.projects.update(projectId, { ...normalisedPatch, ...hookSetting });
+    this.deps.docs.runAtomically(() => {
+      this.deps.docs.repointNotes(repoints);
+      if (docsFolderPath !== undefined) this.deps.docs.attachFolder(projectId, docsFolderPath);
+      this.deps.projects.update(projectId, { ...normalisedPatch, ...hookSetting });
+    });
     if (docsFolderPath !== undefined) this.deps.onDocsFolderSet?.(projectId);
     return this.requireProject(projectId);
   }
@@ -118,12 +122,25 @@ export class ProjectService {
     });
   }
 
-  /** A project keeps the folder it has, even a shared one; only a different folder must be free. */
-  private acceptFolderChange(current: ProjectRecord, docsFolderPath: string): void {
+  /**
+   * A project keeps the folder it has, even a shared one; only a different folder must be free. A different folder must
+   * also hold the file of every file-backed note, and a refusal writes nothing into it.
+   */
+  private acceptFolderChange(current: ProjectRecord, docsFolderPath: string): NoteRepointPlan['repoints'] {
     const isFolderKept = this.isSameFolder(docsFolderPath, current.docsFolderPath);
     if (!isFolderKept) this.refuseFolderOfAnotherProject({ docsFolderPath, exceptProjectId: current.id });
+    const realDocsFolderPath = this.deps.docs.checkFolder(docsFolderPath);
+    const { repoints, unmatchedCount } = this.deps.docs.planNoteRepoint(current.id, realDocsFolderPath);
+    const isLosingNotes = !isFolderKept && unmatchedCount > 0;
+    if (isLosingNotes) this.refuseUnmatchedNotes(unmatchedCount);
     this.deps.docs.prepareFolder(docsFolderPath);
-    this.deps.docs.attachFolder(current.id, docsFolderPath);
+    return repoints;
+  }
+
+  private refuseUnmatchedNotes(unmatchedCount: number): never {
+    throw new OpenFleetError('docs_folder_notes_unmatched', `file-backed notes without a file in the new docs folder: ${unmatchedCount}.`, {
+      hint: 'copy the content of the old docs folder into the new one, subfolders included, then try again.',
+    });
   }
 
   /** The row must exist for the notes to point at it, so a refused import removes the row it just made. */

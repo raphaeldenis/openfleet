@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { dirname, isAbsolute, join } from 'node:path';
+import { basename, dirname, isAbsolute, join } from 'node:path';
 import { NOTE_FOLDERS, type Note, type NoteChangeSource, type NoteFolder } from '@openfleet/shared';
 import type { DegradedRegistry } from '../process/degradedRegistry.js';
 import { ProjectNotFoundError } from '../projects/projectErrors.js';
@@ -107,6 +107,12 @@ export interface ReconcileReport {
   escaped: string[];
 }
 
+export interface NoteRepointPlan {
+  repoints: { noteId: string; filePath: string }[];
+  /** File-backed notes outside the folder for which it holds no usable file. */
+  unmatchedCount: number;
+}
+
 interface ImportCandidate {
   folder: NoteFolder;
   realFilePath: string;
@@ -175,9 +181,46 @@ export class DocsFolderService {
    * Creates the four docs subfolders inside it, never the folder itself and never anything that resolves outside it.
    */
   prepareFolder(docsFolderPath: string): void {
+    this.ensureLayout(this.checkFolder(docsFolderPath));
+  }
+
+  /** The checks of `prepareFolder` without any write; returns the real path of the folder. */
+  checkFolder(docsFolderPath: string): string {
     const realDocsFolderPath = this.resolveUsableFolder(docsFolderPath);
     for (const folder of NOTE_FOLDERS) this.assertSubfolderStaysInside(realDocsFolderPath, folder);
-    this.ensureLayout(realDocsFolderPath);
+    return realDocsFolderPath;
+  }
+
+  /**
+   * Finds, for each file-backed note stored outside `realDocsFolderPath`, the file of the same name in the same docs
+   * subfolder of it. A file that is missing, leads outside the folder or already belongs to a note does not match.
+   */
+  planNoteRepoint(projectId: string, realDocsFolderPath: string): NoteRepointPlan {
+    const plan: NoteRepointPlan = { repoints: [], unmatchedCount: 0 };
+    const claimedFilePaths = new Set<string>();
+    for (const note of this.deps.noteRepo.list(projectId)) {
+      const isStoredOutside = note.filePath !== null && !this.isPathContained(realDocsFolderPath, note.filePath);
+      if (!isStoredOutside) continue;
+      const filePath = this.tryRealpath(join(realDocsFolderPath, note.folder!, basename(note.filePath!)));
+      const isThere = this.deps.fs.existsSync(filePath) && this.isPathContained(realDocsFolderPath, filePath);
+      const isFree = !claimedFilePaths.has(filePath) && !this.deps.noteRepo.getByFilePath(filePath);
+      if (!isThere || !isFree) {
+        plan.unmatchedCount += 1;
+        continue;
+      }
+      claimedFilePaths.add(filePath);
+      plan.repoints.push({ noteId: note.id, filePath });
+    }
+    return plan;
+  }
+
+  /** Runs `work` in one transaction: a throw inside it rolls back its note and project writes. */
+  runAtomically<T>(work: () => T): T {
+    return this.deps.notes.runAtomically(work);
+  }
+
+  repointNotes(repoints: NoteRepointPlan['repoints']): void {
+    for (const { noteId, filePath } of repoints) this.deps.noteRepo.setFilePath(noteId, filePath);
   }
 
   private resolveUsableFolder(docsFolderPath: string): string {

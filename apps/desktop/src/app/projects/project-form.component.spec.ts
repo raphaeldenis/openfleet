@@ -154,6 +154,7 @@ describe('the project form', () => {
       ['invalid_body', 'That folder cannot be used: use an existing absolute folder path.'],
       ['docs_folder_not_writable', 'That folder is not writable — fix its permissions, then try again.'],
       ['path_escapes_docs_folder', 'That folder contains a link that leads outside it — pick a folder without one.'],
+      ['docs_folder_notes_unmatched', 'Some notes have no file in that folder — copy the old docs folder into it, subfolders included, then try again.'],
     ])('explains %s politely, ties the message to the Docs folder field and puts the cursor there', async (code, sentence) => {
       const api = fakeApi();
       api.createProject.mockRejectedValue(refusedWith(code));
