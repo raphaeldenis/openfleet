@@ -141,13 +141,13 @@ export class ProjectService {
     if (!isFolderKept) this.refuseFolderOfAnotherProject({ docsFolderPath, exceptProjectId: current.id });
     const realDocsFolderPath = this.deps.docs.checkFolder(docsFolderPath);
     const isPathUnchanged = current.docsFolderPath !== null && withoutRedundantSlashes(current.docsFolderPath) === docsFolderPath;
-    const noteChange = isPathUnchanged ? NO_NOTE_CHANGE : this.planNoteChange(current.id, { realDocsFolderPath, isFolderKept });
+    const noteChange = isPathUnchanged ? NO_NOTE_CHANGE : this.planNoteChange(current, { realDocsFolderPath, isFolderKept });
     this.deps.docs.ensureLayout(realDocsFolderPath);
     return noteChange;
   }
 
-  private planNoteChange(projectId: string, { realDocsFolderPath, isFolderKept }: { realDocsFolderPath: string; isFolderKept: boolean }): NoteChange {
-    const { repoints, unmatchedCount, heldCount } = this.deps.docs.planNoteRepoint(projectId, realDocsFolderPath);
+  private planNoteChange(current: ProjectRecord, { realDocsFolderPath, isFolderKept }: { realDocsFolderPath: string; isFolderKept: boolean }): NoteChange {
+    const { repoints, unmatchedCount, heldCount } = this.deps.docs.planNoteRepoint(current.id, { realDocsFolderPath, currentDocsFolderPath: current.docsFolderPath });
     const isLosingNotes = !isFolderKept && unmatchedCount > 0;
     if (isLosingNotes) this.refuseUnmatchedNotes(unmatchedCount);
     return { repoints, leftCount: unmatchedCount + heldCount };

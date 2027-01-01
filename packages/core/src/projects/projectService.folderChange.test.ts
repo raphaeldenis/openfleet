@@ -155,22 +155,77 @@ describe('ProjectService docs folder change with file-backed notes', () => {
     expect(logged).not.toContain(parentFolder);
   });
 
-  it('leaves both notes of a pair that aims at one free file', () => {
-    const { project, note } = aProjectWithOneNote();
-    const twin = aNote(project.id, { title: 'Twin' });
-    const twinPath = pathUnder(join(parentFolder, 'Earlier'), note);
-    noteRepo.setFilePath(twin.id, twinPath);
-    copyIntoNewFolder(note);
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  describe('when several notes aim at one free file', () => {
+    const aStaleTwinOf = (note: Note, storedFolder: string) => {
+      const twin = aNote(note.projectId, { title: `Twin in ${basename(storedFolder)}` });
+      const twinPath = pathUnder(storedFolder, note);
+      rmSync(twin.filePath!);
+      noteRepo.setFilePath(twin.id, twinPath);
+      return { id: twin.id, filePath: twinPath };
+    };
+    const idsOf = (projectId: string) => noteRepo.list(projectId).map((listed) => listed.id);
 
-    moveToNewFolder(project.id);
+    it('re-points the only one under the project folder, once the folder has moved', () => {
+      const { project, note } = aProjectWithOneNote();
+      const stale = aStaleTwinOf(note, join(parentFolder, 'Earlier'));
+      const idsBefore = idsOf(project.id);
+      renameSync(oldFolder, newFolder);
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
-    expect([storedPathOf(note), storedPathOf(twin)]).toEqual([note.filePath, twinPath]);
-    const ids = noteRepo.list(project.id).map((listed) => listed.id);
-    expect(ids).toEqual(expect.arrayContaining([note.id, twin.id]));
-    // The file no note holds is imported as one more note.
-    expect(ids).toHaveLength(3);
-    expect(warn.mock.calls.flat().join('\n')).toContain('notes left where they were: 2');
+      moveToNewFolder(project.id);
+
+      expect([storedPathOf(note), noteRepo.get(stale.id)?.filePath]).toEqual([pathUnder(newFolder, note), stale.filePath]);
+      expect(docs.writeThrough(note.id, { bodyMd: 'second draft', expectedRev: note.rev, author: 'user' }).bodyMd).toBe('second draft');
+      expect(idsOf(project.id)).toEqual(idsBefore);
+      expect(warn.mock.calls.flat().join('\n')).toContain('notes left where they were: 1');
+    });
+
+    it('re-points the only one whose file is under the project folder when the folder is copied', () => {
+      const { project, note } = aProjectWithOneNote();
+      aStaleTwinOf(note, join(parentFolder, 'Earlier'));
+      copyIntoNewFolder(note);
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+      moveToNewFolder(project.id);
+
+      expect(storedPathOf(note)).toBe(pathUnder(newFolder, note));
+    });
+
+    it.each([
+      { link: 'a link leading outside', isTargetThere: true },
+      { link: 'a dead link', isTargetThere: false },
+    ])('does not count as under the folder a note that is there only through $link', ({ isTargetThere }) => {
+      const { project, note } = aProjectWithOneNote();
+      const outsideFile = join(parentFolder, 'outside.md');
+      if (isTargetThere) writeFileSync(outsideFile, 'elsewhere');
+      const linked = aStaleTwinOf(note, join(oldFolder, 'linked'));
+      mkdirSync(join(oldFolder, 'linked', 'specs'), { recursive: true });
+      symlinkSync(outsideFile, linked.filePath);
+      copyIntoNewFolder(note);
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+      moveToNewFolder(project.id);
+
+      expect(storedPathOf(note)).toBe(pathUnder(newFolder, note));
+    });
+
+    it.each([
+      { situation: 'none is under the project folder', folders: ['Earlier', 'Older'] },
+      { situation: 'two are under the project folder', folders: ['Zorbulax/first', 'Zorbulax/second'] },
+    ])('re-points none and says how many stayed when $situation', ({ folders }) => {
+      const { project, note } = aProjectWithOneNote();
+      const twins = folders.map((folder) => aStaleTwinOf(note, join(parentFolder, folder)));
+      noteRepo.delete(note.id);
+      copyIntoNewFolder(note);
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+      moveToNewFolder(project.id);
+
+      expect(twins.map((twin) => noteRepo.get(twin.id)?.filePath)).toEqual(twins.map((twin) => twin.filePath));
+      // The file no note holds is imported as one more note.
+      expect(idsOf(project.id)).toHaveLength(3);
+      expect(warn.mock.calls.flat().join('\n')).toContain('notes left where they were: 2');
+    });
   });
 
   it('leaves a note whose target a note of another project holds', () => {

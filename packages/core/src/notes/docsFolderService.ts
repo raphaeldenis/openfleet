@@ -6,6 +6,7 @@ import { ProjectNotFoundError } from '../projects/projectErrors.js';
 import type { ProjectRecord, ProjectRepository } from '../projects/projectRepository.js';
 import type { DocsFolderFs } from './docsFolderFs.js';
 import { MAX_BODY_BYTES, NoteNotFoundError, NoteTooLargeError, StaleRevisionError, type NoteService } from './noteService.js';
+import { withoutRedundantSlashes } from './docsRootSettings.js';
 import type { NoteRepository } from './noteRepository.js';
 
 const MAX_TRACKED_UNREADABLE_PATHS = 100;
@@ -112,6 +113,12 @@ export interface NoteRepoint {
   filePath: string;
 }
 
+export interface NoteRepointFolders {
+  realDocsFolderPath: string;
+  /** The docs folder the project has now, as stored. */
+  currentDocsFolderPath: string | null;
+}
+
 export interface NoteRepointPlan {
   repoints: NoteRepoint[];
   /** Notes for which the folder holds no usable file. */
@@ -200,24 +207,41 @@ export class DocsFolderService {
 
   /**
    * Aims each file-backed note at the file of the same name in the same docs subfolder of `realDocsFolderPath`.
-   * A note already there stays. A note is re-pointed only when it alone aims at a file no note holds.
+   * A note already there stays. Only a file no note holds receives a note: the one that aims at it, or among several
+   * the single one under `currentDocsFolderPath`.
    */
-  planNoteRepoint(projectId: string, realDocsFolderPath: string): NoteRepointPlan {
+  planNoteRepoint(projectId: string, { realDocsFolderPath, currentDocsFolderPath }: NoteRepointFolders): NoteRepointPlan {
     const plan: NoteRepointPlan = { repoints: [], unmatchedCount: 0, heldCount: 0 };
-    const noteIdsByTarget = new Map<string, string[]>();
+    const notesByTarget = new Map<string, Note[]>();
     for (const note of this.deps.noteRepo.list(projectId)) {
       if (note.filePath === null) continue;
       const target = this.findNoteFile(realDocsFolderPath, { folder: note.folder!, filename: basename(note.filePath) });
       if (target === note.filePath) continue;
       if (target === undefined) plan.unmatchedCount += 1;
-      else noteIdsByTarget.set(target, [...(noteIdsByTarget.get(target) ?? []), note.id]);
+      else notesByTarget.set(target, [...(notesByTarget.get(target) ?? []), note]);
     }
-    for (const [filePath, noteIds] of noteIdsByTarget) {
-      const isContested = noteIds.length > 1 || this.deps.noteRepo.getByFilePath(filePath) !== undefined;
-      if (isContested) plan.heldCount += noteIds.length;
-      else plan.repoints.push({ noteId: noteIds[0]!, filePath });
+    for (const [filePath, notes] of notesByTarget) {
+      const isAlreadyHeld = this.deps.noteRepo.getByFilePath(filePath) !== undefined;
+      const contenders = notes.length === 1 ? notes : notes.filter((note) => this.isNoteUnderFolder(note.filePath!, currentDocsFolderPath));
+      const receiver = !isAlreadyHeld && contenders.length === 1 ? contenders[0] : undefined;
+      if (receiver) plan.repoints.push({ noteId: receiver.id, filePath });
+      plan.heldCount += receiver ? notes.length - 1 : notes.length;
     }
     return plan;
+  }
+
+  /** Real paths decide while something stands at the note's path; the stored paths decide only once nothing does. */
+  private isNoteUnderFolder(noteFilePath: string, folderPath: string | null): boolean {
+    if (folderPath === null) return false;
+    if (this.deps.fs.existsSync(noteFilePath)) return this.isPathContained(this.tryRealpath(folderPath), this.tryRealpath(noteFilePath));
+    if (this.isDeadLink(noteFilePath)) return false;
+    return this.isPathContained(withoutRedundantSlashes(folderPath), noteFilePath);
+  }
+
+  /** For a path that does not exist: its directory still lists it, so it is a link that leads nowhere. */
+  private isDeadLink(path: string): boolean {
+    const directory = dirname(path);
+    return this.deps.fs.isDirectorySync(directory) && this.deps.fs.listFilesSync(directory).includes(basename(path));
   }
 
   /**
