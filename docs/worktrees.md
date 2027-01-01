@@ -101,7 +101,7 @@ It refuses when the worktree is in one of these states. Every refusal leaves eve
 
 `constraint_violation` answers carry `detail.reason`; the MCP error text names it as `(reason: dirty)`. A path that is not a worktree of the project's repositories answers `not_found` and nothing is deleted.
 
-The hint depends on who asks: an agent (`remove_worktree`) refused for `outside_root`, `missing`, `locked`, `detached`, `dirty`, `submodules` or a partial removal is told to leave the worktree as it is and tell a human (for `main`, to leave it; for `in_use`, to close the session only if it is its own child; for `status_failed` and any other `removal_refused`, to check with `git status`, then leave it and tell a human if that does not settle it), while a human gets the steps described here over REST. The "Leftover files" row of the desktop app has its own wording.
+The hint depends on who asks: an agent (`remove_worktree`) refused for `outside_root`, `locked`, `detached`, `dirty`, `submodules` or a partial removal is told to leave the worktree as it is and tell a human (for `main`, to leave it; for `in_use`, to close the session only if it is its own child; for `status_failed` and any other `removal_refused`, to check with `git status`, then leave it and tell a human if that does not settle it), while a human gets the steps described here over REST. The "Leftover files" row of the desktop app has its own wording.
 
 **An agent removes only what its own project created.** `remove_worktree` and the stale cleanup with `apply=true` also require the creation marker (see "Retrait automatique", "Marqueur de création") to name the project: that of the calling session, or that of the cleanup. It is read again just before git runs.
 
