@@ -46,6 +46,7 @@ Records in [docs/adr](docs/adr):
 - [0004 Worker permission posture](docs/adr/0004-worker-permission-posture-by-default.md): new projects start on the worker permission profile.
 - [0005 Templates in English](docs/adr/0005-templates-in-english.md): team pack templates stay in English, only the preamble is translated.
 - [0006 Maintainer-specific content](docs/adr/0006-no-personal-content-in-default-pack.md): maintainer-specific content stays out of the default pack.
+- [0007 Edited copies of the team pack](docs/adr/0007-edited-copies-live-in-notes.md): edited copies live in project notes, profiles in rows.
 
 ### Sessions, managers and worktrees
 

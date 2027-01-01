@@ -24,7 +24,11 @@ interface ApiOverrides {
   listNotes?: (projectId: string) => Promise<Page<unknown>>;
   listDataStores?: (projectId: string) => Promise<Page<unknown>>;
   listHandoffs?: (projectId: string) => Promise<Page<unknown>>;
+  listNotesInFolder?: (projectId: string, folder: string) => Promise<Page<unknown>>;
 }
+
+const notesStoredAs = ({ files = 0, inAppOnly = 0 }) =>
+  pageOf([...Array.from({ length: files }, () => ({ fileBacked: true })), ...Array.from({ length: inAppOnly }, () => ({ fileBacked: false }))]);
 
 function fakeApi(overrides: ApiOverrides = {}) {
   const projects = overrides.projects ?? [FLEET, ARMADA];
@@ -33,6 +37,7 @@ function fakeApi(overrides: ApiOverrides = {}) {
     listNotes: vi.fn(overrides.listNotes ?? ((projectId: string) => Promise.resolve({ items: [], total: overrides.noteTotals?.[projectId] ?? 12, limit: 1, offset: 0 }))),
     listDataStores: vi.fn(overrides.listDataStores ?? (() => Promise.resolve(pageOf([{}, {}, {}])))),
     listHandoffs: vi.fn(overrides.listHandoffs ?? (() => Promise.resolve({ items: [], total: 5, limit: 200, offset: 0 }))),
+    listNotesInFolder: vi.fn(overrides.listNotesInFolder ?? (() => Promise.resolve(notesStoredAs({})))),
     listWorktrees: vi.fn((_projectId: string) => Promise.resolve({ items: [] as unknown[], total: 0 })),
     updateProject: vi.fn(),
     createProject: vi.fn(),
@@ -271,6 +276,168 @@ describe('the project home page', () => {
       expect(screen.queryByRole('group', { name: 'Edit docs folder' })).toBeNull();
       expect(screen.getByText('/work/fleet-docs')).toBeInTheDocument();
       await waitFor(() => expect(screen.getByRole('button', { name: 'Change…' })).toHaveFocus());
+    });
+  });
+
+  describe('the documents of the docs folder', () => {
+    const FILES_BY_FOLDER: Record<string, number> = { specs: 7, plans: 1, handoffs: 0, reports: 2 };
+    const notesOfEachFolder = (_projectId: string, folder: string) =>
+      Promise.resolve(notesStoredAs({ files: FILES_BY_FOLDER[folder], inAppOnly: 3 }));
+
+    const folderLinks = async () =>
+      within(await screen.findByRole('group', { name: 'Documents by folder' })).getAllByRole('link');
+
+    it('user sees how many files each docs folder holds, not counting the notes kept only in the app', async () => {
+      await openAt('/project/p-fleet', { api: fakeApi({ listNotesInFolder: notesOfEachFolder }) });
+
+      const links = await folderLinks();
+
+      const expected = [['specs/', '7 files'], ['plans/', '1 file'], ['handoffs/', '0 files'], ['reports/', '2 files']] as const;
+      await waitFor(() => expected.forEach(([name, count], index) => {
+        expect(within(links[index]!).getByText(name)).toBeInTheDocument();
+        expect(within(links[index]!).getByText(count)).toBeInTheDocument();
+      }));
+      expect(links).toHaveLength(4);
+    });
+
+    const specsLink = async () => (await folderLinks())[0]!;
+
+    const changeDocsFolderTo = async (path: string) => {
+      await userEvent.click(screen.getByRole('button', { name: 'Change…' }));
+      const field = screen.getByRole('textbox', { name: 'Docs folder' });
+      await userEvent.clear(field);
+      await userEvent.type(field, path);
+      await userEvent.click(screen.getByTestId('project-save'));
+    };
+
+    it('user sees the numbers of the new docs folder after Change…', async () => {
+      const api = fakeApi({ listNotesInFolder: () => Promise.resolve(notesStoredAs({ files: 7 })) });
+      api.updateProject.mockResolvedValue({ ...FLEET, docsFolderPath: '/work/elsewhere' });
+      await openAt('/project/p-fleet', { api });
+      const specs = await specsLink();
+      expect(await within(specs).findByText('7 files')).toBeInTheDocument();
+
+      api.listNotesInFolder.mockResolvedValue(notesStoredAs({ files: 4 }));
+      await changeDocsFolderTo('/work/elsewhere');
+
+      expect(await within(await specsLink()).findByText('4 files')).toBeInTheDocument();
+    });
+
+    it('user sees the header counts read again after Change…', async () => {
+      const api = fakeApi();
+      api.updateProject.mockResolvedValue({ ...FLEET, docsFolderPath: '/work/elsewhere' });
+      await openAt('/project/p-fleet', { api });
+      await waitFor(() => expect(countOf('Handoffs')).toHaveTextContent('5'));
+
+      api.listHandoffs.mockResolvedValue({ items: [], total: 9, limit: 200, offset: 0 });
+      await changeDocsFolderTo('/work/elsewhere');
+
+      await waitFor(() => expect(countOf('Handoffs')).toHaveTextContent('9'));
+    });
+
+    it('user sets a first docs folder and sees the four folders with their numbers', async () => {
+      const api = fakeApi({ listNotesInFolder: () => Promise.resolve(notesStoredAs({ files: 3 })) });
+      api.updateProject.mockResolvedValue({ ...ARMADA, docsFolderPath: '/work/armada-docs' });
+      await openAt('/project/p-armada', { api });
+      await screen.findByRole('region', { name: 'Docs folder' });
+
+      await changeDocsFolderTo('/work/armada-docs');
+
+      const links = await folderLinks();
+      expect(links).toHaveLength(4);
+      await waitFor(() => links.forEach((link) => expect(within(link).getByText('3 files')).toBeInTheDocument()));
+    });
+
+    it('user sees the numbers of the project switched to when Change… answers after the switch', async () => {
+      let answerSave: (saved: Project) => void = () => undefined;
+      const armadaWithFolder = { ...ARMADA, docsFolderPath: '/work/armada-docs' };
+      const listNotesInFolder = (projectId: string) => Promise.resolve(notesStoredAs({ files: projectId === FLEET.id ? 7 : 2 }));
+      const api = fakeApi({ projects: [FLEET, armadaWithFolder], listNotesInFolder });
+      api.updateProject.mockReturnValue(new Promise<Project>((resolve) => (answerSave = resolve)));
+      const { harness } = await openAt('/project/p-fleet', { api });
+      await specsLink();
+      await changeDocsFolderTo('/work/elsewhere');
+      await chooseProject('Armada');
+      expect(await within(await specsLink()).findByText('2 files')).toBeInTheDocument();
+
+      answerSave({ ...FLEET, docsFolderPath: '/work/elsewhere' });
+      await new Promise((resolve) => setTimeout(resolve));
+      harness.detectChanges();
+
+      expect(within(await specsLink()).getByText('2 files')).toBeInTheDocument();
+      expect(screen.queryByText('7 files')).toBeNull();
+    });
+
+    it('user keeps the numbers of the new docs folder when those of the old one arrive late', async () => {
+      const lateAnswers: ((page: Page<unknown>) => void)[] = [];
+      const api = fakeApi({ listNotesInFolder: () => new Promise((resolve) => lateAnswers.push(resolve)) });
+      api.updateProject.mockResolvedValue({ ...FLEET, docsFolderPath: '/work/elsewhere' });
+      const { harness } = await openAt('/project/p-fleet', { api });
+      await specsLink();
+
+      api.listNotesInFolder.mockResolvedValue(notesStoredAs({ files: 4 }));
+      await changeDocsFolderTo('/work/elsewhere');
+      expect(await within(await specsLink()).findByText('4 files')).toBeInTheDocument();
+      lateAnswers.forEach((answer) => answer(notesStoredAs({ files: 7 })));
+      await new Promise((resolve) => setTimeout(resolve));
+      harness.detectChanges();
+
+      expect(within(await specsLink()).getByText('4 files')).toBeInTheDocument();
+    });
+
+    it('user sees the folder numbers of the project switched to, not of the previous one', async () => {
+      const lateFleetAnswers: ((page: Page<unknown>) => void)[] = [];
+      const listNotesInFolder = (projectId: string) =>
+        projectId === FLEET.id ? new Promise<Page<unknown>>((resolve) => lateFleetAnswers.push(resolve)) : Promise.resolve(notesStoredAs({ files: 2 }));
+      const armadaWithFolder = { ...ARMADA, docsFolderPath: '/work/armada-docs' };
+      const { harness } = await openAt('/project/p-fleet', { api: fakeApi({ projects: [FLEET, armadaWithFolder], listNotesInFolder }) });
+      await specsLink();
+
+      await chooseProject('Armada');
+      expect(await within(await specsLink()).findByText('2 files')).toBeInTheDocument();
+      lateFleetAnswers.forEach((answer) => answer(notesStoredAs({ files: 7 })));
+      await new Promise((resolve) => setTimeout(resolve));
+      harness.detectChanges();
+
+      expect(within(await specsLink()).getByText('2 files')).toBeInTheDocument();
+      expect(screen.queryByText('7 files')).toBeNull();
+    });
+
+    it('user sees a waiting mark on each folder until its number arrives', async () => {
+      const never = () => new Promise<Page<unknown>>(() => undefined);
+      await openAt('/project/p-fleet', { api: fakeApi({ listNotesInFolder: never }) });
+
+      const links = await folderLinks();
+
+      links.forEach((link) => expect(within(link).getByText('…')).toBeInTheDocument());
+    });
+
+    it('user is told which folder could not be read and still sees the others', async () => {
+      const listNotesInFolder = (_projectId: string, folder: string) =>
+        folder === 'plans' ? Promise.reject(new Error('down')) : Promise.resolve(notesStoredAs({ files: 2 }));
+      await openAt('/project/p-fleet', { api: fakeApi({ listNotesInFolder }) });
+      const [specs, plans] = await folderLinks();
+
+      expect(await within(plans!).findByText("Couldn't load")).toBeInTheDocument();
+      expect(within(specs!).getByText('2 files')).toBeInTheDocument();
+      expect(screen.getAllByText("Couldn't load")).toHaveLength(1);
+    });
+
+    it('user sees no folders for a project without a docs folder', async () => {
+      const { api } = await openAt('/project/p-armada');
+
+      await screen.findByRole('region', { name: 'Docs folder' });
+
+      expect(screen.queryByRole('group', { name: 'Documents by folder' })).toBeNull();
+      expect(api.listNotesInFolder).not.toHaveBeenCalled();
+    });
+
+    it('user opens the notes of the project from a folder', async () => {
+      await openAt('/project/p-fleet');
+
+      const links = await folderLinks();
+
+      expect(links.map((link) => link.getAttribute('href'))).toEqual(Array(4).fill('/notes?projectId=p-fleet'));
     });
   });
 

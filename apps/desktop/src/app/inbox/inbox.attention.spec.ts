@@ -15,7 +15,7 @@ import { InboxComponent } from './inbox.component';
 const agent = (id: string, patch: Partial<Session> = {}) => sessionOf({ id, name: `Agent ${id}`, emoji: '🤖', ...patch });
 
 async function renderInbox(sessions: Session[], states: WorkingState[], approvals: unknown[] = []) {
-  const events = Object.assign(fakeWorkingStateEvents({ sessions, states }), { approvals: signal(approvals) });
+  const events = Object.assign(fakeWorkingStateEvents({ sessions, states }), { approvals: signal(approvals), connected: signal(true) });
   const api = { decide: vi.fn(), sendMessage: vi.fn().mockResolvedValue({ status: 'delivered', messageId: 'm1' }) };
   const view = await render(InboxComponent, {
     providers: [provideRouter([]), { provide: FleetApiService, useValue: api }, { provide: FleetEventsService, useValue: events }],

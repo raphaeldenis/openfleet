@@ -433,6 +433,8 @@ describe('DELETE /api/projects/:id/worktrees', () => {
     async function aDeletedWorktreeWithALiveSession() {
       const project = await projectWithAWorktree('task/gone');
       const session = await sessionIn(project.worktree, project.projectId);
+      // Keeps the worktrees root non-empty: an empty one cannot be told from an unreachable one.
+      mkdirSync(join(dirname(project.worktree), 'neighbour'));
       rmSync(project.worktree, { recursive: true });
       return { ...project, session };
     }
@@ -638,11 +640,11 @@ describe('DELETE /api/projects/:id/worktrees', () => {
       expect(git(repoPath, 'worktree', 'list')).not.toContain(worktree);
     });
 
-    it('tells how to finish: each command of the hint works, and the branch comes back afterwards', async () => {
+    it('tells a human how to finish: the steps of the hint work, and the branch comes back afterwards', async () => {
       const { res, repoPath, worktree } = await removalThatLeavesFiles();
       const { hint } = (await res.json()) as ErrorEnvelope;
 
-      expect(hint).toMatch(/files to keep.*chmod -R u\+w.*delete the directory.*The branch is kept\./);
+      expect(hint).toBe('First save any files to keep. Then delete the directory; if the system refuses, make it writable first. The branch is kept.');
       expect(() => rmSync(worktree, { recursive: true })).toThrow();
       execFileSync('chmod', ['-R', 'u+w', worktree]);
       rmSync(worktree, { recursive: true });

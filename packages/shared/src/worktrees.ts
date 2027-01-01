@@ -63,6 +63,8 @@ export interface WorktreeEntry {
   isInUse: boolean;
   inUseBySessionId?: string;
   isUnderWorktreesRoot: boolean;
+  /** Present on the entry of a folder that cannot be reached for now, whose state is therefore unknown. */
+  isUnreachable?: true;
   removable: boolean;
   notRemovableReason?: WorktreeRefusalReason;
   /** The last known state of the branch's pull request; null before the first pass, or when the branch has none. */

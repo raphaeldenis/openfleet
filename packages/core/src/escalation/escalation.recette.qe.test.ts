@@ -11,6 +11,7 @@ import { ProjectRepository } from '../projects/projectRepository.js';
 import { DataStoreRepository } from '../stores/dataStoreRepository.js';
 import { DataStoreService } from '../stores/dataStoreService.js';
 import { createTempDirTracker } from '../tempDirTracker.js';
+import { completeHumanQuestion } from './humanQuestion.testkit.js';
 import { EscalationRepository } from './escalationRepository.js';
 
 // The acceptance recipe of ESCALATION-LADDER01 on the real daemon: fake harness, the container startDaemon wires.
@@ -78,7 +79,7 @@ async function bootManager() {
 const technical = (id: string) => ({ id, text: `how to name the helper ${id}`, class: 'technical' });
 const FIVE_TECHNICAL_IDS = ['q1', 'q2', 'q3', 'q4', 'q5'];
 const fiveTechnical = FIVE_TECHNICAL_IDS.map(technical);
-const contractQuestion = { id: 'q6', text: 'may we bump the contract_version?', class: 'contract' };
+const contractQuestion = completeHumanQuestion('q6');
 const submit = (client: Client, input: Json) => client.callTool({ name: 'submit_plan_questions', arguments: { ticket: TICKET, ...input } });
 const approve = (client: Client, planNoteId: string) => client.callTool({ name: 'approve_plan_criteria', arguments: { ticket: TICKET, plan_note_id: planNoteId } });
 

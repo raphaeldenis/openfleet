@@ -99,6 +99,12 @@ describe('bundle layout', () => {
     }
   });
 
+  it('copies the team pack byte for byte', () => {
+    for (const name of ['pack.json', 'roles/dev.md', 'profiles/dev.json', 'permissions/worker.json']) {
+      expect(readFileSync(join(arm64Out, 'templates/team', name)).equals(readFileSync(join(SOURCE_TEMPLATES, 'team', name)))).toBe(true);
+    }
+  });
+
   it('ships node-pty with its package.json, lib and only the target prebuilds', () => {
     const nodePty = join(arm64Out, 'node_modules/node-pty');
 
@@ -603,6 +609,34 @@ describe('the bundled daemon', () => {
 
   // The package assembled here targets macOS (darwin-arm64 prebuilds); the host node cannot load them elsewhere.
   const runsOnlyOnDarwin = process.platform === 'darwin';
+
+  const bootWithAlteredTeamPack = (alter: (teamPackFolder: string) => void) => {
+    const out = join(makeScratchFolder(), 'altered-pack');
+    cpSync(arm64Out, out, { recursive: true, verbatimSymlinks: true });
+    alter(join(out, 'templates/team'));
+    const home = makeScratchFolder();
+    const env = { OPENFLEET_HOME: home, OPENFLEET_PORT: '0', HOME: home, PATH: dirname(process.execPath) };
+    const result = spawnSync(process.execPath, [join(out, 'daemon.mjs')], { encoding: 'utf8', cwd: home, env, timeout: BOOT_TIMEOUT_MS });
+    return { status: result.status, stderr: result.stderr, createdDatabase: existsSync(join(home, 'openfleet.db')) };
+  };
+
+  it.skipIf(!runsOnlyOnDarwin).each([
+    ['a brief is altered', (folder: string) => writeFileSync(join(folder, 'roles/dev.md'), 'zorbulax\n'), 'sha256 mismatch: roles/dev.md'],
+    [
+      'the pack needs a newer daemon',
+      (folder: string) => {
+        const manifest = JSON.parse(readFileSync(join(folder, 'pack.json'), 'utf8'));
+        writeFileSync(join(folder, 'pack.json'), JSON.stringify({ ...manifest, minDaemon: '99.0.0' }));
+      },
+      'needs daemon 99.0.0 or newer',
+    ],
+  ])('refuses to boot when %s in the pack it ships', (_case, alter, reason) => {
+    const boot = bootWithAlteredTeamPack(alter);
+
+    expect(boot.stderr).toContain(`openfleet: refusing to boot: team pack: ${reason}`);
+    expect(boot.status).toBe(1);
+    expect(boot.createdDatabase).toBe(false);
+  }, BOOT_TIMEOUT_MS);
 
   it.skipIf(!runsOnlyOnDarwin)('boots outside the repo, reports the baked version, applies every migration and stops cleanly on SIGTERM', async () => {
     const home = join(makeScratchFolder(), 'home');

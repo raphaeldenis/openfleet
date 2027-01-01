@@ -38,4 +38,5 @@ export * from './cronExpression.js';
 export * from './triggers.js';
 export * from './integrations.js';
 export * from './playbooks.js';
+export * from './secretText.js';
 export * from './secrets.js';

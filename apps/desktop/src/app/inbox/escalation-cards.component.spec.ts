@@ -54,16 +54,14 @@ afterEach(() => {
 
 describe('EscalationCardsComponent', () => {
   describe('reading', () => {
-    it('shows the escalation with its manager, ticket, age and the body the daemon wrote', async () => {
+    it('shows the escalation with its manager, ticket and age', async () => {
       await setup([escalationOf()]);
 
       const card = screen.getByTestId('escalation-card');
       expect(within(card).getByText('ESCALATION')).toBeVisible();
       expect(within(card).getByText('Lloyd')).toBeVisible();
       expect(within(card).getByTestId('escalation-ticket')).toHaveTextContent('CCM-1');
-      expect(within(card).getByTestId('escalation-age')).toHaveTextContent('5 min');
-      expect(within(card).getByTestId('escalation-body')).toHaveTextContent('Escalation e1 on CCM-1: 2 question(s) — contract, spend');
-    });
+      expect(within(card).getByTestId('escalation-age')).toHaveTextContent('5 min');    });
 
     it('shows each question with its classes, its options and the manager recommendation', async () => {
       const question = questionOf('q1', { effectiveClasses: ['contract', 'security'], options: ['Bump to 14', 'Keep 13'], recommendation: 'Bump to 14' });
@@ -101,6 +99,162 @@ describe('EscalationCardsComponent', () => {
       await setup([escalationOf(), escalationOf({ id: 'e2' })]);
 
       expect(screen.getByRole('status', { name: 'Escalations' })).toHaveTextContent('2 escalations need you');
+    });
+  });
+
+  describe('the six decision fields', () => {
+    const SECTION_TITLES = ['Decision', 'Context', 'Why now', 'Options', 'Recommendation', 'Expected answer'];
+    const completeQuestion = () => questionOf('q1', {
+      context: 'The export writes one file per team.', whyNow: 'The next slice needs the name.', options: ['Per team', 'One file'],
+      recommendation: 'Per team', expectedAnswer: 'One of the two options',
+    });
+    const sectionTitles = () => within(screen.getByTestId('escalation-question')).getAllByTestId('escalation-section-title').map((title) => title.textContent?.trim());
+
+    it('shows a complete question as six sections in order', async () => {
+      await setup([escalationOf({ questions: [completeQuestion()] })]);
+
+      const asked = screen.getByTestId('escalation-question');
+      expect(sectionTitles()).toEqual(SECTION_TITLES);
+      for (const text of ['Question q1?', 'The export writes one file per team.', 'The next slice needs the name.', 'One file', 'One of the two options']) {
+        expect(within(asked).getByText(text)).toBeVisible();
+      }
+      expect(within(asked).queryByText('Not provided')).toBeNull();
+      expect(screen.queryByText('Incomplete')).toBeNull();
+    });
+
+    it('puts each value under its own title', async () => {
+      await setup([escalationOf({ questions: [completeQuestion()] })]);
+
+      const sections = within(screen.getByTestId('escalation-question')).getAllByTestId('escalation-section');
+      const expected = [
+        ['Decision', 'Question q1?'], ['Context', 'The export writes one file per team.'], ['Why now', 'The next slice needs the name.'],
+        ['Options', 'One file'], ['Recommendation', 'Per team'], ['Expected answer', 'One of the two options'],
+      ];
+      expected.forEach(([title, value], index) => {
+        expect(within(sections[index]!).getByTestId('escalation-section-title')).toHaveTextContent(title!);
+        expect(within(sections[index]!).getByText(value!)).toBeVisible();
+      });
+    });
+
+    it.each([
+      ['no context', { context: undefined }],
+      ['no reason for now', { whyNow: undefined }],
+      ['no options', { options: undefined }],
+      ['no recommendation', { recommendation: undefined }],
+      ['no expected answer', { expectedAnswer: undefined }],
+      ['a single option', { options: ['Per team'] }],
+      ['two identical options', { options: ['Per team', 'Per team '] }],
+      ['a blank option beside a single one', { options: ['Per team', '  '] }],
+    ])('marks a question with %s as incomplete', async (_label, patch) => {
+      await setup([escalationOf({ questions: [{ ...completeQuestion(), ...patch }] })]);
+
+      expect(screen.getByText('Incomplete')).toBeVisible();
+    });
+
+    const sectionTitled = (title: string) => within(screen.getByTestId('escalation-question')).getAllByTestId('escalation-section')
+      .find((section) => within(section).getByTestId('escalation-section-title').textContent?.trim() === title)!;
+
+    it.each([
+      ['Decision', { text: '' }],
+      ['Context', { context: '  ' }],
+      ['Why now', { whyNow: '' }],
+      ['Options', { options: ['', '  '] }],
+      ['Recommendation', { recommendation: '' }],
+      ['Expected answer', { expectedAnswer: '  ' }],
+    ])('shows Not provided under %s when its value is blank, and marks the card incomplete', async (title, patch) => {
+      await setup([escalationOf({ questions: [{ ...completeQuestion(), ...patch }] })]);
+
+      expect(within(sectionTitled(title)).getByText('Not provided')).toBeVisible();
+      expect(screen.getByText('Incomplete')).toBeVisible();
+    });
+
+    it('escapes a right-to-left override in an option and in the context', async () => {
+      const options = [`${RIGHT_TO_LEFT_OVERRIDE}Per team`, 'One file'];
+      await setup([escalationOf({ questions: [{ ...completeQuestion(), options, context: `${RIGHT_TO_LEFT_OVERRIDE}Two teams` }] })]);
+
+      for (const title of ['Options', 'Context']) {
+        expect(sectionTitled(title).textContent).not.toContain(RIGHT_TO_LEFT_OVERRIDE);
+      }
+      expect(within(sectionTitled('Options')).getByText(/Per team/)).toBeVisible();
+    });
+
+    it('does not mark a question with two distinct options beside blank ones as incomplete', async () => {
+      await setup([escalationOf({ questions: [{ ...completeQuestion(), options: ['Per team', '', 'One file', '  '] }] })]);
+
+      expect(screen.queryByText('Incomplete')).toBeNull();
+    });
+
+    it.each([0xfe00, 0xfe0f, 0x034f, 0x180b, 0xe0100, 0x17b4])('shows Not provided for values made only of the undisplayed character %i', async (codePoint) => {
+      const blank = String.fromCodePoint(codePoint);
+      const patch = { text: blank, context: blank, whyNow: blank, options: [blank, blank], recommendation: blank, expectedAnswer: blank };
+      await setup([escalationOf({ questions: [{ ...completeQuestion(), ...patch }] })]);
+
+      for (const title of ['Decision', 'Context', 'Why now', 'Options', 'Recommendation', 'Expected answer']) {
+        expect(within(sectionTitled(title)).getByText('Not provided')).toBeVisible();
+      }
+      expect(screen.getByText('Incomplete')).toBeVisible();
+    });
+
+    it('accepts values of a single visible character as provided', async () => {
+      const patch = { text: '?', context: 'a', whyNow: 'b', options: ['c', 'd'], recommendation: 'c', expectedAnswer: 'e' };
+      await setup([escalationOf({ questions: [{ ...completeQuestion(), ...patch }] })]);
+
+      expect(screen.queryByText('Incomplete')).toBeNull();
+      expect(screen.queryByText('Not provided')).toBeNull();
+    });
+
+    it.each([
+      ['a context that shows nothing', { context: String.fromCodePoint(0xfe0f) }],
+      ['one real option beside one that shows nothing', { options: ['Per team', String.fromCodePoint(0xfe0f)] }],
+    ])('marks a question with %s as incomplete', async (_label, patch) => {
+      await setup([escalationOf({ questions: [{ ...completeQuestion(), ...patch }] })]);
+
+      expect(screen.getByText('Incomplete')).toBeVisible();
+    });
+
+    it('gives each section of a question a heading', async () => {
+      await setup([escalationOf({ questions: [completeQuestion()] })]);
+
+      const headings = within(screen.getByTestId('escalation-question')).getAllByRole('heading', { level: 2 });
+
+      expect(headings.map((heading) => heading.textContent?.trim())).toEqual(['Decision', 'Context', 'Why now', 'Options', 'Recommendation', 'Expected answer']);
+    });
+
+    it('draws Incomplete as a badge', async () => {
+      await setup([escalationOf({ questions: [questionOf('q1')] })]);
+
+      expect(screen.getByText('Incomplete')).toHaveClass('of-badge');
+    });
+
+    it('lists only the options that are not blank', async () => {
+      await setup([escalationOf({ questions: [{ ...completeQuestion(), options: ['One file', '', 'Per team', '  '] }] })]);
+
+      const listed = within(sectionTitled('Options')).getAllByRole('listitem');
+
+      expect(listed.map((item) => item.textContent?.trim())).toEqual(['One file', 'Per team']);
+    });
+
+    it('marks the card incomplete when one of its two questions lacks a field', async () => {
+      await setup([escalationOf({ questions: [completeQuestion(), { ...completeQuestion(), questionId: 'q2', context: undefined }] })]);
+
+      expect(screen.getByText('Incomplete')).toBeVisible();
+    });
+
+    it('does not repeat the body the daemon wrote', async () => {
+      await setup([escalationOf({ questions: [completeQuestion()] })]);
+
+      expect(screen.queryByTestId('escalation-body')).toBeNull();
+    });
+
+    it('marks an incomplete question and still sends its answer', async () => {
+      const { api } = await setup([escalationOf({ questions: [questionOf('q1')] })]);
+
+      expect(screen.getByText('Incomplete')).toBeVisible();
+      expect(sectionTitles()).toEqual(SECTION_TITLES);
+      expect(within(screen.getByTestId('escalation-question')).getAllByText('Not provided')).toHaveLength(5);
+      await userEvent.type(answerField('Question q1?'), 'Yes');
+      await userEvent.click(submitButton());
+      expect(api.answerEscalation).toHaveBeenCalledExactlyOnceWith('e1', { answers: [{ question_id: 'q1', answer: 'Yes' }] });
     });
   });
 

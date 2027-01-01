@@ -1,0 +1,29 @@
+{
+  "packId": "openfleet-default",
+  "version": "1.0.0",
+  "schema": 1,
+  "minDaemon": "0.0.0",
+  "items": [
+    {
+      "key": "role.dev",
+      "kind": "role-brief",
+      "file": "roles/dev.md",
+      "sha256": "04016c369b514a0b3517612158f7299969cfb5c22490f234126146428ba5bafa",
+      "editable": true,
+      "seedDefault": true
+    },
+    {
+      "key": "profile.dev",
+      "kind": "profile",
+      "file": "profiles/dev.json",
+      "sha256": "3f2abe770813775013fe297c92a690041510dd9c992e95fde696797806218ddb",
+      "seedDefault": true
+    },
+    {
+      "key": "perm.worker",
+      "kind": "permission-profile",
+      "file": "permissions/worker.json",
+      "sha256": "7c19cbbf4c767fc752f6353df1d5bcf8214feadb9327d33b964e5e5fec794c06"
+    }
+  ]
+}

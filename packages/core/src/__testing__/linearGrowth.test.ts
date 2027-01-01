@@ -39,6 +39,14 @@ describe('linearGrowthProblems', () => {
     expect(linearGrowthProblems(tinySmallRunsThenOrdinaryLargeRuns, budget)).toEqual([]);
   });
 
+  it('fails a small run under the noise floor when the budget requires a measured ratio', () => {
+    const tinySmallRunsThenOrdinaryLargeRuns = (size: number) => (size === budget.smallSize ? 0.5 : 20);
+
+    const problems = linearGrowthProblems(tinySmallRunsThenOrdinaryLargeRuns, { ...budget, requiresMeasuredRatio: true });
+
+    expect(problems).toEqual(['the small input took 0.5 ms, under the noise floor of 5 ms: the growth ratio is not measured']);
+  });
+
   it('keeps the fastest run of each size, so a few contended runs do not fail a linear cost', () => {
     const contendedLargeRuns = replayed({ 1000: [50, 52, 51, 50, 53], 4000: [900, 200, 205, 700, 800] });
 
