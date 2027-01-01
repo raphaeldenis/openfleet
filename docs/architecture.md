@@ -45,6 +45,8 @@ Every claim below cites `file:line` on `main` (a43c0797). `UNVERIFIED` marks wha
 
 **Hooks.** The CLI POSTs to `/hooks/<token>` (`server.ts:65,210-214`). An unknown token gets `200 {}` (`:134-135`). The handler parses the event (`hooksHandler.ts:117`) and, depending on its name, applies the command policy to `PermissionRequest` and `PreToolUse` (`:123-127`), may refuse a `Stop` (`:128`) and builds context for `SessionStart` (`:131`); every other case answers `{}` (`:142`). Rules: [command policy](command-policy.md), [governance queue](governance-queue.md), [escalation](escalation.md), [usage ledger](usage-ledger.md).
 
+**Known limit of the permission card.** A request already answered in the terminal can stay pending in the daemon. The session view's card shows the oldest pending request of the session, so it keeps showing that one, and newer requests wait behind it, until it is decided or expires. Approve then answers without an error and removes the card without a message, and the next pending request, if any, shows. This is reproduced with the fake harness, by abandoning the hook request and then sending `PostToolUse`. What the real CLI does with its `PermissionRequest` hook when the terminal answers is not established.
+
 **WebSocket.** The app asks `POST /api/ws-ticket` (`restHandlers.ts:51`), then opens `/ws?ticket=…`; the ticket is single use and the origin must be allowed (`wsHandler.ts:187-197`, `fleet-events.service.ts:229-235`). A new connection first gets a `snapshot` of sessions, approvals, managers and more (`wsHandler.ts:157-168`); afterwards every `EventBus` event is broadcast (`:128`).
 
 **SSE.** No server-sent-events endpoint exists: `event-stream` and `EventSource` appear only in three test files under `packages/core/src`.
