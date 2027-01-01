@@ -4,6 +4,8 @@ The MCP tool contract of the OpenFleet server. One section per `contract_version
 
 ## Unreleased — no contract_version change
 
+- UI-PROJECT-DOCS01 (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Added: the "Docs folder" card of the project home shows, for `specs/`, `plans/`, `handoffs/` and `reports/`, how many of the project's notes of that folder are stored as files, each linking to the project's notes. The counts are read again after the docs folder is changed. A note stored as a file shows "▤ file ·" before its path. Known limit: the counts are of the files the application knows, so a `.md` file put in the folder by hand counts only after the daemon restarts or the docs folder changes.
+
 - CORE-WORKTREE-BROKEN-REF-AUTO-REMOVE01 (core only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: a remote-tracking ref that is there and cannot be read (broken, empty, naming a missing object or a missing ref) no longer reads as a gone upstream. The automatic removal keeps that worktree, ignored files included, and leaves it to triage as `status_failed`; the stale cleanup reports `status_failed` too. A deleted remote-tracking ref still reads as a gone upstream.
 
 - ERR-11 (documentation and generator only; no tool, route, input schema, migration, error code or `contract_version` change; no visible change): `docs/errors.md` also lists the default message and hint `describeError` answers for each typed error, with the class that raises it, and the desktop app's generic copy by code.

@@ -53,6 +53,23 @@ describe('NoteEditorComponent', () => {
       expect(screen.getByTestId('note-editor-path')).toHaveTextContent('specs/daemon-protocol.md');
     });
 
+    it('user reads that a note is stored as a file, before its path', async () => {
+      await renderEditor({ note: aNoteView({ fileBacked: true, docsRelativePath: 'specs/daemon-protocol.md' }) });
+
+      expect(screen.getByTestId('note-editor-path')).toHaveTextContent('▤ file · specs/daemon-protocol.md');
+    });
+
+    it('user hears the file badge without its icon on the button that opens the folder', async () => {
+      await render(NoteEditorComponent, {
+        bindings: [
+          inputBinding('note', () => aNoteView({ fileBacked: true, docsRelativePath: 'specs/daemon-protocol.md' })),
+          inputBinding('canRevealFile', () => true),
+        ],
+      });
+
+      expect(screen.getByRole('button', { name: 'file · specs/daemon-protocol.md' })).toHaveAttribute('title', 'Open folder in Finder');
+    });
+
     it('a note that is not backed by a file shows no path badge', async () => {
       await renderEditor({ note: aNoteView({ docsRelativePath: null }) });
 
