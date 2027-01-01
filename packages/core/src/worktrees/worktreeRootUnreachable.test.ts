@@ -14,7 +14,7 @@ import { WorktreeService } from './worktreeService.js';
 
 const tempDirs = createTempDirTracker();
 const PROJECT_ID = 'project-1';
-const UNKNOWN_STATE_MESSAGE = 'OpenFleet cannot reach its worktrees folder for now (permissions, an unmounted volume, or a renamed or missing folder), so the state of this worktree is unknown. Nothing was removed.';
+const UNKNOWN_STATE_MESSAGE = 'OpenFleet cannot reach its worktrees folder for now (permissions, an unmounted volume, or a renamed, missing or empty folder), so the state of this worktree is unknown. Nothing was removed.';
 const HUMAN_HINT = 'Do not remove or prune anything: check that the worktrees folder is mounted and readable.';
 const unreachableRefusal = { code: 'constraint_violation', message: UNKNOWN_STATE_MESSAGE, options: { hint: HUMAN_HINT, detail: { reason: 'removal_refused' } } };
 

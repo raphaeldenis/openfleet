@@ -261,7 +261,7 @@ export const isUnknownStateRefusal = (error: OpenFleetError): boolean => unknown
 export function unknownStateError(): OpenFleetError {
   const error = new OpenFleetError(
     'constraint_violation',
-    'OpenFleet cannot reach its worktrees folder for now (permissions, an unmounted volume, or a renamed or missing folder), so the state of this worktree is unknown. Nothing was removed.',
+    'OpenFleet cannot reach its worktrees folder for now (permissions, an unmounted volume, or a renamed, missing or empty folder), so the state of this worktree is unknown. Nothing was removed.',
     { hint: 'Do not remove or prune anything: check that the worktrees folder is mounted and readable.', detail: { reason: 'removal_refused' } },
   );
   unknownStateRefusals.add(error);

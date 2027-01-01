@@ -177,7 +177,7 @@ describe('remove_worktree, while the worktrees root cannot be reached', () => {
       renameSync(`${worktreesRoot}-away`, worktreesRoot);
     }
 
-    expect(textOf(result)).toBe('error constraint_violation: OpenFleet cannot reach its worktrees folder for now (permissions, an unmounted volume, or a renamed or missing folder), so the state of this worktree is unknown. Nothing was removed. (reason: removal_refused) Do not remove or prune anything: leave it and tell a human. (retry: never)');
+    expect(textOf(result)).toBe('error constraint_violation: OpenFleet cannot reach its worktrees folder for now (permissions, an unmounted volume, or a renamed, missing or empty folder), so the state of this worktree is unknown. Nothing was removed. (reason: removal_refused) Do not remove or prune anything: leave it and tell a human. (retry: never)');
     expect(existsSync(linked)).toBe(true);
     expect(git(repoPath, 'worktree', 'list', '--porcelain')).toContain(linked);
   });
