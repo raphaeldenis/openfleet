@@ -50,6 +50,29 @@ describe('DiagnosticsExport under Tauri', () => {
     expect(invokeMock).toHaveBeenCalledWith('reveal_diagnostics_bundle');
   });
 
+  const aDaemonTextRecord = (text: string) => ({ ts: '2027-01-01T00:00:00Z', level: 'info', event: 'daemon_text', fields: { stream: 'out', class: 'other', text } });
+
+  it('asks project_daemon_records for one text and returns only its tag', async () => {
+    invokeMock.mockResolvedValue([aDaemonTextRecord('[text:9:0a1b2c3d]')]);
+    const exporter = await injectFresh();
+
+    const tag = await exporter.logTagOf('disk full');
+
+    expect(tag).toBe('0a1b2c3d');
+    expect(invokeMock).toHaveBeenCalledWith('project_daemon_records', { records: ['disk full'] });
+  });
+
+  it.each([
+    ['a text without a tag', [aDaemonTextRecord('[text:9]')]],
+    ['a record without a text field', [{ ...aDaemonTextRecord(''), fields: {} }]],
+    ['no record', []],
+  ])('returns no tag for %s', async (_answer, records) => {
+    invokeMock.mockResolvedValue(records);
+    const exporter = await injectFresh();
+
+    expect(await exporter.logTagOf('disk full')).toBeNull();
+  });
+
   it('is unavailable in a plain browser', async () => {
     unsetTauriMarker();
 
