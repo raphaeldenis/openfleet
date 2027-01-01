@@ -10,6 +10,23 @@ The manager finds one item `[esc:<id>] Escalation on <ticket>: …` in its `ques
 
 `submit_plan_questions` answers `{ batch_id, self, arbiter, human, warnings? }`. When the `questions_for_human` list is full (20 items), the answer is still ok: the batch is committed, the questions wait on the card with its `handoverRefusal`, and `warnings` holds `["list_refusal: <refusal> <hint>"]`. The call used to be refused `invalid_body`. A manager that reads the warning does not submit the questions again; a human answers the card or retries the listing (`retry-handover`). The manager base template (v6, §6) and the tool description both say so.
 
+### The six decision fields
+
+| Heading on the card | Field of the question | Rule for a question that goes to a human |
+|---|---|---|
+| Decision | `text` | required |
+| Context | `context` | required, 300 characters |
+| Why now | `why_now` | required, 300 characters |
+| Options | `options` | 2 to 4, distinct and not empty |
+| Recommendation | `recommendation` | required |
+| Expected answer | `expected_answer` | required, 300 characters |
+
+- `submit_plan_questions` refuses the whole batch with `invalid_body`, naming the question ids and the fields, when a question first routed to a human (a human class, an unknown class, a second reopen) lacks one of them or has one that is empty once cleaned. Nothing is stored and no arbiter starts; the manager submits the whole batch again.
+- `technical` and `factual` questions are accepted without them. A question that reaches the human later (arbiter verdict, arbiter unavailable, quota used up) and a question stored before migration 080 can lack them: the card shows "Not provided" and "Incomplete", and can still be answered. No tool completes a question. The quota can hand a question over during the manager's own call.
+- `context`, `why_now` and `expected_answer` are masked and cleaned like the other texts, and the floor classes read them.
+- The daemon checks that the fields are there, not what they say.
+- A question written in `questions_for_human` or `blockers` has no such fields: its card reads "Free text: no decision fields". Only the exact `[esc:<id>]` line the daemon writes is hidden or left without the warning; any other text behind that prefix is shown and counted.
+
 `EscalationView` (`@openfleet/shared`):
 
 | Field | Meaning |
@@ -19,7 +36,7 @@ The manager finds one item `[esc:<id>] Escalation on <ticket>: …` in its `ques
 | `body` | the text the daemon rendered |
 | `createdAt`, `resolvedAt?` | ISO timestamps |
 | `handoverRefusal?` | `{ reason, refusal, hint?, at }`, set while the card could not be listed in the manager's `questions_for_human` (the list holds 20 items) after the arbiter was unavailable or its quota was used up. The questions wait on the card, and a human can answer it or retry the listing |
-| `questions[]` | `questionId`, `text`, `declaredClass`, `effectiveClasses`, `reason?` (`unclassified`), `options?`, `recommendation?`, `status` (`pending_human` or `answered`), `humanAnswer?`, `answeredAt?` |
+| `questions[]` | `questionId`, `text`, `declaredClass`, `effectiveClasses`, `reason?` (`unclassified`), `context?`, `whyNow?`, `options?`, `recommendation?`, `expectedAnswer?`, `status` (`pending_human` or `answered`), `humanAnswer?`, `answeredAt?` |
 
 ## REST
 
@@ -59,7 +76,7 @@ The floor classes (`computeFloorClasses`) are a heuristic on paths and keywords.
 ## Limits
 
 - Two batches of one ticket that reuse the same `question_id` in the same open escalation share one answer: the answer applies to both.
-- When a human answers an escalation, the daemon removes its `[esc:<id>]` item from the `questions_for_human` of the manager and leaves every other item untouched; it does nothing when the item is already gone or the manager has no working state. The desktop UI also hides the `[esc:<id>]` items of every escalation it knows, open or answered, so the card disappears at once, and shows the items of an id it does not know. The desktop learns an answered escalation from the `escalation.resolved` event received while it is connected (the snapshot lists only the pending ones); after a reload the daemon removal is what keeps the answered item away.
+- When a human answers an escalation, the daemon removes its `[esc:<id>]` item from the `questions_for_human` of the manager and leaves every other item untouched; it does nothing when the item is already gone or the manager has no working state. The daemon removes every item behind the prefix of the answered escalation, a rewritten one included. The desktop UI hides only the exact line the daemon writes, for every escalation it knows, open or answered, so the card disappears at once; it shows any other text, and the line of an id it does not know. The desktop learns an answered escalation from the `escalation.resolved` event received while it is connected (the snapshot lists only the pending ones); after a reload the daemon removal is what keeps the answered item away.
 - The arbiter's decision binds, with one exception: the manager can reopen it once (decision F8A of the design). A question of `submit_plan_questions` with `reopens: <question id>` contests the decision on that question. Rules:
   - Only a question with the status `decided` can be reopened. A question the arbiter handed to the human (`arbiter_deferred`, a raised class) or that waits for the arbiter or a human is not reopenable: it is already with the human or still undecided. The id is resolved among the questions of the same manager and ticket: when several decided questions share an id, the most recent one is the target and an older one is never reached.
   - The reopening question needs new executed evidence in `resolution` (a proven or plausible claim with the command and its output), else `invalid_body`. It is routed as any question: the floor classes still send a contract or security subject to the human, and a factual question with a proof is not self-resolved but goes to the arbiter.

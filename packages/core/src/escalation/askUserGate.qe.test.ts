@@ -11,6 +11,7 @@ import { ProjectRepository } from '../projects/projectRepository.js';
 import { DataStoreRepository } from '../stores/dataStoreRepository.js';
 import { DataStoreService } from '../stores/dataStoreService.js';
 import { createTempDirTracker } from '../tempDirTracker.js';
+import { completeHumanQuestion } from './humanQuestion.testkit.js';
 
 const PROJECT_ID = randomUUID();
 const TICKET = 'CCM-123';
@@ -154,7 +155,7 @@ describe('QE — askUserGate in warn mode on update_working_state.questions_for_
 
   it('stays silent on the [esc:] item the daemon wrote, even when the manager clears its list and writes the item again', async () => {
     const { manager, planNote } = await bootManager();
-    await manager.client.callTool({ name: 'submit_plan_questions', arguments: { ticket: TICKET, plan_note_id: planNote.id, questions: [{ id: 'q1', text: 'may we bump the contract_version?', class: 'contract' }] } });
+    await manager.client.callTool({ name: 'submit_plan_questions', arguments: { ticket: TICKET, plan_note_id: planNote.id, questions: [completeHumanQuestion('q1')] } });
     const [daemonItem] = questionsForHumanOf(manager.id);
     expect(daemonItem).toMatch(/^\[esc:/);
     await askHuman(manager.client, []);
@@ -174,6 +175,53 @@ describe('QE — askUserGate in warn mode on update_working_state.questions_for_
 
     expect(parsed(result).question_unclassified_warning).toContain('submit_plan_questions');
     expect(unclassifiedRows()).toHaveLength(1);
+  });
+
+  it('warns on the [esc:] prefix of one of its escalations followed by another text', async () => {
+    const { manager, planNote } = await bootManager();
+    await manager.client.callTool({ name: 'submit_plan_questions', arguments: { ticket: TICKET, plan_note_id: planNote.id, questions: [completeHumanQuestion('q1')] } });
+    const [daemonItem] = questionsForHumanOf(manager.id);
+    const prefixedQuestion = `${daemonItem!.slice(0, daemonItem!.indexOf(']') + 1)} ${FREE_TEXT_QUESTION}`;
+
+    const result = await askHuman(manager.client, [daemonItem!, prefixedQuestion]);
+
+    expect(parsed(result).question_unclassified_warning).toContain('submit_plan_questions');
+    expect(unclassifiedRows()).toEqual([expect.objectContaining({ command_excerpt: prefixedQuestion })]);
+  });
+
+  it('warns on a line written behind the prefix of an escalation once it is closed', async () => {
+    const { manager, planNote } = await bootManager();
+    await manager.client.callTool({ name: 'submit_plan_questions', arguments: { ticket: TICKET, plan_note_id: planNote.id, questions: [completeHumanQuestion('q1')] } });
+    const [daemonItem] = questionsForHumanOf(manager.id);
+    const escalationId = daemonItem!.slice('[esc:'.length, daemonItem!.indexOf(']'));
+    await adminApi(`/api/escalations/${escalationId}/answer`, { method: 'POST', body: JSON.stringify({ answers: [{ question_id: 'q1', answer: 'yes' }] }) });
+    const lateQuestion = `[esc:${escalationId}] ${FREE_TEXT_QUESTION}`;
+
+    const result = await askHuman(manager.client, [lateQuestion]);
+
+    expect(parsed(result).question_unclassified_warning).toContain('submit_plan_questions');
+    expect(unclassifiedRows()).toEqual([expect.objectContaining({ command_excerpt: lateQuestion })]);
+  });
+
+  it('warns on a line that reads like the daemon line with a question added to it', async () => {
+    const { manager, planNote } = await bootManager();
+    await manager.client.callTool({ name: 'submit_plan_questions', arguments: { ticket: TICKET, plan_note_id: planNote.id, questions: [completeHumanQuestion('q1')] } });
+    const [daemonItem] = questionsForHumanOf(manager.id);
+    const lookAlike = `${daemonItem!}. Or shall I drop it?`;
+
+    const result = await askHuman(manager.client, [daemonItem!, lookAlike]);
+
+    expect(parsed(result).question_unclassified_warning).toContain('submit_plan_questions');
+    expect(unclassifiedRows()).toEqual([expect.objectContaining({ command_excerpt: lookAlike })]);
+  });
+
+  it('names the six decision fields in the warning', async () => {
+    const { manager } = await bootManager();
+
+    const result = await askHuman(manager.client, [FREE_TEXT_QUESTION]);
+
+    const warning = parsed(result).question_unclassified_warning as string;
+    for (const field of ['text', 'context', 'why_now', 'options', 'recommendation', 'expected_answer']) expect(warning).toContain(field);
   });
 
   it('does not judge a session that is not a manager', async () => {

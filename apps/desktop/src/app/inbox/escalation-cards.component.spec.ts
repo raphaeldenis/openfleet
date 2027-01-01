@@ -54,16 +54,14 @@ afterEach(() => {
 
 describe('EscalationCardsComponent', () => {
   describe('reading', () => {
-    it('shows the escalation with its manager, ticket, age and the body the daemon wrote', async () => {
+    it('shows the escalation with its manager, ticket and age', async () => {
       await setup([escalationOf()]);
 
       const card = screen.getByTestId('escalation-card');
       expect(within(card).getByText('ESCALATION')).toBeVisible();
       expect(within(card).getByText('Lloyd')).toBeVisible();
       expect(within(card).getByTestId('escalation-ticket')).toHaveTextContent('CCM-1');
-      expect(within(card).getByTestId('escalation-age')).toHaveTextContent('5 min');
-      expect(within(card).getByTestId('escalation-body')).toHaveTextContent('Escalation e1 on CCM-1: 2 question(s) — contract, spend');
-    });
+      expect(within(card).getByTestId('escalation-age')).toHaveTextContent('5 min');    });
 
     it('shows each question with its classes, its options and the manager recommendation', async () => {
       const question = questionOf('q1', { effectiveClasses: ['contract', 'security'], options: ['Bump to 14', 'Keep 13'], recommendation: 'Bump to 14' });
@@ -101,6 +99,44 @@ describe('EscalationCardsComponent', () => {
       await setup([escalationOf(), escalationOf({ id: 'e2' })]);
 
       expect(screen.getByRole('status', { name: 'Escalations' })).toHaveTextContent('2 escalations need you');
+    });
+  });
+
+  describe('the six decision fields', () => {
+    const SECTION_TITLES = ['Decision', 'Context', 'Why now', 'Options', 'Recommendation', 'Expected answer'];
+    const completeQuestion = () => questionOf('q1', {
+      context: 'The export writes one file per team.', whyNow: 'The next slice needs the name.', options: ['Per team', 'One file'],
+      recommendation: 'Per team', expectedAnswer: 'One of the two options',
+    });
+    const sectionTitles = () => within(screen.getByTestId('escalation-question')).getAllByTestId('escalation-section-title').map((title) => title.textContent?.trim());
+
+    it('shows a complete question as six sections in order', async () => {
+      await setup([escalationOf({ questions: [completeQuestion()] })]);
+
+      const asked = screen.getByTestId('escalation-question');
+      expect(sectionTitles()).toEqual(SECTION_TITLES);
+      for (const text of ['Question q1?', 'The export writes one file per team.', 'The next slice needs the name.', 'One file', 'One of the two options']) {
+        expect(within(asked).getByText(text)).toBeVisible();
+      }
+      expect(within(asked).queryByText('Not provided')).toBeNull();
+      expect(screen.queryByText('Incomplete')).toBeNull();
+    });
+
+    it('does not repeat the body the daemon wrote', async () => {
+      await setup([escalationOf({ questions: [completeQuestion()] })]);
+
+      expect(screen.queryByTestId('escalation-body')).toBeNull();
+    });
+
+    it('marks an incomplete question and still sends its answer', async () => {
+      const { api } = await setup([escalationOf({ questions: [questionOf('q1')] })]);
+
+      expect(screen.getByText('Incomplete')).toBeVisible();
+      expect(sectionTitles()).toEqual(SECTION_TITLES);
+      expect(within(screen.getByTestId('escalation-question')).getAllByText('Not provided')).toHaveLength(5);
+      await userEvent.type(answerField('Question q1?'), 'Yes');
+      await userEvent.click(submitButton());
+      expect(api.answerEscalation).toHaveBeenCalledExactlyOnceWith('e1', { answers: [{ question_id: 'q1', answer: 'Yes' }] });
     });
   });
 

@@ -9,6 +9,7 @@ import { loadConfig } from '../config.js';
 import { startDaemon } from '../daemon.js';
 import { openDatabase } from '../db/database.js';
 import { ProjectRepository } from '../projects/projectRepository.js';
+import { completeHumanQuestion } from '../escalation/humanQuestion.testkit.js';
 import { createTempDirTracker } from '../tempDirTracker.js';
 
 const PROJECT_ID = randomUUID();
@@ -61,7 +62,7 @@ async function bootManager() {
 
 type Booted = Awaited<ReturnType<typeof bootManager>>;
 
-const contractQuestion = (id: string, text = 'may we bump the contract_version?') => ({ id, text, class: 'contract', options: ['yes', 'no'], recommendation: 'no' });
+const contractQuestion = (id: string, text = 'may we bump the contract_version?') => completeHumanQuestion(id, { text, options: ['yes', 'no'], recommendation: 'no' });
 const submit = (booted: Booted, questions: Json[], ticket = TICKET) =>
   booted.manager.client.callTool({ name: 'submit_plan_questions', arguments: { ticket, plan_note_id: booted.planNoteId, questions } });
 async function submitAndReadEscalationId(booted: Booted, questions: Json[], ticket = TICKET): Promise<string> {
@@ -413,7 +414,7 @@ describe('QE — the escalation routes on a booted daemon', () => {
       const { nextFrameOfType } = await openSocket();
       const escalationId = await submitAndReadEscalationId(booted, [contractQuestion('q1')]);
 
-      await submit(booted, [{ id: 'q9', text: 'may we waive the criterion', class: 'dod_waiver' }]);
+      await submit(booted, [completeHumanQuestion('q9', { text: 'may we waive the criterion', class: 'dod_waiver' })]);
 
       const joined = await nextFrameOfType('escalation.raised', 2);
       expect(joined.escalation).toMatchObject({ id: escalationId, questions: [{ questionId: 'q1' }, { questionId: 'q9' }] });

@@ -1,4 +1,4 @@
-import type { Session, WorkingState } from '@openfleet/shared';
+import { escalationIdOfDaemonLine, type Session, type WorkingState } from '@openfleet/shared';
 
 export interface AttentionItem {
   readonly session: Session;
@@ -38,9 +38,16 @@ export function questionOfEscalationLine(line: string, escalationIds: ReadonlySe
   return isOfTheseEscalations ? trimmedLine.slice(prefix!.length).trim() : undefined;
 }
 
-/** The state without the `[esc:<id>]` questions of known escalations: an open one is asked by its card, a settled one is answered. */
+/**
+ * The state without the lines the daemon wrote for known escalations: an open one is asked by its card, a settled one is answered.
+ * Any other text behind an `[esc:<id>]` prefix stays in sight.
+ */
 export function withoutKnownEscalationLines(state: WorkingState, knownEscalationIds: ReadonlySet<string>): WorkingState {
-  const questionsForHuman = state.questionsForHuman.filter((line) => questionOfEscalationLine(line, knownEscalationIds) === undefined);
+  const isDaemonLineOfKnownEscalation = (line: string): boolean => {
+    const escalationId = escalationIdOfDaemonLine(line.trim());
+    return escalationId !== undefined && knownEscalationIds.has(escalationId);
+  };
+  const questionsForHuman = state.questionsForHuman.filter((line) => !isDaemonLineOfKnownEscalation(line));
   return questionsForHuman.length === state.questionsForHuman.length ? state : { ...state, questionsForHuman };
 }
 

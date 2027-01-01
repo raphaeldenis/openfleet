@@ -19,7 +19,12 @@ const CARD_SELECTOR = '[data-escalation-id]';
 
 const isAwaitingHuman = ({ status }: EscalationQuestionView): boolean => status === 'pending_human';
 
-const oldestFirstThenById = (first: EscalationView, second: EscalationView): number => {
+const readableOptional = (text: string | undefined): string | undefined => (text === undefined ? undefined : showBidiControlsAsEscapes(text));
+
+const isMissingADecisionField = ({ context, whyNow, options, recommendation, expectedAnswer }: EscalationQuestionView): boolean =>
+  !context || !whyNow || !options?.length || !recommendation || !expectedAnswer;
+
+const oldestFirstThenById =(first: EscalationView, second: EscalationView): number => {
   const byCreation = Date.parse(first.createdAt) - Date.parse(second.createdAt);
   if (byCreation !== 0) return byCreation;
   return first.id < second.id ? -1 : 1;
@@ -45,24 +50,35 @@ const classesLabelOf = ({ effectiveClasses, reason }: EscalationQuestionView): s
             <of-kind-badge kind="escalation" />
             <span class="manager" data-testid="escalation-manager" [id]="'escalation-manager-' + card.id">{{ card.managerName }}</span>
             <span class="ticket" data-testid="escalation-ticket" [id]="'escalation-ticket-' + card.id">{{ card.ticket }}</span>
+            @if (card.isIncomplete) {
+              <span class="incomplete">Incomplete</span>
+            }
             <span class="age" data-testid="escalation-age">{{ card.ageLabel }}</span>
           </div>
-          <p class="summary" data-testid="escalation-body">{{ card.summary }}</p>
           <div class="questions" role="group" [attr.aria-label]="'Answer the escalation on ' + card.ticket">
             @for (field of card.fields; track field.questionId) {
               <div class="question" data-testid="escalation-question">
+                <span class="section-title" data-testid="escalation-section-title">Decision</span>
                 <label class="question-text" [for]="field.fieldId">{{ field.text }}</label>
                 <span class="classes" data-testid="escalation-classes">{{ field.classes }}</span>
+                <span class="section-title" data-testid="escalation-section-title">Context</span>
+                <p class="section-text">{{ field.context ?? notProvided }}</p>
+                <span class="section-title" data-testid="escalation-section-title">Why now</span>
+                <p class="section-text">{{ field.whyNow ?? notProvided }}</p>
+                <span class="section-title" data-testid="escalation-section-title">Options</span>
                 @if (field.options.length > 0) {
                   <ul class="options" aria-label="Options">
                     @for (option of field.options; track $index) {
                       <li>{{ option }}</li>
                     }
                   </ul>
+                } @else {
+                  <p class="section-text">{{ notProvided }}</p>
                 }
-                @if (field.recommendation; as recommendation) {
-                  <p class="recommendation" data-testid="escalation-recommendation"><span class="recommendation-label">Manager recommends</span> {{ recommendation }}</p>
-                }
+                <span class="section-title" data-testid="escalation-section-title">Recommendation</span>
+                <p class="section-text" data-testid="escalation-recommendation">{{ field.recommendation ?? notProvided }}</p>
+                <span class="section-title" data-testid="escalation-section-title">Expected answer</span>
+                <p class="section-text">{{ field.expectedAnswer ?? notProvided }}</p>
                 <textarea
                   class="answer"
                   rows="2"
@@ -101,14 +117,14 @@ const classesLabelOf = ({ effectiveClasses, reason }: EscalationQuestionView): s
     .manager { font-weight: 500; overflow-wrap: anywhere; }
     .ticket { font-family: var(--mono); font-size: .75rem; color: var(--mut); overflow-wrap: anywhere; }
     .age { margin-left: auto; font-size: .6875rem; color: var(--mut); }
-    .summary { margin: 0; font-size: .75rem; color: var(--mut); white-space: pre-wrap; overflow-wrap: anywhere; }
+    .incomplete { padding: 0 .375rem; border: 1px solid var(--line); border-radius: .25rem; font-family: var(--mono); font-size: .625rem; }
+    .section-title { font-size: .6875rem; font-weight: 600; color: var(--mut); }
+    .section-text { margin: 0; font-size: .75rem; white-space: pre-wrap; overflow-wrap: anywhere; }
     .questions { display: flex; flex-direction: column; gap: .75rem; }
     .question { display: flex; flex-direction: column; gap: .25rem; min-width: 0; }
     .question-text { font-weight: 500; white-space: pre-wrap; overflow-wrap: anywhere; }
     .classes { font-family: var(--mono); font-size: .6875rem; color: var(--mut); }
     .options { margin: 0; padding: 0 0 0 1rem; font-size: .75rem; overflow-wrap: anywhere; }
-    .recommendation { margin: 0; font-size: .75rem; color: var(--mut); white-space: pre-wrap; overflow-wrap: anywhere; }
-    .recommendation-label { font-weight: 600; }
     .answer { width: 100%; box-sizing: border-box; padding: .375rem .5rem; border: 1px solid var(--line); border-radius: .375rem; background: var(--sunk); color: var(--fg); font: inherit; resize: vertical; }
     .answer:focus-visible { outline: .125rem solid var(--accent); outline-offset: .125rem; }
     .hint { margin: 0; font-size: .75rem; color: var(--mut); }
@@ -124,6 +140,7 @@ export class EscalationCardsComponent {
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly now = tickingNow();
   protected readonly isConnected = this.events.connected;
+  protected readonly notProvided = 'Not provided';
   private readonly drafts = signal<Readonly<Record<string, string>>>({});
   private readonly pendingIds = signal<ReadonlySet<string>>(new Set());
   private readonly retryingIds = signal<ReadonlySet<string>>(new Set());
@@ -180,8 +197,11 @@ export class EscalationCardsComponent {
         fieldId: `escalation-answer-${escalation.id}-${question.questionId}`,
         text: showBidiControlsAsEscapes(question.text),
         classes: showBidiControlsAsEscapes(classesLabelOf(question)),
+        context: readableOptional(question.context),
+        whyNow: readableOptional(question.whyNow),
         options: (question.options ?? []).map(showBidiControlsAsEscapes),
-        recommendation: question.recommendation === undefined ? undefined : showBidiControlsAsEscapes(question.recommendation),
+        recommendation: readableOptional(question.recommendation),
+        expectedAnswer: readableOptional(question.expectedAnswer),
         answer: drafts[draftKeyOf(escalation.id, question.questionId)] ?? '',
       }));
       const areAllQuestionsAnswered = fields.length > 0 && fields.every(({ answer }) => answer.trim() !== '');
@@ -191,7 +211,7 @@ export class EscalationCardsComponent {
         managerName: this.managerNameOf(escalation.managerId),
         managerEmoji: this.sessionsById().get(escalation.managerId)?.emoji ?? '',
         ageLabel: compactElapsedLabel(elapsedSecondsSince(escalation.createdAt, nowMs)),
-        summary: showBidiControlsAsEscapes(escalation.body),
+        isIncomplete: escalation.questions.filter(isAwaitingHuman).some(isMissingADecisionField),
         fields,
         canSubmit: areAllQuestionsAnswered,
         isPending: this.pendingIds().has(escalation.id),
