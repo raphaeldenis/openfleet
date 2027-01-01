@@ -4,7 +4,7 @@ import { OpenFleetError, type RemovedWorktree, type StaleWorktreeCleanup, type S
 import { isLinkedWorktreeRoot } from '../git/linkedWorktree.js';
 import { creatingProjectOf } from '../git/worktreeProjectMarker.js';
 import { GitReadFailure, readFailureOrRethrow, WorktreeError } from '../git/worktrees.js';
-import { listRepoWorktrees, mainWorktreeOf, notRemovableReasonOf, pushStateOf, removeWorktree, type RemoveWorktreeInput, type RepoWorktree } from '../git/worktreeInventory.js';
+import { listRepoWorktrees, mainWorktreeOf, notRemovableReasonOf, pushStateOf, removeWorktree, unknownStateError, type RemoveWorktreeInput, type RepoWorktree } from '../git/worktreeInventory.js';
 import { ProjectNotFoundError } from '../projects/projectErrors.js';
 import type { ProjectRepository } from '../projects/projectRepository.js';
 import type { SessionService } from '../sessions/sessionService.js';
@@ -110,9 +110,19 @@ export class WorktreeService {
     const removal = await removeWorktree({
       repoPath, worktreePath, worktreesRoot: this.deps.worktreesRoot, env: this.deps.env,
       findLiveSessionIn: (worktree) => this.liveSessionIn(worktree.path), ...guards,
+    }).catch(async (error: unknown) => {
+      const isNotListed = error instanceof OpenFleetError && error.code === 'not_found';
+      throw isNotListed && await this.isListedAsUnreachable(repoPath, worktreePath) ? unknownStateError() : error;
     });
     this.deps.gcState?.forget(removal.removed);
     return removal;
+  }
+
+  /** A refused removal git no longer lists, at a path that cannot be read for now. */
+  private async isListedAsUnreachable(repoPath: string, worktreePath: string): Promise<boolean> {
+    const record = this.deps.gcState?.get(worktreePath);
+    const isRecordedForThisRepository = record !== undefined && record.repoPath === await mainWorktreeOf(repoPath, this.deps.env);
+    return isRecordedForThisRepository && refusedRemovalsOf({ records: [record], listed: [], worktreesRoot: this.deps.worktreesRoot }).unreachable.length > 0;
   }
 
   /**
@@ -247,6 +257,7 @@ export class WorktreeService {
       repoPath: worktree.repoPath, path: worktree.path, branch: worktree.branch, head: worktree.head, isMain: worktree.isMain, isDetached: worktree.isDetached,
       isLocked: worktree.isLocked, isPrunable: worktree.isPrunable, isDirty: worktree.isDirty, ...usage,
       isUnderWorktreesRoot: worktree.isUnderWorktreesRoot, removable: notRemovableReason === undefined, ...(notRemovableReason && { notRemovableReason }),
+      ...(worktree.isUnreachable && { isUnreachable: true as const }),
       prState: recorded?.pullRequest?.state ?? null, decision: recorded?.decision ?? null, reason: recorded?.reason ?? null,
     };
   }
