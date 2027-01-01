@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { startGovernanceFixture, type GovernanceFixture } from '../governance/governanceQueue.testkit.js';
 
 let fixture: GovernanceFixture;
@@ -72,5 +72,55 @@ describe('the scheduled event tools of a manager', () => {
 
     expect(refusal).toMatch(/^error outside_lineage: /);
     expect((await jsonOf(lead, 'list_argus_events')).events).toHaveLength(1);
+  });
+});
+
+describe('the local time in get_argus_status', () => {
+  const initialTimeZone = process.env.TZ;
+  // 5 h 30 ahead of UTC: the local day, hour and minute all differ from the UTC ones.
+  const INSTANT = new Date('2026-10-31T20:00:05Z');
+  const LOCAL_WALL_CLOCK = '2026-11-01T01:30:05';
+  const TEN_MINUTES_LATER_LOCAL = '2026-11-01T01:40:05';
+  const TEN_MINUTES_LATER_UTC = '2026-10-31T20:10:05.000Z';
+
+  beforeEach(() => {
+    process.env.TZ = 'Asia/Kolkata';
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    if (initialTimeZone === undefined) delete process.env.TZ;
+    else process.env.TZ = initialTimeZone;
+  });
+
+  const freezeTheClock = () => vi.useFakeTimers({ toFake: ['Date'], now: INSTANT });
+
+  it('gives a caller that is no manager the wall clock of the daemon machine, with no offset', async () => {
+    const worker = await fixture.connect(fixture.worker.id);
+    freezeTheClock();
+
+    const status = await jsonOf(worker, 'get_argus_status');
+
+    expect(status.manager).toBeNull();
+    expect(status.now_local).toBe(LOCAL_WALL_CLOCK);
+  });
+
+  it('gives a manager the same local time next to contract_version', async () => {
+    const lead = await fixture.connect(fixture.lead.id);
+    freezeTheClock();
+
+    const status = await jsonOf(lead, 'get_argus_status');
+
+    expect(status.manager).not.toBeNull();
+    expect(status.now_local).toBe(LOCAL_WALL_CLOCK);
+  });
+
+  it('is the clock that `at` reads: ten minutes after now_local is due ten minutes later in UTC', async () => {
+    const lead = await fixture.connect(fixture.lead.id);
+    freezeTheClock();
+
+    const scheduled = await jsonOf(lead, 'schedule_argus_event', { message: 'check back', at: TEN_MINUTES_LATER_LOCAL });
+
+    expect(scheduled.due_at).toBe(TEN_MINUTES_LATER_UTC);
   });
 });

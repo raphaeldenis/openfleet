@@ -455,6 +455,10 @@ Migrations: `054_project_shared_repo`: `projects.shared_repo`. `058_session_atte
 
 One page gathers the changes of contract 15, the BREAKING entries vs 14, the new variables and the migrations: [docs/contract-15.md](docs/contract-15.md). Several contract 15 entries sit in the section "Unreleased" above; the entries below and above stay the record.
 
+STATUS-SLIM01, the local time in `get_argus_status` (additive, no tool input schema change, so `contract_version` stays 15 and the pin does not move):
+
+- `get_argus_status` gains `now_local`, next to `contract_version`, for every caller: the wall clock of the daemon machine's time zone as `2026-10-31T09:30:00`, with no offset. It is the clock that the `at` parameter of `schedule_argus_event` reads.
+
 PARITY-NOTE-02, add and delete a note section (additive; contract 15 is untagged, so the tools below join it and the pin goes from 119 to 121 tools; `contract_version` stays 15; no migration, no new error code):
 
 - `add_note_section` added: `{ note, heading, content }` adds a new `##` section at the end of the note, even when a section already has that title. It needs no rev. Every existing byte stays; content that would change the section structure is refused with `invalid_body`.
