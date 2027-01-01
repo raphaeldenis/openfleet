@@ -136,7 +136,7 @@ export interface IntegrationView {
   name: string;
   provider: string;
   resource?: string;
-  /** Present when the provider does not allow the recorded `resource`: no default query is run for the integration. */
+  /** Present when the provider does not allow the recorded `resource`: the poller runs no default query for the integration. A refresh still probes its connection, so `health` can read `ok`. */
   resourceProblem?: 'not_a_project_key';
   credential: SecretStatus;
   credentialChecked?: false;

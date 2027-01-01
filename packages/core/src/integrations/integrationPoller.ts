@@ -21,7 +21,7 @@ const UNRESOLVED_NEWEST_FIRST = 'resolution = Unresolved ORDER BY updated DESC';
 
 /**
  * The query the daemon runs against a provider when the integration has no view configuration: fixed by the daemon, never typed by an agent.
- * A profile narrowed to a project key reads that project; one with no resource reads what is assigned to the credential's owner; any other resource has no query, so nothing is read for it.
+ * A profile narrowed to a project key reads that project; one with no resource reads what is assigned to the credential's owner; any other resource has no query, so the poller reads nothing for it.
  * An integration with an active view configuration runs the query a human approved; a proposal waiting for approval changes nothing. An active row that no longer matches its approval runs nothing at all.
  */
 export const pollJqlOf = (resource: string | undefined): string | undefined => {

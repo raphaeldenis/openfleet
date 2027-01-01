@@ -1071,6 +1071,16 @@ describe('the resource of a new Jira integration', () => {
     expect(answer.json).toMatchObject({ error: 'integration_label_is_secret' });
   });
 
+  it('is refused as a credential, not as a bad key, when it is the token stored for its Jira connection', async () => {
+    const token = makeCanary();
+    const connection = await createConnection();
+    await setTokenAsHuman(connection.id, token);
+
+    const answer = await requestCreation(connection.id, { resource: token });
+
+    expect(answer.json).toMatchObject({ error: 'integration_label_is_secret' });
+  });
+
   it('is refused after an unknown project and an unknown connection are', async () => {
     const connection = await createConnection();
 
@@ -1164,6 +1174,18 @@ describe('an integration already recorded with a resource that is not a project 
     expect((await toolAnswer('list_integrations')).integrations).toMatchObject([{ id: integrationId, resource_problem: 'not_a_project_key' }]);
     expect(await toolAnswer('get_integration_health', { integration: integrationId })).toMatchObject({ resource_problem: 'not_a_project_key', health: 'unknown' });
     expect(await toolAnswer('refresh_integration', { integration: integrationId })).toMatchObject({ resource_problem: 'not_a_project_key' });
+  });
+
+  it('still has its connection probed by a refresh, on the health path alone, and is then healthy while no issue is searched', async () => {
+    await fixture.close();
+    await startDaemonWith([jiraProviderOn(jira.port)], { isProbeReal: true });
+    const { integrationId } = await recordedWithBadResource();
+
+    const refreshed = await toolAnswer('refresh_integration', { integration: integrationId });
+    await poll();
+
+    expect(jira.seen.map((request) => request.path)).toEqual(['/rest/api/3/myself']);
+    expect(refreshed).toMatchObject({ health: 'ok', resource_problem: 'not_a_project_key' });
   });
 
   it('does not stop a valid integration beside it from being read', async () => {
