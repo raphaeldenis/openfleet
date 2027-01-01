@@ -240,6 +240,56 @@ describe('PATCH /api/projects/:id', () => {
   });
 
   it.each([
+    ['inside', (folder: string) => join(folder, 'specs', 'gone.md')],
+    ['outside', () => join(tempDirs.make('of-link-gone-'), 'gone.md')],
+  ])('ignores a note file that is a dead link to a target %s the folder and imports the other files', async (_where, targetOf) => {
+    const project = await existingProject();
+    const folder = aFolder();
+    mkdirSync(join(folder, 'specs'));
+    writeFileSync(join(folder, 'specs', 'design.md'), '# Design');
+    symlinkSync(targetOf(folder), join(folder, 'specs', 'dead.md'));
+
+    const res = await patchProject(project.id, { docsFolderPath: folder });
+
+    expect(res.status).toBe(200);
+    expect(db.prepare('SELECT title FROM notes WHERE project_id = ?').all(project.id)).toEqual([{ title: 'design' }]);
+  });
+
+  it.each([
+    ['inside', (folder: string) => join(folder, 'gone')],
+    ['outside', () => join(tempDirs.make('of-link-gone-dir-'), 'gone')],
+  ])('ignores a docs subfolder that is a dead link to a target %s the folder and creates nothing through it', async (_where, targetOf) => {
+    const project = await existingProject();
+    const folder = aFolder();
+    const target = targetOf(folder);
+    mkdirSync(join(folder, 'specs'));
+    writeFileSync(join(folder, 'specs', 'design.md'), '# Design');
+    symlinkSync(target, join(folder, 'plans'));
+
+    const res = await patchProject(project.id, { docsFolderPath: folder });
+
+    expect(res.status).toBe(200);
+    expect(db.prepare('SELECT title FROM notes WHERE project_id = ?').all(project.id)).toEqual([{ title: 'design' }]);
+    expect(existsSync(target)).toBe(false);
+  });
+
+  it('still refuses a note file that leads outside the folder when a dead link sits beside it', async () => {
+    const project = await existingProject();
+    const folder = aFolder();
+    const outside = tempDirs.make('of-link-outside-live-');
+    writeFileSync(join(outside, 'secret.md'), 'secret');
+    mkdirSync(join(folder, 'specs'));
+    symlinkSync(join(outside, 'gone.md'), join(folder, 'specs', 'a-dead.md'));
+    symlinkSync(join(outside, 'secret.md'), join(folder, 'specs', 'b-leak.md'));
+
+    const res = await patchProject(project.id, { docsFolderPath: folder });
+
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ error: 'path_escapes_docs_folder' });
+    expect(noteRowCount()).toBe(0);
+  });
+
+  it.each([
     ['a relative path', () => 'docs'],
     ['a missing folder', () => join(aFolder(), 'gone')],
   ])('refuses %s and leaves the project unchanged', async (_label, pathOf) => {
