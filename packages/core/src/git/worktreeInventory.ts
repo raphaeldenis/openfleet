@@ -232,7 +232,7 @@ const REFUSAL_TEXT: Record<Exclude<WorktreeRefusalReason, 'in_use'>, { message: 
 
 /** A folder that goes away during a removal may be on a volume that comes back: the hint advises against removing anything. */
 function folderNotThereError(): OpenFleetError {
-  return new OpenFleetError('constraint_violation', 'the worktree folder is not there now: nothing was removed.', { hint: 'Do not remove or prune anything: check that the worktrees folder can be read, or tell a human.', detail: { reason: 'missing' } });
+  return new OpenFleetError('constraint_violation', 'the worktree folder is not there now: nothing was removed.', { hint: 'Do not remove or prune anything: check that the worktrees folder is mounted and readable.', detail: { reason: 'missing' } });
 }
 
 function refusalFor(reason: WorktreeRefusalReason, liveSessionId: string | undefined): OpenFleetError {

@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, delimiter, join } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
@@ -33,6 +33,7 @@ import { createTempDirTracker } from '../tempDirTracker.js';
 import { WorktreeGcStateRepository, type WorktreeGcRecord } from '../worktrees/worktreeGcStateRepository.js';
 import { WorktreeGrowthGuard, type WorktreeGrowthWarning } from '../worktrees/worktreeGrowthGuard.js';
 import { WorkingStateService } from '../workingState/workingStateService.js';
+import { WorktreeService } from '../worktrees/worktreeService.js';
 import { createMcpHandler } from './mcpServer.js';
 import { knowledgeSearchFor } from './knowledgeTools.testkit.js';
 import { governanceQueueFor } from '../governance/governanceQueueFor.testkit.js';
@@ -143,6 +144,23 @@ describe('the project marker of the worktrees the daemon creates', () => {
     const session = await sessions.createInWorktree({ repoPath, branchName: 'task/session-marked', directory: repoPath, name: 'Marked', harness: 'fake', emoji: '🤖', projectId });
 
     expect(await creatingProjectOf({ worktreePath: session.directory })).toBe(projectId);
+  });
+});
+
+describe('remove_worktree, when the folder goes away just before the removal', () => {
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  it('tells the agent to leave it to a human, not what a human is told to check', async () => {
+    const linked = await aMarkedWorktree('task/gone-before-git');
+    const removeFromRepository = WorktreeService.prototype.removeFromRepository;
+    vi.spyOn(WorktreeService.prototype, 'removeFromRepository').mockImplementation(function (this: WorktreeService, repo, path, guards) {
+      return removeFromRepository.call(this, repo, path, { ...guards, afterChecks: () => renameSync(path, `${path}-away`) });
+    });
+
+    const result = await (await connect(leadToken)).callTool({ name: 'remove_worktree', arguments: { repo_path: repoPath, path: linked } });
+
+    expect(textOf(result)).toContain('the worktree folder is not there now: nothing was removed. (reason: missing) Do not commit, remove or change anything there. Leave it and tell a human.');
+    expect(textOf(result)).not.toContain('mounted');
   });
 });
 

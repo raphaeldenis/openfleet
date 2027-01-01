@@ -314,6 +314,8 @@ export class WorktreeGcService {
   }
 
   private reportUnknownState(repoPath: string): void {
+    // Nothing is read: every record counts, as it does for a daemon that has just started.
+    this.silentRecordsOf.delete(repoPath);
     if (this.repositoriesInUnknownState.has(repoPath)) return;
     this.repositoriesInUnknownState.add(repoPath);
     log('warn', `worktree-gc repo=${basename(repoPath)} state=unknown`);
@@ -390,8 +392,10 @@ export class WorktreeGcService {
       const judged = await this.decisionOf({ worktree, knowledge, cwds });
       const { decision, reason } = await this.unlessProjectUnverified(judged, { projectId, repoPath, worktreePath: worktree.path });
       const record: WorktreeGcRecord = { worktreePath: worktree.path, repoPath, branch: worktree.branch, githubRepository, ...(recorded && { pullRequest: recorded }), decision, reason, decidedAt: this.deps.clock() };
-      // A worktree whose folder is not there is not read: what is recorded for it stays.
-      const isRecorded = isWorktreesRootReachable(this.deps.worktreesRoot) && isFolder(worktree.path);
+      // A worktree whose folder is not there is not read: what is recorded for it stays. A refused removal only gives way to a normal read.
+      const isReadNormally = !worktree.isPrunable && !worktree.isStatusUnknown && reason !== 'status_failed';
+      const isRefusalKept = !isReadNormally && this.deps.state.get(worktree.path)?.reason === 'removal_refused';
+      const isRecorded = isWorktreesRootReachable(this.deps.worktreesRoot) && isFolder(worktree.path) && !isRefusalKept;
       if (isRecorded) this.deps.state.save(record);
       decided.push({ worktree, record, isRecorded });
     }
@@ -469,7 +473,7 @@ export class WorktreeGcService {
     const { record } = entry;
     const worktreePath = entry.worktree.path;
     const current = (await this.candidatesOf(repoPath)).find(({ path }) => path === worktreePath);
-    if (!current || !record.pullRequest) return this.recordStopped(entry, { decision: 'kept', reason: 'missing' });
+    if (!current || !record.pullRequest) return this.recordStopped(entry, { decision: 'kept', reason: 'missing' }, { isStillListed: current !== undefined });
     const judgedAgain = await this.decisionOf({ worktree: current, knowledge: { kind: 'known', pullRequest: knownOf(record.pullRequest) }, cwds: this.memoizedProcessCwds() });
     if (judgedAgain.decision !== 'removable') return this.recordStopped(entry, judgedAgain);
     const markerPath = await findProjectMarkerPath({ worktreePath, env: this.deps.env });
@@ -516,9 +520,11 @@ export class WorktreeGcService {
   }
 
   /** Writes why the removal did not happen as the decision of the worktree; always false: nothing was removed. */
-  private recordStopped(entry: DecidedWorktree, { decision, reason }: WorktreeRemovalDecision): false {
+  private recordStopped(entry: DecidedWorktree, { decision, reason }: WorktreeRemovalDecision, { isStillListed } = { isStillListed: true }): false {
     entry.record = { ...entry.record, decision, reason, decidedAt: this.deps.clock() };
-    if (isWorktreesRootReachable(this.deps.worktreesRoot)) this.deps.state.save(entry.record);
+    // A listed worktree whose folder is not there is not read; one git no longer lists is recorded on the word of that listing.
+    const isFolderUnread = isStillListed && !isFolder(entry.worktree.path);
+    if (isWorktreesRootReachable(this.deps.worktreesRoot) && !isFolderUnread) this.deps.state.save(entry.record);
     return false;
   }
 }

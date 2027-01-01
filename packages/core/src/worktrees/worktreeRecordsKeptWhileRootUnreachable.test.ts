@@ -30,6 +30,7 @@ let gh: FakeGh;
 let worktreesRoot: string;
 let repoPath: string;
 let afterRemovalChecks: (worktreePath: string) => void;
+let beforeRemoval: (worktreePath: string) => void;
 let service: WorktreeGcService;
 let worktrees: WorktreeService;
 let gitEnv: NodeJS.ProcessEnv;
@@ -54,6 +55,7 @@ const buildService = (): WorktreeGcService => {
     processCwds: async () => [],
     daily: new WorktreeGcDailyRepository(db),
     afterRemovalChecks: (worktreePath) => afterRemovalChecks(worktreePath),
+    beforeRemoval: (worktreePath) => beforeRemoval(worktreePath),
   });
 };
 
@@ -115,6 +117,7 @@ beforeEach(() => {
   git(repoPath, 'push', '-u', 'origin', 'main');
   gh = createFakeGh({ stdout: '[]' });
   afterRemovalChecks = () => {};
+  beforeRemoval = () => {};
   gitEnv = { ...process.env };
   now = '2026-12-08T10:00:00.000Z';
   announced = [];
@@ -192,7 +195,7 @@ describe('the worktree records while a folder is missing', () => {
     await expect(removal).rejects.toMatchObject({
       code: 'constraint_violation',
       message: 'the worktree folder is not there now: nothing was removed.',
-      options: { hint: 'Do not remove or prune anything: check that the worktrees folder can be read, or tell a human.', detail: { reason: 'missing' } },
+      options: { hint: 'Do not remove or prune anything: check that the worktrees folder is mounted and readable.', detail: { reason: 'missing' } },
     });
   });
 });
@@ -329,5 +332,162 @@ describe('the limits of what an empty or repopulated worktrees root tells', () =
     await service.runAllProjects();
 
     expect(state.get(worktree.path)).toMatchObject({ decision: 'to_triage', reason: 'removal_refused' });
+  });
+});
+
+const recordRefusedRemovalOf = ({ path, branch }: LinkedWorktree): void =>
+  state.save({ worktreePath: path, repoPath, branch, githubRepository: GITHUB_REPOSITORY, decision: 'to_triage', reason: 'removal_refused', decidedAt: 'now' });
+
+/** The folder of git's own files about a linked worktree. */
+const gitAdminDirectoryOf = (worktreePath: string): string => git(worktreePath, 'rev-parse', '--absolute-git-dir').trim();
+
+/** A merged worktree next to another one, which keeps the root non-empty. */
+async function aMergedWorktreeAndAnother(): Promise<LinkedWorktree> {
+  const worktree = await aWorktree('feat-merged');
+  await aWorktree('feat-other');
+  ghListsMergedPullRequestOf(worktree);
+  return worktree;
+}
+
+const theNextDay = (): void => {
+  now = '2026-12-09T10:00:00.000Z';
+  announced = [];
+  dailyLines = [];
+};
+
+describe('the record of a refused removal, while git lists the worktree', () => {
+  it('stays when the worktree has lost its .git file, through a prune and a removing pass', async () => {
+    const worktree = await aMergedWorktreeAndAnother();
+    recordRefusedRemovalOf(worktree);
+    rmSync(join(worktree.path, '.git'));
+
+    await service.runAllProjects();
+
+    expect.soft(state.get(worktree.path)).toMatchObject({ reason: 'removal_refused' });
+    git(repoPath, 'worktree', 'prune');
+    turnAutoRemovalOn();
+    await service.runAllProjects();
+    expect(state.get(worktree.path)).toMatchObject({ reason: 'removal_refused' });
+  });
+
+  it('stays while the state of the worktree cannot be read', async () => {
+    const worktree = await aMergedWorktreeAndAnother();
+    recordRefusedRemovalOf(worktree);
+    writeFileSync(join(gitAdminDirectoryOf(worktree.path), 'index'), 'not an index');
+
+    await service.runAllProjects();
+
+    expect(state.get(worktree.path)).toMatchObject({ reason: 'removal_refused' });
+  });
+
+  it('is replaced by the decision of the worktree once it is read normally, as one recreated by hand is', async () => {
+    const worktree = await aMergedWorktreeAndAnother();
+    recordRefusedRemovalOf(worktree);
+
+    await service.runAllProjects();
+
+    expect(state.get(worktree.path)).toMatchObject({ decision: 'removable', reason: 'merged' });
+  });
+});
+
+describe('a listed worktree whose folder goes away', () => {
+  it('keeps its record when the folder goes away before the removal judges it again', async () => {
+    const worktree = await aMergedWorktreeAndAnother();
+    turnAutoRemovalOn();
+    beforeRemoval = (path) => renameSync(path, `${path}-away`);
+
+    await service.runAllProjects();
+
+    expect(state.get(worktree.path)).toMatchObject({ decision: 'removable', reason: 'merged' });
+  });
+
+  it('is announced as still removable when its folder goes away just before git is asked', async () => {
+    const worktree = await aMergedWorktreeAndAnother();
+    turnAutoRemovalOn();
+    afterRemovalChecks = (path) => renameSync(path, `${path}-away`);
+
+    await service.runAllProjects();
+
+    expect(announced).toEqual([{ repoName: basename(repoPath), mode: 'remove', removable: 1, kept: 0, toTriage: 1, removed: 0 }]);
+    expect(state.get(worktree.path)).toMatchObject({ decision: 'removable', reason: 'merged' });
+  });
+
+  it('stays counted as it was recorded, with no change announced', async () => {
+    const worktree = await aMergedWorktreeAndAnother();
+    await service.runAllProjects();
+    rmSync(worktree.path, { recursive: true });
+    theNextDay();
+
+    await service.runAllProjects();
+
+    expect(announced).toEqual([]);
+    expect(dailyLines).toEqual(['worktree-gc daily seen=2 removable=1 to_triage=1 kept=0 removed=0']);
+  });
+});
+
+describe('the daily line and the announcements, once a record no longer counts', () => {
+  it('takes an erased record off the daily line once', async () => {
+    await aWorktreeRemovedOutsideOpenFleet();
+    turnAutoRemovalOn();
+    theNextDay();
+
+    await service.runAllProjects();
+
+    expect(dailyLines).toEqual(['worktree-gc daily seen=1 removable=0 to_triage=1 kept=0 removed=0']);
+  });
+
+  it('does not announce the drop of a count in report mode, which the next daily line shows and the list no longer does', async () => {
+    const worktree = await aWorktreeRemovedOutsideOpenFleet();
+    theNextDay();
+
+    await service.runAllProjects();
+
+    expect(announced).toEqual([]);
+    expect(dailyLines).toEqual(['worktree-gc daily seen=1 removable=0 to_triage=1 kept=0 removed=0']);
+    expect(await inventoryOf(worktree.path)).toBeUndefined();
+  });
+
+  it('counts every recorded decision while the state is unknown, as a restarted daemon does', async () => {
+    const worktree = await aPartlyRemovedWorktree();
+    await aWorktree('feat-other');
+    chmodSync(join(worktree.path, 'cache'), 0o755);
+    rmSync(worktree.path, { recursive: true });
+    await service.runAllProjects();
+    theNextDay();
+
+    await whileTheWorktreesRootIsAway(() => service.runAllProjects());
+
+    expect(dailyLines).toEqual(['worktree-gc daily seen=2 removable=0 to_triage=2 kept=0 removed=0']);
+  });
+});
+
+describe('the limits of what git and the worktrees root prove', () => {
+  it('erases, on a removing pass, the record of a worktree whose git administration folder cannot be read', async () => {
+    const worktree = await aMergedWorktreeAndAnother();
+    await service.runAllProjects();
+    const adminDirectory = gitAdminDirectoryOf(worktree.path);
+    turnAutoRemovalOn();
+    chmodSync(adminDirectory, 0o000);
+
+    try {
+      await service.runAllProjects();
+    } finally {
+      chmodSync(adminDirectory, 0o755);
+    }
+
+    expect(state.get(worktree.path)).toBeUndefined();
+  });
+
+  it('counts any entry under the root, a .DS_Store file included, as a root that holds something', async () => {
+    const worktree = await aWorktree('feat-merged');
+    ghListsMergedPullRequestOf(worktree);
+    await service.runAllProjects();
+    git(repoPath, 'worktree', 'remove', worktree.path);
+    writeFileSync(join(worktreesRoot, '.DS_Store'), '');
+    turnAutoRemovalOn();
+
+    await service.runAllProjects();
+
+    expect(state.get(worktree.path)).toBeUndefined();
   });
 });
