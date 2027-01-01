@@ -24,6 +24,7 @@ import { showBidiControlsAsEscapes, showInvisibleControlsAsEscapes } from '../co
           }
           <span class="age" data-testid="inbox-attention-age">{{ ageLabel() }}</span>
         </div>
+        <span class="free-text">Free text: no decision fields</span>
         @for (line of questions(); track $index) {
           <p class="line" data-testid="inbox-attention-question">{{ line }}</p>
         }
@@ -49,6 +50,7 @@ import { showBidiControlsAsEscapes, showInvisibleControlsAsEscapes } from '../co
     .blocking + .age { margin-left: 0; }
     .line { margin: 0; min-width: 0; overflow-wrap: anywhere; }
     .line--blocker { color: var(--mut); }
+    .free-text { font-size: .6875rem; color: var(--mut); }
     of-composer { display: block; margin: 0 -.75rem; }
   `,
 })

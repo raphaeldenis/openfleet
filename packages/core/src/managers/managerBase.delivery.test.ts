@@ -13,7 +13,7 @@ import { RELEASED_BASE_SHAS } from './releasedBaseShas.js';
 
 const SHIPPED_BASE_URL = new URL('../../templates/manager/base.md', import.meta.url);
 const SHIPPED_SHA_URL = new URL('../../templates/manager/base.sha256', import.meta.url);
-const TARGET_BYTES = 6144;
+const TARGET_BYTES = 6400;
 const MAX_BYTES = 8192;
 const SECTION_COUNT = 10;
 
@@ -135,6 +135,15 @@ describe('the shipped manager base', () => {
     expect(ladder).toContain('`warnings: ["list_refusal: …"]`');
     expect(ladder).toMatch(/card waits in the Inbox/);
     expect(ladder).toMatch(/never submit the batch again/);
+  });
+
+  it('ships version 8, whose §6 says how to write a decision request and how to recall a pending one', () => {
+    const { version, sections } = loadManagerBase();
+    const ladder = sections.find((section) => section.id === '§6')?.text ?? '';
+
+    expect(version).toBe(8);
+    expect(ladder).toContain('Write the six decision fields of each question for the human in the plan note before you submit.');
+    expect(ladder).toContain('A reminder of a pending point repeats the whole request from that note; at most three points in full, the others are counted.');
   });
 
   it('cites the two manager escalation tools the real daemon registers', () => {

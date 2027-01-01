@@ -4,6 +4,9 @@ export interface FloorInput {
   text: string;
   options?: readonly string[];
   recommendation?: string;
+  context?: string;
+  why_now?: string;
+  expected_answer?: string;
   paths?: readonly string[];
 }
 
@@ -99,13 +102,14 @@ const mentionsKeyword = (fields: readonly string[], keyword: string): boolean =>
 };
 
 /**
- * Returns the escalating classes that the text, the options, the recommendation and the paths of a question put in its floor,
+ * Returns the escalating classes that the text, the decision fields and the paths of a question put in its floor,
  * in the order of the vocabulary. The floor is a heuristic on keywords and paths: it only ever adds classes.
  */
 export function computeFloorClasses(input: FloorInput, extraRules: readonly ExtraRule[] = []): EscalatingClass[] {
   const rules = [...BUILT_IN_RULES, ...extraRules.map(asRule)];
   const paths = input.paths ?? [];
-  const fields = [input.text, ...(input.options ?? []), ...(input.recommendation === undefined ? [] : [input.recommendation]), ...paths].map(comparable);
+  const prose = [input.text, input.context, input.why_now, ...(input.options ?? []), input.recommendation, input.expected_answer];
+  const fields = [...prose.filter((field) => field !== undefined), ...paths].map(comparable);
   const pathsAsSegments = paths.map(segmentsOfPath);
 
   const isInFloor = (rule: FloorRule): boolean => {

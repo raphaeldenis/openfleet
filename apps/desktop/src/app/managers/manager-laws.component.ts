@@ -47,7 +47,7 @@ interface Editing {
           <li class="entry" data-testid="manager-law" [attr.data-law-id]="law.id">
             @if (editing(); as edit) {
               @if (edit.lawId === law.id) {
-                <div class="editor" role="group" [attr.aria-label]="'Edit law: ' + law.excerpt" (keydown.escape)="cancelEdit()">
+                <div class="editor" role="group" [attr.aria-label]="'Edit law: ' + law.excerpt" [attr.data-editor-of]="law.id" (keydown.escape)="cancelEdit()">
                   <label class="field-label" [for]="'law-text-' + law.id">Law text</label>
                   <textarea
                     #draftField
@@ -86,7 +86,7 @@ interface Editing {
               </div>
             } @else if (editing()?.lawId !== law.id) {
               <div class="actions">
-                <button type="button" class="of-btn of-btn--secondary" [attr.aria-label]="'Edit law: ' + law.excerpt" (click)="startEdit(law)">Edit</button>
+                <button type="button" class="of-btn of-btn--secondary" [attr.aria-label]="'Edit law: ' + law.excerpt" [attr.data-edits]="law.id" (click)="startEdit(law)">Edit</button>
                 <button type="button" class="of-btn of-btn--secondary" [attr.aria-label]="'Withdraw law: ' + law.excerpt" [attr.data-withdraws]="law.id" (click)="startWithdrawal(law.id)">Withdraw</button>
               </div>
             }
@@ -176,14 +176,18 @@ export class ManagerLawsComponent {
   }
 
   /**
-   * A confirmation hands the focus back to the Withdraw it came from, and a Withdraw hands it to the Cancel of its confirmation.
+   * A confirmation hands the focus back to the Withdraw it came from, a Withdraw hands it to the Cancel of its confirmation,
+   * and an editor hands it back to the Edit of its law.
    * Once the law is gone, the Withdraw of the nearest law takes it, or else the Laws heading.
    */
   private focusTargetAfter(control: HTMLElement): (() => HTMLElement) | undefined {
     const confirmedLawId = control.closest<HTMLElement>('[data-confirms]')?.dataset['confirms'];
-    const lawId = confirmedLawId ?? control.dataset['withdraws'];
+    const editedLawId = control.closest<HTMLElement>('[data-editor-of]')?.dataset['editorOf'];
+    const withdrawnLawId = control.dataset['withdraws'];
+    const lawId = confirmedLawId ?? editedLawId ?? withdrawnLawId;
     if (lawId === undefined) return undefined;
-    const counterpart = confirmedLawId === undefined ? 'cancels' : 'withdraws';
+    const counterpartByOrigin = confirmedLawId !== undefined ? 'withdraws' : 'edits';
+    const counterpart = withdrawnLawId === undefined ? counterpartByOrigin : 'cancels';
     const nearestLawIds = this.lawIdsNearestTo(lawId);
     const withdrawOfNearestLaw = () => nearestLawIds.map((id) => this.buttonOf('withdraws', id)).find(Boolean);
     return () => this.buttonOf(counterpart, lawId) ?? withdrawOfNearestLaw() ?? this.lawsHeading().nativeElement;
@@ -196,7 +200,7 @@ export class ManagerLawsComponent {
     return [...ids.slice(position + 1), ...ids.slice(0, position).reverse()];
   }
 
-  private buttonOf(action: 'withdraws' | 'cancels', lawId: string): HTMLButtonElement | null {
+  private buttonOf(action: 'withdraws' | 'cancels' | 'edits', lawId: string): HTMLButtonElement | null {
     return this.host.querySelector<HTMLButtonElement>(`[data-${action}="${lawId}"]`);
   }
 

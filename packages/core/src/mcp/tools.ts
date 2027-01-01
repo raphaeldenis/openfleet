@@ -16,6 +16,7 @@ function realPathOrItself(directory: string): string {
   }
 }
 import type { ProjectRepository } from '../projects/projectRepository.js';
+import type { WorktreeGcStateRepository } from '../worktrees/worktreeGcStateRepository.js';
 import { resolveModel, type ModelTable } from '../models.js';
 import type { ApprovalService } from '../governance/approvalService.js';
 import type { ManagerService } from '../managers/managerService.js';
@@ -39,6 +40,7 @@ import type { ManagerDenials } from '../policy/managerDenials.js';
 import type { ReviewFindingsRepository } from '../review/reviewFindingsRepository.js';
 import type { ScheduledEventService } from '../managers/scheduledEventService.js';
 import { scheduledEventView } from './scheduledEventTools.js';
+import { localDateTimeOf } from '../managers/localDateTime.js';
 
 const isArbiter = (session: Session): boolean => session.role === ARBITER_ROLE;
 const refuseArbiterLifecycle = () => refuse('outside_lineage', 'an arbiter is run by the escalation service: only the daemon and the human open, message or close it');
@@ -74,6 +76,8 @@ export interface RegisterToolsDeps {
   sessions: SessionService;
   caller: Session;
   worktreesRoot: string;
+  /** Where the record of a path is forgotten once a worktree is created there; absent, none is kept. */
+  worktreeGcState?: Pick<WorktreeGcStateRepository, 'forget'>;
   /** The home directory a config_dir must live under; absent, the OS home directory. */
   homeDirectory?: string;
   projects: Pick<ProjectRepository, 'get'>;
@@ -259,6 +263,7 @@ export function registerTools(server: McpServer, deps: RegisterToolsDeps): void 
     const hook = postCreateHookOf(project);
     const overlay = overlayOf(project, deps.worktreesRoot);
     const created = await createWorktreeWithHook({ repoPath: repo_path, branchName: branch_name, baseRef: base_ref, worktreesRoot: deps.worktreesRoot, projectId: project?.id, hook, overlay });
+    deps.worktreeGcState?.forget(created.path);
     return ok(growthWarning ? { ...created, growthWarning } : created);
   });
 
@@ -454,7 +459,7 @@ export function registerTools(server: McpServer, deps: RegisterToolsDeps): void 
       .filter((line) => line.severity === 'no-go')
       .map(({ ticket, sha, reasons }) => ({ ticket, sha, reasons }));
     const scheduledEvents = (deps.scheduledEvents?.pendingOf(caller.id) ?? []).map(scheduledEventView);
-    return ok({ contract_version: CONTRACT_VERSION, manager, children, blockedTickets, scheduled_events: scheduledEvents });
+    return ok({ contract_version: CONTRACT_VERSION, now_local: localDateTimeOf(new Date()), manager, children, blockedTickets, scheduled_events: scheduledEvents });
   });
 
   server.registerTool('pulse_now', { description: 'Trigger an immediate pulse for a manager (yourself, or a manager you are the parent of)', inputSchema: { session_id: z.string().optional() } }, async ({ session_id }) => {

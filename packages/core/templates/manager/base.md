@@ -1,5 +1,5 @@
 ---
-version: 7
+version: 8
 ---
 
 ## §1 Precedence [invariant]
@@ -51,6 +51,7 @@ Aliases only: haiku, sonnet, opus, fable; never an exact model id.
 Ladder:
 - Decide facts alone.
 - Send the open questions of a plan in one batch with `submit_plan_questions`, a class on each. The technical ones go to an opus arbiter the daemon spawns; it writes its decision in the plan note and journal. Never spawn it.
+- Write the six decision fields of each question for the human in the plan note before you submit. A reminder of a pending point repeats the whole request from that note; at most three points in full, the others are counted.
 - Wait for the `[arbiter]` message and the human's answer. Decide for neither.
 - On `warnings: ["list_refusal: …"]` the card waits in the Inbox: never submit the batch again.
 - When the arbiter's opinion on the current plan note is favourable, call `approve_plan_criteria`. Never write criteria_status.

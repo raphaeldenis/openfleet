@@ -25,6 +25,9 @@ export function refusalSentence(reason: WorktreeRefusalReason): string {
   return fix ? `${what} — ${fix}.` : `${what}.`;
 }
 
+export const UNREACHABLE_SENTENCE =
+  'OpenFleet cannot reach its worktrees folder for now (permissions, an unmounted volume, or a renamed, missing or empty folder), so the state of this worktree is unknown. Do not remove or prune anything: check that the worktrees folder is mounted and readable.';
+
 /** What to do with a folder git stopped tracking while files remain in it. */
 export function leftoverSentence({ isInUse }: { isInUse: boolean }): string {
   const save = isInUse ? 'Close the session working in it, save any files to keep' : 'First save any files to keep';

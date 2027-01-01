@@ -13,6 +13,7 @@ import { FakeHarness } from '../harness/fakeHarness.js';
 import { DEFAULT_MODEL_TABLE } from '../models.js';
 import { ProjectRepository } from '../projects/projectRepository.js';
 import { createTempDirTracker } from '../tempDirTracker.js';
+import { completeHumanQuestion } from './humanQuestion.testkit.js';
 
 const PROJECT_ID = randomUUID();
 const TICKET = 'CCM-123';
@@ -70,7 +71,7 @@ async function bootManager({ pulseSeconds = WATCHING_PULSE_SECONDS, withJournal 
 }
 
 const technical = (id: string, text = `how to name the helper ${id}`) => ({ id, text, class: 'technical' });
-const contractQuestion = { id: 'q6', text: 'may we bump the contract_version?', class: 'contract' };
+const contractQuestion = completeHumanQuestion('q6');
 const fiveTechnical = ['q1', 'q2', 'q3', 'q4', 'q5'].map((id) => technical(id));
 const submit = (client: Client, input: Json) => client.callTool({ name: 'submit_plan_questions', arguments: { ticket: TICKET, ...input } });
 

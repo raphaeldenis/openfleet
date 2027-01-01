@@ -65,7 +65,7 @@ The adapter that launches and drives an agent CLI for a session: `claude-cli`, `
 Defined in: `packages/core/src/harness/harness.ts`
 
 **Profile**:
-The team pack entry that sets, for one role, its harness, model rung, permission profile, spawn limits and role brief. The daemon does not load team packs at this version.
+The team pack entry that sets, for one role, its harness, model rung, permission profile, spawn limits and role brief. The daemon checks the shipped pack at each boot and seeds nothing from it.
 Defined in: `packages/shared/src/teamPack.ts`
 
 **Role brief**:
@@ -274,8 +274,8 @@ The agent CLI's own setting for how it asks before acting, such as `manual`, `ac
 Defined in: `packages/shared/src/session.ts`
 
 **Team pack**:
-A manifest of role briefs, documents, laws, profiles and related items. Its schema exists; the daemon does not load one at this version.
-Defined in: `packages/shared/src/teamPack.ts`
+A manifest of role briefs, documents, laws, profiles and related items. The daemon checks the shipped one at each boot and refuses to boot on an invalid one; it seeds nothing from it, applies none of its permission profiles, and the format of their rules is not final.
+Defined in: `packages/shared/src/teamPack.ts`, `packages/core/src/teamPack/loadTeamPack.ts`
 
 **Contract version**:
 The integer that identifies the revision of the MCP tool contract (`contract_version`), raised by one for an added tool or a changed tool shape.

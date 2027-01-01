@@ -1,7 +1,7 @@
 import { Injectable } from '@angular/core';
 import { DIAGNOSTICS_PATH, DOCS_ROOT_PATH, ToolListSchema, WorkingStateSectionsSchema, isErrorEnvelope } from '@openfleet/shared';
 import type {
-  ActivityPage, ActivityRow, Approval, CloseHandoffResult, CloseSessionRequest, CreateNoteRequest, CreateProjectRequest, DataStore, DataStoreDetail, DetectedRepository, DiagnosticsDocument, DocsRootView, DsRow, DsRowHistoryEntry, DsView, ErrorEnvelope, EscalationAnswerBody, EscalationView, GovernanceProposalView, HandoffContent, HandoffPreview, HandoffSummary, HandoffTarget, HarnessId, NoteSummary,
+  ActivityPage, ActivityRow, Approval, CloseHandoffResult, CloseSessionRequest, CreateNoteRequest, CreateProjectRequest, DataStore, DataStoreDetail, DetectedRepository, DiagnosticsDocument, DocsRootView, DsRow, DsRowHistoryEntry, DsView, ErrorEnvelope, EscalationAnswerBody, EscalationView, GovernanceProposalView, HandoffContent, HandoffPreview, HandoffSummary, HandoffTarget, HarnessId, NoteFolder, NoteSummary,
   LawView, ManagerGovernanceWithLawsView, ManagerProfile, ManagerView, NoteVersionSummary, NoteView, OrderTerm, Page, PermissionMode, Project, ReopenMode, RestoreNoteRequest, Session, SessionSpec, SessionTodos,
   RemovedWorktree, ToolSummary, UpdateManager, UpdateNoteRequest, UpdateProjectRequest, WhereClause, WorkingState, WorktreeList,
 } from '@openfleet/shared';
@@ -294,6 +294,7 @@ export class FleetApiService {
     return this.call<RemovedWorktree>(`/api/projects/${encodeURIComponent(projectId)}/worktrees${queryString({ path: worktreePath })}`, { method: 'DELETE' }, { timeoutMs: WORKTREE_REMOVAL_TIMEOUT_MS });
   }
   listNotes(projectId: string, page: PageRequest = {}) { return this.call<Page<NoteSummary>>(`/api/notes?${new URLSearchParams({ projectId, ...pageParams(page) })}`); }
+  listNotesInFolder(projectId: string, folder: NoteFolder) { return this.listAllPages<NoteSummary>('/api/notes', { projectId, folder }); }
   getNote(projectId: string, noteId: string) { return this.call<NoteView>(this.noteUrl(noteId, '', { projectId })); }
   createNote(note: CreateNoteRequest) { return this.post<NoteView>('/api/notes', note); }
   updateNote(projectId: string, noteId: string, change: NoteChange) { return this.patch<NoteView>(this.noteUrl(noteId), { projectId, ...change }); }

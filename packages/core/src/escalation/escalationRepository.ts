@@ -35,6 +35,9 @@ export interface NewQuestion {
   reason?: string;
   options?: string[];
   recommendation?: string;
+  context?: string;
+  whyNow?: string;
+  expectedAnswer?: string;
   paths?: string[];
   resolution?: ReproClaim;
   /** The question whose arbiter decision this question contests; both are set together. */
@@ -84,7 +87,7 @@ interface QuestionRow {
   batch_id: string; question_id: string; text: string; declared_class: string; computed_classes_json: string; effective_classes_json: string;
   route: QuestionRoute; status: QuestionStatus; reason: string | null; options_json: string | null; recommendation: string | null;
   paths_json: string | null; resolution_json: string | null; escalation_id: string | null; human_answer: string | null; answered_at: string | null;
-  reopens_batch_id: string | null; reopens_question_id: string | null;
+  reopens_batch_id: string | null; reopens_question_id: string | null; context: string | null; why_now: string | null; expected_answer: string | null;
 }
 
 interface EscalationRow {
@@ -111,6 +114,9 @@ const toQuestion = (row: QuestionRow): StoredQuestion => ({
   ...(row.reason !== null && { reason: row.reason }),
   ...(row.options_json !== null && { options: JSON.parse(row.options_json) as string[] }),
   ...(row.recommendation !== null && { recommendation: row.recommendation }),
+  ...(row.context !== null && { context: row.context }),
+  ...(row.why_now !== null && { whyNow: row.why_now }),
+  ...(row.expected_answer !== null && { expectedAnswer: row.expected_answer }),
   ...(row.paths_json !== null && { paths: JSON.parse(row.paths_json) as string[] }),
   ...(row.resolution_json !== null && { resolution: JSON.parse(row.resolution_json) as ReproClaim }),
   ...(row.escalation_id !== null && { escalationId: row.escalation_id }),
@@ -165,12 +171,12 @@ export class EscalationRepository {
   }
 
   insertQuestion(question: NewQuestion): void {
-    this.db.prepare(`INSERT INTO plan_questions (batch_id, question_id, text, declared_class, computed_classes_json, effective_classes_json, route, status, reason, options_json, recommendation, paths_json, resolution_json, reopens_batch_id, reopens_question_id)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+    this.db.prepare(`INSERT INTO plan_questions (batch_id, question_id, text, declared_class, computed_classes_json, effective_classes_json, route, status, reason, options_json, recommendation, paths_json, resolution_json, reopens_batch_id, reopens_question_id, context, why_now, expected_answer)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
       .run(
         question.batchId, question.questionId, question.text, question.declaredClass, JSON.stringify(question.computedClasses), JSON.stringify(question.effectiveClasses),
         question.route, question.status, question.reason ?? null, jsonOrNull(question.options), question.recommendation ?? null, jsonOrNull(question.paths), jsonOrNull(question.resolution),
-        question.reopensBatchId ?? null, question.reopensQuestionId ?? null,
+        question.reopensBatchId ?? null, question.reopensQuestionId ?? null, question.context ?? null, question.whyNow ?? null, question.expectedAnswer ?? null,
       );
   }
 

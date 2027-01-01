@@ -3,7 +3,6 @@ import { maskedSecrets } from '../redact.js';
 import { visibleTextOf } from '../governance/visibleText.js';
 import type { StoredQuestion } from './escalationRepository.js';
 
-export const ESCALATION_ITEM_PREFIX = '[esc:';
 export const UNCLASSIFIED_LABEL = 'unclassified';
 
 const MAX_BODY_CHARS = 2000;
@@ -32,7 +31,3 @@ export function renderEscalationBody({ id, ticket, questions }: { id: string; ti
   const lines = [header, '', ...questions.flatMap((question, index) => lineOfQuestion(question, index + 1))];
   return cappedAt(lines.join('\n'), MAX_BODY_CHARS);
 }
-
-/** The one line the daemon adds to the questions of the manager; it stays identical when the escalation grows, so the human is notified once. */
-export const escalationItemOf = ({ id, ticket }: { id: string; ticket: string }): string =>
-  `${ESCALATION_ITEM_PREFIX}${id}] Escalation on ${ticket}: a human answer is needed, see the Inbox`;

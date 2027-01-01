@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdirSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readdirSync, readlinkSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import type { ErrorEnvelope, HandoffTarget, Page, Project, Session } from '@openfleet/shared';
@@ -17,6 +17,7 @@ import { expandMentions } from '../notes/mentionExpander.js';
 import { nodeDocsFolderFs } from '../notes/nodeDocsFolderFs.js';
 import { NoteRepository } from '../notes/noteRepository.js';
 import { NoteService } from '../notes/noteService.js';
+import { createDegradedRegistry, type DegradedRegistry } from '../process/degradedRegistry.js';
 import { ProjectRepository } from '../projects/projectRepository.js';
 import { ProjectService } from '../projects/projectService.js';
 import { SessionService } from '../sessions/sessionService.js';
@@ -33,6 +34,7 @@ const tempDirs = createTempDirTracker();
 
 let server: Awaited<ReturnType<typeof startServer>>;
 let db: DatabaseSync;
+let degraded: DegradedRegistry;
 let onDocsFolderSet: ReturnType<typeof vi.fn<(projectId: string) => void>>;
 
 const call = (method: string, path: string, body?: unknown, headers: Record<string, string> = { authorization: `Bearer ${ADMIN_TOKEN}` }) =>
@@ -59,7 +61,8 @@ beforeEach(async () => {
   const projects = new ProjectRepository(db);
   const noteRepo = new NoteRepository(db);
   const notes = new NoteService({ repo: noteRepo, db, expandMentions, clock: () => CLOCK, newId });
-  const docs = new DocsFolderService({ notes, noteRepo, projects, fs: nodeDocsFolderFs, clock: () => CLOCK });
+  degraded = createDegradedRegistry();
+  const docs = new DocsFolderService({ notes, noteRepo, projects, fs: nodeDocsFolderFs, clock: () => CLOCK, degraded });
   onDocsFolderSet = vi.fn();
   const projectService = new ProjectService({ projects, docs, noteRepo, clock: () => CLOCK, newId, onDocsFolderSet });
   const git = { statusShort: () => '', diffStatOf: () => '' };
@@ -177,6 +180,33 @@ describe('POST /api/projects', () => {
     expect(noteRowCount()).toBe(0);
   });
 
+  it('fails a creation with a profile when specs is a dead link: no project or note stays, but the daemon stays marked degraded', async () => {
+    const folder = aFolder();
+    symlinkSync(join(folder, 'gone'), join(folder, 'specs'));
+
+    const res = await createProject({ name: 'Fleet', docsFolderPath: folder, profile: { goal: 'Ship' } });
+
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ error: 'file_unreadable', retry: 'later' });
+    expect(projectRowCount()).toBe(0);
+    expect(noteRowCount()).toBe(0);
+    expect(readdirSync(folder).sort()).toEqual(LAYOUT);
+    expect(degraded.list().map((issue) => issue.code)).toEqual(['docs_folder_unreadable']);
+  });
+
+  it('clears that degraded mark when the creation succeeds on the same folder once the link is gone', async () => {
+    const folder = aFolder();
+    symlinkSync(join(folder, 'gone'), join(folder, 'specs'));
+    const body = { name: 'Fleet', docsFolderPath: folder, profile: { goal: 'Ship' } };
+    await createProject(body);
+    unlinkSync(join(folder, 'specs'));
+
+    const res = await createProject(body);
+
+    expect(res.status).toBe(201);
+    expect(degraded.list()).toEqual([]);
+  });
+
   it.each([[{ name: '' }], [{ name: 'x'.repeat(81) }], [{}], [{ name: 'Fleet', id: 'forced' }], [{ name: 'Fleet', docsFolderPath: '' }]])('refuses the body %j with invalid_body', async (body) => {
     const res = await createProject(body);
 
@@ -237,6 +267,112 @@ describe('PATCH /api/projects/:id', () => {
 
     expect(res.status).toBe(404);
     expect(await res.json()).toMatchObject({ error: 'project_not_found', kind: 'not_found' });
+  });
+
+  it.each([
+    ['inside', (folder: string) => join(folder, 'specs', 'gone.md')],
+    ['outside', () => join(tempDirs.make('of-link-gone-'), 'gone.md')],
+  ])('ignores a note file that is a dead link to a target %s the folder and imports the other files', async (_where, targetOf) => {
+    const project = await existingProject();
+    const folder = aFolder();
+    mkdirSync(join(folder, 'specs'));
+    writeFileSync(join(folder, 'specs', 'design.md'), '# Design');
+    symlinkSync(targetOf(folder), join(folder, 'specs', 'dead.md'));
+
+    const res = await patchProject(project.id, { docsFolderPath: folder });
+
+    expect(res.status).toBe(200);
+    expect(db.prepare('SELECT title FROM notes WHERE project_id = ?').all(project.id)).toEqual([{ title: 'design' }]);
+  });
+
+  it.each([
+    ['inside', (folder: string) => join(folder, 'gone')],
+    ['outside', () => join(tempDirs.make('of-link-gone-dir-'), 'gone')],
+  ])('ignores a docs subfolder that is a dead link to a target %s the folder and creates nothing through it', async (_where, targetOf) => {
+    const project = await existingProject();
+    const folder = aFolder();
+    const target = targetOf(folder);
+    mkdirSync(join(folder, 'specs'));
+    writeFileSync(join(folder, 'specs', 'design.md'), '# Design');
+    symlinkSync(target, join(folder, 'plans'));
+
+    const res = await patchProject(project.id, { docsFolderPath: folder });
+
+    expect(res.status).toBe(200);
+    expect(db.prepare('SELECT title FROM notes WHERE project_id = ?').all(project.id)).toEqual([{ title: 'design' }]);
+    expect(existsSync(target)).toBe(false);
+  });
+
+  /** A link target whose path goes through a regular file cannot exist: resolving it fails with ENOTDIR. */
+  const throughAFile = (parent: string) => {
+    writeFileSync(join(parent, 'f'), 'a regular file');
+    return join(parent, 'f', 'x');
+  };
+
+  it.each([
+    ['inside', (folder: string) => throughAFile(folder)],
+    ['outside', () => throughAFile(tempDirs.make('of-link-notdir-'))],
+  ])('ignores a note file that links through a file %s the folder and imports the other files', async (_where, targetOf) => {
+    const project = await existingProject({ name: 'Fleet', docsFolderPath: aFolder() });
+    const folder = aFolder();
+    mkdirSync(join(folder, 'specs'));
+    writeFileSync(join(folder, 'specs', 'design.md'), '# Design');
+    symlinkSync(targetOf(folder), join(folder, 'specs', 'dead.md'));
+
+    const res = await patchProject(project.id, { docsFolderPath: folder });
+
+    expect(res.status).toBe(200);
+    expect(db.prepare('SELECT title FROM notes WHERE project_id = ?').all(project.id)).toEqual([{ title: 'design' }]);
+  });
+
+  it.each([
+    ['inside', (folder: string) => throughAFile(folder)],
+    ['outside', () => throughAFile(tempDirs.make('of-link-notdir-dir-'))],
+  ])('ignores a docs subfolder that links through a file %s the folder and leaves the link as it is', async (_where, targetOf) => {
+    const project = await existingProject({ name: 'Fleet', docsFolderPath: aFolder() });
+    const folder = aFolder();
+    const target = targetOf(folder);
+    mkdirSync(join(folder, 'specs'));
+    writeFileSync(join(folder, 'specs', 'design.md'), '# Design');
+    symlinkSync(target, join(folder, 'plans'));
+
+    const res = await patchProject(project.id, { docsFolderPath: folder });
+
+    expect(res.status).toBe(200);
+    expect(db.prepare('SELECT title FROM notes WHERE project_id = ?').all(project.id)).toEqual([{ title: 'design' }]);
+    expect(readlinkSync(join(folder, 'plans'))).toBe(target);
+  });
+
+  it('still refuses a note file that leads outside the folder when a link through a file sits beside it', async () => {
+    const project = await existingProject();
+    const folder = aFolder();
+    const outside = tempDirs.make('of-link-notdir-live-');
+    writeFileSync(join(outside, 'secret.md'), 'secret');
+    mkdirSync(join(folder, 'specs'));
+    symlinkSync(throughAFile(outside), join(folder, 'specs', 'a-dead.md'));
+    symlinkSync(join(outside, 'secret.md'), join(folder, 'specs', 'b-leak.md'));
+
+    const res = await patchProject(project.id, { docsFolderPath: folder });
+
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ error: 'path_escapes_docs_folder' });
+    expect(noteRowCount()).toBe(0);
+  });
+
+  it('still refuses a note file that leads outside the folder when a dead link sits beside it', async () => {
+    const project = await existingProject();
+    const folder = aFolder();
+    const outside = tempDirs.make('of-link-outside-live-');
+    writeFileSync(join(outside, 'secret.md'), 'secret');
+    mkdirSync(join(folder, 'specs'));
+    symlinkSync(join(outside, 'gone.md'), join(folder, 'specs', 'a-dead.md'));
+    symlinkSync(join(outside, 'secret.md'), join(folder, 'specs', 'b-leak.md'));
+
+    const res = await patchProject(project.id, { docsFolderPath: folder });
+
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ error: 'path_escapes_docs_folder' });
+    expect(noteRowCount()).toBe(0);
   });
 
   it.each([
