@@ -4,6 +4,14 @@ The MCP tool contract of the OpenFleet server. One section per `contract_version
 
 ## Unreleased — no contract_version change
 
+- CORE-PERMISSION-STALE-DECIDE01 (core only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: deciding a request the terminal already answered no longer puts a session shown at rest or waiting for input back to "generating", so its messages are delivered and a manager at rest keeps being pulsed. A decision changes a session's state only while it waits for permission.
+
+- UI-PERMISSION-SECOND-PENDING01 (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: a session's permission card stays for as long as the daemon holds a pending request, whatever state the session reports, so a second request shows once the first is decided, with "Approve" and "Deny" disabled for half a second. Deciding a request that is already resolved removes the card and reads "Already resolved — no action taken."
+
+- UI-RESUME-OFFLINE-COPY01 (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: a "Resume" of a session that cannot reach the daemon asks to check the connection, as a reopen and a manager's resume do.
+
+- UI-LAW-EDITOR-FOCUS-DROP01 (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: closing a manager's law editor with Escape, "Cancel" or "Save law" moves the keyboard focus back to that law's "Edit" instead of losing it.
+
 - TEST-PYRAMID-LAW01 (tooling only; no `contract_version` change): `scripts/open-pr.sh` refuses, with exit 2, a `fix/` branch that adds or changes no test file against its base as GitHub holds it.
 - IMPORT-SCAPE-RENAME-CONFLICT-ABORTS-RUN01 (Scape import only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: a re-import no longer fails with `IMPORT_WRITE_FAILED` when Scape renames a table, column or view to a name that is taken. That record keeps everything it held, old name included, counts as a conflict, and the report names it and how to get out. The rest is written, except what needs the kept name: a new table or column that asks for it, and the rows of that table, are not written until the name is free, and the report does not name them. No provisional names are used: two tables (or columns, or views) that swap names count 2 conflicts on every re-import until Scape gives them names that are free, and a name freed later in the same run counts a conflict and is applied by a later re-import.
 - PUBLIC-REPO-NAMES-LIST-NORMALIZE01 (development tooling only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): The pre-push forbidden-names check is stricter: it either searches the names, reports the step as skipped, or fails.
