@@ -12,7 +12,8 @@ export type SessionInput =
 export function nextState(current: SessionState, input: SessionInput): SessionState {
   if (current === 'closed') return 'closed';
   if (input.kind === 'harness_exit') return 'closed';
-  if (input.kind === 'permission_resolved') return 'generating';
+  // A request the terminal answered stays decidable: deciding it later says nothing about a turn.
+  if (input.kind === 'permission_resolved') return current === 'waiting_permission' ? 'generating' : current;
   if (input.kind === 'transcript_interrupted') return 'idle';
   if (input.turnContinues) return 'generating';
   return stateAfterHook(current, input.event);
