@@ -47,7 +47,6 @@ const classesLabelOf = ({ effectiveClasses, reason }: EscalationQuestionView): s
             <span class="ticket" data-testid="escalation-ticket" [id]="'escalation-ticket-' + card.id">{{ card.ticket }}</span>
             <span class="age" data-testid="escalation-age">{{ card.ageLabel }}</span>
           </div>
-          <p class="summary" data-testid="escalation-body">{{ card.summary }}</p>
           <div class="questions" role="group" [attr.aria-label]="'Answer the escalation on ' + card.ticket">
             @for (field of card.fields; track field.questionId) {
               <div class="question" data-testid="escalation-question">
@@ -101,7 +100,6 @@ const classesLabelOf = ({ effectiveClasses, reason }: EscalationQuestionView): s
     .manager { font-weight: 500; overflow-wrap: anywhere; }
     .ticket { font-family: var(--mono); font-size: .75rem; color: var(--mut); overflow-wrap: anywhere; }
     .age { margin-left: auto; font-size: .6875rem; color: var(--mut); }
-    .summary { margin: 0; font-size: .75rem; color: var(--mut); white-space: pre-wrap; overflow-wrap: anywhere; }
     .questions { display: flex; flex-direction: column; gap: .75rem; }
     .question { display: flex; flex-direction: column; gap: .25rem; min-width: 0; }
     .question-text { font-weight: 500; white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -191,7 +189,6 @@ export class EscalationCardsComponent {
         managerName: this.managerNameOf(escalation.managerId),
         managerEmoji: this.sessionsById().get(escalation.managerId)?.emoji ?? '',
         ageLabel: compactElapsedLabel(elapsedSecondsSince(escalation.createdAt, nowMs)),
-        summary: showBidiControlsAsEscapes(escalation.body),
         fields,
         canSubmit: areAllQuestionsAnswered,
         isPending: this.pendingIds().has(escalation.id),

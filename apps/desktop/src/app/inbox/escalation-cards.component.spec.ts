@@ -54,7 +54,29 @@ afterEach(() => {
 
 describe('EscalationCardsComponent', () => {
   describe('reading', () => {
-    it('shows the escalation with its manager, ticket, age and the body the daemon wrote', async () => {
+    it('shows each question once and never the escalation identifier', async () => {
+      const body = [
+        'Escalation esc-7f3a on CCM-1: 2 question(s) — contract, spend',
+        '',
+        '1. [q1 · contract] Bump the contract version?',
+        '   options: Bump to 14 | Keep 13',
+        '   the manager recommends: Bump to 14',
+        '2. [q2 · spend] Buy the larger runner?',
+      ].join('\n');
+      const questions = [
+        questionOf('q1', { text: 'Bump the contract version?', options: ['Bump to 14', 'Keep 13'], recommendation: 'Bump to 14' }),
+        questionOf('q2', { text: 'Buy the larger runner?', effectiveClasses: ['spend'] }),
+      ];
+      await setup([escalationOf({ id: 'esc-7f3a', body, questions })]);
+
+      const cardText = screen.getByTestId('escalation-card').textContent ?? '';
+      const occurrencesOf = (text: string) => cardText.split(text).length - 1;
+      expect(occurrencesOf('Bump the contract version?')).toBe(1);
+      expect(occurrencesOf('Buy the larger runner?')).toBe(1);
+      expect(occurrencesOf('esc-7f3a')).toBe(0);
+    });
+
+    it('shows the escalation with its manager, ticket and age', async () => {
       await setup([escalationOf()]);
 
       const card = screen.getByTestId('escalation-card');
@@ -62,7 +84,6 @@ describe('EscalationCardsComponent', () => {
       expect(within(card).getByText('Lloyd')).toBeVisible();
       expect(within(card).getByTestId('escalation-ticket')).toHaveTextContent('CCM-1');
       expect(within(card).getByTestId('escalation-age')).toHaveTextContent('5 min');
-      expect(within(card).getByTestId('escalation-body')).toHaveTextContent('Escalation e1 on CCM-1: 2 question(s) — contract, spend');
     });
 
     it('shows each question with its classes, its options and the manager recommendation', async () => {

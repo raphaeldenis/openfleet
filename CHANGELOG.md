@@ -4,6 +4,8 @@ The MCP tool contract of the OpenFleet server. One section per `contract_version
 
 ## Unreleased — no contract_version change
 
+- UI-ESCALATION-CARD-RAW-BODY01 (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: an escalation card of the Inbox no longer shows the raw text the daemon writes for the escalation, which repeated every question with its options and recommendation and showed the escalation identifier. The card shows each question once. A question already answered is no longer readable on the card.
+
 - SEC-MASKING-STEP1-ENGINE01 (core and shared; no tool, route, input schema, migration, error code or `contract_version` change; no visible change): Changed: the secret masking rules report the ranges of text they replace, and the masked text is built from those ranges. The output is the same as before.
 
 - TEST-CORE-WORKTREE-ADD-SHUTDOWN01 (core tests only; no production, tool, route, input schema, migration, error code or `contract_version` change): a failure of `daemon.worktreeAddShutdown.test.ts` on a process still alive after the shutdown names it, gives the recorded process id of the hook, of git and of the sleep, says whether the hook recorded its SIGTERM, and gives the load average.
