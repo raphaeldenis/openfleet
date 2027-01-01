@@ -76,6 +76,16 @@ describe('EscalationCardsComponent', () => {
       expect(occurrencesOf('esc-7f3a')).toBe(0);
     });
 
+    it('shows the identifier of each question and never the escalation identifier', async () => {
+      const questions = [questionOf('q1', { text: 'Bump the contract version?' }), questionOf('q2', { text: 'Buy the larger runner?' })];
+      await setup([escalationOf({ id: 'esc-7f3a', questions })]);
+
+      const cardText = screen.getByTestId('escalation-card').textContent ?? '';
+      expect(cardText).toContain('q1');
+      expect(cardText).toContain('q2');
+      expect(cardText).not.toContain('esc-7f3a');
+    });
+
     it('shows the escalation with its manager, ticket and age', async () => {
       await setup([escalationOf()]);
 

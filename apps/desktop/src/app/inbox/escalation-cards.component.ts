@@ -51,7 +51,7 @@ const classesLabelOf = ({ effectiveClasses, reason }: EscalationQuestionView): s
             @for (field of card.fields; track field.questionId) {
               <div class="question" data-testid="escalation-question">
                 <label class="question-text" [for]="field.fieldId">{{ field.text }}</label>
-                <span class="classes" data-testid="escalation-classes">{{ field.classes }}</span>
+                <span class="classes" data-testid="escalation-classes">{{ field.shownQuestionId }} · {{ field.classes }}</span>
                 @if (field.options.length > 0) {
                   <ul class="options" aria-label="Options">
                     @for (option of field.options; track $index) {
@@ -175,6 +175,7 @@ export class EscalationCardsComponent {
     return this.sortedEscalations().map((escalation) => {
       const fields = escalation.questions.filter(isAwaitingHuman).map((question) => ({
         questionId: question.questionId,
+        shownQuestionId: showBidiControlsAsEscapes(question.questionId),
         fieldId: `escalation-answer-${escalation.id}-${question.questionId}`,
         text: showBidiControlsAsEscapes(question.text),
         classes: showBidiControlsAsEscapes(classesLabelOf(question)),
