@@ -36,7 +36,7 @@ export function registerIntegrationTools(server: McpServer, { integrations, call
   }, async () => ok({ integrations: (await integrations.list(projectIdOfCaller())).map(integrationToolView) }));
 
   server.registerTool('get_integration_health', {
-    description: 'The last recorded health of one integration and the time it was checked; credential_checked is false when the keychain of this device did not answer and the credential status is the shared one. Reads what the last check stored (a refresh or the daemon\'s periodic poll) and calls no provider.',
+    description: 'The last recorded health of one integration and the time it was checked; credential_checked is false when the keychain of this device did not answer and the credential status is the shared one. Reads what the last check stored (a refresh, or the daemon\'s periodic poll of a Jira Cloud integration) and calls no provider.',
     inputSchema: { integration: integrationParameter },
   }, async ({ integration }) => ok(integrationToolView(await integrations.healthOf(projectIdOfCaller(), integration))));
 

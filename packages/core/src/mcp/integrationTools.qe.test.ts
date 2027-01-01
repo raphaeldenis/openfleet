@@ -219,7 +219,7 @@ describe('the integration tools of a manager', () => {
 
   it.each([
     ['list_integrations', 'not_found, or unknown until a check records one;'],
-    ['get_integration_health', "Reads what the last check stored (a refresh or the daemon's periodic poll) and calls no provider."],
+    ['get_integration_health', "Reads what the last check stored (a refresh, or the daemon's periodic poll of a Jira Cloud integration) and calls no provider."],
   ])('describe the recorded health of %s as written by a check', async (name, sentence) => {
     const { tools } = await lead.listTools();
 
