@@ -116,7 +116,7 @@ export class IntegrationService {
     return profiles.map((profile) => this.integrationViewOf(profile, this.connectionNamed(profile.connectionId), readings.get(profile.connectionId)!));
   }
 
-  /** Reads the health recorded by the last refresh. It makes no call to the provider. */
+  /** Reads the health recorded by the last check, a refresh or a poll. It makes no call to the provider. */
   healthOf(projectId: string, integrationId: string): Promise<IntegrationView> {
     const profile = this.profileOf(projectId, integrationId);
     return this.integrationViewOfProfile(profile, this.connectionNamed(profile.connectionId));

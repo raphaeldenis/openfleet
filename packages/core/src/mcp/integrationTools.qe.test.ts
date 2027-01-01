@@ -226,7 +226,7 @@ describe('the integration tools of a manager', () => {
     expect(tools.find((candidate) => candidate.name === name)!.description).toContain(sentence);
   });
 
-  it('list the integrations of the project of the caller only, with the status of the credential and an unknown health before any refresh', async () => {
+  it('list the integrations of the project of the caller only, with the status of the credential and an unknown health while no check has recorded one', async () => {
     const { connection, integration } = await connectedIntegration();
     await rest('POST', '/api/integrations', { projectId: OTHER_PROJECT_ID, connectionId: connection.id, name: 'Foreign' });
 
