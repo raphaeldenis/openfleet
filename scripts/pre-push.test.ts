@@ -440,7 +440,7 @@ describe('pre-push gate', () => {
 
       const { stderr } = gitPush({ beforeRun: () => void writeRepoFile('notes.txt', 'x\n') });
 
-      expect(stderr.trimEnd().endsWith('Commit what belongs to this push; stash the rest, or move untracked files under .scratch/. Delete or discard nothing to pass.')).toBe(true);
+      expect(stderr.trimEnd().endsWith('Commit what belongs to this push; stash the rest, or move untracked files under .scratch/ (.scratch/ is deleted with the worktree). Delete or discard nothing to pass.')).toBe(true);
     });
 
     it('refuses a push of HEAD before any step when the state of the working tree cannot be read', () => {
@@ -450,7 +450,7 @@ describe('pre-push gate', () => {
       const { status, stdout, stderr } = gitPush({ beforeRun: () => void writeRepoFile('.git/index', 'not an index\n') });
 
       expect(status).toBe(1);
-      expect(stderr).toContain('no proof written: the state of the working tree cannot be read — push aborted');
+      expect(stderr.trimEnd().endsWith('no proof written: the state of the working tree cannot be read — push aborted. Delete or discard nothing to pass; tell a human.')).toBe(true);
       expect(stdout + stderr).not.toContain('paths)');
       expect(toolCalls()).toBe('');
       expect(hasProofForHead()).toBe(false);
