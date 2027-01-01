@@ -482,6 +482,19 @@ describe('refuse_forbidden_names', () => {
   });
 
   describe('one search over all the files of a commit', () => {
+    it('refuses a root commit whose content holds a listed name', () => {
+      git('checkout', '-q', '--orphan', 'rooted');
+      git('rm', '-q', '-r', '-f', '.');
+      writeFileSync(join(repo, 'keep.md'), 'clean\n');
+      const rootSha = commitFile({ path: 'notes/root.md', content: `${INVENTED_NAME}\n`, message: NEUTRAL_MESSAGE });
+      const localSha = removeAndCommit('notes/root.md');
+
+      const { status, stderr } = refusalOutputOf(`${INVENTED_NAME}\n`, pushLine({ localSha }));
+
+      expect(status).toBe(1);
+      expect(printedLines(stderr)).toEqual([commitRefusal(rootSha)]);
+    });
+
     it('refuses a commit that holds a name in one file among several', () => {
       writeFileSync(join(repo, 'a-first.md'), 'clean\n');
       writeFileSync(join(repo, 'b-second.md'), `${INVENTED_NAME}\n`);
