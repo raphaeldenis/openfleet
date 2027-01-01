@@ -151,6 +151,27 @@ describe('Settings → Diagnostics → find a text in the logs', () => {
     expect(logTagOf).toHaveBeenCalledWith('one ab');
   });
 
+  it('leaves the caret after a pasted text, so that typing goes on from there', async () => {
+    const { user } = await renderTool();
+    await user.click(textField());
+
+    await user.paste('disk full');
+    await user.keyboard('!');
+
+    expect(textField()).toHaveValue('disk full!');
+  });
+
+  it('leaves a paste that carries no text to the browser, and the selected text in place', async () => {
+    const { user } = await renderTool();
+    await user.type(textField(), 'disk full');
+    (textField() as HTMLInputElement).select();
+
+    const isLeftToTheBrowser = fireEvent.paste(textField(), { clipboardData: carrying('') });
+
+    expect(isLeftToTheBrowser).toBe(true);
+    expect(textField()).toHaveValue('disk full');
+  });
+
   it('leaves the text alone: no spellcheck, completion, correction or capitalisation, and no length cap', async () => {
     await renderTool();
 
