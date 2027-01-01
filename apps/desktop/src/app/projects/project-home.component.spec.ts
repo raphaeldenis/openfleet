@@ -323,11 +323,56 @@ describe('the project home page', () => {
       expect(await within(await specsLink()).findByText('4 files')).toBeInTheDocument();
     });
 
+    it('user sees the header counts read again after Change…', async () => {
+      const api = fakeApi();
+      api.updateProject.mockResolvedValue({ ...FLEET, docsFolderPath: '/work/elsewhere' });
+      await openAt('/project/p-fleet', { api });
+      await waitFor(() => expect(countOf('Handoffs')).toHaveTextContent('5'));
+
+      api.listHandoffs.mockResolvedValue({ items: [], total: 9, limit: 200, offset: 0 });
+      await changeDocsFolderTo('/work/elsewhere');
+
+      await waitFor(() => expect(countOf('Handoffs')).toHaveTextContent('9'));
+    });
+
+    it('user sets a first docs folder and sees the four folders with their numbers', async () => {
+      const api = fakeApi({ listNotesInFolder: () => Promise.resolve(notesStoredAs({ files: 3 })) });
+      api.updateProject.mockResolvedValue({ ...ARMADA, docsFolderPath: '/work/armada-docs' });
+      await openAt('/project/p-armada', { api });
+      await screen.findByRole('region', { name: 'Docs folder' });
+
+      await changeDocsFolderTo('/work/armada-docs');
+
+      const links = await folderLinks();
+      expect(links).toHaveLength(4);
+      await waitFor(() => links.forEach((link) => expect(within(link).getByText('3 files')).toBeInTheDocument()));
+    });
+
+    it('user sees the numbers of the project switched to when Change… answers after the switch', async () => {
+      let answerSave: (saved: Project) => void = () => undefined;
+      const armadaWithFolder = { ...ARMADA, docsFolderPath: '/work/armada-docs' };
+      const listNotesInFolder = (projectId: string) => Promise.resolve(notesStoredAs({ files: projectId === FLEET.id ? 7 : 2 }));
+      const api = fakeApi({ projects: [FLEET, armadaWithFolder], listNotesInFolder });
+      api.updateProject.mockReturnValue(new Promise<Project>((resolve) => (answerSave = resolve)));
+      const { harness } = await openAt('/project/p-fleet', { api });
+      await specsLink();
+      await changeDocsFolderTo('/work/elsewhere');
+      await chooseProject('Armada');
+      expect(await within(await specsLink()).findByText('2 files')).toBeInTheDocument();
+
+      answerSave({ ...FLEET, docsFolderPath: '/work/elsewhere' });
+      await new Promise((resolve) => setTimeout(resolve));
+      harness.detectChanges();
+
+      expect(within(await specsLink()).getByText('2 files')).toBeInTheDocument();
+      expect(screen.queryByText('7 files')).toBeNull();
+    });
+
     it('user keeps the numbers of the new docs folder when those of the old one arrive late', async () => {
       const lateAnswers: ((page: Page<unknown>) => void)[] = [];
       const api = fakeApi({ listNotesInFolder: () => new Promise((resolve) => lateAnswers.push(resolve)) });
       api.updateProject.mockResolvedValue({ ...FLEET, docsFolderPath: '/work/elsewhere' });
-      await openAt('/project/p-fleet', { api });
+      const { harness } = await openAt('/project/p-fleet', { api });
       await specsLink();
 
       api.listNotesInFolder.mockResolvedValue(notesStoredAs({ files: 4 }));
@@ -335,6 +380,7 @@ describe('the project home page', () => {
       expect(await within(await specsLink()).findByText('4 files')).toBeInTheDocument();
       lateAnswers.forEach((answer) => answer(notesStoredAs({ files: 7 })));
       await new Promise((resolve) => setTimeout(resolve));
+      harness.detectChanges();
 
       expect(within(await specsLink()).getByText('4 files')).toBeInTheDocument();
     });
@@ -344,13 +390,16 @@ describe('the project home page', () => {
       const listNotesInFolder = (projectId: string) =>
         projectId === FLEET.id ? new Promise<Page<unknown>>((resolve) => lateFleetAnswers.push(resolve)) : Promise.resolve(notesStoredAs({ files: 2 }));
       const armadaWithFolder = { ...ARMADA, docsFolderPath: '/work/armada-docs' };
-      await openAt('/project/p-fleet', { api: fakeApi({ projects: [FLEET, armadaWithFolder], listNotesInFolder }) });
+      const { harness } = await openAt('/project/p-fleet', { api: fakeApi({ projects: [FLEET, armadaWithFolder], listNotesInFolder }) });
       await specsLink();
 
       await chooseProject('Armada');
-      lateFleetAnswers.forEach((answer) => answer(notesStoredAs({ files: 7 })));
-
       expect(await within(await specsLink()).findByText('2 files')).toBeInTheDocument();
+      lateFleetAnswers.forEach((answer) => answer(notesStoredAs({ files: 7 })));
+      await new Promise((resolve) => setTimeout(resolve));
+      harness.detectChanges();
+
+      expect(within(await specsLink()).getByText('2 files')).toBeInTheDocument();
       expect(screen.queryByText('7 files')).toBeNull();
     });
 

@@ -67,7 +67,9 @@ describe('NoteEditorComponent', () => {
         ],
       });
 
-      expect(screen.getByRole('button', { name: 'file · specs/daemon-protocol.md' })).toHaveAttribute('title', 'Open folder in Finder');
+      const button = screen.getByRole('button', { name: 'file · specs/daemon-protocol.md' });
+      expect(button).toHaveAttribute('title', 'Open folder in Finder');
+      expect(button).toHaveTextContent('▤ file · specs/daemon-protocol.md');
     });
 
     it('a note that is not backed by a file shows no path badge', async () => {

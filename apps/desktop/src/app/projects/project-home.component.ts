@@ -14,8 +14,7 @@ import { moveFocusWithinListbox } from '../design/listbox-keyboard';
 import { PopoverComponent } from '../design/popover.component';
 import { StateChipComponent } from '../design/state-chip.component';
 import { modelHintOf, observedModelLabelOf } from '../sessions/session-model-label';
-import type { CountState } from './count-state';
-import { DocsFolderTilesComponent } from './docs-folder-tiles.component';
+import { DocsFolderTilesComponent, type CountState } from './docs-folder-tiles.component';
 import { ProjectFormComponent } from './project-form.component';
 import { ProjectTokenUsageComponent } from './project-token-usage.component';
 
@@ -158,7 +157,7 @@ function rememberLastVisitedProjectId(projectId: string): void {
             </div>
 
             <section class="card" aria-labelledby="docs-folder-title">
-              <div class="card-head" [class.card-head--divided]="current.docsFolderPath !== null">
+              <div class="card-head">
                 <h2 id="docs-folder-title" class="card-title">Docs folder</h2>
                 <span class="path" [attr.title]="current.docsFolderPath">{{ current.docsFolderPath ?? noDocsFolder }}</span>
                 @if (!isEditingDocsFolder()) {
@@ -275,8 +274,7 @@ function rememberLastVisitedProjectId(projectId: string): void {
     .card > .note { padding: .75rem .875rem; }
     .card-body { padding: .75rem .875rem; border-top: 1px solid var(--line); background: var(--sunk); }
     .path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: .75rem; color: var(--mut); }
-    .card-head--divided { border-bottom: 1px solid var(--line); }
-    .card-head--divided + .card-body { border-top: 0; border-bottom: 1px solid var(--line); }    .rows { list-style: none; margin: 0; padding: 0; }
+    .rows { list-style: none; margin: 0; padding: 0; }
     .rows li:not(:last-child) { border-bottom: 1px solid var(--line); }
     .row { display: flex; align-items: center; gap: .625rem; padding: .5rem .875rem; color: var(--fg); text-decoration: none; font-size: .8125rem; }
     .row:hover { background: var(--hover); }
@@ -389,7 +387,8 @@ export class ProjectHomeComponent {
   protected finishEditingDocsFolder(saved: Project): void {
     this.replaceProject(saved);
     this.closeDocsFolderEditor();
-    this.readCounts(saved.id);
+    const isSavedProjectShown = saved.id === this.projectId();
+    if (isSavedProjectShown) this.readCounts(saved.id);
   }
 
   protected replaceProject(saved: Project): void {

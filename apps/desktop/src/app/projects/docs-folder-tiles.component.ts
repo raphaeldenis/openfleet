@@ -2,7 +2,9 @@ import { ChangeDetectionStrategy, Component, input } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { NOTE_FOLDERS } from '@openfleet/shared';
 import { ErrorLineComponent } from '../design/error-line.component';
-import type { CountState } from './count-state';
+
+/** One number of the project home while it is read from the daemon. */
+export type CountState = { status: 'loading' } | { status: 'ready'; total: number } | { status: 'failed' };
 
 /** One tile per docs folder with the number of files it holds, each opening the notes of the project. */
 @Component({
@@ -25,7 +27,7 @@ import type { CountState } from './count-state';
     </div>
   `,
   styles: `
-    .folders { display: flex; flex-wrap: wrap; gap: .5rem; padding: .625rem .875rem; }
+    .folders { display: flex; flex-wrap: wrap; gap: .5rem; padding: .625rem .875rem; border-top: 1px solid var(--line); }
     .folder { flex: 1 1 8rem; display: flex; align-items: center; gap: .5rem; min-width: 0; padding: .5rem .625rem; border: 1px solid var(--line); border-radius: .5rem; background: var(--sunk); color: var(--fg); text-decoration: none; }
     .folder:hover { border-color: var(--line-2); }
     .folder:focus-visible { outline: .125rem solid var(--accent); outline-offset: 0; }
