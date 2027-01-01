@@ -217,6 +217,15 @@ describe('the integration tools of a manager', () => {
     expect(parameterNames.filter((name) => /token|secret|credential|password|authorization|value|host|url/i.test(name))).toEqual([]);
   });
 
+  it.each([
+    ['list_integrations', 'not_found, or unknown until a check records one;'],
+    ['get_integration_health', "Reads what the last check stored (a refresh or the daemon's periodic poll) and calls no provider."],
+  ])('describe the recorded health of %s as written by a check', async (name, sentence) => {
+    const { tools } = await lead.listTools();
+
+    expect(tools.find((candidate) => candidate.name === name)!.description).toContain(sentence);
+  });
+
   it('list the integrations of the project of the caller only, with the status of the credential and an unknown health before any refresh', async () => {
     const { connection, integration } = await connectedIntegration();
     await rest('POST', '/api/integrations', { projectId: OTHER_PROJECT_ID, connectionId: connection.id, name: 'Foreign' });

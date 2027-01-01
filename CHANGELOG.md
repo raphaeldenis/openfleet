@@ -4,6 +4,8 @@ The MCP tool contract of the OpenFleet server. One section per `contract_version
 
 ## Unreleased — no contract_version change
 
+- CORE-INTEGRATION-HEALTH-TOOL-WORDING01 (core only; no tool, route, input schema, migration, error code or `contract_version` change; tool descriptions only): Fixed: the descriptions of `list_integrations` and `get_integration_health` named a refresh as the only source of the recorded health. The daemon's periodic poll writes it too.
+
 - TEST-CORE-WORKTREE-ADD-SHUTDOWN01 (core tests only; no production, tool, route, input schema, migration, error code or `contract_version` change): a failure of `daemon.worktreeAddShutdown.test.ts` on a process still alive after the shutdown names it, gives the recorded process id of the hook, of git and of the sleep, says whether the hook recorded its SIGTERM, and gives the load average.
 
 - UI-PROJECT-DOCS01 (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Added: the "Docs folder" card of the project home shows, for `specs/`, `plans/`, `handoffs/` and `reports/`, how many of the project's notes of that folder are stored as files, each linking to the project's notes. The counts are read again after the docs folder is changed. A note whose file is in the current docs folder shows "▤ file ·" before its path. Known limits: a `.md` file put in the docs folder by hand counts only after the daemon restarts, or after the project is switched to another folder and back; after "Change…", the notes whose file stayed in the old folder are still counted, without the path line.
