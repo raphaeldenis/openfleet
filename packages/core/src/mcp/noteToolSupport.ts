@@ -2,6 +2,7 @@ import { OpenFleetError, type Note, type NoteChangeSource, type Session } from '
 import type { DocsFolderService } from '../notes/docsFolderService.js';
 import { NoteNotFoundError, type NoteService } from '../notes/noteService.js';
 import type { NoteRepository } from '../notes/noteRepository.js';
+import { agentLabelOf } from '../sessions/agentLabel.js';
 
 export interface NoteToolDeps {
   notes: NoteService;
@@ -19,7 +20,7 @@ const MISSION_NOTE_WRITE_HINT = 'Ask a human to edit the mission note, or keep y
 
 /** What every note tool shares: the caller's project scope, ownership lookup, the CAS write path, attribution and the public note shape. */
 export function createNoteToolSupport({ notes, noteRepo, docs, caller, isMissionNote }: NoteToolDeps) {
-  const author = () => `${caller.emoji} ${caller.name}`;
+  const author = () => agentLabelOf(caller);
 
   function requireProject(): { projectId: string } | undefined {
     return caller.projectId ? { projectId: caller.projectId } : undefined;
