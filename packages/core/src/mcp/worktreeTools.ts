@@ -13,12 +13,15 @@ export interface RegisterWorktreeToolsDeps {
 
 const LEAVE_IT_TO_A_HUMAN = 'Do not commit, remove or change anything there. Leave it and tell a human.';
 
+type AgentRefusalReason = WorktreeRefusalReason | 'project_unverified';
+
 /** The hint an agent reads for each refusal reason; undefined keeps the hint of the error. */
-const AGENT_HINT_BY_REASON: Record<WorktreeRefusalReason, string | undefined> = {
+const AGENT_HINT_BY_REASON: Record<AgentRefusalReason, string | undefined> = {
   main: 'This is the main checkout of the repository: leave it.',
   outside_root: LEAVE_IT_TO_A_HUMAN,
   missing: LEAVE_IT_TO_A_HUMAN,
-  locked: LEAVE_IT_TO_A_HUMAN,
+  locked: 'It is locked so that it is kept: do not commit, remove or change anything there. Leave it and tell a human.',
+  project_unverified: undefined,
   detached: LEAVE_IT_TO_A_HUMAN,
   in_use: 'A live session works there. Close it only if it is your own child; otherwise leave it and tell a human.',
   status_failed: undefined,
@@ -30,7 +33,7 @@ const AGENT_HINT_BY_REASON: Record<WorktreeRefusalReason, string | undefined> = 
 /** The refusal as an agent reads it: the reason travels in the text, as the error line carries no structured detail. */
 function asAgentRefusal(error: unknown): unknown {
   if (!(error instanceof OpenFleetError)) return error;
-  const detail = error.options.detail as { reason?: WorktreeRefusalReason } | undefined;
+  const detail = error.options.detail as { reason?: AgentRefusalReason } | undefined;
   if (detail?.reason === undefined) return error;
   const reasonHint = isPartialRemoval(error) ? LEAVE_IT_TO_A_HUMAN : AGENT_HINT_BY_REASON[detail.reason];
   return new OpenFleetError(error.code, `${error.message} (reason: ${detail.reason})`, { hint: reasonHint ?? error.options.hint, detail });

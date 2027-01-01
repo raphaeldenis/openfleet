@@ -3,7 +3,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, w
 import { basename, delimiter, join } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-import { MANAGER_ROLE, WORKTREE_REFUSAL_REASONS, type RemovedWorktree, type WorktreeList, type WorktreeRefusalReason } from '@openfleet/shared';
+import { MANAGER_ROLE, type RemovedWorktree,type WorktreeList, type WorktreeRefusalReason } from '@openfleet/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { startServer } from '../api/server.js';
 import { openDatabase } from '../db/database.js';
@@ -633,7 +633,14 @@ describe('what a refused remove_worktree tells an agent', () => {
     for (const folder of readOnlyFolders.splice(0)) if (existsSync(folder)) chmodSync(folder, 0o755);
   });
 
-  const errorLine = (message: string, reason: WorktreeRefusalReason, advice: string, code = 'constraint_violation') =>
+  const LOCKED_ON_PURPOSE = 'It is locked so that it is kept: do not commit, remove or change anything there. Leave it and tell a human.';
+  const UNVERIFIED_MESSAGE = 'the daemon cannot confirm that your project created this worktree.';
+  const UNVERIFIED_HINT = 'Leave it in place and tell the human which worktree it is.';
+  type RemovalRefusalReason = WorktreeRefusalReason | 'project_unverified';
+  /** A missing worktree has no marker of its own to read, so it answers `project_unverified` instead of `missing`. */
+  type AgentReadableReason = Exclude<RemovalRefusalReason, 'missing'>;
+
+  const errorLine = (message: string, reason: RemovalRefusalReason, advice: string, code = 'constraint_violation') =>
     `error ${code}: ${message} (reason: ${reason}) ${advice} (retry: never)`;
   const adviceOf = (text: string): string => text.slice(text.indexOf('(reason: ')).replace(/^\(reason: \w+\) /, '');
   const stubGitWhoseRemovalRuns = (command: string) => {
@@ -652,17 +659,17 @@ describe('what a refused remove_worktree tells an agent', () => {
   const addSubmoduleTo = async (branchName: string): Promise<string> => {
     git(repoPath, '-c', 'protocol.file.allow=always', 'submodule', 'add', makeRepo(), 'zorbulax-module');
     git(repoPath, 'commit', '-m', 'add a submodule');
-    const linked = await aWorktree(branchName);
+    const linked = await aMarkedWorktree(branchName);
     git(linked, '-c', 'protocol.file.allow=always', 'submodule', 'update', '--init');
     return linked;
   };
   const afterChange = async (branchName: string, change: (linked: string) => unknown): Promise<string> => {
-    const linked = await aWorktree(branchName);
+    const linked = await aMarkedWorktree(branchName);
     await change(linked);
     return linked;
   };
 
-  const refusals: Record<WorktreeRefusalReason, { arrange: () => Promise<string>; line: string }> = {
+  const refusals: Record<AgentReadableReason, { arrange: () => Promise<string>; line: string }> = {
     main: {
       arrange: async () => repoPath,
       line: errorLine('the main worktree cannot be removed.', 'main', 'This is the main checkout of the repository: leave it.'),
@@ -671,13 +678,13 @@ describe('what a refused remove_worktree tells an agent', () => {
       arrange: async () => aWorktreeOutsideTheRoot(),
       line: errorLine('only worktrees that OpenFleet created can be removed.', 'outside_root', LEAVE_IT),
     },
-    missing: {
-      arrange: () => afterChange('task/zorbulax-missing', (linked) => rmSync(linked, { recursive: true })),
-      line: errorLine('git finds no worktree in this directory: it is gone or has lost its .git file.', 'missing', LEAVE_IT),
+    project_unverified: {
+      arrange: () => aWorktree('task/zorbulax-unmarked'),
+      line: errorLine(UNVERIFIED_MESSAGE, 'project_unverified', UNVERIFIED_HINT),
     },
     locked: {
       arrange: () => afterChange('task/zorbulax-locked', (linked) => git(repoPath, 'worktree', 'lock', linked)),
-      line: errorLine('the worktree is locked.', 'locked', LEAVE_IT),
+      line: errorLine('the worktree is locked.', 'locked', LOCKED_ON_PURPOSE),
     },
     detached: {
       arrange: () => afterChange('task/zorbulax-detached', (linked) => git(linked, 'checkout', '--detach')),
@@ -705,7 +712,9 @@ describe('what a refused remove_worktree tells an agent', () => {
     },
   };
 
-  it.each(WORKTREE_REFUSAL_REASONS)('answers the whole %s refusal line', async (reason) => {
+  const agentReadableReasons = Object.keys(refusals) as AgentReadableReason[];
+
+  it.each(agentReadableReasons)('answers the whole %s refusal line', async (reason) => {
     const path = await refusals[reason].arrange();
 
     const text = await refusalTextFor(path);
@@ -713,7 +722,15 @@ describe('what a refused remove_worktree tells an agent', () => {
     expect(text).toBe(refusals[reason].line);
   });
 
-  it.each(WORKTREE_REFUSAL_REASONS)('advises nothing destructive for %s', async (reason) => {
+  it('answers project_unverified, not missing, for a worktree of its own project that is gone from disk', async () => {
+    const linked = await afterChange('task/zorbulax-missing', (path) => rmSync(path, { recursive: true }));
+
+    const text = await refusalTextFor(linked);
+
+    expect(text).toBe(errorLine(UNVERIFIED_MESSAGE, 'project_unverified', UNVERIFIED_HINT));
+  });
+
+  it.each(agentReadableReasons)('advises nothing destructive for %s', async (reason) => {
     const path = await refusals[reason].arrange();
 
     const text = await refusalTextFor(path);
@@ -723,7 +740,7 @@ describe('what a refused remove_worktree tells an agent', () => {
   });
 
   it('leaves a worktree to a human when git is stopped part way through the removal', async () => {
-    const linked = await aWorktree('task/zorbulax-stopped');
+    const linked = await aMarkedWorktree('task/zorbulax-stopped');
     stubGitWhoseRemovalRuns('kill -TERM $$');
 
     const text = await refusalTextFor(linked);
@@ -733,7 +750,7 @@ describe('what a refused remove_worktree tells an agent', () => {
   });
 
   it('leaves a worktree to a human when git removes only part of it', async () => {
-    const linked = await aWorktree('task/zorbulax-partial');
+    const linked = await aMarkedWorktree('task/zorbulax-partial');
     writeFileSync(join(repoPath, '.git', 'info', 'exclude'), 'cache/\n');
     const cache = join(linked, 'cache');
     mkdirSync(cache);
