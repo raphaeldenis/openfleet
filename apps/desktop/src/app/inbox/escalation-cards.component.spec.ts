@@ -203,6 +203,15 @@ describe('EscalationCardsComponent', () => {
       expect(screen.queryByText('Not provided')).toBeNull();
     });
 
+    it.each([
+      ['a context that shows nothing', { context: String.fromCodePoint(0xfe0f) }],
+      ['one real option beside one that shows nothing', { options: ['Per team', String.fromCodePoint(0xfe0f)] }],
+    ])('marks a question with %s as incomplete', async (_label, patch) => {
+      await setup([escalationOf({ questions: [{ ...completeQuestion(), ...patch }] })]);
+
+      expect(screen.getByText('Incomplete')).toBeVisible();
+    });
+
     it('gives each section of a question a heading', async () => {
       await setup([escalationOf({ questions: [completeQuestion()] })]);
 

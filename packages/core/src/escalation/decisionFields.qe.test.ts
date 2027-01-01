@@ -237,6 +237,16 @@ describe('QE — a question for the human carries the six decision fields', () =
     expectNothingStored(manager.id);
   });
 
+  it('refuses a field made of one ANSI sequence, which shows nothing once cleaned', async () => {
+    const { manager, submit } = await bootManager();
+    const ansiSequence = `${String.fromCharCode(0x1b)}[31m`;
+
+    const result = await submit([completeHumanQuestion('q1', { context: ansiSequence })]);
+
+    expect(rawText(result)).toContain('q1: missing or empty context');
+    expectNothingStored(manager.id);
+  });
+
   it('accepts values of a single visible character', async () => {
     const { submit } = await bootManager();
 
