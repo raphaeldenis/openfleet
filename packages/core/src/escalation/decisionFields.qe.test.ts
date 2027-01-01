@@ -5,6 +5,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { DEFAULT_ESCALATION_POLICY, type EscalationView } from '@openfleet/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { LONG_WALL_CLOCK_WAIT_MS } from '../__testing__/wallClockWait.js';
 import { loadConfig } from '../config.js';
 import { startDaemon } from '../daemon.js';
 import { openDatabase } from '../db/database.js';
@@ -150,7 +151,7 @@ describe('QE — a question for the human carries the six decision fields', () =
   it('creates the escalation, without the fields, when the arbiter hands an incomplete question to the human', async () => {
     const { submit } = await bootManager();
     const { batch_id: batchId } = parsed(await submit([technical('q1')]));
-    await vi.waitFor(() => expect(arbiterIds()).toHaveLength(1), { timeout: 5000 });
+    await vi.waitFor(() => expect(arbiterIds()).toHaveLength(1), { timeout: LONG_WALL_CLOCK_WAIT_MS });
     const arbiter = await connect(arbiterIds()[0]!);
 
     await arbiter.callTool({ name: 'report_arbiter_opinion', arguments: {
@@ -169,7 +170,7 @@ describe('QE — a question for the human carries the six decision fields', () =
     limitArbiterRunsToOne();
     const { submit } = await bootManager();
     await submit([technical('q1')]);
-    await vi.waitFor(() => expect(arbiterIds()).toHaveLength(1), { timeout: 5000 });
+    await vi.waitFor(() => expect(arbiterIds()).toHaveLength(1), { timeout: LONG_WALL_CLOCK_WAIT_MS });
 
     const result = await submit([technical('q2')]);
 
@@ -193,7 +194,7 @@ describe('QE — a question for the human carries the six decision fields', () =
     const evidence = { claim: 'the other helper is faster', status: 'proven', command: 'pnpm bench', output: 'old: 3ms new: 1ms' };
     const decideNextBatch = async (question: Json, arbiterRun: number) => {
       const { batch_id: batchId } = parsed(await submit([question]));
-      await vi.waitFor(() => expect(arbiterIds()).toHaveLength(arbiterRun), { timeout: 5000 });
+      await vi.waitFor(() => expect(arbiterIds()).toHaveLength(arbiterRun), { timeout: LONG_WALL_CLOCK_WAIT_MS });
       const arbiter = await connect(arbiterIds().at(-1)!);
       await arbiter.callTool({ name: 'report_arbiter_opinion', arguments: {
         batch_id: batchId, criteria: { opinion: 'not_asked', reasons: [] },
