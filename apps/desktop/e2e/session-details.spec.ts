@@ -21,7 +21,7 @@ test('the Session tab of the right panel shows the identity, the state and every
   await page.goto(`/session/${session.id}`);
 
   await expect(page.getByTestId('right-panel-tab-session')).toHaveAttribute('aria-selected', 'true');
-  await expect(page.getByTestId('session-name-input')).toHaveValue('Everything');
+  await expect(page.getByTestId('session-name-input')).toHaveValue(session.name);
   await expect(sessionStateLabel(page)).toHaveText('idle');
   await expect(page.getByTestId('session-harness')).toHaveText('fake');
   await expect(page.getByTestId('current-model')).toBeVisible();
@@ -138,5 +138,5 @@ test('the collapsed right panel opens on the Session tab from its rail button', 
   await page.getByRole('button', { name: 'Show the right panel' }).click();
 
   await expect(page.getByTestId('right-panel-tab-session')).toHaveAttribute('aria-selected', 'true');
-  await expect(page.getByTestId('session-name-input')).toHaveValue('Open from rail');
+  await expect(page.getByTestId('session-name-input')).toHaveValue(session.name);
 });

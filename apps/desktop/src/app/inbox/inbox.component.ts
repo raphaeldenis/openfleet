@@ -154,8 +154,8 @@ function formatInput(toolInput: unknown): FormattedInput {
                   <p class="gate-sentence" data-testid="inbox-gate-sentence" [id]="'gate-sentence-' + item.id">Wants to run <code class="tool-name" data-testid="inbox-gate-tool">{{ item.toolName }}</code>.</p>
                   <pre class="tool-args" data-testid="inbox-gate-args">{{ item.formattedInput }}</pre>
                   <div class="actions">
-                    <button type="button" class="of-btn of-btn--primary" data-testid="inbox-allow" [attr.aria-disabled]="item.pending ? 'true' : null" (click)="decide(item.id, 'allow')">Approve</button>
-                    <button type="button" class="of-btn of-btn--secondary" data-testid="inbox-deny" [attr.aria-disabled]="item.pending ? 'true' : null" (click)="decide(item.id, 'deny')">Deny</button>
+                    <button type="button" class="of-btn of-btn--primary" data-testid="inbox-allow" [disabled]="!events.connected()" [attr.aria-disabled]="item.pending ? 'true' : null" (click)="decide(item.id, 'allow')">Approve</button>
+                    <button type="button" class="of-btn of-btn--secondary" data-testid="inbox-deny" [disabled]="!events.connected()" [attr.aria-disabled]="item.pending ? 'true' : null" (click)="decide(item.id, 'deny')">Deny</button>
                   </div>
                   @if (item.error; as error) {
                     <p><of-error-line data-testid="inbox-error" [glyph]="false">{{ error }}</of-error-line></p>

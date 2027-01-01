@@ -23,14 +23,14 @@ for (const theme of THEMES) {
       await page.setViewportSize(viewport);
       await signInAsAdmin(page, { theme });
       const project = await (await request.post(`${api}/api/projects`, { headers: adminHeaders, data: { name: `Home ${randomUUID().slice(0, 8)}` } })).json();
-      await fakeSessions.create(request, { name: 'Capitaine', model: 'sonnet', projectId: project.id, manager: { pulseSeconds: 300, childrenCap: 8, mission: 'Keep the fleet moving' } });
+      const manager = await fakeSessions.create(request, { name: 'Capitaine', model: 'sonnet', projectId: project.id, manager: { pulseSeconds: 300, childrenCap: 8, mission: 'Keep the fleet moving' } });
 
       await page.goto(`/project/${project.id}`);
 
       const managers = page.getByRole('region', { name: 'Managers' });
       await expect(managers.getByRole('link', { name: /Capitaine/ })).toBeVisible();
       await expect(managers.getByText(/pulse/)).toBeVisible();
-      expect(await isTruncated(managers, 'Capitaine')).toBe(false);
+      expect(await isTruncated(managers, manager.name)).toBe(false);
     });
 
     test(`the project home loading skeleton is narrow and left aligned ${scenario}`, async ({ page }) => {

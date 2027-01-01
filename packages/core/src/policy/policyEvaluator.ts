@@ -62,7 +62,8 @@ function contextsOf(request: PolicyRequest, analysis: CommandAnalysis | undefine
   return [{ writtenPaths: request.filePaths ?? [], request }];
 }
 
-function ruleMatches(rule: PolicyRule, contexts: PredicateContext[], analysis: CommandAnalysis | undefined): boolean {
+function ruleMatches(rule: PolicyRule, ruleContexts: PredicateContext[], analysis: CommandAnalysis | undefined): boolean {
+  const contexts = ruleContexts.map((context) => ({ ...context, isGranting: rule.decision === 'allow' }));
   const mustCoverEveryCommand = rule.appliesTo === 'everyCommand';
   if (!mustCoverEveryCommand) return contexts.some((context) => matchesPredicate(rule.when, context));
   const isFullyRead = analysis?.status === 'complete' && contexts.length > 0;
