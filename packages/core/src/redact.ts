@@ -484,32 +484,46 @@ const rewrittenRanges = ({ text, start, end, written }: { text: string; start: n
   return [{ start: start + prefix, end: end - suffix, mask: written.slice(prefix, written.length - suffix) }];
 };
 
-/** A rule that rewrites every match of a global pattern. */
-export const rewriting = (pattern: RegExp, writtenFor: (match: RegExpExecArray) => string): RangeFinder => (text) =>
-  Array.from(text.matchAll(pattern)).flatMap((match) => rewrittenRanges({ text, start: match.index, end: match.index + match[0].length, written: writtenFor(match) }));
+/** A rule that rewrites every match of a global pattern, read from the start of the text. It holds one match at a time: only the ranges outlive the scan. */
+export const rewriting = (pattern: RegExp, writtenFor: (match: RegExpExecArray) => string): RangeFinder => (text) => {
+  const ranges: MaskRange[] = [];
+  for (const match of text.matchAll(new RegExp(pattern))) ranges.push(...rewrittenRanges({ text, start: match.index, end: match.index + match[0].length, written: writtenFor(match) }));
+  return ranges;
+};
 
-const wellKnownCredentialRanges = rewriting(WELL_KNOWN_CREDENTIAL, () => MASK);
-const bearerTokenRanges = rewriting(BEARER_TOKEN, () => `Bearer ${MASK}`);
-const authorizedBasicRanges = rewriting(AUTHORIZED_BASIC_CREDENTIAL, ([, header = '']) => `${header}Basic ${MASK}`);
-const basicCredentialRanges = rewriting(BASIC_CREDENTIAL, () => `Basic ${MASK}`);
-const urlCredentialRanges = rewriting(URL_CREDENTIALS, ([, scheme = '']) => `${scheme}${MASK}@`);
-const hookTokenRanges = rewriting(HOOK_TOKEN, () => `/hooks/${MASK}`);
+/** One rule, read two ways: the text it writes, and the ranges of the received text that this writing replaces. */
+type MaskingRule = { readonly written: (text: string) => string; readonly ranges: RangeFinder };
+
+const ruleOfRanges = (ranges: RangeFinder): MaskingRule => ({ ranges, written: (text) => applyRanges(text, ranges(text)) });
+
+/** A rule that replaces every match of a global pattern. The template admits one reference only, `$n` for an existing group n: the native replacement and the ranges read no other one alike. The native replacement writes the text and holds no match object. */
+const ruleOfReplacement = (pattern: RegExp, template: string): MaskingRule => ({
+  written: (text) => text.replace(pattern, template),
+  ranges: rewriting(pattern, (match) => template.replace(/\$(\d)/g, (_reference, group: string) => match[Number(group)] ?? '')),
+});
+
+const wellKnownCredentialRule = ruleOfReplacement(WELL_KNOWN_CREDENTIAL, MASK);
+const bearerTokenRule = ruleOfReplacement(BEARER_TOKEN, `Bearer ${MASK}`);
+const authorizedBasicRule = ruleOfReplacement(AUTHORIZED_BASIC_CREDENTIAL, `$1Basic ${MASK}`);
+const basicCredentialRule = ruleOfReplacement(BASIC_CREDENTIAL, `Basic ${MASK}`);
+const urlCredentialRule = ruleOfReplacement(URL_CREDENTIALS, `$1${MASK}@`);
+const hookTokenRule = ruleOfReplacement(HOOK_TOKEN, `/hooks/${MASK}`);
 
 /** The rules of one pass, in their order; `depth` counts the escape decodings already unwrapped. */
-const rulesOfOnePass = (depth: number): readonly RangeFinder[] => [
-  wellKnownCredentialRanges,
-  bearerTokenRanges,
-  authorizedBasicRanges,
-  basicCredentialRanges,
-  urlCredentialRanges,
-  colonValueRanges,
-  cookieHeaderRanges,
-  (text) => queryParameterRanges(text, depth),
-  hookTokenRanges,
+const rulesOfOnePass = (depth: number): readonly MaskingRule[] => [
+  wellKnownCredentialRule,
+  bearerTokenRule,
+  authorizedBasicRule,
+  basicCredentialRule,
+  urlCredentialRule,
+  ruleOfRanges(colonValueRanges),
+  ruleOfRanges(cookieHeaderRanges),
+  ruleOfRanges((text) => queryParameterRanges(text, depth)),
+  hookTokenRule,
 ];
 
 function maskedSecretsOnce(text: string, depth: number): string {
-  return rewrittenByChain(text, rulesOfOnePass(depth));
+  return rulesOfOnePass(depth).reduce((masked, rule) => rule.written(masked), text);
 }
 
 // A mask can leave text that reads as a new secret to an earlier rule (a hook segment, then `/token=`; `Authorization::=`): passes repeat until the text settles, so masking twice equals masking once.
@@ -530,7 +544,7 @@ export const secretRanges: RangeFinder = (text) => {
   let masked = text;
   let ranges: readonly MaskRange[] = [];
   for (let pass = 0; pass < MASKING_PASSES_UNTIL_SETTLED; pass += 1) {
-    const found = rangesOfChain(masked, rulesOfOnePass(0));
+    const found = rangesOfChain(masked, rulesOfOnePass(0).map((rule) => rule.ranges));
     const next = applyRanges(masked, found);
     if (next === masked) break;
     ranges = composedRanges({ text, earlier: ranges, later: found });

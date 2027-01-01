@@ -1,6 +1,7 @@
 import type { DsRowChange, DsRowHistoryEntry, Session, TriggerWhen } from '@openfleet/shared';
 import { evaluateConditions } from '../playbooks/kernel/conditionEvaluator.js';
 import { log } from '../logger.js';
+import { agentLabelOf } from '../sessions/agentLabel.js';
 import type { SessionService } from '../sessions/sessionService.js';
 import type { DataStoreRepository } from '../stores/dataStoreRepository.js';
 import type { FireLedger } from './fireLedger.js';
@@ -44,7 +45,6 @@ const COMPARISONS: Readonly<Record<NonNullable<TableWhen['op']>, (count: number,
 };
 
 const rowCountChangeOf = (change: DsRowChange): number => (isCreation(change) ? 1 : isDeletion(change) ? -1 : 0);
-const actorLabelOf = (session: Pick<Session, 'emoji' | 'name'>): string => `${session.emoji} ${session.name}`;
 
 export interface TableSourceDeps {
   stores: Pick<DataStoreRepository, 'findStore' | 'findRow' | 'countRows' | 'latestSeq' | 'changesAfter' | 'onChangeRecorded'>;
@@ -295,7 +295,7 @@ export class TableSource {
   }
 
   /**
-   * An agent writes as "<emoji> <name>": the sessions that carry that label and their ancestors are the author; a fire that sent a message to one of them
+   * An agent writes under its agent label: the sessions that carry that label and their ancestors are the author; a fire that sent a message to one of them
    * in the hour before the write is its cause.
    */
   private causesFromTheAuthor(change: DsRowHistoryEntry, projectId: string, writtenAtMs: number): { triggerId: string; chainDepth: number }[] {
@@ -316,7 +316,7 @@ export class TableSource {
   private authorSessionIdsOf(actorLabel: string, projectId: string): string[] {
     const { sessions } = this.deps;
     const isOfTheProject = (session: Session) => session.projectId === projectId;
-    const namesake = sessions.list().filter((session) => isOfTheProject(session) && actorLabelOf(session) === actorLabel);
+    const namesake = sessions.list().filter((session) => isOfTheProject(session) && agentLabelOf(session) === actorLabel);
     const withAncestors = new Set<string>();
     for (const session of namesake) {
       for (let current: Session | undefined = session; current !== undefined && isOfTheProject(current) && !withAncestors.has(current.id); current = current.parentId === undefined ? undefined : sessions.get(current.parentId)) {
