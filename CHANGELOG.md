@@ -4,6 +4,8 @@ The MCP tool contract of the OpenFleet server. One section per `contract_version
 
 ## Unreleased — no contract_version change
 
+- SEC-POLICY-AUTOALLOW-HIDDEN-EXEC01 (daemon command policy; no tool, route, input schema, migration, error code or `contract_version` change; behaviour change): the automatic approval of read-only commands is stricter. A custom allow rule built on that scope approves fewer commands, including in lines that mix it with other conditions; deny and ask rules are unchanged. Very long lines are not approved automatically.
+
 - UI-INBOX-DECIDE-WHILE-DISCONNECTED01 (desktop only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: while the connection to the daemon is lost, the Inbox disables "Approve" and "Deny" of a permission request and of a manager's proposal, "Confirm denial", "Send answers" and "Retry hand-over". A button that held the keyboard focus passes it to its card, where Enter and Space decide nothing. A written denial reason stays, "Cancel" and "Dismiss" stay usable, and the buttons come back with the connection.
 
 - CORE-WORKTREE-BROKEN-REF-AUTO-REMOVE01 (core only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: a remote-tracking ref that is there and cannot be read (broken, empty, naming a missing object or a missing ref) no longer reads as a gone upstream. The automatic removal keeps that worktree, ignored files included, and leaves it to triage as `status_failed`; the stale cleanup reports `status_failed` too. A deleted remote-tracking ref still reads as a gone upstream.
