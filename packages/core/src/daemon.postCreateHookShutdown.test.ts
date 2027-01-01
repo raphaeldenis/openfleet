@@ -7,6 +7,14 @@ import { startDaemon, type Daemon } from './daemon.js';
 import { makeRepo } from './git/testRepo.js';
 import { createTempDirTracker } from './tempDirTracker.js';
 
+// The close never abandons a held stop, however slow the machine: this is the longest delay a timer takes.
+const UNREACHED_CEILING_MS = 2 ** 31 - 1;
+vi.mock('./process/boundedStops.js', async (importOriginal) => {
+  const boundedStops = await importOriginal<typeof import('./process/boundedStops.js')>();
+  const stopsWithin: typeof boundedStops.stopsWithin = (stops) => boundedStops.stopsWithin({ ...stops, ceilingMs: UNREACHED_CEILING_MS });
+  return { ...boundedStops, stopsWithin };
+});
+
 const TEST_TIMEOUT_MS = 60_000;
 // Far longer than any wait below, so a process that stops in time was signalled and did not finish on its own.
 const SCRIPT_SLEEP_SECONDS = 300;
@@ -89,23 +97,24 @@ function holdTheCloseInItsAwaitedStops(): () => void {
   return release;
 }
 
-async function projectWithPostCreateScript(booted: Booted, scriptPath: string): Promise<string> {
+/** A project that runs the script, and the repository its sessions ask a worktree of. */
+async function projectWithPostCreateScript(booted: Booted, scriptPath: string) {
   const created = await callApi(booted, 'POST', '/api/projects', { name: 'Marmelade' });
   expect(created.status).toBe(201);
   const { id } = (await created.json()) as { id: string };
   const updated = await callApi(booted, 'PATCH', `/api/projects/${id}`, { postCreateHookScript: scriptPath, postCreateHookTimeoutSeconds: SCRIPT_TIME_LIMIT_SECONDS });
   expect(updated.status).toBe(200);
-  return id;
+  return { projectId: id, repoPath: makeRepo() };
 }
+type WorktreeTarget = Awaited<ReturnType<typeof projectWithPostCreateScript>>;
 
-const requestWorktreeSession = (booted: Booted, projectId: string): Promise<Response> => {
-  const repoPath = makeRepo();
+const requestWorktreeSession = (booted: Booted, { projectId, repoPath }: WorktreeTarget): Promise<Response> => {
   const body = { name: 'Nori', emoji: 'N', projectId, directory: repoPath, repoPath, branchName: 'task/slow-script', model: 'opus', harness: 'fake', permissionMode: 'plan' };
   return callApi(booted, 'POST', '/api/sessions', body);
 };
 
 // The daemon drops the connection when it closes, so a request cut short has no answer to read.
-const requestAndForget = (booted: Booted, projectId: string): void => void requestWorktreeSession(booted, projectId).catch(() => undefined);
+const requestAndForget = (booted: Booted, target: WorktreeTarget): void => void requestWorktreeSession(booted, target).catch(() => undefined);
 
 const expectAllStopped = (processIds: number[]) => vi.waitFor(() => expect(processIds.filter(isAlive)).toEqual([]), { timeout: LONG_WALL_CLOCK_WAIT_MS, interval: 20 });
 
@@ -142,11 +151,11 @@ describe('the daemon close while a post-create script is running', () => {
     const booted = await bootDaemon();
     const releaseTheClose = holdTheCloseInItsAwaitedStops();
     const { scriptPath, runningProcessIds } = slowPostCreateScript();
-    const projectId = await projectWithPostCreateScript(booted, scriptPath);
+    const target = await projectWithPostCreateScript(booted, scriptPath);
 
     const closing = booted.daemon.close();
     daemon = undefined;
-    requestAndForget(booted, projectId);
+    requestAndForget(booted, target);
     const processIds = await runningProcessIds();
     releaseTheClose();
     await closing;

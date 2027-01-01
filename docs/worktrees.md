@@ -61,7 +61,7 @@ A project can name one script that runs in every worktree created for one of its
   The values are data: quote them in the script.
 - At the timeout the script and every process it started are killed.
 - A daemon that shuts down sends SIGTERM to the running script and to its process group. The worktree stays in place, and its setup may be incomplete. The limits:
-  - a process that ignores SIGTERM or opens a session of its own is not stopped;
+  - a process that ignores SIGTERM or leaves the script's process group is not stopped;
   - a daemon that is killed or crashes stops nothing;
   - a script that starts once the shutdown is over is not stopped;
   - while the shutdown still waits for another stop, the session requested by `POST /api/sessions` can be created on a worktree whose setup was cut short; it then follows the shutdown rule of sessions.
