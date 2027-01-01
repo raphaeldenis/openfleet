@@ -4,7 +4,7 @@ The MCP tool contract of the OpenFleet server. One section per `contract_version
 
 ## Unreleased — no contract_version change
 
-- CORE-INTEGRATION-HEALTH-TOOL-WORDING01 (core only; no tool, route, input schema, migration, error code or `contract_version` change; tool descriptions only): Fixed: the descriptions of `list_integrations` and `get_integration_health` named a refresh as the only source of the recorded health. The daemon's periodic poll writes it too.
+- CORE-INTEGRATION-HEALTH-TOOL-WORDING01 (core and shared; no tool, route, input schema, migration, error code or `contract_version` change; tool descriptions and code comments only): Fixed: the descriptions of `list_integrations` and `get_integration_health` named a refresh as the only source of the recorded health. For Jira Cloud integrations, the daemon's periodic poll writes it too.
 
 - UI-WORKTREE-UNREACHABLE-NOT-LISTED01 (core and desktop; additive output field of contract 15; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: a folder left by an incomplete automatic removal that could not be reached (permissions, an unmounted volume, a missing parent folder) was kept and counted but shown in no list. `list_worktrees` and `GET /api/projects/:id/worktrees` now answer its entry with `isUnreachable: true`, not removable, and the project page shows it as "Unreachable" without a Remove button. Other entries do not have the field.
 
