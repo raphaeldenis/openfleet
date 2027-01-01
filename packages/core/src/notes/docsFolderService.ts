@@ -222,26 +222,44 @@ export class DocsFolderService {
     }
     for (const [filePath, notes] of notesByTarget) {
       const isAlreadyHeld = this.deps.noteRepo.getByFilePath(filePath) !== undefined;
-      const contenders = notes.length === 1 ? notes : notes.filter((note) => this.isNoteUnderFolder(note.filePath!, currentDocsFolderPath));
-      const receiver = !isAlreadyHeld && contenders.length === 1 ? contenders[0] : undefined;
+      const receiver = isAlreadyHeld ? undefined : this.soleContender(notes, currentDocsFolderPath);
       if (receiver) plan.repoints.push({ noteId: receiver.id, filePath });
       plan.heldCount += receiver ? notes.length - 1 : notes.length;
     }
     return plan;
   }
 
-  /** Real paths decide while something stands at the note's path; the stored paths decide only once nothing does. */
-  private isNoteUnderFolder(noteFilePath: string, folderPath: string | null): boolean {
-    if (folderPath === null) return false;
-    if (this.deps.fs.existsSync(noteFilePath)) return this.isPathContained(this.tryRealpath(folderPath), this.tryRealpath(noteFilePath));
-    if (this.isDeadLink(noteFilePath)) return false;
-    return this.isPathContained(withoutRedundantSlashes(folderPath), noteFilePath);
+  /** The only note aiming at a file, or among several the only one under the folder. */
+  private soleContender(notes: Note[], folderPath: string | null): Note | undefined {
+    const contenders = notes.length === 1 ? notes : notes.filter((note) => this.isNoteUnderFolder(note.filePath!, folderPath));
+    return contenders.length === 1 ? contenders[0] : undefined;
   }
 
-  /** For a path that does not exist: its directory still lists it, so it is a link that leads nowhere. */
-  private isDeadLink(path: string): boolean {
+  /**
+   * Real paths decide while something stands at the note's path; the stored paths decide only once nothing does.
+   * A path that cannot be read is not under the folder.
+   */
+  private isNoteUnderFolder(noteFilePath: string, folderPath: string | null): boolean {
+    if (folderPath === null) return false;
+    try {
+      return this.isPathContained(this.tryRealpath(folderPath), this.deps.fs.realpathSync(noteFilePath));
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      const isNothingToResolve = code === 'ENOENT' || code === 'ENOTDIR';
+      if (!isNothingToResolve || this.mayBeDeadLink(noteFilePath)) return false;
+      return this.isPathContained(withoutRedundantSlashes(folderPath), noteFilePath);
+    }
+  }
+
+  /** For a path that resolves to nothing: its directory still lists it, or cannot be listed to tell. */
+  private mayBeDeadLink(path: string): boolean {
     const directory = dirname(path);
-    return this.deps.fs.isDirectorySync(directory) && this.deps.fs.listFilesSync(directory).includes(basename(path));
+    if (!this.deps.fs.isDirectorySync(directory)) return false;
+    try {
+      return this.deps.fs.listFilesSync(directory).includes(basename(path));
+    } catch {
+      return true;
+    }
   }
 
   /**

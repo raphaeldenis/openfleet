@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync,mkdirSync, mkdtempSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import type { Note, NoteFolder } from '@openfleet/shared';
@@ -17,6 +17,7 @@ import { refusalOf } from './refusalOf.testkit.js';
 
 const CLOCK = '2027-01-01T10:00:00.000Z';
 const tempDirs = createTempDirTracker();
+const isRoot = process.getuid?.() === 0;
 
 const isFilesystemCaseInsensitive = (() => {
   const probe = mkdtempSync(join(tmpdir(), 'of-case-probe-'));
@@ -209,6 +210,72 @@ describe('ProjectService docs folder change with file-backed notes', () => {
       expect(storedPathOf(note)).toBe(pathUnder(newFolder, note));
     });
 
+    it.skipIf(isRoot).each([
+      { locked: 'the folder of the file', lockedFolder: join('locked', 'specs') },
+      { locked: 'a folder above it', lockedFolder: 'locked' },
+    ])('counts a note as not under the project folder when $locked is unreadable', ({ lockedFolder }) => {
+      const { project, note } = aProjectWithOneNote();
+      const unreadable = aStaleTwinOf(note, join(oldFolder, 'locked'));
+      mkdirSync(join(oldFolder, 'locked', 'specs'), { recursive: true });
+      writeFileSync(unreadable.filePath, 'first draft');
+      copyIntoNewFolder(note);
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+      chmodSync(join(oldFolder, lockedFolder), 0o000);
+
+      try {
+        moveToNewFolder(project.id);
+      } finally {
+        chmodSync(join(oldFolder, lockedFolder), 0o755);
+      }
+
+      expect(storedPathOf(note)).toBe(pathUnder(newFolder, note));
+    });
+
+    it('probes no folder when another note already holds the file', () => {
+      const { project, note } = aProjectWithOneNote();
+      const stale = aStaleTwinOf(note, join(parentFolder, 'Earlier'));
+      copyIntoNewFolder(note);
+      docs.attachFolder(project.id, newFolder);
+      const existsSpy = vi.spyOn(nodeDocsFolderFs, 'existsSync');
+      const realpathSpy = vi.spyOn(nodeDocsFolderFs, 'realpathSync');
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+      moveToNewFolder(project.id);
+
+      const probed = [...existsSpy.mock.calls, ...realpathSpy.mock.calls].map(([path]) => path);
+      expect(probed).not.toContain(note.filePath);
+      expect(probed).not.toContain(stale.filePath);
+    });
+
+    it('reads a project folder stored through a link', () => {
+      const linkToFolder = join(parentFolder, 'Link');
+      symlinkSync(oldFolder, linkToFolder);
+      const project = projectService.create({ name: 'Zorbulax', docsFolderPath: linkToFolder });
+      const note = aNote(project.id);
+      aStaleTwinOf(note, join(parentFolder, 'Earlier'));
+      copyIntoNewFolder(note);
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+      moveToNewFolder(project.id);
+
+      expect(storedPathOf(note)).toBe(pathUnder(newFolder, note));
+    });
+
+    it.each([
+      { situation: 'a neighbour folder shares the prefix', twinFolder: 'Zorbulax-bis', storedFolder: 'Zorbulax' },
+      { situation: 'the stored folder has redundant slashes', twinFolder: 'Earlier', storedFolder: '/Zorbulax' },
+    ])('compares the stored paths of a moved folder when $situation', ({ twinFolder, storedFolder }) => {
+      const { project, note } = aProjectWithOneNote();
+      aStaleTwinOf(note, join(parentFolder, twinFolder));
+      projects.update(project.id, { docsFolderPath: `${parentFolder}/${storedFolder}` });
+      renameSync(oldFolder, newFolder);
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+      moveToNewFolder(project.id);
+
+      expect(storedPathOf(note)).toBe(pathUnder(newFolder, note));
+    });
+
     it.each([
       { situation: 'none is under the project folder', folders: ['Earlier', 'Older'] },
       { situation: 'two are under the project folder', folders: ['Zorbulax/first', 'Zorbulax/second'] },
@@ -342,6 +409,18 @@ describe('ProjectService docs folder change with file-backed notes', () => {
     expect(storedPathOf(note)).toBe(earlierPath);
     // The file left in the folder is held by no note, so the import still takes it.
     expect(noteRepo.list(project.id)).toHaveLength(2);
+  });
+
+  it('keeps the earlier versions of a re-pointed note', () => {
+    const { project, note } = aProjectWithOneNote();
+    docs.writeThrough(note.id, { bodyMd: 'second draft', expectedRev: note.rev, author: 'user' });
+    const versionsBefore = noteRepo.listVersions(note.id);
+    copyIntoNewFolder(note, 'second draft');
+
+    moveToNewFolder(project.id);
+
+    expect(storedPathOf(note)).toBe(pathUnder(newFolder, note));
+    expect(noteRepo.listVersions(note.id)).toEqual(versionsBefore);
   });
 
   it('applies the content of a different file as a disk revision', () => {
