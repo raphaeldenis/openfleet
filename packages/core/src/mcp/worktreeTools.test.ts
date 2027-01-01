@@ -101,6 +101,7 @@ beforeEach(async () => {
     projects: { get: (id) => projects.get(id) }, heal: async () => {}, repositoryRootOf: async (directory) => directory, limit: 2,
     announce: (warning) => growthAnnouncements.push(warning), creatingProjectOf: async () => projectId,
   });
+  gcState = new WorktreeGcStateRepository(db);
   sessions = new SessionService({ db, bus, harnesses: [harness], baseUrl: 'http://127.0.0.1:0', worktreesRoot, submitKeystrokeDelayMs: 0, diskGuard, worktreeGrowth });
   const managerRepo = new ManagerRepository(db);
   const pulseScheduler = new PulseScheduler({ managers: managerRepo, sessions, bus });
@@ -109,7 +110,6 @@ beforeEach(async () => {
   const storeRepo = new DataStoreRepository(db);
   const stores = new DataStoreService({ repo: storeRepo, db, clock: () => new Date().toISOString(), newId });
   projects = new ProjectRepository(db);
-  gcState = new WorktreeGcStateRepository(db);
   const noteRepo = new NoteRepository(db);
   const notes = new NoteService({ repo: noteRepo, db, expandMentions, clock: () => new Date().toISOString(), newId });
   const docs = new DocsFolderService({ notes, noteRepo, projects, fs: nodeDocsFolderFs, clock: () => new Date().toISOString() });
@@ -143,6 +143,39 @@ describe('the project marker of the worktrees the daemon creates', () => {
     const session = await sessions.createInWorktree({ repoPath, branchName: 'task/session-marked', directory: repoPath, name: 'Marked', harness: 'fake', emoji: '🤖', projectId });
 
     expect(await creatingProjectOf({ worktreePath: session.directory })).toBe(projectId);
+  });
+});
+
+describe('the recorded state of a path OpenFleet removes or creates a worktree at', () => {
+  const recordRefusedRemovalAt = (worktreePath: string): void =>
+    gcState.save({ worktreePath, repoPath, branch: 'task/recorded', githubRepository: '', decision: 'to_triage', reason: 'removal_refused', decidedAt: 'now' });
+
+  it('is forgotten once remove_worktree removes the worktree', async () => {
+    const linked = await aMarkedWorktree('task/recorded');
+    recordRefusedRemovalAt(linked);
+
+    await (await connect(leadToken)).callTool({ name: 'remove_worktree', arguments: { repo_path: repoPath, path: linked } });
+
+    expect(existsSync(linked)).toBe(false);
+    expect(gcState.get(linked)).toBeUndefined();
+  });
+
+  it('is forgotten once create_worktree creates a worktree there', async () => {
+    const path = join(worktreesRoot, 'task-recorded');
+    recordRefusedRemovalAt(path);
+
+    await (await connect(leadToken)).callTool({ name: 'create_worktree', arguments: { repo_path: repoPath, branch_name: 'task/recorded' } });
+
+    expect(gcState.get(path)).toBeUndefined();
+  });
+
+  it('is forgotten once a session is created in a new worktree there', async () => {
+    const path = join(worktreesRoot, 'task-recorded');
+    recordRefusedRemovalAt(path);
+
+    await sessions.createInWorktree({ repoPath, branchName: 'task/recorded', directory: repoPath, name: 'Recorded', harness: 'fake', emoji: '🤖', projectId });
+
+    expect(gcState.get(path)).toBeUndefined();
   });
 });
 

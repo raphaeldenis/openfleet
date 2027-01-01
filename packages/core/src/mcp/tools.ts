@@ -16,6 +16,7 @@ function realPathOrItself(directory: string): string {
   }
 }
 import type { ProjectRepository } from '../projects/projectRepository.js';
+import type { WorktreeGcStateRepository } from '../worktrees/worktreeGcStateRepository.js';
 import { resolveModel, type ModelTable } from '../models.js';
 import type { ApprovalService } from '../governance/approvalService.js';
 import type { ManagerService } from '../managers/managerService.js';
@@ -75,6 +76,8 @@ export interface RegisterToolsDeps {
   sessions: SessionService;
   caller: Session;
   worktreesRoot: string;
+  /** Where the record of a path is forgotten once a worktree is created there; absent, none is kept. */
+  worktreeGcState?: Pick<WorktreeGcStateRepository, 'forget'>;
   /** The home directory a config_dir must live under; absent, the OS home directory. */
   homeDirectory?: string;
   projects: Pick<ProjectRepository, 'get'>;
@@ -260,6 +263,7 @@ export function registerTools(server: McpServer, deps: RegisterToolsDeps): void 
     const hook = postCreateHookOf(project);
     const overlay = overlayOf(project, deps.worktreesRoot);
     const created = await createWorktreeWithHook({ repoPath: repo_path, branchName: branch_name, baseRef: base_ref, worktreesRoot: deps.worktreesRoot, projectId: project?.id, hook, overlay });
+    deps.worktreeGcState?.forget(created.path);
     return ok(growthWarning ? { ...created, growthWarning } : created);
   });
 

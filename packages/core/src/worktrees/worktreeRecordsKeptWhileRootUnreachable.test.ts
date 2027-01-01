@@ -1,12 +1,14 @@
 import { execFileSync } from 'node:child_process';
-import { chmodSync, mkdirSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { chmodSync, mkdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { basename, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { loadConfig } from '../config.js';
 import { openDatabase } from '../db/database.js';
 import { createFakeGh, listedPullRequest, type FakeGh } from '../github/fakeGh.testkit.js';
 import { createGhRepositoryPullRequestsPort } from '../github/ghPullRequestPort.js';
+import { pathWithFailingListing } from '../git/failingListingGit.testkit.js';
 import { makeRepo } from '../git/testRepo.js';
+import { recentLogLines } from '../logger.js';
 import { writeProjectMarker } from '../git/worktreeProjectMarker.js';
 import { createWorktree } from '../git/worktrees.js';
 import { childEnvironmentForGit } from '../process/childEnvironment.js';
@@ -30,17 +32,23 @@ let repoPath: string;
 let afterRemovalChecks: (worktreePath: string) => void;
 let service: WorktreeGcService;
 let worktrees: WorktreeService;
+let gitEnv: NodeJS.ProcessEnv;
+let now: string;
+let announced: unknown[];
+let dailyLines: string[];
 
 const git = (cwd: string, ...args: string[]): string =>
   execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', ...args], { cwd, env: childEnvironmentForGit(process.env), encoding: 'utf8' });
 
 const buildService = (): WorktreeGcService => {
   worktrees = new WorktreeService({
-    projects, worktreesRoot, gcState: state,
+    projects, worktreesRoot, gcState: state, env: gitEnv,
     sessions: { list: () => [{ id: 'main-session', projectId: PROJECT_ID, directory: repoPath, state: 'closed' }] as never, directoryRealpathOf: () => undefined },
   });
   return new WorktreeGcService({
-    projects, worktrees, state, worktreesRoot, clock: () => '2026-12-08T10:00:00.000Z',
+    projects, worktrees, state, worktreesRoot, env: gitEnv, clock: () => now,
+    announce: (summary) => announced.push(summary),
+    announceDaily: (line) => { dailyLines.push(line); return true; },
     gh: createGhRepositoryPullRequestsPort({ ghExecutable: gh.executable }),
     githubRepositoryOf: async () => GITHUB_REPOSITORY,
     processCwds: async () => [],
@@ -107,6 +115,10 @@ beforeEach(() => {
   git(repoPath, 'push', '-u', 'origin', 'main');
   gh = createFakeGh({ stdout: '[]' });
   afterRemovalChecks = () => {};
+  gitEnv = { ...process.env };
+  now = '2026-12-08T10:00:00.000Z';
+  announced = [];
+  dailyLines = [];
   service = buildService();
 });
 afterEach(() => tempDirs.removeAll());
@@ -169,5 +181,153 @@ describe('the worktree records while a folder is missing', () => {
     expect(isRootAway).toBe(true);
     expect.soft(registeredWorktreePaths()).toContain(worktree.path);
     expect.soft(state.get(worktree.path)).toBeDefined();
+  });
+
+  it('advises removing nothing when the folder goes away just before a removal', async () => {
+    const worktree = await aWorktree('feat-merged');
+    const folderAway = `${worktree.path}-away`;
+
+    const removal = worktrees.removeFromRepository(repoPath, worktree.path, { afterChecks: () => renameSync(worktree.path, folderAway) });
+
+    await expect(removal).rejects.toMatchObject({
+      code: 'constraint_violation',
+      message: 'the worktree folder is not there now: nothing was removed.',
+      options: { hint: 'Do not remove or prune anything: check that the worktrees folder can be read, or tell a human.', detail: { reason: 'missing' } },
+    });
+  });
+});
+
+/** A judged worktree that a human then removes with git, next to another one that keeps the root non-empty. */
+async function aWorktreeRemovedOutsideOpenFleet(): Promise<LinkedWorktree> {
+  const worktree = await aWorktree('feat-merged');
+  await aWorktree('feat-other');
+  ghListsMergedPullRequestOf(worktree);
+  await service.runAllProjects();
+  git(repoPath, 'worktree', 'remove', worktree.path);
+  return worktree;
+}
+
+describe('the record of a worktree removed outside OpenFleet, while the worktrees root holds something', () => {
+  it('is kept by a report pass', async () => {
+    const worktree = await aWorktreeRemovedOutsideOpenFleet();
+
+    await service.runAllProjects();
+
+    expect(state.get(worktree.path)).toBeDefined();
+  });
+
+  it('is erased by a removing pass, once git answers its list without it', async () => {
+    const worktree = await aWorktreeRemovedOutsideOpenFleet();
+    turnAutoRemovalOn();
+
+    await service.runAllProjects();
+
+    expect(state.get(worktree.path)).toBeUndefined();
+  });
+
+  it('is kept by a removing pass when git fails to list the repository', async () => {
+    const worktree = await aWorktreeRemovedOutsideOpenFleet();
+    turnAutoRemovalOn();
+    gitEnv.PATH = pathWithFailingListing({ binDirectory: tempDirs.make('of-gc-failing-listing-'), repoPath, answeredListings: 0, inheritedPath: gitEnv.PATH });
+
+    await expect(service.passOfRepository({ projectId: PROJECT_ID, repoPath })).rejects.toThrow();
+
+    expect(state.get(worktree.path)).toBeDefined();
+  });
+
+  it('is kept by a removing pass when the repository folder is not there', async () => {
+    const worktree = await aWorktreeRemovedOutsideOpenFleet();
+    turnAutoRemovalOn();
+    renameSync(repoPath, `${repoPath}-away`);
+
+    await service.passOfRepository({ projectId: PROJECT_ID, repoPath });
+
+    expect(state.get(worktree.path)).toBeDefined();
+  });
+});
+
+describe('the limits of what an empty or repopulated worktrees root tells', () => {
+  /** L1: the folder of a partly removed worktree is on a root that is away, while a new root holds another worktree. */
+  it('does not list a record kept for a folder on a root recreated and repopulated, and lists it again with the folder', async () => {
+    const worktree = await aPartlyRemovedWorktree();
+    renameSync(worktreesRoot, `${worktreesRoot}-away`);
+    mkdirSync(worktreesRoot);
+    await aWorktree('feat-other');
+
+    await service.runAllProjects();
+
+    expect(await inventoryOf(worktree.path)).toBeUndefined();
+    expect(state.get(worktree.path)).toMatchObject({ reason: 'removal_refused' });
+    renameSync(worktreesRoot, `${worktreesRoot}-new`);
+    renameSync(`${worktreesRoot}-away`, worktreesRoot);
+    expect(await inventoryOf(worktree.path)).toMatchObject({ reason: 'removal_refused' });
+  });
+
+  /** L2 */
+  it('keeps, neither lists nor counts, and announces no change for the record of a leftover folder deleted by hand', async () => {
+    const worktree = await aPartlyRemovedWorktree();
+    await aWorktree('feat-other');
+    chmodSync(join(worktree.path, 'cache'), 0o755);
+    rmSync(worktree.path, { recursive: true });
+    await service.runAllProjects();
+    announced = [];
+    dailyLines = [];
+    now = '2026-12-09T10:00:00.000Z';
+
+    await service.runAllProjects();
+
+    expect(state.get(worktree.path)).toMatchObject({ reason: 'removal_refused' });
+    expect(await inventoryOf(worktree.path)).toBeUndefined();
+    expect(dailyLines).toEqual(['worktree-gc daily seen=1 removable=0 to_triage=1 kept=0 removed=0']);
+    expect(announced).toEqual([]);
+  });
+
+  it('shows as unreachable a leftover folder deleted by hand that was all the root held', async () => {
+    const worktree = await aPartlyRemovedWorktree();
+    chmodSync(join(worktree.path, 'cache'), 0o755);
+    rmSync(worktree.path, { recursive: true });
+
+    await service.runAllProjects();
+
+    expect(await inventoryOf(worktree.path)).toMatchObject({ isUnreachable: true, reason: 'removal_refused' });
+  });
+
+  /** L3: with the last worktree gone, an empty root cannot be told from a recreated one. */
+  it('keeps the record of the last worktree removed outside OpenFleet, even on a removing pass', async () => {
+    const worktree = await aWorktree('feat-merged');
+    ghListsMergedPullRequestOf(worktree);
+    await service.runAllProjects();
+    git(repoPath, 'worktree', 'remove', worktree.path);
+    turnAutoRemovalOn();
+
+    await service.runAllProjects();
+
+    expect(state.get(worktree.path)).toBeDefined();
+  });
+
+  it('says the state is unknown, and says it once, while the root is away', async () => {
+    const worktree = await aWorktree('feat-merged');
+    await service.runAllProjects();
+    const startedAt = new Date().toISOString();
+
+    await whileTheWorktreesRootIsAway(async () => {
+      await service.runAllProjects();
+      await service.runAllProjects();
+    });
+
+    const unknownStateLines = recentLogLines().filter((line) => line.includes(`worktree-gc repo=${basename(repoPath)} state=unknown`) && (JSON.parse(line) as { ts: string }).ts >= startedAt);
+    expect(unknownStateLines).toHaveLength(1);
+    expect(state.get(worktree.path)).toBeDefined();
+  });
+
+  it('keeps a recorded refused removal while git lists the worktree and its folder is gone', async () => {
+    const worktree = await aWorktree('feat-merged');
+    await aWorktree('feat-other');
+    state.save({ worktreePath: worktree.path, repoPath, branch: worktree.branch, githubRepository: GITHUB_REPOSITORY, decision: 'to_triage', reason: 'removal_refused', decidedAt: 'now' });
+    rmSync(worktree.path, { recursive: true });
+
+    await service.runAllProjects();
+
+    expect(state.get(worktree.path)).toMatchObject({ decision: 'to_triage', reason: 'removal_refused' });
   });
 });
