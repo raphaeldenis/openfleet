@@ -19,7 +19,7 @@ export const INTEGRATION_NOT_FOUND_DETAIL = 'repository or scope missing';
 export const integrationHealthDetailOf = (health: IntegrationHealthStatus | typeof INTEGRATION_HEALTH_UNKNOWN): string | undefined =>
   health === 'not_found' ? INTEGRATION_NOT_FOUND_DETAIL : undefined;
 
-/** The health of an integration that no refresh has probed yet. */
+/** The health of an integration that no check has recorded yet. */
 export const INTEGRATION_HEALTH_UNKNOWN = 'unknown';
 
 const SAFE_TOKEN = /^[A-Za-z0-9][A-Za-z0-9._:/-]*$/;

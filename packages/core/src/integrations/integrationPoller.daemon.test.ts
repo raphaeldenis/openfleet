@@ -225,22 +225,31 @@ describe('the periodic poll of the daemon', () => {
   it('records the health and the time of the check with no refresh, and reading them calls no provider', async () => {
     await fixture.close();
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    await startDaemonWith([jiraProviderOn(jira.port)]);
+    await startDaemonWith([jiraProviderOn(jira.port)], { isProbeReal: true }); // so that a probe made by a read reaches the fake Jira
     const { integration } = await connectedIntegration();
     const readHealth = async () => JSON.parse((await tool('get_integration_health', { integration: integration.id })).text) as { health: string; checked_at?: string };
-    const beforeTheTick = await readHealth();
+    const timerPasses = vi.spyOn(fixture.daemon.integrationPoller, 'pollOnce');
+    const tickOfTheTimer = async () => {
+      await vi.advanceTimersByTimeAsync(MINUTE);
+      await timerPasses.mock.results.at(-1)?.value;
+    };
 
+    const beforeTheTick = await readHealth();
+    const requestsAfterTheFirstRead = jira.seen.length;
     advance(MINUTE);
-    await vi.advanceTimersByTimeAsync(MINUTE);
-    await until(() => jira.seen.length === 1);
-    await poll(); // joins the pass the timer started, so that its result is recorded
+    await tickOfTheTimer();
     lead = await fixture.connect(fixture.lead.id); // the minute also relaunches the silent fake sessions, under a new token
     const afterTheTick = await readHealth();
+    const requestsAfterTheSecondRead = jira.seen.length;
+    advance(POLL_INTERVAL);
+    await tickOfTheTimer();
 
     expect(beforeTheTick.health).toBe('unknown');
     expect(beforeTheTick).not.toHaveProperty('checked_at');
+    expect(requestsAfterTheFirstRead).toBe(0);
     expect(afterTheTick).toMatchObject({ health: 'ok', checked_at: '2026-11-09T10:01:00.000Z' });
-    expect(jira.seen).toHaveLength(1);
+    expect(requestsAfterTheSecondRead).toBe(1);
+    expect(jira.seen).toHaveLength(2);
   });
 });
 
