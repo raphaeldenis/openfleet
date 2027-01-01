@@ -369,6 +369,7 @@ describe('QE — the escalation routes on a booted daemon', () => {
       await answerWith(escalationId, [{ question_id: 'q1', answer: 'no, keep version 13' }]);
 
       const notification = queuedBodiesOf(booted.manager.id).find((body) => body.includes(`Escalation ${escalationId}`));
+      expect(notification!.split('\n')[0]).toBe(`[from agent · session governan · msg escalation-${escalationId}]`);
       expect(notification).toContain(TICKET);
       expect(notification).toContain('q1');
       expect(notification).toContain('no, keep version 13');
