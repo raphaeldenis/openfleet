@@ -39,7 +39,7 @@ const validPermissionProfile = () => ({
   mode: 'manual',
   rules: [
     { match: 'Read', decision: 'allow' },
-    { match: 'Write', decision: 'allow', paths: { within: ['{{session.directory}}'], deny: ['.env*'] } },
+    { match: 'Write', decision: 'allow', paths: { within: [{ root: 'worktree' }], deny: ['.env*'] } },
     { match: 'Bash(git push --force*)', decision: 'deny', why: 'Shared history is never rewritten.' },
     { match: 'Bash(rm *)', decision: 'gate', why: 'Deletions need a human.' },
   ],
@@ -172,6 +172,16 @@ describe('a team profile', () => {
 describe('a permission profile', () => {
   it('accepts the worker profile of the design', () => {
     expect(TeamPermissionProfileSchema.safeParse(validPermissionProfile()).success).toBe(true);
+  });
+
+  const profileStayingWithin = (within: unknown) => ({ ...validPermissionProfile(), rules: [{ match: 'Edit', decision: 'allow', paths: { within: [within] } }] });
+
+  it.each(['/home/of/zorbulax', { root: 'worktree' }])('accepts %j as what a rule stays within', (within) => {
+    expect(TeamPermissionProfileSchema.safeParse(profileStayingWithin(within)).success).toBe(true);
+  });
+
+  it.each([{ root: 'zorbulax' }, { root: 'worktree', zorbulax: true }, {}])('rejects %j as what a rule stays within', (within) => {
+    expect(TeamPermissionProfileSchema.safeParse(profileStayingWithin(within)).success).toBe(false);
   });
 
   it('rejects a gate rule without a reason', () => {

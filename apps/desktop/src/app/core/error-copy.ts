@@ -138,6 +138,7 @@ const COPY_BY_CODE: Record<ErrorCode, CodeCopy> = {
   not_file_backed: { what: 'This note does not live in a file' },
   docs_folder_not_writable: { what: 'The docs folder is not writable', fix: 'fix the folder permissions' },
   docs_folder_already_used: { what: 'Another project already uses that docs folder', fix: 'pick another folder' },
+  docs_folder_notes_unmatched: { what: 'Some notes have no file in that folder', fix: 'copy the old docs folder into it, subfolders included' },
   docs_root_not_writable: { what: 'That docs root is not writable', fix: 'fix the folder permissions' },
 
   payload_too_large: { what: 'The request is too large' },
