@@ -24,7 +24,7 @@ async function renderChildRow({ child = CHILD_SESSION, states = [], approvals = 
     sessions: signal([MANAGER_SESSION, child]),
     approvals: signal(approvals),
     escalations: signal(openEscalationIds.map((id) => ({ id }))),
-    knownEscalationIds: signal<ReadonlySet<string>>(new Set([...openEscalationIds, ...settledEscalationIds])),
+    knownEscalationIds: signal<ReadonlyMap<string, string>>(new Map([...openEscalationIds, ...settledEscalationIds].map((id) => [id, 'CCM-1']))),
     snapshotReceived: signal(true),
     workingStates: signal(new Map(states.map((state) => [state.sessionId, state]))),
     workingStatesReported: signal(true),

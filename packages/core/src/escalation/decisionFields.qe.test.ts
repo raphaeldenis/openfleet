@@ -179,7 +179,54 @@ describe('QE — a question for the human carries the six decision fields', () =
     expect(question).not.toHaveProperty('context');
   });
 
+  it('refuses a bare question of an unknown class, and stores nothing', async () => {
+    const { manager, submit } = await bootManager();
+
+    const result = await submit([{ id: 'q1', text: 'tabs or spaces', class: 'banana' }]);
+
+    expect(rawText(result)).toMatch(/^error invalid_body: .*q1: missing or empty context/s);
+    expectNothingStored(manager.id);
+  });
+
+  it('refuses a bare second reopen, which goes to the human, and stores nothing more', async () => {
+    const { submit } = await bootManager();
+    const evidence = { claim: 'the other helper is faster', status: 'proven', command: 'pnpm bench', output: 'old: 3ms new: 1ms' };
+    const decideNextBatch = async (question: Json, arbiterRun: number) => {
+      const { batch_id: batchId } = parsed(await submit([question]));
+      await vi.waitFor(() => expect(arbiterIds()).toHaveLength(arbiterRun), { timeout: 5000 });
+      const arbiter = await connect(arbiterIds().at(-1)!);
+      await arbiter.callTool({ name: 'report_arbiter_opinion', arguments: {
+        batch_id: batchId, criteria: { opinion: 'not_asked', reasons: [] },
+        decisions: [{ question_id: question.id, verdict: 'decided', decision: 'use the plain name', rationale: 'it reads best' }],
+      } });
+    };
+    await decideNextBatch(technical('q1'), 1);
+    await decideNextBatch({ ...technical('n1'), reopens: 'q1', resolution: evidence }, 2);
+
+    const result = await submit([{ ...technical('n2'), reopens: 'n1', resolution: evidence }]);
+
+    expect(rawText(result)).toMatch(/^error invalid_body: .*n2: missing or empty context/s);
+    expect(storedQuestionCount()).toBe(2);
+    expect(storedEscalationCount()).toBe(0);
+  });
+
+  it('removes a rewritten line behind the prefix of the escalation when a human answers it', async () => {
+    const { manager, submit } = await bootManager();
+    await submit([completeHumanQuestion('q1')]);
+    const [daemonItem] = questionsForHumanOf(manager.id);
+    await manager.client.callTool({ name: 'update_working_state', arguments: {
+      plan: [], todo: [], remaining: [], internal_questions: [], blockers: [], questions_for_human: [`${daemonItem!}. Or shall I drop it?`],
+    } });
+    const [escalation] = await pendingEscalations();
+
+    const response = await adminApi(`/api/escalations/${escalation!.id}/answer`, { method: 'POST', body: JSON.stringify({ answers: [{ question_id: 'q1', answer: 'one file per team' }] }) });
+
+    expect(response.status).toBe(200);
+    expect(questionsForHumanOf(manager.id)).toEqual([]);
+  });
+
   it.each([
+    ['text', ZERO_WIDTH_SPACE],
     ['context', '   '],
     ['why_now', ZERO_WIDTH_SPACE],
     ['expected_answer', ` ${ZERO_WIDTH_SPACE} `],
@@ -189,7 +236,7 @@ describe('QE — a question for the human carries the six decision fields', () =
 
     const result = await submit([completeHumanQuestion('q1', { [field]: blank })]);
 
-    expect(rawText(result)).toMatch(new RegExp(`^error invalid_body: .*${field}`, 's'));
+    expect(rawText(result)).toMatch(new RegExp(`^error invalid_body: .*missing or empty .*${field}`, 's'));
     expect(rawText(result)).not.toContain('Unrecognized');
     expectNothingStored(manager.id);
   });

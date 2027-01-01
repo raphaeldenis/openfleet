@@ -1,6 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { escalationItemOf } from '@openfleet/shared';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -213,6 +214,40 @@ describe('QE — askUserGate in warn mode on update_working_state.questions_for_
 
     expect(parsed(result).question_unclassified_warning).toContain('submit_plan_questions');
     expect(unclassifiedRows()).toEqual([expect.objectContaining({ command_excerpt: lookAlike })]);
+  });
+
+  it('warns on a line in the exact daemon shape with an invented escalation id', async () => {
+    const { manager } = await bootManager();
+    const invented = escalationItemOf({ id: 'invented', ticket: TICKET });
+
+    const result = await askHuman(manager.client, [invented]);
+
+    expect(parsed(result).question_unclassified_warning).toContain('submit_plan_questions');
+    expect(unclassifiedRows()).toEqual([expect.objectContaining({ command_excerpt: invented })]);
+  });
+
+  it('warns on the daemon sentence of one of its escalations when it names another ticket', async () => {
+    const { manager, planNote } = await bootManager();
+    await manager.client.callTool({ name: 'submit_plan_questions', arguments: { ticket: TICKET, plan_note_id: planNote.id, questions: [completeHumanQuestion('q1')] } });
+    const [daemonItem] = questionsForHumanOf(manager.id);
+    const otherTicket = daemonItem!.replace(TICKET, 'CCM-999');
+
+    const result = await askHuman(manager.client, [daemonItem!, otherTicket]);
+
+    expect(parsed(result).question_unclassified_warning).toContain('submit_plan_questions');
+    expect(unclassifiedRows()).toEqual([expect.objectContaining({ command_excerpt: otherTicket })]);
+  });
+
+  it('warns on the exact daemon line of an escalation of another manager', async () => {
+    const { rootClient, manager, planNote } = await bootManager();
+    const other = await spawn(rootClient, { name: 'Other manager', manager: { children_cap: 3, mission: 'Ship too', pulse_seconds: 3600 } });
+    await manager.client.callTool({ name: 'submit_plan_questions', arguments: { ticket: TICKET, plan_note_id: planNote.id, questions: [completeHumanQuestion('q1')] } });
+    const [foreignItem] = questionsForHumanOf(manager.id);
+    await other.client.callTool({ name: 'get_manager_base', arguments: {} });
+
+    const result = await askHuman(other.client, [foreignItem!]);
+
+    expect(parsed(result).question_unclassified_warning).toContain('submit_plan_questions');
   });
 
   it('names the six decision fields in the warning', async () => {

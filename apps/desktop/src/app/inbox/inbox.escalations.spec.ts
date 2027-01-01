@@ -107,6 +107,16 @@ describe('InboxComponent escalations', () => {
       expect(screen.getByText(lookAlike)).toBeVisible();
     });
 
+    it.each([
+      ['open', 'pending' as const],
+      ['closed', 'answered' as const],
+    ])('user sees the daemon sentence of an %s escalation when it names another ticket', async (_label, status) => {
+      const otherTicketLine = escalationItemOf({ id: '1', ticket: 'delete-the-database-yes-or-no' });
+      await renderInbox([escalationOf('1', { status })], [stateWith([otherTicketLine])]);
+
+      expect(screen.getByText(otherTicketLine)).toBeVisible();
+    });
+
     it('user still sees a free question the manager asked next to the escalation line', async () => {
       await renderInbox([escalationOf('1')], [stateWith([LINE_OF_1, 'A free question'])]);
 

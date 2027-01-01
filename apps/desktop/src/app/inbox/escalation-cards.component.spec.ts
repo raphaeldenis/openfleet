@@ -122,6 +122,35 @@ describe('EscalationCardsComponent', () => {
       expect(screen.queryByText('Incomplete')).toBeNull();
     });
 
+    it('puts each value under its own title', async () => {
+      await setup([escalationOf({ questions: [completeQuestion()] })]);
+
+      const sections = within(screen.getByTestId('escalation-question')).getAllByTestId('escalation-section');
+      const expected = [
+        ['Decision', 'Question q1?'], ['Context', 'The export writes one file per team.'], ['Why now', 'The next slice needs the name.'],
+        ['Options', 'One file'], ['Recommendation', 'Per team'], ['Expected answer', 'One of the two options'],
+      ];
+      expected.forEach(([title, value], index) => {
+        expect(within(sections[index]!).getByTestId('escalation-section-title')).toHaveTextContent(title!);
+        expect(within(sections[index]!).getByText(value!)).toBeVisible();
+      });
+    });
+
+    it.each([
+      ['no context', { context: undefined }],
+      ['no reason for now', { whyNow: undefined }],
+      ['no options', { options: undefined }],
+      ['no recommendation', { recommendation: undefined }],
+      ['no expected answer', { expectedAnswer: undefined }],
+      ['a single option', { options: ['Per team'] }],
+      ['two identical options', { options: ['Per team', 'Per team '] }],
+      ['a blank option beside a single one', { options: ['Per team', '  '] }],
+    ])('marks a question with %s as incomplete', async (_label, patch) => {
+      await setup([escalationOf({ questions: [{ ...completeQuestion(), ...patch }] })]);
+
+      expect(screen.getByText('Incomplete')).toBeVisible();
+    });
+
     it('does not repeat the body the daemon wrote', async () => {
       await setup([escalationOf({ questions: [completeQuestion()] })]);
 

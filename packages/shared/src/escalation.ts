@@ -67,7 +67,7 @@ export function escalationIdOfDaemonLine(line: string): string | undefined {
   return line === escalationItemOf({ id, ticket }) ? id : undefined;
 }
 
-const hasDistinctQuestionIds =(decisions: readonly { question_id: string }[]): boolean =>
+const hasDistinctQuestionIds = (decisions: readonly { question_id: string }[]): boolean =>
   new Set(decisions.map(({ question_id }) => question_id)).size === decisions.length;
 
 const ArbiterDecisionSchema = z.object({

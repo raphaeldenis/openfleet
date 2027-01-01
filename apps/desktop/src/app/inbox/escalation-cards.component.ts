@@ -21,10 +21,15 @@ const isAwaitingHuman = ({ status }: EscalationQuestionView): boolean => status 
 
 const readableOptional = (text: string | undefined): string | undefined => (text === undefined ? undefined : showBidiControlsAsEscapes(text));
 
-const isMissingADecisionField = ({ context, whyNow, options, recommendation, expectedAnswer }: EscalationQuestionView): boolean =>
-  !context || !whyNow || !options?.length || !recommendation || !expectedAnswer;
+const MIN_OPTIONS_TO_CHOOSE_FROM = 2;
 
-const oldestFirstThenById =(first: EscalationView, second: EscalationView): number => {
+const isMissingADecisionField = ({ context, whyNow, options = [], recommendation, expectedAnswer }: EscalationQuestionView): boolean => {
+  const distinctOptions = new Set(options.map((option) => option.trim()).filter((option) => option !== ''));
+  const offersNoChoice = distinctOptions.size < MIN_OPTIONS_TO_CHOOSE_FROM;
+  return !context || !whyNow || offersNoChoice || !recommendation || !expectedAnswer;
+};
+
+const oldestFirstThenById = (first: EscalationView, second: EscalationView): number => {
   const byCreation = Date.parse(first.createdAt) - Date.parse(second.createdAt);
   if (byCreation !== 0) return byCreation;
   return first.id < second.id ? -1 : 1;
@@ -58,27 +63,39 @@ const classesLabelOf = ({ effectiveClasses, reason }: EscalationQuestionView): s
           <div class="questions" role="group" [attr.aria-label]="'Answer the escalation on ' + card.ticket">
             @for (field of card.fields; track field.questionId) {
               <div class="question" data-testid="escalation-question">
-                <span class="section-title" data-testid="escalation-section-title">Decision</span>
-                <label class="question-text" [for]="field.fieldId">{{ field.text }}</label>
-                <span class="classes" data-testid="escalation-classes">{{ field.classes }}</span>
-                <span class="section-title" data-testid="escalation-section-title">Context</span>
-                <p class="section-text">{{ field.context ?? notProvided }}</p>
-                <span class="section-title" data-testid="escalation-section-title">Why now</span>
-                <p class="section-text">{{ field.whyNow ?? notProvided }}</p>
-                <span class="section-title" data-testid="escalation-section-title">Options</span>
-                @if (field.options.length > 0) {
-                  <ul class="options" aria-label="Options">
-                    @for (option of field.options; track $index) {
-                      <li>{{ option }}</li>
-                    }
-                  </ul>
-                } @else {
-                  <p class="section-text">{{ notProvided }}</p>
-                }
-                <span class="section-title" data-testid="escalation-section-title">Recommendation</span>
-                <p class="section-text" data-testid="escalation-recommendation">{{ field.recommendation ?? notProvided }}</p>
-                <span class="section-title" data-testid="escalation-section-title">Expected answer</span>
-                <p class="section-text">{{ field.expectedAnswer ?? notProvided }}</p>
+                <div class="section" data-testid="escalation-section">
+                  <span class="section-title" data-testid="escalation-section-title">Decision</span>
+                  <label class="question-text" [for]="field.fieldId">{{ field.text }}</label>
+                  <span class="classes" data-testid="escalation-classes">{{ field.classes }}</span>
+                </div>
+                <div class="section" data-testid="escalation-section">
+                  <span class="section-title" data-testid="escalation-section-title">Context</span>
+                  <p class="section-text">{{ field.context ?? notProvided }}</p>
+                </div>
+                <div class="section" data-testid="escalation-section">
+                  <span class="section-title" data-testid="escalation-section-title">Why now</span>
+                  <p class="section-text">{{ field.whyNow ?? notProvided }}</p>
+                </div>
+                <div class="section" data-testid="escalation-section">
+                  <span class="section-title" data-testid="escalation-section-title">Options</span>
+                  @if (field.options.length > 0) {
+                    <ul class="options" aria-label="Options">
+                      @for (option of field.options; track $index) {
+                        <li>{{ option }}</li>
+                      }
+                    </ul>
+                  } @else {
+                    <p class="section-text">{{ notProvided }}</p>
+                  }
+                </div>
+                <div class="section" data-testid="escalation-section">
+                  <span class="section-title" data-testid="escalation-section-title">Recommendation</span>
+                  <p class="section-text" data-testid="escalation-recommendation">{{ field.recommendation ?? notProvided }}</p>
+                </div>
+                <div class="section" data-testid="escalation-section">
+                  <span class="section-title" data-testid="escalation-section-title">Expected answer</span>
+                  <p class="section-text">{{ field.expectedAnswer ?? notProvided }}</p>
+                </div>
                 <textarea
                   class="answer"
                   rows="2"
@@ -118,6 +135,7 @@ const classesLabelOf = ({ effectiveClasses, reason }: EscalationQuestionView): s
     .ticket { font-family: var(--mono); font-size: .75rem; color: var(--mut); overflow-wrap: anywhere; }
     .age { margin-left: auto; font-size: .6875rem; color: var(--mut); }
     .incomplete { padding: 0 .375rem; border: 1px solid var(--line); border-radius: .25rem; font-family: var(--mono); font-size: .625rem; }
+    .section { display: flex; flex-direction: column; gap: .25rem; min-width: 0; }
     .section-title { font-size: .6875rem; font-weight: 600; color: var(--mut); }
     .section-text { margin: 0; font-size: .75rem; white-space: pre-wrap; overflow-wrap: anywhere; }
     .questions { display: flex; flex-direction: column; gap: .75rem; }
