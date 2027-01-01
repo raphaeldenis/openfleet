@@ -9,6 +9,7 @@ import { startDaemon } from '../daemon.js';
 import { openDatabase } from '../db/database.js';
 import { ProjectRepository } from '../projects/projectRepository.js';
 import { createTempDirTracker } from '../tempDirTracker.js';
+import { completeHumanQuestion } from './humanQuestion.testkit.js';
 
 const PROJECT_ID = randomUUID();
 const TICKET = 'CCM-123';
@@ -194,7 +195,7 @@ describe('QE — the identifiers and the class of a question are cleaned or refu
     const { client, planNote } = await bootManager();
     const hostileClass = `ban${lineSeparator}ana${String.fromCharCode(0x202e)}${secretBuiltAtRuntime}`;
 
-    await submit(client, { plan_note_id: planNote.id, questions: [{ id: 'q1', text: 'tabs or spaces', class: hostileClass }] });
+    await submit(client, { plan_note_id: planNote.id, questions: [completeHumanQuestion('q1', { text: 'tabs or spaces', class: hostileClass })] });
 
     const stored = daemon.db.prepare('SELECT declared_class FROM plan_questions WHERE question_id = ?').get('q1') as { declared_class: string };
     expect(stored.declared_class).not.toMatch(visualSeparator);
