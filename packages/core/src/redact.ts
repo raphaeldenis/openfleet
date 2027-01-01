@@ -496,7 +496,7 @@ type MaskingRule = { readonly written: (text: string) => string; readonly ranges
 
 const ruleOfRanges = (ranges: RangeFinder): MaskingRule => ({ ranges, written: (text) => applyRanges(text, ranges(text)) });
 
-/** A rule that replaces every match of a global pattern, `$n` in the template standing for the nth group. The native replacement writes the text and holds nothing per match. */
+/** A rule that replaces every match of a global pattern. The template admits one reference only, `$n` for an existing group n: the native replacement and the ranges read no other one alike. The native replacement writes the text and holds no match object. */
 const ruleOfReplacement = (pattern: RegExp, template: string): MaskingRule => ({
   written: (text) => text.replace(pattern, template),
   ranges: rewriting(pattern, (match) => template.replace(/\$(\d)/g, (_reference, group: string) => match[Number(group)] ?? '')),
