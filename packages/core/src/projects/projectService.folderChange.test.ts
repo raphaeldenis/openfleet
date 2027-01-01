@@ -1,7 +1,8 @@
-import { existsSync, mkdirSync, readdirSync, realpathSync, renameSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
-import { OpenFleetError } from '@openfleet/shared';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { Note, NoteFolder } from '@openfleet/shared';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { openDatabase } from '../db/database.js';
 import { newId } from '../ids.js';
 import { DocsFolderService } from '../notes/docsFolderService.js';
@@ -12,9 +13,17 @@ import { NoteService } from '../notes/noteService.js';
 import { createTempDirTracker } from '../tempDirTracker.js';
 import { ProjectRepository } from './projectRepository.js';
 import { ProjectService } from './projectService.js';
+import { refusalOf } from './refusalOf.testkit.js';
 
 const CLOCK = '2027-01-01T10:00:00.000Z';
 const tempDirs = createTempDirTracker();
+
+const isFilesystemCaseInsensitive = (() => {
+  const probe = mkdtempSync(join(tmpdir(), 'of-case-probe-'));
+  const isInsensitive = existsSync(probe.toUpperCase());
+  rmSync(probe, { recursive: true });
+  return isInsensitive;
+})();
 
 let projects: ProjectRepository;
 let noteRepo: NoteRepository;
@@ -24,20 +33,26 @@ let parentFolder: string;
 let oldFolder: string;
 let newFolder: string;
 
-const refusalOf = (run: () => unknown): OpenFleetError => {
-  try {
-    run();
-  } catch (error) {
-    return error as OpenFleetError;
-  }
-  throw new Error('expected a refusal');
-};
+const aProject = () => projectService.create({ name: 'Zorbulax', docsFolderPath: oldFolder });
+
+const aNote = (projectId: string, { title = 'Quenthira plan', folder = 'specs' as NoteFolder } = {}) =>
+  docs.createFileBackedNote({ projectId, folder, title, bodyMd: 'first draft', author: 'user' });
 
 const aProjectWithOneNote = () => {
-  const project = projectService.create({ name: 'Zorbulax', docsFolderPath: oldFolder });
-  const note = docs.createFileBackedNote({ projectId: project.id, folder: 'specs', title: 'Quenthira plan', bodyMd: 'first draft', author: 'user' });
-  return { project, note };
+  const project = aProject();
+  return { project, note: aNote(project.id) };
 };
+
+const pathUnder = (root: string, note: Note) => join(root, note.folder!, basename(note.filePath!));
+
+const copyIntoNewFolder = (note: Note, body = 'first draft') => {
+  mkdirSync(join(newFolder, note.folder!), { recursive: true });
+  writeFileSync(pathUnder(newFolder, note), body);
+};
+
+const storedPathOf = (note: Note) => noteRepo.get(note.id)?.filePath;
+
+const moveToNewFolder = (projectId: string) => projectService.update(projectId, { docsFolderPath: newFolder });
 
 beforeEach(() => {
   const db = openDatabase(':memory:');
@@ -52,23 +67,28 @@ beforeEach(() => {
   mkdirSync(oldFolder);
 });
 
-afterEach(() => tempDirs.removeAll());
+afterEach(() => {
+  vi.restoreAllMocks();
+  tempDirs.removeAll();
+});
 
 describe('ProjectService docs folder change with file-backed notes', () => {
   it('refuses a folder that lacks the note files, then re-points the notes once the files are there', () => {
     const { project, note } = aProjectWithOneNote();
     mkdirSync(newFolder);
 
-    const refusal = refusalOf(() => projectService.update(project.id, { docsFolderPath: newFolder }));
+    const refusal = refusalOf(() => moveToNewFolder(project.id));
 
     expect(refusal).toMatchObject({ code: 'docs_folder_notes_unmatched' });
     expect(refusal.message).toContain(': 1.');
     expect(refusal.message).not.toContain(parentFolder);
+    expect(refusal.options.hint).toBe('copy the content of the old docs folder into the new one, subfolders included, then try again.');
     expect(readdirSync(newFolder)).toEqual([]);
     expect(projects.get(project.id)?.docsFolderPath).toBe(oldFolder);
 
+    rmSync(newFolder, { recursive: true });
     renameSync(oldFolder, newFolder);
-    projectService.update(project.id, { docsFolderPath: newFolder });
+    moveToNewFolder(project.id);
 
     expect(noteRepo.list(project.id).map((listed) => listed.id)).toEqual([note.id]);
     expect(docs.reconcileOnBoot(project.id).escaped).toEqual([]);
@@ -76,43 +96,200 @@ describe('ProjectService docs folder change with file-backed notes', () => {
     expect(rewritten.bodyMd).toBe('second draft');
   });
 
+  it('refuses the change when only one of two notes has its file in the new folder', () => {
+    const { project, note } = aProjectWithOneNote();
+    const other = aNote(project.id, { title: 'Other plan' });
+    copyIntoNewFolder(note);
+
+    const refusal = refusalOf(() => moveToNewFolder(project.id));
+
+    expect(refusal.message).toContain(': 1.');
+    expect([storedPathOf(note), storedPathOf(other)]).toEqual([note.filePath, other.filePath]);
+  });
+
+  it('counts every note without a file', () => {
+    const { project } = aProjectWithOneNote();
+    aNote(project.id, { title: 'Other plan' });
+    mkdirSync(newFolder);
+
+    const refusal = refusalOf(() => moveToNewFolder(project.id));
+
+    expect(refusal.message).toContain(': 2.');
+  });
+
+  it('re-points every note, in each docs subfolder', () => {
+    const { project, note } = aProjectWithOneNote();
+    const other = aNote(project.id, { title: 'Other plan', folder: 'plans' });
+    copyIntoNewFolder(note);
+    copyIntoNewFolder(other);
+
+    moveToNewFolder(project.id);
+
+    expect([storedPathOf(note), storedPathOf(other)]).toEqual([pathUnder(newFolder, note), pathUnder(newFolder, other)]);
+  });
+
+  it('leaves a note whose target a duplicate already holds, re-points the others and logs how many stayed', () => {
+    const { project, note } = aProjectWithOneNote();
+    const other = aNote(project.id, { title: 'Other plan' });
+    copyIntoNewFolder(note);
+    docs.attachFolder(project.id, newFolder);
+    copyIntoNewFolder(other);
+    const idsBefore = noteRepo.list(project.id).map((listed) => listed.id);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    moveToNewFolder(project.id);
+
+    expect(storedPathOf(other)).toBe(pathUnder(newFolder, other));
+    expect(storedPathOf(note)).toBe(note.filePath);
+    expect(() => docs.writeThrough(note.id, { bodyMd: 'x', expectedRev: note.rev, author: 'user' })).toThrow(/escapes/);
+    expect(noteRepo.list(project.id).map((listed) => listed.id)).toEqual(idsBefore);
+    const logged = warn.mock.calls.flat().join('\n');
+    expect(logged).toContain('notes left where they were: 1');
+    expect(logged).not.toContain(parentFolder);
+  });
+
+  it('leaves both notes of a pair that aims at one free file', () => {
+    const { project, note } = aProjectWithOneNote();
+    const twin = aNote(project.id, { title: 'Twin' });
+    const twinPath = pathUnder(join(parentFolder, 'Earlier'), note);
+    noteRepo.setFilePath(twin.id, twinPath);
+    copyIntoNewFolder(note);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    moveToNewFolder(project.id);
+
+    expect([storedPathOf(note), storedPathOf(twin)]).toEqual([note.filePath, twinPath]);
+    expect(warn.mock.calls.flat().join('\n')).toContain('notes left where they were: 2');
+  });
+
+  it('leaves a note whose target a note of another project holds', () => {
+    const { project, note } = aProjectWithOneNote();
+    const holderFolder = join(parentFolder, 'Holder');
+    mkdirSync(holderFolder);
+    const holder = projectService.create({ name: 'Holder', docsFolderPath: holderFolder });
+    const held = aNote(holder.id, { title: 'Held' });
+    copyIntoNewFolder(note);
+    noteRepo.setFilePath(held.id, pathUnder(newFolder, note));
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    moveToNewFolder(project.id);
+
+    expect(storedPathOf(note)).toBe(note.filePath);
+    expect(storedPathOf(held)).toBe(pathUnder(newFolder, note));
+  });
+
+  it('refuses the parent of the old folder while it holds no file at the place of the note', () => {
+    const { project, note } = aProjectWithOneNote();
+
+    const refusal = refusalOf(() => projectService.update(project.id, { docsFolderPath: parentFolder }));
+
+    expect(refusal).toMatchObject({ code: 'docs_folder_notes_unmatched' });
+    expect(storedPathOf(note)).toBe(note.filePath);
+  });
+
+  it('refuses a folder inside the old one until the note file is there, then re-points to it', () => {
+    const { project, note } = aProjectWithOneNote();
+    const innerFolder = join(oldFolder, 'nested');
+    mkdirSync(join(innerFolder, 'specs'), { recursive: true });
+
+    const refusal = refusalOf(() => projectService.update(project.id, { docsFolderPath: innerFolder }));
+    writeFileSync(pathUnder(innerFolder, note), 'first draft');
+    projectService.update(project.id, { docsFolderPath: innerFolder });
+
+    expect(refusal).toMatchObject({ code: 'docs_folder_notes_unmatched' });
+    expect(storedPathOf(note)).toBe(pathUnder(innerFolder, note));
+    expect(noteRepo.list(project.id)).toHaveLength(1);
+  });
+
+  it('counts a note left over from an earlier docs folder', () => {
+    const { project, note } = aProjectWithOneNote();
+    const leftover = aNote(project.id, { title: 'Leftover' });
+    noteRepo.setFilePath(leftover.id, join(parentFolder, 'Earlier', 'specs', 'leftover.md'));
+    copyIntoNewFolder(note);
+
+    const refusal = refusalOf(() => moveToNewFolder(project.id));
+
+    expect(refusal.message).toContain(': 1.');
+  });
+
+  it('never refuses the folder the project keeps, reached under another spelling', () => {
+    const { project, note } = aProjectWithOneNote();
+    noteRepo.setFilePath(note.id, join(parentFolder, 'Earlier', 'specs', 'gone.md'));
+    const linkToFolder = join(parentFolder, 'Link');
+    symlinkSync(oldFolder, linkToFolder);
+
+    projectService.update(project.id, { docsFolderPath: linkToFolder });
+
+    expect(projects.get(project.id)?.docsFolderPath).toBe(linkToFolder);
+  });
+
+  it('touches no note when the folder sent is the stored one', () => {
+    const { project, note } = aProjectWithOneNote();
+    const earlierPath = join(parentFolder, 'Earlier', 'specs', basename(note.filePath!));
+    noteRepo.setFilePath(note.id, earlierPath);
+
+    projectService.update(project.id, { name: 'Renamed', docsFolderPath: oldFolder });
+
+    expect(storedPathOf(note)).toBe(earlierPath);
+  });
+
+  it('applies the content of a different file as a disk revision', () => {
+    const { project, note } = aProjectWithOneNote();
+    copyIntoNewFolder(note, 'replaced content');
+
+    moveToNewFolder(project.id);
+    const report = docs.reconcileOnBoot(project.id);
+
+    expect(report.applied).toEqual([note.id]);
+    expect(noteRepo.get(note.id)?.bodyMd).toBe('replaced content');
+    expect(noteRepo.listVersions(note.id).map((version) => version.author)).toContain('disk');
+  });
+
   it('refuses a folder where the note file is a link that leads outside it', () => {
     const { project, note } = aProjectWithOneNote();
     mkdirSync(join(newFolder, 'specs'), { recursive: true });
     const outsideFile = join(parentFolder, 'outside.md');
     writeFileSync(outsideFile, 'elsewhere');
-    symlinkSync(outsideFile, join(newFolder, 'specs', basename(note.filePath!)));
+    symlinkSync(outsideFile, pathUnder(newFolder, note));
 
-    const refusal = refusalOf(() => projectService.update(project.id, { docsFolderPath: newFolder }));
+    const refusal = refusalOf(() => moveToNewFolder(project.id));
 
     expect(refusal).toMatchObject({ code: 'docs_folder_notes_unmatched' });
-    expect(noteRepo.get(note.id)?.filePath).toBe(note.filePath);
+    expect(storedPathOf(note)).toBe(note.filePath);
   });
 
   it('keeps the notes where they are when the import of the new folder fails', () => {
     const { project, note } = aProjectWithOneNote();
-    mkdirSync(join(newFolder, 'specs'), { recursive: true });
+    copyIntoNewFolder(note);
     mkdirSync(join(newFolder, 'plans'));
-    writeFileSync(join(newFolder, 'specs', basename(note.filePath!)), 'first draft');
     const outsideFile = join(parentFolder, 'outside.md');
     writeFileSync(outsideFile, 'elsewhere');
     symlinkSync(outsideFile, join(newFolder, 'plans', 'leak.md'));
 
-    expect(() => projectService.update(project.id, { docsFolderPath: newFolder })).toThrow(/escapes/);
+    expect(() => moveToNewFolder(project.id)).toThrow(/escapes/);
 
-    expect(noteRepo.get(note.id)?.filePath).toBe(note.filePath);
+    expect(storedPathOf(note)).toBe(note.filePath);
     expect(projects.get(project.id)?.docsFolderPath).toBe(oldFolder);
   });
 
-  it('re-points without a second copy when the same folder is spelled in another letter case', () => {
+  it.skipIf(!isFilesystemCaseInsensitive)('re-points without a second copy when the same folder is spelled in another letter case', () => {
     const { project, note } = aProjectWithOneNote();
-    const lowerCaseFolder = join(parentFolder, 'zorbulax');
-    const isFilesystemCaseInsensitive = existsSync(lowerCaseFolder);
-    if (!isFilesystemCaseInsensitive) return;
 
-    projectService.update(project.id, { docsFolderPath: lowerCaseFolder });
+    projectService.update(project.id, { docsFolderPath: join(parentFolder, 'zorbulax') });
 
     expect(noteRepo.list(project.id).map((listed) => listed.id)).toEqual([note.id]);
     expect(docs.reconcileOnBoot(project.id).escaped).toEqual([]);
+  });
+
+  it.skipIf(!isFilesystemCaseInsensitive)('makes no second copy of a note whose file changes letter case in the new folder', () => {
+    const { project, note } = aProjectWithOneNote();
+    const renamedFile = join(newFolder, 'specs', basename(note.filePath!).toUpperCase().replace(/MD$/, 'md'));
+    mkdirSync(join(newFolder, 'specs'), { recursive: true });
+    writeFileSync(renamedFile, 'first draft');
+
+    moveToNewFolder(project.id);
+
+    expect(noteRepo.list(project.id).map((listed) => listed.id)).toEqual([note.id]);
+    expect(storedPathOf(note)).toBe(renamedFile);
   });
 });

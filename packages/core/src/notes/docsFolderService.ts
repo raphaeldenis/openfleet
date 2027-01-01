@@ -107,10 +107,17 @@ export interface ReconcileReport {
   escaped: string[];
 }
 
+export interface NoteRepoint {
+  noteId: string;
+  filePath: string;
+}
+
 export interface NoteRepointPlan {
-  repoints: { noteId: string; filePath: string }[];
-  /** File-backed notes outside the folder for which it holds no usable file. */
+  repoints: NoteRepoint[];
+  /** Notes for which the folder holds no usable file. */
   unmatchedCount: number;
+  /** Notes whose file another note holds or aims at; they stay where they are. */
+  heldCount: number;
 }
 
 interface ImportCandidate {
@@ -192,26 +199,41 @@ export class DocsFolderService {
   }
 
   /**
-   * Finds, for each file-backed note stored outside `realDocsFolderPath`, the file of the same name in the same docs
-   * subfolder of it. A file that is missing, leads outside the folder or already belongs to a note does not match.
+   * Aims each file-backed note at the file of the same name in the same docs subfolder of `realDocsFolderPath`.
+   * A note already there stays. A note is re-pointed only when it alone aims at a file no note holds.
    */
   planNoteRepoint(projectId: string, realDocsFolderPath: string): NoteRepointPlan {
-    const plan: NoteRepointPlan = { repoints: [], unmatchedCount: 0 };
-    const claimedFilePaths = new Set<string>();
+    const plan: NoteRepointPlan = { repoints: [], unmatchedCount: 0, heldCount: 0 };
+    const noteIdsByTarget = new Map<string, string[]>();
     for (const note of this.deps.noteRepo.list(projectId)) {
-      const isStoredOutside = note.filePath !== null && !this.isPathContained(realDocsFolderPath, note.filePath);
-      if (!isStoredOutside) continue;
-      const filePath = this.tryRealpath(join(realDocsFolderPath, note.folder!, basename(note.filePath!)));
-      const isThere = this.deps.fs.existsSync(filePath) && this.isPathContained(realDocsFolderPath, filePath);
-      const isFree = !claimedFilePaths.has(filePath) && !this.deps.noteRepo.getByFilePath(filePath);
-      if (!isThere || !isFree) {
-        plan.unmatchedCount += 1;
-        continue;
-      }
-      claimedFilePaths.add(filePath);
-      plan.repoints.push({ noteId: note.id, filePath });
+      if (note.filePath === null) continue;
+      const target = this.findNoteFile(realDocsFolderPath, { folder: note.folder!, filename: basename(note.filePath) });
+      if (target === note.filePath) continue;
+      if (target === undefined) plan.unmatchedCount += 1;
+      else noteIdsByTarget.set(target, [...(noteIdsByTarget.get(target) ?? []), note.id]);
+    }
+    for (const [filePath, noteIds] of noteIdsByTarget) {
+      const isContested = noteIds.length > 1 || this.deps.noteRepo.getByFilePath(filePath) !== undefined;
+      if (isContested) plan.heldCount += noteIds.length;
+      else plan.repoints.push({ noteId: noteIds[0]!, filePath });
     }
     return plan;
+  }
+
+  /**
+   * The real path of a note file in a docs subfolder, spelled as the disk spells its name, so that an import of the
+   * folder finds the same path. Undefined when there is no such file or it leads outside the docs folder.
+   */
+  private findNoteFile(realDocsFolderPath: string, { folder, filename }: { folder: NoteFolder; filename: string }): string | undefined {
+    const declaredFolderDir = join(realDocsFolderPath, folder);
+    const isThere = this.deps.fs.existsSync(join(declaredFolderDir, filename));
+    if (!isThere) return undefined;
+    const filenames = this.deps.fs.listFilesSync(declaredFolderDir);
+    const caseless = (name: string) => name.normalize('NFC').toLowerCase();
+    const diskFilename = filenames.includes(filename) ? filename : filenames.find((name) => caseless(name) === caseless(filename));
+    if (diskFilename === undefined) return undefined;
+    const filePath = this.tryRealpath(join(this.deps.fs.realpathSync(declaredFolderDir), diskFilename));
+    return this.isPathContained(realDocsFolderPath, filePath) ? filePath : undefined;
   }
 
   /** Runs `work` in one transaction: a throw inside it rolls back its note and project writes. */
@@ -219,7 +241,7 @@ export class DocsFolderService {
     return this.deps.notes.runAtomically(work);
   }
 
-  repointNotes(repoints: NoteRepointPlan['repoints']): void {
+  repointNotes(repoints: NoteRepoint[]): void {
     for (const { noteId, filePath } of repoints) this.deps.noteRepo.setFilePath(noteId, filePath);
   }
 
