@@ -5,7 +5,7 @@ import { credentialEchoMaskerOf, type MaskText } from './credentialEchoMasker.js
 import { allowedHostOf, isAddressAllowedFor, originOf, type IntegrationProvider, type IntegrationProviderRegistry } from './integrationProviders.js';
 import type { ConnectionRecord, IntegrationRepository, ProfileRecord } from './integrationRepository.js';
 import { pollQueryOf, type PollQuery } from './integrationViewConfig.js';
-import { MAX_ISSUES_PER_POLL, issuesOfSearchBody } from './jiraIssues.js';
+import { MAX_ISSUES_PER_POLL, PROJECT_KEY, issuesOfSearchBody } from './jiraIssues.js';
 import type { ProviderAnswer, ProviderReader } from './providerReader.js';
 
 export const POLL_INTERVAL_MS = 5 * 60_000;
@@ -16,18 +16,17 @@ export const MAX_RETRY_DELAY_MS = 60 * 60_000;
 export const MAX_CONSECUTIVE_AUTH_FAILURES = 3;
 export const MAX_PROFILES_PER_PASS = 20;
 
-const PROJECT_KEY = /^[A-Z][A-Z0-9_]{1,9}$/;
 const ISSUE_FIELDS = 'summary,status,priority,issuetype,assignee,updated';
 const UNRESOLVED_NEWEST_FIRST = 'resolution = Unresolved ORDER BY updated DESC';
 
 /**
  * The query the daemon runs against a provider when the integration has no view configuration: fixed by the daemon, never typed by an agent.
- * A profile narrowed to a project key reads that project; any other resource reads what is assigned to the credential's owner.
+ * A profile narrowed to a project key reads that project; one with no resource reads what is assigned to the credential's owner; any other resource has no query, so nothing is read for it.
  * An integration with an active view configuration runs the query a human approved; a proposal waiting for approval changes nothing. An active row that no longer matches its approval runs nothing at all.
  */
-export const pollJqlOf = (resource: string | undefined): string => {
-  const isProjectKey = resource !== undefined && PROJECT_KEY.test(resource);
-  return isProjectKey ? `project = ${resource} AND ${UNRESOLVED_NEWEST_FIRST}` : `assignee = currentUser() AND ${UNRESOLVED_NEWEST_FIRST}`;
+export const pollJqlOf = (resource: string | undefined): string | undefined => {
+  if (resource === undefined) return `assignee = currentUser() AND ${UNRESOLVED_NEWEST_FIRST}`;
+  return PROJECT_KEY.test(resource) ? `project = ${resource} AND ${UNRESOLVED_NEWEST_FIRST}` : undefined;
 };
 
 /** The wait after the `failures`-th failure in a row: one minute, doubling, never more than an hour. */
@@ -118,6 +117,11 @@ export class IntegrationPoller {
       this.recordNothingToPoll(profile);
       return 'settled';
     }
+    const jql = pollQuery.kind === 'approved' ? pollQuery.jql : pollJqlOf(profile.resource);
+    if (jql === undefined) {
+      this.recordNothingToPoll(profile);
+      return 'settled';
+    }
 
     const host = this.allowedHostOrUndefined(provider, connection);
     if (host === undefined) {
@@ -133,7 +137,6 @@ export class IntegrationPoller {
     }
 
     const etag = this.deps.repository.pollStateOf(profile.id)?.etag;
-    const jql = pollQuery.kind === 'approved' ? pollQuery.jql : pollJqlOf(profile.resource);
     const fields = pollQuery.kind === 'approved' ? pollQuery.fields.join(',') : ISSUE_FIELDS;
     const query = new URLSearchParams({ jql, fields, maxResults: String(MAX_ISSUES_PER_POLL) });
     const answer = await this.deps.reader({

@@ -10,6 +10,7 @@ const MAX_ID_CHARS = 128;
 export const integrationToolView = (integration: IntegrationView) => ({
   id: integration.id, project_id: integration.projectId, connection_id: integration.connectionId, name: integration.name, provider: integration.provider,
   ...(integration.resource !== undefined && { resource: integration.resource }),
+  ...(integration.resourceProblem !== undefined && { resource_problem: integration.resourceProblem }),
   credential: integration.credential, ...(integration.credentialChecked !== undefined && { credential_checked: integration.credentialChecked }), health: integration.health, ...(integration.healthDetail !== undefined && { health_detail: integration.healthDetail }), ...(integration.checkedAt !== undefined && { checked_at: integration.checkedAt }),
 });
 
@@ -31,7 +32,7 @@ export function registerIntegrationTools(server: McpServer, { integrations, call
   };
 
   server.registerTool('list_integrations', {
-    description: 'The integrations of your project: id, name, provider, whether its credential is "stored" or "missing" on this device (credential_checked is false when the keychain of this device did not answer and the status is the shared one), and its last recorded health (ok, auth_failed, unreachable, rate_limited, not_found, or unknown before any refresh; not_found comes with health_detail "repository or scope missing"). Never returns a credential.',
+    description: 'The integrations of your project: id, name, provider, whether its credential is "stored" or "missing" on this device (credential_checked is false when the keychain of this device did not answer and the status is the shared one), and its last recorded health (ok, auth_failed, unreachable, rate_limited, not_found, or unknown before any refresh; not_found comes with health_detail "repository or scope missing"). resource_problem "not_a_project_key" means the recorded resource is not a Jira project key, so no default query is run for it. Never returns a credential.',
     inputSchema: {},
   }, async () => ok({ integrations: (await integrations.list(projectIdOfCaller())).map(integrationToolView) }));
 

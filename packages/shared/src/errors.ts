@@ -53,6 +53,7 @@ export const ERROR_CODES = {
   integration_provider_unknown: { kind: 'invalid_request' },
   integration_host_not_allowed: { kind: 'invalid_request' },
   integration_label_is_secret: { kind: 'invalid_request' },
+  integration_resource_invalid: { kind: 'invalid_request' },
   // A view query outside the short allow list of clauses and operators: it is refused whole, before it is stored or run.
   integration_view_jql_refused: { kind: 'invalid_request' },
 

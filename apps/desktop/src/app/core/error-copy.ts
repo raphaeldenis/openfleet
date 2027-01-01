@@ -174,6 +174,7 @@ const COPY_BY_CODE: Record<ErrorCode, CodeCopy> = {
   integration_provider_unknown: { what: 'OpenFleet does not know that integration provider', fix: 'pick one of the providers it lists' },
   integration_host_not_allowed: { what: 'That host is not one the provider may reach', fix: 'use a host name of the provider, with no path or port' },
   integration_label_is_secret: { what: 'That name or resource looks like a credential', fix: 'use a plain label; set the credential through the secrets field' },
+  integration_resource_invalid: { what: 'That resource is not a Jira project key', fix: 'enter a key of 2 to 10 capitals, digits or underscores, a letter first, or leave the resource empty' },
   integration_view_jql_refused: { what: 'That query uses a clause, a field or an operator the daemon does not run', fix: 'write simple AND clauses on the listed fields, with at most one ORDER BY' },
   integration_view_config_not_found: { what: 'That integration has no view configuration yet', fix: 'write one to propose it' },
   integration_view_proposal_not_found: { what: 'That integration has no proposal waiting for approval', fix: 'write a proposal, then approve it' },

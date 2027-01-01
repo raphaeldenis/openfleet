@@ -5,6 +5,8 @@ import { OTHER_PROJECT_ID, OWN_PROJECT_ID, startGovernanceFixture, type Governan
 import { recentLogLines } from '../logger.js';
 import { createFakeTauriParent, type FakeTauriParent } from '../secrets/fakeTauriParent.testkit.js';
 import { createInMemorySecretStore } from '../secrets/inMemorySecretStore.js';
+import { secretStoreUnavailable } from '../secrets/secretStore.js';
+import { syntheticToken } from '../syntheticTokens.js';
 import { startFakeHttpServer, type FakeHttpServer } from './fakeHttpServer.testkit.js';
 import { shippedIntegrationProviders, type IntegrationProvider } from './integrationProviders.js';
 import type { IntegrationHealthStatus } from '@openfleet/shared';
@@ -102,6 +104,8 @@ const connectedIntegration = async (value = makeCanary()) => {
   await setTokenAsHuman(connection.id, value);
   return { connection, integration, value };
 };
+const insertProfileDirectly = (id: string, connectionId: string, resource = 'CCM') =>
+  fixture.db.prepare('INSERT INTO integration_profiles (id, project_id, connection_id, name, resource, created_at) VALUES (?, ?, ?, ?, ?, ?)').run(id, OWN_PROJECT_ID, connectionId, id, resource, 'now');
 const itemsOf = (integrationId: string, projectId = OWN_PROJECT_ID) => rest('GET', `/api/integrations/${integrationId}/items?projectId=${projectId}`);
 const healthOf = async (integrationId: string) => ((await rest('GET', `/api/integrations?projectId=${OWN_PROJECT_ID}`)).json as { id: string; health: string }[]).find((integration) => integration.id === integrationId)!.health;
 
@@ -138,9 +142,9 @@ describe('polling the issues of a Jira integration', () => {
     expect(await healthOf(integration.id)).toBe('ok');
   });
 
-  it('reads what is assigned to the credential owner when the resource is not a project key', async () => {
+  it('reads what is assigned to the credential owner when the integration has no resource', async () => {
     const connection = await createConnection();
-    await createIntegration(connection.id, { resource: 'my.board' });
+    await createIntegration(connection.id, { resource: undefined });
     await setTokenAsHuman(connection.id, makeCanary());
 
     await poll();
@@ -650,8 +654,6 @@ describe('the credential', () => {
 
 describe('a provider whose profiles cannot be polled', () => {
   const GITHUB_PROFILE_COUNT = 20;
-  const insertProfileDirectly = (id: string, connectionId: string) =>
-    fixture.db.prepare('INSERT INTO integration_profiles (id, project_id, connection_id, name, resource, created_at) VALUES (?, ?, ?, ?, ?, ?)').run(id, OWN_PROJECT_ID, connectionId, id, 'CCM', 'now');
 
   const startWithGithubAndJira = async () => {
     await fixture.close();
@@ -1005,5 +1007,197 @@ describe('the health probe of a refresh', () => {
     const everything = [(await rest('GET', `/api/integrations?projectId=${OWN_PROJECT_ID}`)).text, ...recentLogLines()].join('\n');
     expect(everything.includes(value)).toBe(false);
     expect(everything.includes(Buffer.from(value).toString('base64'))).toBe(false);
+  });
+});
+
+const listedIntegrations = async () => (await rest('GET', `/api/integrations?projectId=${OWN_PROJECT_ID}`)).json as { id: string; health: string; resourceProblem?: string }[];
+const requestCreation = (connectionId: string, overrides: Record<string, unknown> = {}) =>
+  rest('POST', '/api/integrations', { projectId: OWN_PROJECT_ID, connectionId, name: 'Backlog', ...overrides });
+
+const startWithGithubBesideJira = async () => {
+  await fixture.close();
+  const github = shippedIntegrationProviders().find((provider) => provider.id === 'github')!;
+  await startDaemonWith([jiraProviderOn(jira.port), { ...github, scheme: 'http', port: jira.port, isAddressAllowed: () => true }]);
+};
+
+describe('the resource of a new Jira integration', () => {
+  it('is refused when it is not a project key, with a typed error that does not repeat it, and nothing is recorded', async () => {
+    const connection = await createConnection();
+
+    const answer = await requestCreation(connection.id, { resource: 'zz-board-cible' });
+
+    expect(answer.status).toBe(400);
+    expect(answer.json).toMatchObject({ error: 'integration_resource_invalid', retry: 'never' });
+    expect(answer.json.message).toContain('2 to 10 characters');
+    expect(answer.json.message).toContain('assigned to the owner of the token');
+    expect(answer.text.includes('zz-board-cible')).toBe(false);
+    expect(await listedIntegrations()).toEqual([]);
+  });
+
+  it.each(['ops', 'my.board', 'OPS-1', 'A', '1OPS', 'ABCDEFGHIJK'])('is refused when it is %s, and nothing is recorded', async (resource) => {
+    const connection = await createConnection();
+
+    const answer = await requestCreation(connection.id, { resource });
+
+    expect(answer.status).toBe(400);
+    expect(answer.json).toMatchObject({ error: 'integration_resource_invalid' });
+    expect(await listedIntegrations()).toEqual([]);
+  });
+
+  it.each([['a project key', 'OPS'], ['a key of ten characters', 'ABCDEFGHIJ'], ['a key with a digit and an underscore', 'A1_B'], ['absent', undefined]])('is accepted when it is %s', async (_label, resource) => {
+    const connection = await createConnection();
+
+    const answer = await requestCreation(connection.id, { resource });
+
+    expect(answer.status).toBe(201);
+    expect(answer.json).not.toHaveProperty('resourceProblem');
+  });
+
+  it('is free for another provider, which has no rule of its own', async () => {
+    await startWithGithubBesideJira();
+    const connection = await createConnection({ name: 'Hub', provider: 'github', allowedHosts: ['api.github.com'] });
+
+    const answer = await requestCreation(connection.id, { resource: 'org/depot' });
+
+    expect(answer.status).toBe(201);
+    expect(answer.json).not.toHaveProperty('resourceProblem');
+  });
+
+  it('is refused as a credential, not as a bad key, when it has the shape of a token', async () => {
+    const connection = await createConnection();
+
+    const answer = await requestCreation(connection.id, { resource: syntheticToken({ shape: 'aws', bodyLength: 16 }) });
+
+    expect(answer.json).toMatchObject({ error: 'integration_label_is_secret' });
+  });
+
+  it('is refused after an unknown project and an unknown connection are', async () => {
+    const connection = await createConnection();
+
+    const unknownProject = await requestCreation(connection.id, { projectId: 'ghost', resource: 'ops' });
+    const unknownConnection = await requestCreation('ghost', { resource: 'ops' });
+
+    expect(unknownProject.json).toMatchObject({ error: 'project_not_found' });
+    expect(unknownConnection.json).toMatchObject({ error: 'integration_connection_not_found' });
+  });
+
+  it('is refused before a name that is already taken is', async () => {
+    const connection = await createConnection();
+    await requestCreation(connection.id, { resource: 'CCM' });
+
+    const answer = await requestCreation(connection.id, { resource: 'ops' });
+
+    expect(answer.json).toMatchObject({ error: 'integration_resource_invalid' });
+  });
+
+  it('is refused after a secret store that cannot be reached is', async () => {
+    const store = createInMemorySecretStore();
+    await fixture.close();
+    fixture = await startGovernanceFixture({
+      secrets: { store, parent: parent.link },
+      integrations: { providers: [jiraProviderOn(jira.port)], clock: () => now, monotonicClock: () => now, resolveAddress: (host) => resolveAddress(host), probe: async () => probeHealth },
+    });
+    const connection = await createConnection();
+    store.status = () => Promise.reject(secretStoreUnavailable('the keychain is locked.'));
+
+    const answer = await requestCreation(connection.id, { resource: 'ops' });
+
+    expect(answer.json).toMatchObject({ error: 'secret_store_unavailable' });
+  });
+});
+
+describe('an integration already recorded with a resource that is not a project key', () => {
+  const recordedWithBadResource = async (resource = 'ops') => {
+    const connection = await createConnection();
+    await setTokenAsHuman(connection.id, makeCanary());
+    insertProfileDirectly('old', connection.id, resource);
+    return { connection, integrationId: 'old' };
+  };
+  const toolAnswer = async (name: string, args: Record<string, unknown> = {}) => JSON.parse((await tool(name, args)).text);
+
+  it('asks the provider nothing', async () => {
+    await recordedWithBadResource();
+
+    await poll();
+    await pollAfter(POLL_INTERVAL);
+
+    expect(jira.seen).toEqual([]);
+  });
+
+  it('keeps the health and the count of failures it had', async () => {
+    const { integration } = await connectedIntegration();
+    jira.answerWith({ status: 500 });
+    await poll();
+    fixture.db.prepare('UPDATE integration_profiles SET resource = ? WHERE id = ?').run('ops', integration.id);
+
+    await pollAfter(HOUR);
+
+    expect(jira.seen).toHaveLength(1);
+    expect(await healthOf(integration.id)).toBe('unreachable');
+    expect(fixture.db.prepare('SELECT consecutive_failures FROM integration_poll_state WHERE profile_id = ?').get(integration.id)).toEqual({ consecutive_failures: 1 });
+  });
+
+  it('does not have its token read', async () => {
+    const store = createInMemorySecretStore();
+    const read = store.read;
+    let tokenReads = 0;
+    store.read = (scope, name) => { tokenReads++; return read(scope, name); };
+    await fixture.close();
+    fixture = await startGovernanceFixture({
+      secrets: { store, parent: parent.link },
+      integrations: { providers: [jiraProviderOn(jira.port)], clock: () => now, monotonicClock: () => now, resolveAddress: (host) => resolveAddress(host), probe: async () => probeHealth },
+    });
+    await recordedWithBadResource();
+    tokenReads = 0;
+
+    await poll();
+
+    expect(tokenReads).toBe(0);
+  });
+
+  it('says so to REST and to the agent tools, and its health stays as it was', async () => {
+    const { integrationId } = await recordedWithBadResource();
+
+    await poll();
+
+    expect(await listedIntegrations()).toMatchObject([{ id: integrationId, resourceProblem: 'not_a_project_key', health: 'unknown' }]);
+    expect((await toolAnswer('list_integrations')).integrations).toMatchObject([{ id: integrationId, resource_problem: 'not_a_project_key' }]);
+    expect(await toolAnswer('get_integration_health', { integration: integrationId })).toMatchObject({ resource_problem: 'not_a_project_key', health: 'unknown' });
+    expect(await toolAnswer('refresh_integration', { integration: integrationId })).toMatchObject({ resource_problem: 'not_a_project_key' });
+  });
+
+  it('does not stop a valid integration beside it from being read', async () => {
+    const { connection } = await recordedWithBadResource();
+    await createIntegration(connection.id, { name: 'Valid' });
+
+    await poll();
+
+    expect(jira.seen.map((request) => new URL(request.path, 'http://x').searchParams.get('jql'))).toEqual(['project = CCM AND resolution = Unresolved ORDER BY updated DESC']);
+  });
+
+  it.each([['a valid resource', 'CCM'], ['no resource', undefined]])('is not how an integration with %s reads', async (_label, resource) => {
+    const connection = await createConnection();
+    const integration = await createIntegration(connection.id, { resource });
+
+    const listed = await listedIntegrations();
+    const health = await toolAnswer('get_integration_health', { integration: integration.id });
+
+    expect(listed[0]).not.toHaveProperty('resourceProblem');
+    expect(health).not.toHaveProperty('resource_problem');
+  });
+
+  it('is still not read as the tickets of the token owner by a Jira provider that declares no rule', async () => {
+    const withoutRule = jiraProviderOn(jira.port);
+    delete withoutRule.isResourceAllowed;
+    await fixture.close();
+    await startDaemonWith([withoutRule]);
+    const connection = await createConnection();
+    const created = await requestCreation(connection.id, { resource: 'ops' });
+    await setTokenAsHuman(connection.id, makeCanary());
+
+    await poll();
+
+    expect(created.status).toBe(201);
+    expect(jira.seen).toEqual([]);
   });
 });
