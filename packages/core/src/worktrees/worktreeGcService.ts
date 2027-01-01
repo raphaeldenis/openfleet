@@ -323,7 +323,8 @@ export class WorktreeGcService {
 
   /**
    * Forgets the records of the worktrees git no longer lists, on the proof of a listing it answers under a reachable root. A refused
-   * removal stays: git stops listing it while its files may remain, so only a removal or a creation by OpenFleet at its path ends it.
+   * removal is not among them: git stops listing it while its files may remain. Its record is forgotten by a removal or a creation by
+   * OpenFleet at its path, and replaced by the decision of a worktree read normally there.
    */
   private forgetUnlisted(recorded: WorktreeGcRecord[], listed: RepoWorktree[]): Set<string> {
     const isListingAProof = listed.length > 0 && isWorktreesRootReachable(this.deps.worktreesRoot);
@@ -473,7 +474,7 @@ export class WorktreeGcService {
     const { record } = entry;
     const worktreePath = entry.worktree.path;
     const current = (await this.candidatesOf(repoPath)).find(({ path }) => path === worktreePath);
-    if (!current || !record.pullRequest) return this.recordStopped(entry, { decision: 'kept', reason: 'missing' }, { isStillListed: current !== undefined });
+    if (!current || !record.pullRequest) return this.recordStopped(entry, { decision: 'kept', reason: 'missing' }, { isGitsWord: current === undefined });
     const judgedAgain = await this.decisionOf({ worktree: current, knowledge: { kind: 'known', pullRequest: knownOf(record.pullRequest) }, cwds: this.memoizedProcessCwds() });
     if (judgedAgain.decision !== 'removable') return this.recordStopped(entry, judgedAgain);
     const markerPath = await findProjectMarkerPath({ worktreePath, env: this.deps.env });
@@ -495,10 +496,9 @@ export class WorktreeGcService {
     } catch (error) {
       if (!(error instanceof OpenFleetError)) throw error;
       const isWithdrawn = !isGitAsked && !this.isRemovalOn(projectId);
-      const isFolderGoneBeforeGit = !isGitAsked && !isFolder(worktreePath);
-      if (isWithdrawn || isFolderGoneBeforeGit) return false;
+      if (isWithdrawn) return false;
       const isMarkerChanged = !isGitAsked && !isCreatedForThisProject();
-      return isMarkerChanged ? refuseAsNotCreatedForThisProject() : this.recordStopped(entry, refusal);
+      return isMarkerChanged ? refuseAsNotCreatedForThisProject() : this.recordStopped(entry, refusal, { isGitsWord: isGitAsked });
     }
     this.deps.state.forget(worktreePath);
     this.countRemoval();
@@ -520,11 +520,12 @@ export class WorktreeGcService {
   }
 
   /** Writes why the removal did not happen as the decision of the worktree; always false: nothing was removed. */
-  private recordStopped(entry: DecidedWorktree, { decision, reason }: WorktreeRemovalDecision, { isStillListed } = { isStillListed: true }): false {
+  private recordStopped(entry: DecidedWorktree, { decision, reason }: WorktreeRemovalDecision, { isGitsWord } = { isGitsWord: false }): false {
+    // Without its folder a worktree is not read, so it keeps its decision, unless git is what tells: its listing or its answer to the removal.
+    const isUnread = !isGitsWord && !isFolder(entry.worktree.path);
+    if (isUnread) return false;
     entry.record = { ...entry.record, decision, reason, decidedAt: this.deps.clock() };
-    // A listed worktree whose folder is not there is not read; one git no longer lists is recorded on the word of that listing.
-    const isFolderUnread = isStillListed && !isFolder(entry.worktree.path);
-    if (isWorktreesRootReachable(this.deps.worktreesRoot) && !isFolderUnread) this.deps.state.save(entry.record);
+    if (isWorktreesRootReachable(this.deps.worktreesRoot)) this.deps.state.save(entry.record);
     return false;
   }
 }

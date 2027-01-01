@@ -6,7 +6,7 @@ import { loadConfig } from '../config.js';
 import { openDatabase } from '../db/database.js';
 import { createFakeGh, listedPullRequest, type FakeGh } from '../github/fakeGh.testkit.js';
 import { createGhRepositoryPullRequestsPort } from '../github/ghPullRequestPort.js';
-import { pathWithFailingListing } from '../git/failingListingGit.testkit.js';
+import { pathWithFailingCommand, pathWithFailingListing } from '../git/failingListingGit.testkit.js';
 import { makeRepo } from '../git/testRepo.js';
 import { recentLogLines } from '../logger.js';
 import { writeProjectMarker } from '../git/worktreeProjectMarker.js';
@@ -349,6 +349,16 @@ async function aMergedWorktreeAndAnother(): Promise<LinkedWorktree> {
   return worktree;
 }
 
+/** A PATH whose `git worktree remove` fails and leaves no folder at the path, running the inherited git for the other calls. */
+function pathWithRemovalLosingTheFolder(inheritedPath = process.env.PATH): string {
+  const inheritedGit = execFileSync('which', ['git'], { encoding: 'utf8', env: { ...process.env, PATH: inheritedPath } }).trim();
+  const binDirectory = tempDirs.make('of-gc-losing-git-');
+  const wrapper = join(binDirectory, 'git');
+  writeFileSync(wrapper, `#!/bin/sh\nif [ "$1 $2" = "worktree remove" ]; then mv "$4" "$4-away"; exit 128; fi\nexec '${inheritedGit}' "$@"\n`);
+  chmodSync(wrapper, 0o755);
+  return `${binDirectory}:${inheritedPath}`;
+}
+
 const theNextDay = (): void => {
   now = '2026-12-09T10:00:00.000Z';
   announced = [];
@@ -380,6 +390,27 @@ describe('the record of a refused removal, while git lists the worktree', () => 
     expect(state.get(worktree.path)).toMatchObject({ reason: 'removal_refused' });
   });
 
+  it('stays while a locked worktree has a state that cannot be read', async () => {
+    const worktree = await aMergedWorktreeAndAnother();
+    recordRefusedRemovalOf(worktree);
+    git(repoPath, 'worktree', 'lock', worktree.path);
+    writeFileSync(join(gitAdminDirectoryOf(worktree.path), 'index'), 'not an index');
+
+    await service.runAllProjects();
+
+    expect(state.get(worktree.path)).toMatchObject({ reason: 'removal_refused' });
+  });
+
+  it('stays while the push state of a merged worktree cannot be read, its git status answering', async () => {
+    const worktree = await aMergedWorktreeAndAnother();
+    recordRefusedRemovalOf(worktree);
+    gitEnv.PATH = pathWithFailingCommand({ binDirectory: tempDirs.make('of-gc-failing-ref-'), argumentsPattern: '"for-each-ref "*"refs/heads/feat-merged"', inheritedPath: gitEnv.PATH });
+
+    await service.runAllProjects();
+
+    expect(state.get(worktree.path)).toMatchObject({ reason: 'removal_refused' });
+  });
+
   it('is replaced by the decision of the worktree once it is read normally, as one recreated by hand is', async () => {
     const worktree = await aMergedWorktreeAndAnother();
     recordRefusedRemovalOf(worktree);
@@ -399,6 +430,18 @@ describe('a listed worktree whose folder goes away', () => {
     await service.runAllProjects();
 
     expect(state.get(worktree.path)).toMatchObject({ decision: 'removable', reason: 'merged' });
+    expect(announced).toEqual([{ repoName: basename(repoPath), mode: 'remove', removable: 1, kept: 0, toTriage: 1, removed: 0 }]);
+  });
+
+  it('records the refusal of git, in the announcement too, when the folder is gone once git has answered', async () => {
+    const worktree = await aMergedWorktreeAndAnother();
+    turnAutoRemovalOn();
+    gitEnv.PATH = pathWithRemovalLosingTheFolder(gitEnv.PATH);
+
+    await service.runAllProjects();
+
+    expect(state.get(worktree.path)).toMatchObject({ decision: 'to_triage', reason: 'removal_refused' });
+    expect(announced).toEqual([{ repoName: basename(repoPath), mode: 'remove', removable: 0, kept: 0, toTriage: 2, removed: 0 }]);
   });
 
   it('is announced as still removable when its folder goes away just before git is asked', async () => {
