@@ -43,7 +43,7 @@ function pathOfRefusedRemoval(path: string): PathOfRefusedRemoval {
 
 /**
  * The recorded removals git did not complete, for worktrees it no longer lists. `leftovers` are the folders still there to show;
- * `unreachable` cannot be read for now, so their records are kept and counted without being listed.
+ * `unreachable` cannot be read for now, so their records are kept and counted, and they are listed as unreachable.
  */
 export function refusedRemovalsOf(records: WorktreeGcRecord[], listed: Pick<RepoWorktree, 'path'>[]): { leftovers: WorktreeGcRecord[]; unreachable: WorktreeGcRecord[] } {
   const listedPaths = new Set(listed.map(({ path }) => path));
@@ -207,11 +207,19 @@ export class WorktreeService {
   private async entriesOf(repoPath: string): Promise<WorktreeEntry[]> {
     const worktrees = await listRepoWorktrees({ repoPath, worktreesRoot: this.deps.worktreesRoot, env: this.deps.env });
     const mainPath = worktrees[0]?.repoPath ?? repoPath;
-    const { leftovers } = refusedRemovalsOf(this.deps.gcState?.listOfRepository(mainPath) ?? [], worktrees);
-    return [...worktrees.map((worktree) => this.entryOf(worktree)), ...leftovers.map((record) => this.leftoverEntryOf(record))];
+    const { leftovers, unreachable } = refusedRemovalsOf(this.deps.gcState?.listOfRepository(mainPath) ?? [], worktrees);
+    return [
+      ...worktrees.map((worktree) => this.entryOf(worktree)),
+      ...leftovers.map((record) => this.leftoverEntryOf(record)),
+      ...unreachable.map((record) => this.unreachableEntryOf(record)),
+    ];
   }
 
-  /** A leftover reads as dirty, like any folder whose state git cannot tell. */
+  private unreachableEntryOf(record: WorktreeGcRecord): WorktreeEntry {
+    return { ...this.leftoverEntryOf(record), isUnreachable: true };
+  }
+
+  /** The entry of a refused removal git no longer lists. It reads as dirty, like any folder whose state git cannot tell. */
   private leftoverEntryOf({ repoPath, worktreePath, branch, pullRequest, decision, reason }: WorktreeGcRecord): WorktreeEntry {
     return {
       repoPath, path: worktreePath, branch, head: '', isMain: false, isDetached: false, isLocked: false, isPrunable: false, isDirty: true, ...this.usageOf(worktreePath),

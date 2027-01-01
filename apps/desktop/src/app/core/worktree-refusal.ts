@@ -25,6 +25,9 @@ export function refusalSentence(reason: WorktreeRefusalReason): string {
   return fix ? `${what} — ${fix}.` : `${what}.`;
 }
 
+export const UNREACHABLE_SENTENCE =
+  'OpenFleet cannot reach this folder for now (permissions, an unmounted volume or a missing parent folder), so its state is unknown. Its record is kept: restore access to see it again.';
+
 /** What to do with a folder git stopped tracking while files remain in it. */
 export function leftoverSentence({ isInUse }: { isInUse: boolean }): string {
   const save = isInUse ? 'Close the session working in it, save any files to keep' : 'First save any files to keep';

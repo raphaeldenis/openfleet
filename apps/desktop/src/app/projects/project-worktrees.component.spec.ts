@@ -226,6 +226,25 @@ describe('the worktrees of a project', () => {
       expect(await rowOfLeftover()).toHaveTextContent('Do not commit what is left: Git no longer tracks this folder. Close the session working in it, save any files to keep, then run chmod -R u+w on it and delete it. The branch is kept.');
     });
 
+    const unreachable = (overrides: Partial<WorktreeEntry> = {}) => leftover({ isUnreachable: true, head: '', ...overrides });
+
+    it('user sees an unreachable folder as unreachable, with why and no Remove button nor leftover advice', async () => {
+      await renderWorktrees({ api: fakeApi({ [FLEET_ID]: [unreachable()] }) });
+
+      const row = await rowOfLeftover();
+      expect(within(row).getByText('Unreachable')).toBeInTheDocument();
+      expect(row).toHaveTextContent('OpenFleet cannot reach this folder for now (permissions, an unmounted volume or a missing parent folder), so its state is unknown. Its record is kept: restore access to see it again.');
+      expect(within(row).queryByRole('button')).toBeNull();
+      expect(within(row).queryByText('Leftover files')).not.toBeInTheDocument();
+      expect(row).not.toHaveTextContent('chmod');
+    });
+
+    it('names the session that works in an unreachable folder', async () => {
+      await renderWorktrees({ api: fakeApi({ [FLEET_ID]: [unreachable({ isInUse: true, inUseBySessionId: 's-gimli' })] }), sessions: [{ id: 's-gimli', name: 'Gimli' }] });
+
+      expect(await rowOfLeftover()).toHaveTextContent('In use by Gimli');
+    });
+
     it('shows a branch name made of markup as plain text', async () => {
       const hostile = '<img src=x onerror=alert(1)>';
       await renderWorktrees({ api: fakeApi({ [FLEET_ID]: [worktree({ branch: hostile })] }) });
