@@ -51,8 +51,15 @@ const toRun = (row: RunRow): PlaybookRunRecord => ({
   id: row.id, playbookId: row.playbook_id, playbookRev: row.playbook_rev, flowSha256: row.flow_sha256, status: row.status, inputs: JSON.parse(row.inputs_json),
   actorKind: row.actor_kind, launchedBy: launcherOf(row), errorCode: row.error_code, startedAt: row.started_at, endedAt: row.ended_at,
 });
+/** A parked manual step stores the budget of its tree of runs, which only the resume reads: a step holding it has no output to show. */
+const servedOutputOf = (storedJson: string | null): unknown => {
+  if (storedJson === null) return null;
+  const stored: unknown = JSON.parse(storedJson);
+  const isTheParkedBudget = typeof stored === 'object' && stored !== null && 'treeBudget' in stored;
+  return isTheParkedBudget ? null : stored;
+};
 const toStep = (row: StepRow): PlaybookRunStepRecord => ({
-  seq: row.seq, stepId: row.step_id, status: row.status, output: row.output_json_masked === null ? null : JSON.parse(row.output_json_masked),
+  seq: row.seq, stepId: row.step_id, status: row.status, output: servedOutputOf(row.output_json_masked),
   errorCode: row.error_code, startedAt: row.started_at, endedAt: row.ended_at,
 });
 
