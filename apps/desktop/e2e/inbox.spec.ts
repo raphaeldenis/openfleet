@@ -20,7 +20,7 @@ test('a permission gate in the Inbox offers its decision pair at the standard bu
 
   const gateCard = page.getByTestId('inbox-gate-card').filter({ hasText: 'rm -rf dist' });
   await expect(gateCard).toBeVisible();
-  await expect(gateCard.getByTestId('inbox-gate-session')).toHaveText('Gate keeper');
+  await expect(gateCard.getByTestId('inbox-gate-session')).toHaveText(session.name);
   expect(await sizeOf(gateCard.getByRole('button', { name: 'Approve' }))).toEqual(STANDARD_BUTTON);
   expect(await sizeOf(gateCard.getByRole('button', { name: 'Deny' }))).toEqual(STANDARD_BUTTON);
 
@@ -37,7 +37,7 @@ test('an issue card keeps Copy details and Dismiss compact, and Dismiss keeps th
 
   await manager.hooks.announceIdle();
 
-  const issueCard = page.getByTestId('inbox-issue').filter({ hasText: 'Failing pulses' });
+  const issueCard = page.getByTestId('inbox-issue').filter({ hasText: manager.name });
   await expect(issueCard).toBeVisible();
   await expect(issueCard.getByTestId('inbox-issue-copy')).toContainText('unexpected error');
   const copyDetails = issueCard.getByRole('button', { name: 'Copy details' });
