@@ -35,8 +35,8 @@ test('a sidebar row draws the name on a first line and the state chip on a secon
   await page.goto('/');
 
   for (const { row, name } of [
-    { row: page.getByTestId(`session-${session.id}`), name: 'Two lines session' },
-    { row: page.getByTestId(`manager-row-${manager.id}`), name: 'Two lines manager' },
+    { row: page.getByTestId(`session-${session.id}`), name: session.name },
+    { row: page.getByTestId(`manager-row-${manager.id}`), name: manager.name },
   ]) {
     await expect(row).toBeVisible();
     const rowName = row.getByText(name, { exact: true });

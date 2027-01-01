@@ -93,6 +93,7 @@ FORBIDDEN_NAME_REFUSAL='personal or client-specific name found:'
 MASKED_PATH='<masked path>'
 GIT_GREP_FIELD_SEPARATOR=$(printf '\037')
 UTF8_BOM=$(printf '\357\273\277')
+NAMES_UTF8_LOCALES='en_US.UTF-8 C.UTF-8'
 
 abort_forbidden_names_check() {
   echo "forbidden-names check failed: $1" >&2
@@ -106,32 +107,56 @@ run_scan_step() {
   "$@" >"$scan_output" 2>/dev/null || abort_forbidden_names_check "$scan_step"
 }
 
-# Same for git grep, whose status 1 means "no match".
-run_grep_scan_step() {
-  scan_step=$1
-  shift
-  "$@" >"$scan_output" 2>/dev/null
-  [ $? -le 1 ] || abort_forbidden_names_check "$scan_step"
-}
-
 # Appends one refusal line ($1: what was found) to the refusals file.
 record_refusal() {
   echo "$FORBIDDEN_NAME_REFUSAL $1" >>"$refusals" || abort_forbidden_names_check "refusals"
 }
 
-# Succeeds when file $1 contains a listed name, fails when it does not; a grep error aborts the check with the step name $2.
+# Runs git grep with the names list in directory $2, once in the C locale and once in the UTF-8 one.
+# The remaining arguments go to git grep. Succeeds when either finds a name, its output appended to $matches; any other status aborts with the step name $1.
+grep_for_names() {
+  grep_step=$1 grep_dir=$2
+  shift 2
+  : >"$matches" || abort_forbidden_names_check "$grep_step"
+  names_found=1
+  for comparison_locale in C "$names_utf8_locale"; do
+    env LC_ALL="$comparison_locale" git -C "$grep_dir" grep -a -i -F --no-color -f "$names_list" "$@" >>"$matches" 2>/dev/null
+    case $? in
+      0) names_found=0 ;;
+      1) ;;
+      *) abort_forbidden_names_check "$grep_step" ;;
+    esac
+  done
+  return $names_found
+}
+
+# Succeeds when file $2 of the temporary directory contains a listed name; $1 is the step name.
 file_mentions_forbidden_name() {
-  grep -a -q -i -F -f "$names_list" "$1"
-  case $? in
-    0) return 0 ;;
-    1) return 1 ;;
-    *) abort_forbidden_names_check "$2" ;;
-  esac
+  grep_for_names "$1" "$scan_dir" --no-index -q -- "$2"
 }
 
 mentions_forbidden_name() {
   printf '%s\n' "$1" >"$scan_dir/candidate" || abort_forbidden_names_check "ref and path names"
-  file_mentions_forbidden_name "$scan_dir/candidate" "ref and path names"
+  file_mentions_forbidden_name "ref and path names" candidate
+}
+
+# Writes the NUL-terminated paths of file $1 one per line into file $2; a control character in a path aborts the check. $3 is the step name.
+write_paths_as_lines() {
+  LC_ALL=C tr -d '[:cntrl:]' <"$1" >"$scan_dir/printable-names" || abort_forbidden_names_check "$3"
+  LC_ALL=C tr -d '\0' <"$1" >"$scan_dir/names-without-nul" || abort_forbidden_names_check "$3"
+  [ "$(wc -c <"$scan_dir/printable-names")" -eq "$(wc -c <"$scan_dir/names-without-nul")" ] || abort_forbidden_names_check "unsupported file name (control character)"
+  LC_ALL=C tr '\0' '\n' <"$1" >"$2" || abort_forbidden_names_check "$3"
+}
+
+# Records one refusal per file or folder name of the tree of commit $1 that contains a listed name, by its line number in git ls-tree, never by its path.
+refuse_names_in_tree_paths() {
+  write_paths_as_lines "$scan_output" "$scan_dir/tree-paths" "tree file names"
+  grep_for_names "tree file names" "$scan_dir" --no-index -n -z -- tree-paths || return 0
+  LC_ALL=C tr '\0' "$GIT_GREP_FIELD_SEPARATOR" <"$matches" >"$scan_dir/path-hits" || abort_forbidden_names_check "tree file names"
+  short_commit=$(git rev-parse --short "$1") || abort_forbidden_names_check "tree file names"
+  while IFS=$GIT_GREP_FIELD_SEPARATOR read -r _list_file entry_number _matching_path; do
+    record_refusal "file or folder name, entry $entry_number of git ls-tree -r --name-only $short_commit"
+  done <"$scan_dir/path-hits"
 }
 
 # Prints a ref name without its refs/heads/ or refs/tags/ prefix; prints nothing for any other ref.
@@ -145,11 +170,9 @@ short_ref_name() {
 # Records one refusal per file:line of the tree of commit $1 that contains a listed name; the matching text is never read into the output, a path that holds a name is masked.
 refuse_names_in_tree() {
   run_scan_step "tree file names" git ls-tree -r -z --name-only "$1"
-  LC_ALL=C tr -d '[:cntrl:]' <"$scan_output" >"$scan_dir/printable-names" || abort_forbidden_names_check "tree file names"
-  LC_ALL=C tr -d '\0' <"$scan_output" >"$scan_dir/names-without-nul" || abort_forbidden_names_check "tree file names"
-  [ "$(wc -c <"$scan_dir/printable-names")" -eq "$(wc -c <"$scan_dir/names-without-nul")" ] || abort_forbidden_names_check "unsupported file name (control character)"
-  run_grep_scan_step "tracked files" git grep -z -n -a -i -F --no-heading --no-color -f "$names_list" "$1"
-  LC_ALL=C tr '\0' "$GIT_GREP_FIELD_SEPARATOR" <"$scan_output" >"$scan_dir/tree-hits" || abort_forbidden_names_check "tracked files"
+  refuse_names_in_tree_paths "$1"
+  grep_for_names "tracked files" . -z -n --no-heading "$1"
+  LC_ALL=C tr '\0' "$GIT_GREP_FIELD_SEPARATOR" <"$matches" >"$scan_dir/tree-hits" || abort_forbidden_names_check "tracked files"
   while IFS=$GIT_GREP_FIELD_SEPARATOR read -r revision_and_path line_number _matching_content; do
     matching_path=${revision_and_path#"$1":}
     mentions_forbidden_name "$matching_path" && matching_path=$MASKED_PATH
@@ -167,18 +190,28 @@ unpublished_commits() {
   cp "$scan_output" "$scan_dir/commits" || abort_forbidden_names_check "pushed commits"
 }
 
-# Succeeds when the message of commit $1 or a file it adds or modifies (read as text, whatever its attributes) contains a listed name.
+# Succeeds when the message of commit $1, or the path or the content (read as text, whatever its attributes) of a file it adds or modifies, contains a listed name.
 commit_mentions_forbidden_name() {
-  run_scan_step "commit messages" git log -1 --format=%B "$1"
-  file_mentions_forbidden_name "$scan_output" "commit messages" && return 0
+  run_scan_step "commit messages" git log -1 --encoding=UTF-8 --format=%B "$1"
+  file_mentions_forbidden_name "commit messages" output && return 0
+  run_scan_step "commit file names" git diff-tree -r -z -m --root --no-commit-id --no-renames --diff-filter=AMT --name-only "$1"
+  write_paths_as_lines "$scan_output" "$scan_dir/commit-paths" "commit file names"
+  file_mentions_forbidden_name "commit file names" commit-paths && return 0
   run_scan_step "commit files" git diff-tree -r -m --root --no-commit-id --no-renames --no-abbrev --diff-filter=AMT "$1"
   cp "$scan_output" "$scan_dir/changes" || abort_forbidden_names_check "commit files"
+  blobs_mention_forbidden_name "$scan_dir/changes"
+}
+
+# Succeeds when a blob listed by the raw diff-tree output of file $1 contains a listed name; all blobs go to one search, submodule entries aside.
+blobs_mention_forbidden_name() {
+  changes_file=$1
+  set --
   while read -r _old_mode new_mode _old_id new_id _change; do
-    [ "$new_mode" != 160000 ] || continue
-    run_scan_step "commit files" git cat-file blob "$new_id"
-    file_mentions_forbidden_name "$scan_output" "commit files" && return 0
-  done <"$scan_dir/changes"
-  return 1
+    [ "$new_mode" = 160000 ] || set -- "$@" "$new_id"
+  done <"$changes_file"
+  # Without an object, git grep reads the working tree.
+  [ $# -gt 0 ] || return 1
+  grep_for_names "commit files" . -q "$@"
 }
 
 refuse_names_in_pushed_ref() {
@@ -193,33 +226,95 @@ refuse_names_in_pushed_ref() {
   done
 }
 
-# Runs in a subshell: reads the pushed refs on stdin, exits 1 with the refusals on stderr, 2 when a git step fails.
+# Aborts unless iconv accepts valid UTF-8 and rejects an invalid byte: without it no list counts as checked.
+assert_iconv_checks_utf8() {
+  printf 'a\303\251\n' | iconv -f UTF-8 -t UTF-8 >/dev/null 2>&1 || abort_forbidden_names_check "names list: iconv cannot be used"
+  ! printf 'a\377\n' | iconv -f UTF-8 -t UTF-8 >/dev/null 2>&1 || abort_forbidden_names_check "names list: iconv cannot be used"
+}
+
+# Writes into file $1 one byte pattern per line for the non-ASCII spaces, the C1 controls and the Unicode "default ignorable" code points.
+write_unsupported_space_patterns() {
+  printf '%b\n' \
+    '\0302[\0200-\0240]' '\0302\0255' '\0315\0217' '\0330\0234' '\0341\0205[\0237-\0240]' '\0341\0232\0200' \
+    '\0341\0236[\0264-\0265]' '\0341\0240[\0213-\0217]' '\0342\0200[\0200-\0217]' '\0342\0200[\0250-\0257]' \
+    '\0342\0201[\0237-\0257]' '\0343\0200\0200' '\0343\0205\0244' '\0357\0270[\0200-\0217]' '\0357\0273\0277' \
+    '\0357\0276\0240' '\0357\0277[\0260-\0270]' '\0360\0233\0262[\0240-\0243]' '\0360\0235\0205[\0263-\0272]' \
+    '\0363\0240[\0200-\0277]' >"$1"
+}
+
+# Writes into $names_list the names of list file $1, one per line and trimmed; aborts when the list cannot be read exactly.
+read_names_list() {
+  cp "$1" "$scan_dir/names-raw" 2>/dev/null || abort_forbidden_names_check "names list"
+  assert_iconv_checks_utf8
+  iconv -f UTF-8 -t UTF-8 <"$scan_dir/names-raw" >"$scan_dir/names-utf8" 2>/dev/null || abort_forbidden_names_check "names list: not UTF-8"
+  LC_ALL=C tr '\r' '\n' <"$scan_dir/names-utf8" >"$scan_dir/names-lf" || abort_forbidden_names_check "names list"
+  LC_ALL=C tr -d '\000-\010\013-\037\177' <"$scan_dir/names-lf" >"$scan_dir/names-printable" || abort_forbidden_names_check "names list"
+  [ "$(wc -c <"$scan_dir/names-lf")" -eq "$(wc -c <"$scan_dir/names-printable")" ] || abort_forbidden_names_check "names list: control character"
+  LC_ALL=C sed "1s/^$UTF8_BOM//" "$scan_dir/names-lf" >"$scan_dir/names-bomless" || abort_forbidden_names_check "names list"
+  write_unsupported_space_patterns "$scan_dir/space-patterns" || abort_forbidden_names_check "names list"
+  LC_ALL=C grep -a -q -E -f "$scan_dir/space-patterns" "$scan_dir/names-bomless"
+  case $? in
+    0) abort_forbidden_names_check "names list: unsupported space character" ;;
+    1) ;;
+    *) abort_forbidden_names_check "names list" ;;
+  esac
+  LC_ALL=C sed 's/^[[:space:]]*//;s/[[:space:]]*$//' "$scan_dir/names-bomless" >"$scan_dir/names-trimmed" || abort_forbidden_names_check "names list"
+  LC_ALL=C grep -v '^$' "$scan_dir/names-trimmed" >"$names_list"
+  [ $? -le 1 ] || abort_forbidden_names_check "names list"
+  LC_ALL=C grep -q "$(printf '\t')" "$names_list"
+  case $? in
+    0) abort_forbidden_names_check "names list: tab inside a name" ;;
+    1) ;;
+    *) abort_forbidden_names_check "names list" ;;
+  esac
+  LC_ALL=C grep -q -F '\' "$names_list"
+  case $? in
+    0) abort_forbidden_names_check "names list: backslash inside a name" ;;
+    1) ;;
+    *) abort_forbidden_names_check "names list" ;;
+  esac
+}
+
+# Sets names_utf8_locale to the first of $NAMES_UTF8_LOCALES under which git grep folds the case of an accented letter.
+pick_names_utf8_locale() {
+  printf '\303\211\n' >"$scan_dir/uppercase-accent" || abort_forbidden_names_check "UTF-8 locale"
+  lowercase_accent=$(printf '\303\251')
+  for names_utf8_locale in $NAMES_UTF8_LOCALES; do
+    env LC_ALL="$names_utf8_locale" git -C "$scan_dir" grep --no-index -q -i -F -e "$lowercase_accent" -- uppercase-accent >/dev/null 2>&1 && return 0
+  done
+  abort_forbidden_names_check "UTF-8 locale"
+}
+
+# Runs in a subshell: reads the pushed refs on stdin, exits 1 with the refusals on stderr, 2 when the check cannot run.
 scan_pushed_refs_for_forbidden_names() {
   remote_name=${1:-origin}
   scan_dir=$(mktemp -d) || abort_forbidden_names_check "temporary directory"
   trap 'rm -rf "$scan_dir"' EXIT
-  scan_output=$scan_dir/output refusals=$scan_dir/refusals names_list=$scan_dir/names
-  cp "$2" "$scan_dir/names-raw" 2>/dev/null || abort_forbidden_names_check "names list"
-  LC_ALL=C tr -d '\r' <"$scan_dir/names-raw" >"$scan_dir/names-lf" || abort_forbidden_names_check "names list"
-  sed "1s/^$UTF8_BOM//" "$scan_dir/names-lf" >"$scan_dir/names-bomless" || abort_forbidden_names_check "names list"
-  grep -v '^[[:space:]]*$' "$scan_dir/names-bomless" >"$names_list"
-  [ $? -le 1 ] || abort_forbidden_names_check "names list"
-  [ -s "$names_list" ] || exit 0
+  scan_output=$scan_dir/output refusals=$scan_dir/refusals names_list=$scan_dir/names matches=$scan_dir/matches
+  read_names_list "$2"
+  [ -s "$names_list" ] || { echo "forbidden-names list holds no name: step skipped" >&2; exit 0; }
+  pick_names_utf8_locale
   : >"$refusals"
+  has_compared_ref=
   while read -r pushed_local_ref pushed_local_sha pushed_remote_ref pushed_remote_sha; do
     [ -n "$pushed_local_sha" ] && [ "$pushed_local_sha" != "$ZERO_SHA" ] || continue
+    has_compared_ref=yes
     refuse_names_in_pushed_ref "$pushed_local_ref" "$pushed_local_sha" "$pushed_remote_ref" "$pushed_remote_sha"
   done
+  [ -n "$has_compared_ref" ] || { echo "forbidden-names check: no pushed ref to compare: step skipped" >&2; exit 0; }
   [ -s "$refusals" ] || exit 0
   sort -u "$refusals" >&2
   exit 1
 }
 
-# Refuses (returns 1) a push whose tree, new commits (messages and the files they add or modify) or branch name contain a name of the local list kept outside the repository.
+# Refuses (returns 1) a push whose tree (contents, file and folder names), new commits (messages, paths and contents of the files they add or modify) or branch name contain a name of the local list kept outside the repository.
 # $1 is the remote name git passes to the hook. The list is OPENFLEET_FORBIDDEN_NAMES_FILE, else $FORBIDDEN_NAMES_DEFAULT_PATH: one name per line, matched case-insensitively.
-# Reads git's pre-push stdin. Skips with a warning when the list is absent, fails (exit 2) when it exists but cannot be read, passes when it holds no name, never runs when CI is set, never prints a name or a matching line.
+# Reads git's pre-push stdin. Either searches the names, says "step skipped" (CI set, list absent or without a name, no ref to compare), or fails (exit 2) when the list or a comparison cannot be trusted. Never prints a name or a matching line.
 refuse_forbidden_names() {
-  [ -z "$CI" ] || return 0
+  [ -z "$CI" ] || {
+    echo "forbidden-names check: CI is set: step skipped" >&2
+    return 0
+  }
   forbidden_names_file=${OPENFLEET_FORBIDDEN_NAMES_FILE:-$FORBIDDEN_NAMES_DEFAULT_PATH}
   [ -e "$forbidden_names_file" ] || {
     case $(LC_ALL=C ls -d "$forbidden_names_file" 2>&1) in
