@@ -616,7 +616,7 @@ describe('the bundled daemon', () => {
     alter(join(out, 'templates/team'));
     const home = makeScratchFolder();
     const env = { OPENFLEET_HOME: home, OPENFLEET_PORT: '0', HOME: home, PATH: dirname(process.execPath) };
-    const result = spawnSync(process.execPath, [join(out, 'daemon.mjs')], { encoding: 'utf8', cwd: home, env, timeout: SHUTDOWN_TIMEOUT_MS });
+    const result = spawnSync(process.execPath, [join(out, 'daemon.mjs')], { encoding: 'utf8', cwd: home, env, timeout: BOOT_TIMEOUT_MS });
     return { status: result.status, stderr: result.stderr, createdDatabase: existsSync(join(home, 'openfleet.db')) };
   };
 
