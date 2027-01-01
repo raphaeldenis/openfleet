@@ -3,6 +3,7 @@ import type { Session } from '@openfleet/shared';
 import { z } from 'zod';
 import type { ManagerService } from '../managers/managerService.js';
 import type { ProjectProfileBootstrap } from '../managers/projectProfileBootstrap.js';
+import { agentLabelOf } from '../sessions/agentLabel.js';
 import type { SessionService } from '../sessions/sessionService.js';
 import { ok, refuse } from './toolResults.js';
 
@@ -29,7 +30,7 @@ export function registerProjectProfileTools(server: McpServer, deps: RegisterPro
     if (!target || !isInLineage) return refuse('outside_lineage', 'you can equip yourself or a manager you spawned');
     if (!target.projectId) return refuse('project_not_found', 'this manager has no project');
 
-    const report = projectProfile.bootstrap({ managerId: targetId, managerName: target.name, projectId: target.projectId, author: `${caller.emoji} ${caller.name}` });
+    const report = projectProfile.bootstrap({ managerId: targetId, managerName: target.name, projectId: target.projectId, author: agentLabelOf(caller) });
     return ok(report);
   });
 }

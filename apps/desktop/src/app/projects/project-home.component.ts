@@ -1,8 +1,8 @@
-import { afterNextRender, ChangeDetectionStrategy, Component, computed, effect, ElementRef, inject, Injector, signal, Type, untracked, viewChild } from '@angular/core';
+import { afterNextRender, ChangeDetectionStrategy, Component, computed, effect, ElementRef, inject, Injector, signal, Type, untracked, viewChild, WritableSignal } from '@angular/core';
 import { NgComponentOutlet } from '@angular/common';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
-import { MANAGER_ROLE, type Project, type Session } from '@openfleet/shared';
+import { MANAGER_ROLE, NOTE_FOLDERS, type NoteFolder, type Project, type Session } from '@openfleet/shared';
 import { map } from 'rxjs';
 import { showInvisibleControlsAsEscapes } from '../core/bidi-escapes';
 import { FleetApiService } from '../core/fleet-api.service';
@@ -14,17 +14,22 @@ import { moveFocusWithinListbox } from '../design/listbox-keyboard';
 import { PopoverComponent } from '../design/popover.component';
 import { StateChipComponent } from '../design/state-chip.component';
 import { modelHintOf, observedModelLabelOf } from '../sessions/session-model-label';
+import { DocsFolderTilesComponent, type CountState } from './docs-folder-tiles.component';
 import { ProjectFormComponent } from './project-form.component';
 import { ProjectTokenUsageComponent } from './project-token-usage.component';
 
 type PageView = 'loading' | 'failed' | 'empty' | 'redirecting' | 'missing' | 'project';
 
-type CountState = { status: 'loading' } | { status: 'ready'; total: number } | { status: 'failed' };
-
 interface CountSource {
   readonly label: string;
   readonly route: string;
   readonly read: (api: FleetApiService, projectId: string) => Promise<number>;
+}
+
+interface CountReading {
+  readonly counts: WritableSignal<readonly CountState[]>;
+  readonly reads: readonly (() => Promise<number>)[];
+  readonly isLatestRead: () => boolean;
 }
 
 const LAST_VISITED_KEY = 'openfleet.project-home.last-visited';
@@ -38,6 +43,13 @@ const COUNT_SOURCES: readonly CountSource[] = [
 ];
 
 const LOADING_COUNTS: readonly CountState[] = COUNT_SOURCES.map(() => ({ status: 'loading' }));
+
+const LOADING_FOLDER_COUNTS: readonly CountState[] = NOTE_FOLDERS.map(() => ({ status: 'loading' }));
+
+async function countFilesOfFolder(api: FleetApiService, projectId: string, folder: NoteFolder): Promise<number> {
+  const { items } = await api.listNotesInFolder(projectId, folder);
+  return items.filter((note) => note.fileBacked).length;
+}
 
 function readLastVisitedProjectId(): string | null {
   try {
@@ -59,7 +71,7 @@ function rememberLastVisitedProjectId(projectId: string): void {
 @Component({
   selector: 'of-project-home',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ErrorLineComponent, NgComponentOutlet, PopoverComponent, ProjectFormComponent, ProjectTokenUsageComponent, RouterLink, StateChipComponent],
+  imports: [DocsFolderTilesComponent, ErrorLineComponent,NgComponentOutlet, PopoverComponent, ProjectFormComponent, ProjectTokenUsageComponent, RouterLink, StateChipComponent],
   template: `
     <div class="home" data-testid="project-home">
       @switch (view()) {
@@ -156,6 +168,9 @@ function rememberLastVisitedProjectId(projectId: string): void {
                 <div class="card-body">
                   <of-project-form [project]="current" (saved)="finishEditingDocsFolder($event)" (cancelled)="closeDocsFolderEditor()" />
                 </div>
+              }
+              @if (current.docsFolderPath !== null) {
+                <of-docs-folder-tiles [projectId]="current.id" [counts]="folderCounts()" />
               }
             </section>
 
@@ -291,6 +306,8 @@ export class ProjectHomeComponent {
   protected readonly noDocsFolder = NO_DOCS_FOLDER;
   protected readonly projects = signal<readonly Project[]>([]);
   protected readonly counts = signal<readonly CountState[]>(LOADING_COUNTS);
+  protected readonly folderCounts = signal<readonly CountState[]>(LOADING_FOLDER_COUNTS);
+  private latestReadNumber = 0;
   protected readonly isCreatingProject = signal(false);
   protected readonly isEditingDocsFolder = signal(false);
   /** The worktrees and hook cards, loaded after the page first shows so they stay out of the initial bundle. */
@@ -323,7 +340,7 @@ export class ProjectHomeComponent {
       const projectId = this.projectId();
       if (projectId === undefined) return;
       rememberLastVisitedProjectId(projectId);
-      untracked(() => void this.loadCounts(projectId));
+      untracked(() => this.readCounts(projectId));
     });
   }
 
@@ -370,6 +387,8 @@ export class ProjectHomeComponent {
   protected finishEditingDocsFolder(saved: Project): void {
     this.replaceProject(saved);
     this.closeDocsFolderEditor();
+    const isSavedProjectShown = saved.id === this.projectId();
+    if (isSavedProjectShown) this.readCounts(saved.id);
   }
 
   protected replaceProject(saved: Project): void {
@@ -389,14 +408,24 @@ export class ProjectHomeComponent {
     if (target) void this.router.navigate(['/project', target.id], { replaceUrl: true });
   }
 
-  private loadCounts(projectId: string): void {
+  private readCounts(projectId: string): void {
+    const readNumber = ++this.latestReadNumber;
+    const isLatestRead = (): boolean => readNumber === this.latestReadNumber;
     this.counts.set(LOADING_COUNTS);
-    COUNT_SOURCES.forEach((source, index) => {
+    this.readEach({ counts: this.counts, reads: COUNT_SOURCES.map((source) => () => source.read(this.api, projectId)), isLatestRead });
+
+    this.folderCounts.set(LOADING_FOLDER_COUNTS);
+    const hasDocsFolder = this.project()?.docsFolderPath !== null;
+    if (!hasDocsFolder) return;
+    this.readEach({ counts: this.folderCounts, reads: NOTE_FOLDERS.map((folder) => () => countFilesOfFolder(this.api, projectId, folder)), isLatestRead });
+  }
+
+  private readEach({ counts, reads, isLatestRead }: CountReading): void {
+    reads.forEach((read, index) => {
       const setCount = (count: CountState): void => {
-        const isStillShown = this.projectId() === projectId;
-        if (isStillShown) this.counts.update((all) => all.map((current, position) => (position === index ? count : current)));
+        if (isLatestRead()) counts.update((all) => all.map((current, position) => (position === index ? count : current)));
       };
-      source.read(this.api, projectId).then(
+      read().then(
         (total) => setCount({ status: 'ready', total }),
         () => setCount({ status: 'failed' }),
       );

@@ -3,6 +3,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { RowNotFoundError, UnknownColumnReferenceError, type DataStoreRepository, type RowActor } from '../stores/dataStoreRepository.js';
 import { InvalidColumnDefinitionError, MAX_ROWS_PER_REORDER, SAVE_MODES, type DataStoreService } from '../stores/dataStoreService.js';
+import { agentLabelOf } from '../sessions/agentLabel.js';
 import { guardedFor, refusalReasonOf, refuse } from './toolResults.js';
 import { ownStoreOf as ownStoreOfCaller } from './ownStore.js';
 import { queryPage } from './queryPage.js';
@@ -24,7 +25,7 @@ export interface RegisterTableToolsDeps {
   caller: Session;
 }
 
-const agentActor = (caller: Session): RowActor => ({ kind: 'agent', label: `${caller.emoji} ${caller.name}` });
+const agentActor = (caller: Session): RowActor => ({ kind: 'agent', label: agentLabelOf(caller) });
 
 export function registerTableTools(server: McpServer, deps: RegisterTableToolsDeps): void {
   const { stores, storeRepo, caller } = deps;

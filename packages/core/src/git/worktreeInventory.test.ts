@@ -465,6 +465,16 @@ describe('removeWorktree', () => {
     expect(git(worktree, 'status', '--porcelain')).toContain('late.txt');
   });
 
+  it('tells a human to commit or stash the files of a dirty worktree', async () => {
+    const fixture = aFixture();
+    const worktree = await aWorktree(fixture, 'task/zorbulax-dirty');
+    writeFileSync(join(worktree, 'wip.txt'), 'x');
+
+    const failure = await removeWorktree({ ...fixture, worktreePath: worktree }).then(() => undefined, (error: unknown) => error);
+
+    expect(describeError(failure)).toMatchObject({ hint: 'Commit or stash them first.' });
+  });
+
   it('when git is stopped part way, says not to commit what is left and to look for files to keep before deleting it', async () => {
     const fixture = aFixture();
     writeFileSync(join(fixture.repoPath, 'alpha.txt'), 'a\n');
@@ -479,7 +489,7 @@ describe('removeWorktree', () => {
     expect(existsSync(join(worktree, 'alpha.txt'))).toBe(false);
     const envelope = describeError(failure);
     expect(envelope.message).toMatch(/^do not commit what is left: git was stopped/);
-    expect(envelope.message).toContain('half deleted');
+    expect(envelope.message).toContain('half removed');
     expect(envelope.hint).toMatch(/files to keep.*git status.*if it fails, look through the directory.*Then delete.*git worktree remove <path>/);
     expect(envelope.hint).toContain('The branch is kept.');
     expect(envelope.hint).not.toContain('prune');

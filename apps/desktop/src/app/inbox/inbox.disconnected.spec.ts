@@ -7,7 +7,7 @@ import { InboxComponent } from './inbox.component';
 import { FleetApiService } from '../core/fleet-api.service';
 import { FleetEventsService } from '../core/fleet-events.service';
 import { connectToScriptedDaemon } from './governance-events-harness';
-import { sessionOf } from '../working-state/working-state-fixtures';
+import { sessionOf, stateOf } from '../working-state/working-state-fixtures';
 
 const approvalOf = (id: string, command: string) =>
   ({ id, sessionId: 's1', toolName: 'Bash', toolInput: { command }, status: 'pending', createdAt: new Date().toISOString() }) as Approval;
@@ -229,5 +229,96 @@ describe('InboxComponent manager decisions while the daemon connection is lost',
     await expectUnusableWhileDisconnected(retry, escalationCard, inbox);
 
     expect(inbox.api.retryEscalationHandover).toHaveBeenCalledTimes(1);
+  });
+});
+
+const questionSnapshotOf = (state: 'idle' | 'generating') => ({
+  sessions: [sessionOf({ state })],
+  workingStates: [stateOf({ questionsForHuman: ['Which port?'] })],
+});
+
+async function renderInboxWithQuestion(snapshot = questionSnapshotOf('idle')) {
+  const daemon = await connectToScriptedDaemon(snapshot);
+  const api = { sendMessage: vi.fn().mockResolvedValue({ status: 'delivered', messageId: 'm1' }) };
+  await render(InboxComponent, { providers: [provideRouter([]), { provide: FleetApiService, useValue: api }, { provide: FleetEventsService, useValue: daemon.events }] });
+  return { ...daemon, api };
+}
+
+const replyField = () => screen.getByRole('textbox', { name: 'Message this session' });
+
+describe('InboxComponent question replies while the daemon connection is lost', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    localStorage.clear();
+    sessionStorage.clear();
+  });
+
+  it.each([
+    { state: 'idle' as const, label: 'Send answer' },
+    { state: 'generating' as const, label: 'Queue' },
+  ])('keeps the reply from being sent with "$label", and gives it back with the connection', async ({ state, label }) => {
+    const snapshot = questionSnapshotOf(state);
+    const { api, disconnectFromDaemon, reconnectOnDaemon } = await renderInboxWithQuestion(snapshot);
+    await userEvent.type(replyField(), 'Port 8080');
+    const send = () => screen.getByRole('button', { name: label });
+    send().focus();
+
+    disconnectFromDaemon();
+
+    await waitFor(() => expect(send()).toBeDisabled());
+    await waitFor(() => expect(screen.getByRole('article')).toHaveFocus());
+    await userEvent.click(send());
+    expect(api.sendMessage).not.toHaveBeenCalled();
+    expect(replyField()).toHaveValue('Port 8080');
+
+    reconnectOnDaemon(snapshot);
+
+    await waitFor(() => expect(send()).toBeEnabled());
+    await userEvent.click(send());
+    expect(api.sendMessage).toHaveBeenCalledWith('s1', 'Port 8080', expect.any(String));
+  });
+
+  it('keeps Enter from sending the reply, which stays editable and is sent by Enter once the connection is back', async () => {
+    const { api, disconnectFromDaemon, reconnectOnDaemon } = await renderInboxWithQuestion();
+    await userEvent.type(replyField(), 'Port 8080');
+
+    disconnectFromDaemon();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Send answer' })).toBeDisabled());
+    await userEvent.type(replyField(), '{Enter}');
+    await userEvent.type(replyField(), ' only');
+
+    expect(api.sendMessage).not.toHaveBeenCalled();
+    expect(replyField()).toHaveValue('Port 8080 only');
+
+    reconnectOnDaemon(questionSnapshotOf('idle'));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Send answer' })).toBeEnabled());
+    await userEvent.type(replyField(), '{Enter}');
+
+    expect(api.sendMessage).toHaveBeenCalledWith('s1', 'Port 8080 only', expect.any(String));
+  });
+
+  it('shows the unsent reply again once the session is back after a daemon shutdown, without sending it', async () => {
+    const { api, closeSessionOnDaemon, disconnectFromDaemon, reconnectOnDaemon } = await renderInboxWithQuestion();
+    await userEvent.type(replyField(), 'Port 8080');
+
+    closeSessionOnDaemon('s1', 'daemon_shutdown');
+    await waitFor(() => expect(screen.queryByRole('textbox')).toBeNull());
+    disconnectFromDaemon();
+    reconnectOnDaemon(questionSnapshotOf('idle'));
+
+    await waitFor(() => expect(replyField()).toHaveValue('Port 8080'));
+    expect(api.sendMessage).not.toHaveBeenCalled();
+  });
+
+  it.each(['closed_by_user', 'harness_exit'] as const)('forgets the unsent reply of a session closed with %s', async (reason) => {
+    const { closeSessionOnDaemon, disconnectFromDaemon, reconnectOnDaemon } = await renderInboxWithQuestion();
+    await userEvent.type(replyField(), 'Port 8080');
+
+    closeSessionOnDaemon('s1', reason);
+    await waitFor(() => expect(screen.queryByRole('textbox')).toBeNull());
+    disconnectFromDaemon();
+    reconnectOnDaemon(questionSnapshotOf('idle'));
+
+    await waitFor(() => expect(replyField()).toHaveValue(''));
   });
 });
