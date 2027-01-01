@@ -25,6 +25,13 @@ const isFilesystemCaseInsensitive = (() => {
   return isInsensitive;
 })();
 
+const isFilesystemNormalizationInsensitive = (() => {
+  const probe = mkdtempSync(join(tmpdir(), 'of-form-probe-\u00e9-'));
+  const isInsensitive = existsSync(probe.normalize('NFD'));
+  rmSync(probe, { recursive: true });
+  return isInsensitive;
+})();
+
 let projects: ProjectRepository;
 let noteRepo: NoteRepository;
 let docs: DocsFolderService;
@@ -159,6 +166,10 @@ describe('ProjectService docs folder change with file-backed notes', () => {
     moveToNewFolder(project.id);
 
     expect([storedPathOf(note), storedPathOf(twin)]).toEqual([note.filePath, twinPath]);
+    const ids = noteRepo.list(project.id).map((listed) => listed.id);
+    expect(ids).toEqual(expect.arrayContaining([note.id, twin.id]));
+    // The file no note holds is imported as one more note.
+    expect(ids).toHaveLength(3);
     expect(warn.mock.calls.flat().join('\n')).toContain('notes left where they were: 2');
   });
 
@@ -218,9 +229,52 @@ describe('ProjectService docs folder change with file-backed notes', () => {
     const linkToFolder = join(parentFolder, 'Link');
     symlinkSync(oldFolder, linkToFolder);
 
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
     projectService.update(project.id, { docsFolderPath: linkToFolder });
 
     expect(projects.get(project.id)?.docsFolderPath).toBe(linkToFolder);
+    expect(warn.mock.calls.flat().join('\n')).toContain('notes left where they were: 1');
+  });
+
+  it('re-points to a parent folder that holds the note file', () => {
+    const { project, note } = aProjectWithOneNote();
+    mkdirSync(join(parentFolder, 'specs'));
+    writeFileSync(pathUnder(parentFolder, note), 'first draft');
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    projectService.update(project.id, { docsFolderPath: parentFolder });
+
+    expect(noteRepo.list(project.id).map((listed) => listed.id)).toEqual([note.id]);
+    expect(storedPathOf(note)).toBe(pathUnder(parentFolder, note));
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it.skipIf(!isFilesystemNormalizationInsensitive)('finds an accented file name that the new folder writes decomposed', () => {
+    const composedName = 'r\u00e9sum\u00e9.md';
+    const decomposedName = composedName.normalize('NFD');
+    mkdirSync(join(oldFolder, 'specs'));
+    writeFileSync(join(oldFolder, 'specs', composedName), 'first draft');
+    const project = aProject();
+    const [note] = noteRepo.list(project.id);
+    mkdirSync(join(newFolder, 'specs'), { recursive: true });
+    writeFileSync(join(newFolder, 'specs', decomposedName), 'first draft');
+
+    moveToNewFolder(project.id);
+
+    expect(noteRepo.list(project.id).map((listed) => listed.id)).toEqual([note!.id]);
+    expect(storedPathOf(note!)).toBe(join(newFolder, 'specs', decomposedName));
+  });
+
+  it('touches no note when the stored path differs from the sent one by redundant slashes only', () => {
+    const { project, note } = aProjectWithOneNote();
+    const earlierPath = join(parentFolder, 'Earlier', 'specs', basename(note.filePath!));
+    noteRepo.setFilePath(note.id, earlierPath);
+    projects.update(project.id, { docsFolderPath: `${parentFolder}//Zorbulax` });
+
+    projectService.update(project.id, { docsFolderPath: oldFolder });
+
+    expect(storedPathOf(note)).toBe(earlierPath);
   });
 
   it('touches no note when the folder sent is the stored one', () => {
@@ -231,6 +285,8 @@ describe('ProjectService docs folder change with file-backed notes', () => {
     projectService.update(project.id, { name: 'Renamed', docsFolderPath: oldFolder });
 
     expect(storedPathOf(note)).toBe(earlierPath);
+    // The file left in the folder is held by no note, so the import still takes it.
+    expect(noteRepo.list(project.id)).toHaveLength(2);
   });
 
   it('applies the content of a different file as a disk revision', () => {
