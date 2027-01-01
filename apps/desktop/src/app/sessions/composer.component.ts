@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal } from '@angular/core';
 import { copyFor } from '../core/error-copy';
 import { FleetApiService } from '../core/fleet-api.service';
+import { FleetEventsService } from '../core/fleet-events.service';
 import { BannerComponent } from '../design/banner.component';
 import { ErrorLineComponent } from '../design/error-line.component';
 import { AnsweredRepliesStore } from '../working-state/answered-replies.store';
@@ -32,7 +33,7 @@ const BUSY_NOTE = 'This session is mid-turn — your message is delivered next t
           [placeholder]="placeholder()"
         ></textarea>
         <div class="actions">
-          <button type="button" class="of-btn of-btn--primary" data-testid="composer-send" [attr.aria-disabled]="isSending() ? 'true' : null" [attr.aria-busy]="isSending()" (click)="send()">{{ sendLabel() }}</button>
+          <button type="button" class="of-btn of-btn--primary" data-testid="composer-send" [disabled]="isDisconnected()" [attr.aria-disabled]="isSending() ? 'true' : null" [attr.aria-busy]="isSending()" (click)="send()">{{ sendLabel() }}</button>
           @if (busy()) {
             <span class="status" data-testid="composer-busy-note">{{ busyNote }}</span>
           }
@@ -57,6 +58,8 @@ export class ComposerComponent {
   readonly disabledReason = input<string | null>(null);
   readonly busy = input<boolean>(false);
   private readonly api = inject(FleetApiService);
+  private readonly events = inject(FleetEventsService);
+  protected readonly isDisconnected = computed(() => !this.events.connected());
   private readonly replies = inject(ReplyDraftStore);
   private readonly answeredReplies = inject(AnsweredRepliesStore);
   protected readonly draft = computed(() => this.replies.draftOf(this.sessionId()));
@@ -107,7 +110,7 @@ export class ComposerComponent {
     const draftAtSend = this.draft();
     const body = draftAtSend.trim();
     const isAlreadySending = this.replies.isSending(sessionIdAtSend);
-    if (!body || isAlreadySending) return;
+    if (!body || isAlreadySending || this.isDisconnected()) return;
     this.replies.dismissFailure(sessionIdAtSend);
     this.replies.markSending(sessionIdAtSend, true);
     this.pending.set(null);
