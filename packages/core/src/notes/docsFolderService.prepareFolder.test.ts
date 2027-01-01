@@ -40,6 +40,48 @@ describe('DocsFolderService attachFolder on a folder with a partial layout', () 
   });
 });
 
+/** The import that the daemon runs at boot, and again each time a project gets a docs folder. */
+describe('DocsFolderService attachFolder on a folder holding a link that cannot be followed', () => {
+  function aProjectOn(folder: string): DocsFolderService {
+    const db = openDatabase(':memory:');
+    const projects = new ProjectRepository(db);
+    projects.insert({ id: 'p1', name: 'Fleet', docsFolderPath: folder, createdAt: 't0' });
+    const noteRepo = new NoteRepository(db);
+    const notes = new NoteService({ repo: noteRepo, db, expandMentions, clock: () => '2026-10-04T10:00:00.000Z', newId: () => 'n1' });
+    return new DocsFolderService({ notes, noteRepo, projects, fs: nodeDocsFolderFs, clock: () => '2026-10-04T10:00:00.000Z' });
+  }
+
+  it('skips a dead link and imports the other files', () => {
+    const folder = tempDirs.make('of-attach-dead-link-');
+    mkdirSync(join(folder, 'specs'));
+    writeFileSync(join(folder, 'specs', 'design.md'), '# Design');
+    symlinkSync(join(folder, 'gone.md'), join(folder, 'specs', 'dead.md'));
+
+    const imported = aProjectOn(folder).attachFolder('p1', folder);
+
+    expect(imported.map((note) => note.title)).toEqual(['design']);
+  });
+
+  it('fails on a docs folder that is a regular file, where no link is at fault', () => {
+    const file = join(tempDirs.make('of-attach-file-'), 'docs');
+    writeFileSync(file, 'x');
+
+    const attach = () => aProjectOn(file).attachFolder('p1', file);
+
+    expect(attach).toThrow(expect.objectContaining({ code: 'ENOTDIR' }));
+  });
+
+  it('fails on a link that loops, whose failure is not a missing target', () => {
+    const folder = tempDirs.make('of-attach-loop-');
+    mkdirSync(join(folder, 'specs'));
+    symlinkSync(join(folder, 'specs', 'loop.md'), join(folder, 'specs', 'loop.md'));
+
+    const attach = () => aProjectOn(folder).attachFolder('p1', folder);
+
+    expect(attach).toThrow(expect.objectContaining({ code: 'ELOOP' }));
+  });
+});
+
 describe('DocsFolderService prepareFolder', () => {
   it('creates the four docs subfolders inside the folder and nothing beside it', () => {
     const parent = tempDirs.make('of-prepare-parent-');
