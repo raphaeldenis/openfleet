@@ -164,6 +164,25 @@ describe('remove_worktree, when the folder goes away just before the removal', (
   });
 });
 
+describe('remove_worktree, while the worktrees root cannot be reached', () => {
+  it('tells the agent the state is unknown and to leave it to a human', async () => {
+    const linked = await aMarkedWorktree('task/root-away');
+    const client = await connect(leadToken);
+    renameSync(worktreesRoot, `${worktreesRoot}-away`);
+
+    let result: unknown;
+    try {
+      result = await client.callTool({ name: 'remove_worktree', arguments: { repo_path: repoPath, path: linked } });
+    } finally {
+      renameSync(`${worktreesRoot}-away`, worktreesRoot);
+    }
+
+    expect(textOf(result)).toBe('error constraint_violation: OpenFleet cannot reach its worktrees folder for now (permissions, an unmounted volume, or a renamed or missing folder), so the state of this worktree is unknown. Nothing was removed. (reason: removal_refused) Do not remove or prune anything: leave it and tell a human. (retry: never)');
+    expect(existsSync(linked)).toBe(true);
+    expect(git(repoPath, 'worktree', 'list', '--porcelain')).toContain(linked);
+  });
+});
+
 describe('the recorded state of a path OpenFleet removes or creates a worktree at', () => {
   const recordRefusedRemovalAt = (worktreePath: string): void =>
     gcState.save({ worktreePath, repoPath, branch: 'task/recorded', githubRepository: '', decision: 'to_triage', reason: 'removal_refused', decidedAt: 'now' });
@@ -537,6 +556,7 @@ describe('remove_worktree', () => {
   ])('answers project_unverified, and nothing about its state, for a worktree of another project that is %s', async (_state, changeState) => {
     const linked = await aWorktree('task/of-another-project');
     await writeProjectMarker({ worktreePath: linked, projectId: newId() });
+    await aWorktree('task/neighbour');
     changeState(linked);
 
     const result = await removeTool(leadToken, linked);
@@ -774,6 +794,7 @@ describe('what a refused remove_worktree tells an agent', () => {
   });
 
   it('answers project_unverified, not missing, for a worktree of its own project that is gone from disk', async () => {
+    await aWorktree('task/neighbour');
     const linked = await afterChange('task/zorbulax-missing', (path) => rmSync(path, { recursive: true }));
 
     const text = await refusalTextFor(linked);
