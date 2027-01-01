@@ -284,9 +284,12 @@ export class InboxComponent {
       untracked(() => this.syncDeliveredReplies());
     });
     effect(() => {
-      const closedSessionIds = this.events.sessions().filter((session) => session.state === 'closed').map((session) => session.id);
+      // A session the daemon closes on its way down is resumed, so its reply stays to be sent.
+      const sessionIdsWithNoReplyToKeep = this.events.sessions()
+        .filter((session) => session.state === 'closed' && session.closeReason !== 'daemon_shutdown')
+        .map((session) => session.id);
       this.replies.failedSessionIds();
-      closedSessionIds.forEach((sessionId) => this.replies.discardUnlessFailed(sessionId));
+      sessionIdsWithNoReplyToKeep.forEach((sessionId) => this.replies.discardUnlessFailed(sessionId));
     });
   }
 

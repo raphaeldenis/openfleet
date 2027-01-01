@@ -24,6 +24,15 @@ export function recordAgentInput(page: Page): string[] {
 export const waitForTwoFrames = (page: Page) =>
   page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
 
+/**
+ * Presses the scroll keys, then resolves once the terminal shows where all of them leave it. It draws a scroll on a later
+ * frame, so a row read at once can be the one shown before the last keys.
+ */
+export async function pressAndWaitForDraw(page: Page, keys: string[]): Promise<void> {
+  for (const key of keys) await page.keyboard.press(key);
+  await waitForTwoFrames(page);
+}
+
 /** Resolves once the terminal has fewer than `previousRowCount` rows and its scroll position has followed. */
 export async function waitForShrunkTerminal(page: Page, previousRowCount: number): Promise<void> {
   await expect.poll(() => terminalRows(page).count()).toBeLessThan(previousRowCount);

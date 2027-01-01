@@ -330,7 +330,7 @@ const NOT_CONNECTED_BY_ACTION: Partial<Record<ErrorAction, string>> = {
   send: SEND_ERROR,
   create_session: 'Could not create the session — check your connection, then try again.',
   create_manager: 'Could not create the manager — check your connection, then try again.',
-  resume: GENERIC_REOPEN_ERROR,
+  resume: 'Could not resume the session — check your connection, then try again.',
   resume_manager: 'Could not resume the manager — check your connection, then try again.',
   reopen: 'Could not reopen the session — check your connection, then try again.',
   reopen_manager: 'Could not reopen the manager — check your connection, then try again.',
