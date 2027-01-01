@@ -62,6 +62,15 @@ describe('DocsFolderService attachFolder on a folder holding a link that cannot 
     expect(imported.map((note) => note.title)).toEqual(['design']);
   });
 
+  it('fails on a docs folder that is a regular file, where no link is at fault', () => {
+    const file = join(tempDirs.make('of-attach-file-'), 'docs');
+    writeFileSync(file, 'x');
+
+    const attach = () => aProjectOn(file).attachFolder('p1', file);
+
+    expect(attach).toThrow(expect.objectContaining({ code: 'ENOTDIR' }));
+  });
+
   it('fails on a link that loops, whose failure is not a missing target', () => {
     const folder = tempDirs.make('of-attach-loop-');
     mkdirSync(join(folder, 'specs'));

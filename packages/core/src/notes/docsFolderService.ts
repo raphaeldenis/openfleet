@@ -195,8 +195,7 @@ export class DocsFolderService {
     try {
       this.deps.fs.mkdirSync(subfolderPath);
     } catch (error) {
-      const isTargetMissing = (error as NodeJS.ErrnoException).code === 'ENOENT';
-      if (!isTargetMissing || !this.mayBeDeadLink(subfolderPath)) throw error;
+      if (!isUnresolvablePathError(error) || !this.mayBeDeadLink(subfolderPath)) throw error;
     }
   }
 
@@ -254,9 +253,7 @@ export class DocsFolderService {
     try {
       return this.isPathContained(this.tryRealpath(folderPath), this.deps.fs.realpathSync(noteFilePath));
     } catch (error) {
-      const code = (error as NodeJS.ErrnoException).code;
-      const isNothingToResolve = code === 'ENOENT' || code === 'ENOTDIR';
-      if (!isNothingToResolve || this.mayBeDeadLink(noteFilePath)) return false;
+      if (!isUnresolvablePathError(error) || this.mayBeDeadLink(noteFilePath)) return false;
       return this.isPathContained(withoutRedundantSlashes(folderPath), noteFilePath);
     }
   }
@@ -652,7 +649,8 @@ export class DocsFolderService {
       return this.deps.fs.realpathSync(path);
     } catch (error) {
       const isMissing = (error as NodeJS.ErrnoException).code === 'ENOENT';
-      if (isMissing) return undefined;
+      const isLinkThroughAFile = isUnresolvablePathError(error) && this.mayBeDeadLink(path);
+      if (isMissing || isLinkThroughAFile) return undefined;
       throw error;
     }
   }
@@ -767,6 +765,12 @@ export class DocsFolderService {
     if (!note.filePath) throw new NoteIsNotFileBackedError(noteId);
     return note;
   }
+}
+
+/** Nothing can be reached at the path: it is missing, or it goes through something that is not a directory. */
+function isUnresolvablePathError(error: unknown): boolean {
+  const { code } = error as NodeJS.ErrnoException;
+  return code === 'ENOENT' || code === 'ENOTDIR';
 }
 
 const PERMISSION_REFUSAL_CODES: ReadonlySet<string | undefined> = new Set(['EACCES', 'EROFS', 'EPERM']);
