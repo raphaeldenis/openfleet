@@ -186,8 +186,17 @@ export class DocsFolderService {
 
   constructor(private readonly deps: DocsFolderServiceDeps) {}
 
+  /** Creates each docs subfolder that is missing; a dead link standing at a subfolder's name is left as it is. */
   ensureLayout(docsFolderPath: string): void {
-    for (const folder of NOTE_FOLDERS) this.deps.fs.mkdirSync(join(docsFolderPath, folder));
+    for (const folder of NOTE_FOLDERS) this.makeSubfolderUnlessDeadLink(join(docsFolderPath, folder));
+  }
+
+  private makeSubfolderUnlessDeadLink(subfolderPath: string): void {
+    try {
+      this.deps.fs.mkdirSync(subfolderPath);
+    } catch (error) {
+      if (!isUnresolvablePathError(error) || !this.mayBeDeadLink(subfolderPath)) throw error;
+    }
   }
 
   /**
@@ -244,9 +253,7 @@ export class DocsFolderService {
     try {
       return this.isPathContained(this.tryRealpath(folderPath), this.deps.fs.realpathSync(noteFilePath));
     } catch (error) {
-      const code = (error as NodeJS.ErrnoException).code;
-      const isNothingToResolve = code === 'ENOENT' || code === 'ENOTDIR';
-      if (!isNothingToResolve || this.mayBeDeadLink(noteFilePath)) return false;
+      if (!isUnresolvablePathError(error) || this.mayBeDeadLink(noteFilePath)) return false;
       return this.isPathContained(withoutRedundantSlashes(folderPath), noteFilePath);
     }
   }
@@ -621,25 +628,29 @@ export class DocsFolderService {
   private scanImportCandidates(realDocsFolderPath: string): ImportCandidate[] {
     return NOTE_FOLDERS.flatMap((folder) => {
       const declaredFolderDir = join(realDocsFolderPath, folder);
-      const realFolderDir = this.realpathOfSubfolder(declaredFolderDir);
+      const realFolderDir = this.realpathUnlessMissing(declaredFolderDir);
       if (realFolderDir === undefined) return [];
       return this.deps.fs
         .listFilesSync(declaredFolderDir)
         .filter((filename) => filename.endsWith('.md'))
-        .map((filename) => {
-          const realFilePath = this.assertContained(realDocsFolderPath, join(realFolderDir, filename));
-          return { folder, realFilePath, title: this.titleFromFilename(filename) };
+        .flatMap((filename) => {
+          const listedFilePath = join(realFolderDir, filename);
+          const isTargetMissing = this.realpathUnlessMissing(listedFilePath) === undefined;
+          if (isTargetMissing) return [];
+          const realFilePath = this.assertContained(realDocsFolderPath, listedFilePath);
+          return [{ folder, realFilePath, title: this.titleFromFilename(filename) }];
         });
     });
   }
 
-  /** A docs subfolder that does not exist holds no notes; any other failure to resolve it propagates. */
-  private realpathOfSubfolder(declaredFolderDir: string): string | undefined {
+  /** Undefined for a path with nothing at it, a dead link included; any other failure to resolve it propagates. */
+  private realpathUnlessMissing(path: string): string | undefined {
     try {
-      return this.deps.fs.realpathSync(declaredFolderDir);
+      return this.deps.fs.realpathSync(path);
     } catch (error) {
-      const isSubfolderMissing = (error as NodeJS.ErrnoException).code === 'ENOENT';
-      if (isSubfolderMissing) return undefined;
+      const isMissing = (error as NodeJS.ErrnoException).code === 'ENOENT';
+      const isLinkThroughAFile = isUnresolvablePathError(error) && this.mayBeDeadLink(path);
+      if (isMissing || isLinkThroughAFile) return undefined;
       throw error;
     }
   }
@@ -754,6 +765,12 @@ export class DocsFolderService {
     if (!note.filePath) throw new NoteIsNotFileBackedError(noteId);
     return note;
   }
+}
+
+/** Nothing can be reached at the path: it is missing, or it goes through something that is not a directory. */
+function isUnresolvablePathError(error: unknown): boolean {
+  const { code } = error as NodeJS.ErrnoException;
+  return code === 'ENOENT' || code === 'ENOTDIR';
 }
 
 const PERMISSION_REFUSAL_CODES: ReadonlySet<string | undefined> = new Set(['EACCES', 'EROFS', 'EPERM']);
