@@ -225,6 +225,29 @@ describe('QE — a question for the human carries the six decision fields', () =
     expect(questionsForHumanOf(manager.id)).toEqual([]);
   });
 
+  it.each([0xfe00, 0xfe0f, 0x034f, 0x180b, 0xe0100, 0x17b4])('refuses fields and an option made only of the undisplayed character %i', async (codePoint) => {
+    const { manager, submit } = await bootManager();
+    const blank = String.fromCodePoint(codePoint);
+
+    const result = await submit([completeHumanQuestion('q1', {
+      text: blank, context: blank, why_now: blank, options: ['ship', blank], recommendation: blank, expected_answer: blank,
+    })]);
+
+    expect(rawText(result)).toContain('q1: missing or empty text, context, why_now, options (2 to 4, distinct and not empty), recommendation, expected_answer');
+    expectNothingStored(manager.id);
+  });
+
+  it('accepts values of a single visible character', async () => {
+    const { submit } = await bootManager();
+
+    const result = await submit([completeHumanQuestion('q1', {
+      text: '?', context: 'a', why_now: 'b', options: ['c', 'd'], recommendation: 'c', expected_answer: 'e',
+    })]);
+
+    expect(result.isError).toBeFalsy();
+    expect(await pendingQuestions()).toHaveLength(1);
+  });
+
   it.each([
     ['text', ZERO_WIDTH_SPACE],
     ['context', '   '],

@@ -1,25 +1,27 @@
-import { OpenFleetError, type PlanQuestion } from '@openfleet/shared';
+import { isBlankText, OpenFleetError, type PlanQuestion } from '@openfleet/shared';
 import { humanReadableText } from './escalationBody.js';
 
 const MIN_HUMAN_OPTIONS = 2;
 
 const cleanedTextOf = (text: string | undefined): string => (text === undefined ? '' : humanReadableText(text).trim());
 
+const showsSomething = (text: string | undefined): boolean => !isBlankText(cleanedTextOf(text));
+
 const offersAChoice = (options: readonly string[] = []): boolean => {
   const cleanOptions = options.map(cleanedTextOf);
-  const hasBlankOption = cleanOptions.includes('');
+  const hasBlankOption = cleanOptions.some(isBlankText);
   return !hasBlankOption && new Set(cleanOptions).size === cleanOptions.length && cleanOptions.length >= MIN_HUMAN_OPTIONS;
 };
 
 const missingFieldsOf = (question: PlanQuestion): string[] => {
   const { text, context, why_now, options, recommendation, expected_answer } = question;
   const isPresent: Record<string, boolean> = {
-    text: cleanedTextOf(text) !== '',
-    context: cleanedTextOf(context) !== '',
-    why_now: cleanedTextOf(why_now) !== '',
+    text: showsSomething(text),
+    context: showsSomething(context),
+    why_now: showsSomething(why_now),
     [`options (${MIN_HUMAN_OPTIONS} to 4, distinct and not empty)`]: offersAChoice(options),
-    recommendation: cleanedTextOf(recommendation) !== '',
-    expected_answer: cleanedTextOf(expected_answer) !== '',
+    recommendation: showsSomething(recommendation),
+    expected_answer: showsSomething(expected_answer),
   };
   return Object.keys(isPresent).filter((field) => !isPresent[field]);
 };

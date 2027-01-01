@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, ElementRef, computed, inject, output, signal } from '@angular/core';
-import type { EscalationQuestionView, EscalationView } from '@openfleet/shared';
+import { isBlankText, type EscalationQuestionView, type EscalationView } from '@openfleet/shared';
 import { showBidiControlsAsEscapes, showInvisibleControlsAsEscapes } from '../core/bidi-escapes';
 import { copyFor } from '../core/error-copy';
 import { FleetApiService } from '../core/fleet-api.service';
@@ -19,7 +19,7 @@ const CARD_SELECTOR = '[data-escalation-id]';
 
 const isAwaitingHuman = ({ status }: EscalationQuestionView): boolean => status === 'pending_human';
 
-const isProvided = (text: string | undefined): text is string => text !== undefined && text.trim() !== '';
+const isProvided = (text: string | undefined): text is string => text !== undefined && !isBlankText(text);
 
 const readableIfProvided = (text: string | undefined): string | undefined => (isProvided(text) ? showBidiControlsAsEscapes(text) : undefined);
 
@@ -59,7 +59,7 @@ const classesLabelOf = ({ effectiveClasses, reason }: EscalationQuestionView): s
             <span class="manager" data-testid="escalation-manager" [id]="'escalation-manager-' + card.id">{{ card.managerName }}</span>
             <span class="ticket" data-testid="escalation-ticket" [id]="'escalation-ticket-' + card.id">{{ card.ticket }}</span>
             @if (card.isIncomplete) {
-              <span class="incomplete">Incomplete</span>
+              <span class="of-badge incomplete">Incomplete</span>
             }
             <span class="age" data-testid="escalation-age">{{ card.ageLabel }}</span>
           </div>
@@ -67,20 +67,20 @@ const classesLabelOf = ({ effectiveClasses, reason }: EscalationQuestionView): s
             @for (field of card.fields; track field.questionId) {
               <div class="question" data-testid="escalation-question">
                 <div class="section" data-testid="escalation-section">
-                  <span class="section-title" data-testid="escalation-section-title">Decision</span>
+                  <h2 class="section-title" data-testid="escalation-section-title">Decision</h2>
                   <label class="question-text" [for]="field.fieldId">{{ field.text ?? notProvided }}</label>
                   <span class="classes" data-testid="escalation-classes">{{ field.classes }}</span>
                 </div>
                 <div class="section" data-testid="escalation-section">
-                  <span class="section-title" data-testid="escalation-section-title">Context</span>
+                  <h2 class="section-title" data-testid="escalation-section-title">Context</h2>
                   <p class="section-text">{{ field.context ?? notProvided }}</p>
                 </div>
                 <div class="section" data-testid="escalation-section">
-                  <span class="section-title" data-testid="escalation-section-title">Why now</span>
+                  <h2 class="section-title" data-testid="escalation-section-title">Why now</h2>
                   <p class="section-text">{{ field.whyNow ?? notProvided }}</p>
                 </div>
                 <div class="section" data-testid="escalation-section">
-                  <span class="section-title" data-testid="escalation-section-title">Options</span>
+                  <h2 class="section-title" data-testid="escalation-section-title">Options</h2>
                   @if (field.options.length > 0) {
                     <ul class="options" aria-label="Options">
                       @for (option of field.options; track $index) {
@@ -92,11 +92,11 @@ const classesLabelOf = ({ effectiveClasses, reason }: EscalationQuestionView): s
                   }
                 </div>
                 <div class="section" data-testid="escalation-section">
-                  <span class="section-title" data-testid="escalation-section-title">Recommendation</span>
+                  <h2 class="section-title" data-testid="escalation-section-title">Recommendation</h2>
                   <p class="section-text" data-testid="escalation-recommendation">{{ field.recommendation ?? notProvided }}</p>
                 </div>
                 <div class="section" data-testid="escalation-section">
-                  <span class="section-title" data-testid="escalation-section-title">Expected answer</span>
+                  <h2 class="section-title" data-testid="escalation-section-title">Expected answer</h2>
                   <p class="section-text">{{ field.expectedAnswer ?? notProvided }}</p>
                 </div>
                 <textarea
@@ -137,9 +137,9 @@ const classesLabelOf = ({ effectiveClasses, reason }: EscalationQuestionView): s
     .manager { font-weight: 500; overflow-wrap: anywhere; }
     .ticket { font-family: var(--mono); font-size: .75rem; color: var(--mut); overflow-wrap: anywhere; }
     .age { margin-left: auto; font-size: .6875rem; color: var(--mut); }
-    .incomplete { padding: 0 .375rem; border: 1px solid var(--line); border-radius: .25rem; font-family: var(--mono); font-size: .625rem; }
+    .incomplete { border: 1px solid var(--line); font-family: var(--mono); }
     .section { display: flex; flex-direction: column; gap: .25rem; min-width: 0; }
-    .section-title { font-size: .6875rem; font-weight: 600; color: var(--mut); }
+    .section-title { margin: 0; font-size: .6875rem; font-weight: 600; color: var(--mut); }
     .section-text { margin: 0; font-size: .75rem; white-space: pre-wrap; overflow-wrap: anywhere; }
     .questions { display: flex; flex-direction: column; gap: .75rem; }
     .question { display: flex; flex-direction: column; gap: .25rem; min-width: 0; }

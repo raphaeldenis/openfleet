@@ -184,6 +184,39 @@ describe('EscalationCardsComponent', () => {
       expect(screen.queryByText('Incomplete')).toBeNull();
     });
 
+    it.each([0xfe00, 0xfe0f, 0x034f, 0x180b, 0xe0100, 0x17b4])('shows Not provided for values made only of the undisplayed character %i', async (codePoint) => {
+      const blank = String.fromCodePoint(codePoint);
+      const patch = { text: blank, context: blank, whyNow: blank, options: [blank, blank], recommendation: blank, expectedAnswer: blank };
+      await setup([escalationOf({ questions: [{ ...completeQuestion(), ...patch }] })]);
+
+      for (const title of ['Decision', 'Context', 'Why now', 'Options', 'Recommendation', 'Expected answer']) {
+        expect(within(sectionTitled(title)).getByText('Not provided')).toBeVisible();
+      }
+      expect(screen.getByText('Incomplete')).toBeVisible();
+    });
+
+    it('accepts values of a single visible character as provided', async () => {
+      const patch = { text: '?', context: 'a', whyNow: 'b', options: ['c', 'd'], recommendation: 'c', expectedAnswer: 'e' };
+      await setup([escalationOf({ questions: [{ ...completeQuestion(), ...patch }] })]);
+
+      expect(screen.queryByText('Incomplete')).toBeNull();
+      expect(screen.queryByText('Not provided')).toBeNull();
+    });
+
+    it('gives each section of a question a heading', async () => {
+      await setup([escalationOf({ questions: [completeQuestion()] })]);
+
+      const headings = within(screen.getByTestId('escalation-question')).getAllByRole('heading', { level: 2 });
+
+      expect(headings.map((heading) => heading.textContent?.trim())).toEqual(['Decision', 'Context', 'Why now', 'Options', 'Recommendation', 'Expected answer']);
+    });
+
+    it('draws Incomplete as a badge', async () => {
+      await setup([escalationOf({ questions: [questionOf('q1')] })]);
+
+      expect(screen.getByText('Incomplete')).toHaveClass('of-badge');
+    });
+
     it('lists only the options that are not blank', async () => {
       await setup([escalationOf({ questions: [{ ...completeQuestion(), options: ['One file', '', 'Per team', '  '] }] })]);
 
