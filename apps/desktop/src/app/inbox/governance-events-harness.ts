@@ -1,4 +1,4 @@
-import type { Approval, EscalationView, GovernanceProposalView, LawView, ManagerView, Session, WorkingState } from '@openfleet/shared';
+import type { Approval, EscalationView, GovernanceProposalView, LawView, ManagerView, Session, SessionCloseReason, WorkingState } from '@openfleet/shared';
 import { vi } from 'vitest';
 import { FleetEventsService } from '../core/fleet-events.service';
 
@@ -64,6 +64,7 @@ export async function connectToScriptedDaemon(initial: DaemonSnapshot = {}) {
     },
     events,
     sendSnapshot,
+    closeSessionOnDaemon: (sessionId: string, reason: SessionCloseReason) => dispatch({ type: 'session.closed', sessionId, reason }),
     proposeOnDaemon: (proposal: GovernanceProposalView) => dispatch({ type: 'governance.proposed', proposal }),
     raiseEscalationOnDaemon: (escalation: EscalationView) => dispatch({ type: 'escalation.raised', escalation }),
     resolveEscalationOnDaemon: (escalation: EscalationView) =>
