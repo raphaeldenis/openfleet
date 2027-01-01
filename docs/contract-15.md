@@ -102,6 +102,7 @@ These change what a client receives. None of them changes an input schema.
 
 | Addition | Behaviour | Source |
 | --- | --- | --- |
+| `get_argus_status` gains `now_local` | Top level, for every caller: the wall clock of the daemon machine's time zone, `2026-10-31T09:30:00`, with no offset; the clock that `at` of `schedule_argus_event` reads. | `packages/core/src/mcp/tools.ts` (`get_argus_status`); CHANGELOG entry STATUS-SLIM01 |
 | `GET /api/sessions/:id/usage` | Admin token. `{ inputTokens, outputTokens }` summed over every day and model, or `null` when the ledger holds no row; unknown session 404. `null` means no data, never zero. | `packages/core/src/api/usageRoutes.ts:55-59` |
 | `GET /api/projects/:id/usage/today` | Admin token. `{ dayUtc, inputTokens, outputTokens }` for the project's sessions on the current UTC day, or `null`; unknown project 404. | `packages/core/src/api/usageRoutes.ts:64-72` |
 | Desktop usage display | Session total on the session card and in the manager children table; "Today (UTC)" in the project home header. Display only. | CHANGELOG entries USAGE-TOKENS-ROUTES01 (section "15"), USAGE-TOKENS-BAR01 |

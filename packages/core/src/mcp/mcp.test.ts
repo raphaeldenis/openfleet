@@ -1021,6 +1021,48 @@ describe('get_argus_status, list_sessions, pulse_now', () => {
     expect(status.children[0].pendingPermission).toBeUndefined();
   });
 
+  describe('the local time in get_argus_status', () => {
+    const initialTimeZone = process.env.TZ;
+    // 5 h 30 ahead of UTC: the local day, hour and minute all differ from the UTC ones.
+    const INSTANT = new Date('2026-10-31T20:00:05Z');
+    const LOCAL_WALL_CLOCK = '2026-11-01T01:30:05';
+
+    beforeEach(() => {
+      process.env.TZ = 'Asia/Kolkata';
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+      if (initialTimeZone === undefined) delete process.env.TZ;
+      else process.env.TZ = initialTimeZone;
+    });
+
+    const statusAtTheFrozenInstant = async (client: Client) => {
+      vi.useFakeTimers({ toFake: ['Date'], now: INSTANT });
+      return text(await client.callTool({ name: 'get_argus_status', arguments: {} }));
+    };
+
+    it('gives a caller that is no manager the wall clock of the daemon machine, with no offset', async () => {
+      const client = await connect(parentToken);
+
+      const status = await statusAtTheFrozenInstant(client);
+
+      expect(status.manager).toBeNull();
+      expect(status.now_local).toBe(LOCAL_WALL_CLOCK);
+    });
+
+    it('gives a manager the same local time next to contract_version', async () => {
+      const parentClient = await connect(parentToken);
+      const lead = text(await parentClient.callTool({ name: 'create_session', arguments: { directory: existingWorktreeDir('clock-lead'), name: 'ClockLead', manager: { pulse_seconds: 3600, children_cap: 1, mission: 'x' } } }));
+      const leadClient = await connect(harness.launches.find((launch) => launch.sessionId === lead.id)!.mcpToken);
+
+      const status = await statusAtTheFrozenInstant(leadClient);
+
+      expect(status.manager).not.toBeNull();
+      expect(status.now_local).toBe(LOCAL_WALL_CLOCK);
+    });
+  });
+
   it('list_sessions returns the caller\'s full descendant subtree', async () => {
     const client = await connect(parentToken);
     const child = text(await client.callTool({ name: 'create_session', arguments: { directory: existingWorktreeDir('task-7'), name: 'Gimli' } }));
