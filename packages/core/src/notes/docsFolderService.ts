@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { dirname, isAbsolute, join } from 'node:path';
+import { basename, dirname, isAbsolute, join } from 'node:path';
 import { NOTE_FOLDERS, type Note, type NoteChangeSource, type NoteFolder } from '@openfleet/shared';
 import type { DegradedRegistry } from '../process/degradedRegistry.js';
 import { ProjectNotFoundError } from '../projects/projectErrors.js';
@@ -7,6 +7,7 @@ import type { ProjectRecord, ProjectRepository } from '../projects/projectReposi
 import type { DocsFolderFs } from './docsFolderFs.js';
 import { MAX_BODY_BYTES, NoteNotFoundError, NoteTooLargeError, StaleRevisionError, type NoteService } from './noteService.js';
 import type { NoteRepository } from './noteRepository.js';
+import { withoutRedundantSlashes } from './redundantSlashes.js';
 
 const MAX_TRACKED_UNREADABLE_PATHS = 100;
 const IMPORT_AUTHOR = 'import';
@@ -107,6 +108,25 @@ export interface ReconcileReport {
   escaped: string[];
 }
 
+export interface NoteRepoint {
+  noteId: string;
+  filePath: string;
+}
+
+export interface NoteRepointFolders {
+  realDocsFolderPath: string;
+  /** The docs folder the project has now, as stored. */
+  currentDocsFolderPath: string | null;
+}
+
+export interface NoteRepointPlan {
+  repoints: NoteRepoint[];
+  /** Notes for which the folder holds no usable file. */
+  unmatchedCount: number;
+  /** Notes whose file another note holds or aims at; they stay where they are. */
+  heldCount: number;
+}
+
 interface ImportCandidate {
   folder: NoteFolder;
   realFilePath: string;
@@ -175,9 +195,96 @@ export class DocsFolderService {
    * Creates the four docs subfolders inside it, never the folder itself and never anything that resolves outside it.
    */
   prepareFolder(docsFolderPath: string): void {
+    this.ensureLayout(this.checkFolder(docsFolderPath));
+  }
+
+  /** The checks of `prepareFolder` without any write; returns the real path of the folder. */
+  checkFolder(docsFolderPath: string): string {
     const realDocsFolderPath = this.resolveUsableFolder(docsFolderPath);
     for (const folder of NOTE_FOLDERS) this.assertSubfolderStaysInside(realDocsFolderPath, folder);
-    this.ensureLayout(realDocsFolderPath);
+    return realDocsFolderPath;
+  }
+
+  /**
+   * Aims each file-backed note at the file of the same name in the same docs subfolder of `realDocsFolderPath`.
+   * A note already there stays. Only a file no note holds receives a note: the one that aims at it, or among several
+   * the single one under `currentDocsFolderPath`.
+   */
+  planNoteRepoint(projectId: string, { realDocsFolderPath, currentDocsFolderPath }: NoteRepointFolders): NoteRepointPlan {
+    const plan: NoteRepointPlan = { repoints: [], unmatchedCount: 0, heldCount: 0 };
+    const notesByTarget = new Map<string, Note[]>();
+    for (const note of this.deps.noteRepo.list(projectId)) {
+      if (note.filePath === null) continue;
+      const target = this.findNoteFile(realDocsFolderPath, { folder: note.folder!, filename: basename(note.filePath) });
+      if (target === note.filePath) continue;
+      if (target === undefined) plan.unmatchedCount += 1;
+      else notesByTarget.set(target, [...(notesByTarget.get(target) ?? []), note]);
+    }
+    for (const [filePath, notes] of notesByTarget) {
+      const isAlreadyHeld = this.deps.noteRepo.getByFilePath(filePath) !== undefined;
+      const receiver = isAlreadyHeld ? undefined : this.soleContender(notes, currentDocsFolderPath);
+      if (receiver) plan.repoints.push({ noteId: receiver.id, filePath });
+      plan.heldCount += receiver ? notes.length - 1 : notes.length;
+    }
+    return plan;
+  }
+
+  /** The only note aiming at a file, or among several the only one under the folder. */
+  private soleContender(notes: Note[], folderPath: string | null): Note | undefined {
+    const contenders = notes.length === 1 ? notes : notes.filter((note) => this.isNoteUnderFolder(note.filePath!, folderPath));
+    return contenders.length === 1 ? contenders[0] : undefined;
+  }
+
+  /**
+   * Real paths decide while something stands at the note's path; the stored paths decide only once nothing does.
+   * A path that cannot be read is not under the folder.
+   */
+  private isNoteUnderFolder(noteFilePath: string, folderPath: string | null): boolean {
+    if (folderPath === null) return false;
+    try {
+      return this.isPathContained(this.tryRealpath(folderPath), this.deps.fs.realpathSync(noteFilePath));
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      const isNothingToResolve = code === 'ENOENT' || code === 'ENOTDIR';
+      if (!isNothingToResolve || this.mayBeDeadLink(noteFilePath)) return false;
+      return this.isPathContained(withoutRedundantSlashes(folderPath), noteFilePath);
+    }
+  }
+
+  /** For a path that resolves to nothing: its directory still lists it, or cannot be listed to tell. */
+  private mayBeDeadLink(path: string): boolean {
+    const directory = dirname(path);
+    if (!this.deps.fs.isDirectorySync(directory)) return false;
+    try {
+      return this.deps.fs.listFilesSync(directory).includes(basename(path));
+    } catch {
+      return true;
+    }
+  }
+
+  /**
+   * The real path of a note file in a docs subfolder, spelled as the disk spells its name, so that an import of the
+   * folder finds the same path. Undefined when there is no such file or it leads outside the docs folder.
+   */
+  private findNoteFile(realDocsFolderPath: string, { folder, filename }: { folder: NoteFolder; filename: string }): string | undefined {
+    const declaredFolderDir = join(realDocsFolderPath, folder);
+    const isThere = this.deps.fs.existsSync(join(declaredFolderDir, filename));
+    if (!isThere) return undefined;
+    const filenames = this.deps.fs.listFilesSync(declaredFolderDir);
+    const caseless = (name: string) => name.normalize('NFC').toLowerCase();
+    const diskFilename = filenames.includes(filename) ? filename : filenames.find((name) => caseless(name) === caseless(filename));
+    if (diskFilename === undefined) return undefined;
+    const filePath = this.tryRealpath(join(this.deps.fs.realpathSync(declaredFolderDir), diskFilename));
+    return this.isPathContained(realDocsFolderPath, filePath) ? filePath : undefined;
+  }
+
+  /** Runs `work` in one transaction: a throw inside it rolls back its note and project writes. */
+  runAtomically<T>(work: () => T): T {
+    return this.deps.notes.runAtomically(work);
+  }
+
+  repointNotes(repoints: NoteRepoint[]): void {
+    for (const { noteId, filePath } of repoints) this.deps.noteRepo.setFilePath(noteId, filePath);
   }
 
   private resolveUsableFolder(docsFolderPath: string): string {
