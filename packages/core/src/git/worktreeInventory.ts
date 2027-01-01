@@ -2,6 +2,7 @@ import { existsSync, realpathSync, statSync } from 'node:fs';
 import { basename, dirname, join, resolve, sep } from 'node:path';
 import { OpenFleetError, type RemovedWorktree, type WorktreeRefusalReason } from '@openfleet/shared';
 import { findRevision, GitReadFailure, isMissingPathWithin, isOutsideAnyRepository, isPathWithin, run, WorktreeError, type GitRunOptions } from './worktrees.js';
+import { findProjectMarkerPath, projectIdInMarker } from './worktreeProjectMarker.js';
 
 const STATUS_TIMEOUT_MS = 30_000;
 const LISTING_TIMEOUT_MS = 15_000;
@@ -224,7 +225,7 @@ const REFUSAL_TEXT: Record<Exclude<WorktreeRefusalReason, 'in_use'>, { message: 
   locked: { message: 'the worktree is locked.', hint: 'Unlock it with git first.' },
   detached: { message: 'the worktree has a detached HEAD: its commits would be lost.', hint: 'Check out a branch in it first.' },
   status_failed: { message: 'the worktree state cannot be read.', hint: 'Retry; check the worktree with git status.' },
-  dirty: { message: 'the worktree has uncommitted or untracked files.', hint: 'Commit, stash or delete them first.' },
+  dirty: { message: 'the worktree has uncommitted or untracked files.', hint: 'Commit or stash them first.' },
   submodules: { message: 'the worktree has initialized submodules.', hint: 'Deinitialize them first.' },
   removal_refused: { message: 'git refused to remove the worktree.', hint: 'Check it with git status.' },
 };
@@ -237,20 +238,46 @@ function refusalFor(reason: WorktreeRefusalReason, liveSessionId: string | undef
   return new OpenFleetError('constraint_violation', message, { hint, detail: { reason } });
 }
 
-/** A half-deleted worktree lists as dirty, whose advice is to commit: this message says the opposite first. */
-function stoppedRemovalError(): OpenFleetError {
-  return new OpenFleetError('constraint_violation', 'do not commit what is left: git was stopped while removing the worktree, which may be half deleted, and the missing files would be committed as deletions.', {
-    hint: 'First save files to keep (git status there; if it fails, look through the directory). Then delete the directory and run git worktree remove <path> in the repository. The branch is kept.',
-    detail: { reason: 'removal_refused' },
+function projectUnverifiedError(): OpenFleetError {
+  return new OpenFleetError('constraint_violation', 'the daemon cannot confirm that your project created this worktree.', {
+    hint: 'Leave it in place and tell the human which worktree it is.',
+    detail: { reason: 'project_unverified' },
   });
+}
+
+/** Answers, each time it is called, whether the worktree's marker names the required project; always true when none is required. */
+async function projectCheckOf({ requiredProject, env }: RemoveWorktreeInput, worktreePath: string): Promise<() => boolean> {
+  if (!requiredProject) return () => true;
+  // git cannot be started in a missing directory, and that failure reads as a missing git.
+  const markerPath = isDirectory(worktreePath) ? await findProjectMarkerPath({ worktreePath, env }) : undefined;
+  return () => markerPath !== undefined && requiredProject.id !== undefined && projectIdInMarker(markerPath) === requiredProject.id;
+}
+
+const partialRemovals = new WeakSet<OpenFleetError>();
+
+/** Whether the refusal is of a removal that leaves part of the worktree on disk. */
+export const isPartialRemoval = (error: OpenFleetError): boolean => partialRemovals.has(error);
+
+function partialRemovalError(message: string, hint: string): OpenFleetError {
+  const error = new OpenFleetError('constraint_violation', message, { hint, detail: { reason: 'removal_refused' } });
+  partialRemovals.add(error);
+  return error;
+}
+
+/** A half-removed worktree lists as dirty, whose advice is to commit: this message says the opposite first. */
+function stoppedRemovalError(): OpenFleetError {
+  return partialRemovalError(
+    'do not commit what is left: git was stopped while removing the worktree, which may be half removed, and the missing files would be committed as deletions.',
+    'First save files to keep (git status there; if it fails, look through the directory). Then delete the directory and run git worktree remove <path> in the repository. The branch is kept.',
+  );
 }
 
 /** git dropped the worktree from its list, so no git command reads what remains in the directory. */
 function unregisteredLeftoverError(): OpenFleetError {
-  return new OpenFleetError('constraint_violation', 'do not commit what is left: git did not delete the whole worktree, files remain, and git no longer lists it as a worktree.', {
-    hint: 'First save any files to keep. Then run chmod -R u+w on the directory and delete the directory. The branch is kept.',
-    detail: { reason: 'removal_refused' },
-  });
+  return partialRemovalError(
+    'do not commit what is left: git removed only part of the worktree, files remain, and git no longer lists it as a worktree.',
+    'First save any files to keep. Then delete the directory; if the system refuses, make it writable first. The branch is kept.',
+  );
 }
 
 /** True only when git answers its list and the worktree is not on it while its directory is still there. */
@@ -278,6 +305,8 @@ async function countIgnoredFiles(worktreePath: string, env: NodeJS.ProcessEnv | 
 
 export interface RemoveWorktreeInput extends InventoryInput {
   worktreePath: string;
+  /** When set, only a worktree whose marker names this project is removed; an undefined id removes nothing. */
+  requiredProject?: { id: string | undefined };
   /** The id of a live session working in the given worktree, when there is one. */
   findLiveSessionIn?: (worktree: RepoWorktree) => string | undefined;
   /** Runs once every check passed, right before git is asked to remove: lets a test change the worktree in that window. */
@@ -300,10 +329,17 @@ export async function removeWorktree(input: RemoveWorktreeInput): Promise<Remove
 
   const liveSessionId = input.findLiveSessionIn?.(worktree);
   const refusalReason = notRemovableReasonOf({ ...worktree, isInUse: liveSessionId !== undefined });
+  const isNeverRemovable = refusalReason === 'main' || refusalReason === 'outside_root';
+  if (isNeverRemovable) throw refusalFor(refusalReason, liveSessionId);
+
+  // Before any refusal about its state: nothing about another project's worktree is told.
+  const isCreatedForRequiredProject = await projectCheckOf(input, worktree.path);
+  if (!isCreatedForRequiredProject()) throw projectUnverifiedError();
   if (refusalReason) throw refusalFor(refusalReason, liveSessionId);
 
   input.afterChecks?.();
   const ignoredFileCount = await countIgnoredFiles(worktree.path, input.env);
+  if (!isCreatedForRequiredProject()) throw projectUnverifiedError();
   const isRefusedAtTheLastMoment = input.isStillAllowed?.() === false;
   if (isRefusedAtTheLastMoment) throw refusalFor('removal_refused', undefined);
   try {

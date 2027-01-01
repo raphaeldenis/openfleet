@@ -75,6 +75,7 @@ import type { Harness } from './harness/harness.js';
 import { newId } from './ids.js';
 import { createNodeGitPort } from './git/nodeGitPort.js';
 import { terminateRunningGitGroups } from './git/processGroupGit.js';
+import { terminateRunningScriptGroups } from './git/scriptProcess.js';
 import { log } from './logger.js';
 import { createPtyUsageWarning, probeSystemPtyUsage } from './process/ptyUsageWarning.js';
 import { CaffeinatePowerApi } from './power/caffeinatePowerApi.js';
@@ -709,12 +710,17 @@ export async function startDaemon(config: Config, options: DaemonOptions = {}): 
     await server.close();
   };
   const close = async () => {
-    // At once, in case the close never reaches its end, and again after it for a `git worktree add` started meanwhile.
-    terminateRunningGitGroups();
+    // At once, in case the close never reaches its end, and again after it for a `git worktree add` or a post-create script
+    // started meanwhile.
+    const terminateRunningWorktreeProcesses = () => {
+      terminateRunningGitGroups();
+      terminateRunningScriptGroups();
+    };
+    terminateRunningWorktreeProcesses();
     try {
       await closeServices();
     } finally {
-      terminateRunningGitGroups();
+      terminateRunningWorktreeProcesses();
     }
   };
   try {

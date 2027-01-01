@@ -2,6 +2,7 @@ import { existsSync, lstatSync, realpathSync, statSync } from 'node:fs';
 import { dirname, join, sep } from 'node:path';
 import { OpenFleetError, type RemovedWorktree, type StaleWorktreeCleanup, type StaleWorktreeItem, type StaleWorktreeReason, type WorktreeEntry, type WorktreeList } from '@openfleet/shared';
 import { isLinkedWorktreeRoot } from '../git/linkedWorktree.js';
+import { creatingProjectOf } from '../git/worktreeProjectMarker.js';
 import { GitReadFailure, readFailureOrRethrow, WorktreeError } from '../git/worktrees.js';
 import { listRepoWorktrees, mainWorktreeOf, notRemovableReasonOf, pushStateOf, removeWorktree, type RemoveWorktreeInput, type RepoWorktree } from '../git/worktreeInventory.js';
 import { ProjectNotFoundError } from '../projects/projectErrors.js';
@@ -103,7 +104,7 @@ export class WorktreeService {
     throw new OpenFleetError('not_found', 'the worktree does not exist.');
   }
 
-  removeFromRepository(repoPath: string, worktreePath: string, guards: Pick<RemoveWorktreeInput, 'afterChecks' | 'isStillAllowed'> = {}): Promise<RemovedWorktree> {
+  removeFromRepository(repoPath: string, worktreePath: string, guards: Pick<RemoveWorktreeInput, 'requiredProject' | 'afterChecks' | 'isStillAllowed'> = {}): Promise<RemovedWorktree> {
     return removeWorktree({
       repoPath, worktreePath, worktreesRoot: this.deps.worktreesRoot, env: this.deps.env,
       findLiveSessionIn: (worktree) => this.liveSessionIn(worktree.path), ...guards,
@@ -120,7 +121,7 @@ export class WorktreeService {
     const perRepository = await this.readEachRepository(projectId, (repoPath) => this.listWorktreesOf(repoPath));
     const linkedWorktrees = perRepository.flat().filter((worktree) => !worktree.isMain);
     for (const worktree of linkedWorktrees) {
-      const item = await this.staleItemOf(worktree, options.apply, removed);
+      const item = await this.staleItemOf(worktree, { projectId, apply: options.apply, removed });
       items.push(item);
     }
     return { applied: options.apply, items, removed };
@@ -130,16 +131,19 @@ export class WorktreeService {
     return listRepoWorktrees({ repoPath, worktreesRoot: this.deps.worktreesRoot, env: this.deps.env });
   }
 
-  private async staleReasonOf(worktree: RepoWorktree): Promise<StaleWorktreeReason> {
+  private async staleReasonOf(worktree: RepoWorktree, projectId: string): Promise<StaleWorktreeReason> {
     const notRemovableReason = notRemovableReasonOf({ ...worktree, isInUse: this.liveSessionIn(worktree.path) !== undefined });
     if (notRemovableReason) return notRemovableReason;
-    return pushStateOf(worktree, this.deps.env);
+    const pushState = await pushStateOf(worktree, this.deps.env);
+    if (pushState !== 'fully_pushed') return pushState;
+    const creatingProjectId = await creatingProjectOf({ worktreePath: worktree.path, env: this.deps.env });
+    return creatingProjectId === projectId ? pushState : 'project_unverified';
   }
 
   /** Undefined when the removal is refused. */
-  private async removeUnlessRefused(worktree: RepoWorktree): Promise<RemovedWorktree | undefined> {
+  private async removeUnlessRefused(worktree: RepoWorktree, projectId: string): Promise<RemovedWorktree | undefined> {
     try {
-      return await this.removeFromRepository(worktree.repoPath, worktree.path);
+      return await this.removeFromRepository(worktree.repoPath, worktree.path, { requiredProject: { id: projectId } });
     } catch (error) {
       if (!(error instanceof OpenFleetError)) throw error;
       return undefined;
@@ -147,19 +151,19 @@ export class WorktreeService {
   }
 
   /** A worktree git stops answering for is kept, so the answer still lists what is already removed. */
-  private async staleItemOf(worktree: RepoWorktree, apply: boolean, removed: RemovedWorktree[]): Promise<StaleWorktreeItem> {
+  private async staleItemOf(worktree: RepoWorktree, { projectId, apply, removed }: { projectId: string; apply: boolean; removed: RemovedWorktree[] }): Promise<StaleWorktreeItem> {
     const identity = { repoPath: worktree.repoPath, path: worktree.path, branch: worktree.branch };
     const keptFor = (reason: StaleWorktreeReason): StaleWorktreeItem => ({ ...identity, reason, eligible: false, outcome: 'kept' });
     try {
-      const reason = await this.staleReasonOf(worktree);
+      const reason = await this.staleReasonOf(worktree, projectId);
       if (reason !== 'fully_pushed') return keptFor(reason);
       if (!apply) return { ...identity, reason, eligible: true, outcome: 'proposed' };
 
       const currentWorktree = (await this.listWorktreesOf(worktree.repoPath)).find((candidate) => candidate.path === worktree.path);
-      const currentReason = currentWorktree ? await this.staleReasonOf(currentWorktree) : 'missing';
+      const currentReason = currentWorktree ? await this.staleReasonOf(currentWorktree, projectId) : 'missing';
       if (currentReason !== 'fully_pushed') return keptFor(currentReason);
 
-      const removal = await this.removeUnlessRefused(worktree);
+      const removal = await this.removeUnlessRefused(worktree, projectId);
       if (!removal) return keptFor('removal_refused');
       removed.push(removal);
       return { ...identity, reason, eligible: true, outcome: 'removed' };

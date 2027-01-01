@@ -325,6 +325,12 @@ describe('copyFor', () => {
     });
   });
 
+  it('asks to check the connection when a session cannot be resumed because the daemon is unreachable', () => {
+    const { text } = copyFor(new TypeError('Failed to fetch'), { action: 'resume' });
+
+    expect(text).toBe('Could not resume the session — check your connection, then try again.');
+  });
+
   describe('the worktree actions', () => {
     const refusal = (code: ErrorCode, reason: string) => apiErrorOf(envelopeOf(code, { retry: 'never', detail: { reason } }));
 

@@ -39,6 +39,7 @@ import type { ManagerDenials } from '../policy/managerDenials.js';
 import type { ReviewFindingsRepository } from '../review/reviewFindingsRepository.js';
 import type { ScheduledEventService } from '../managers/scheduledEventService.js';
 import { scheduledEventView } from './scheduledEventTools.js';
+import { localDateTimeOf } from '../managers/localDateTime.js';
 
 const isArbiter = (session: Session): boolean => session.role === ARBITER_ROLE;
 const refuseArbiterLifecycle = () => refuse('outside_lineage', 'an arbiter is run by the escalation service: only the daemon and the human open, message or close it');
@@ -454,7 +455,7 @@ export function registerTools(server: McpServer, deps: RegisterToolsDeps): void 
       .filter((line) => line.severity === 'no-go')
       .map(({ ticket, sha, reasons }) => ({ ticket, sha, reasons }));
     const scheduledEvents = (deps.scheduledEvents?.pendingOf(caller.id) ?? []).map(scheduledEventView);
-    return ok({ contract_version: CONTRACT_VERSION, manager, children, blockedTickets, scheduled_events: scheduledEvents });
+    return ok({ contract_version: CONTRACT_VERSION, now_local: localDateTimeOf(new Date()), manager, children, blockedTickets, scheduled_events: scheduledEvents });
   });
 
   server.registerTool('pulse_now', { description: 'Trigger an immediate pulse for a manager (yourself, or a manager you are the parent of)', inputSchema: { session_id: z.string().optional() } }, async ({ session_id }) => {
