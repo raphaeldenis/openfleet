@@ -267,6 +267,12 @@ read_names_list() {
     1) ;;
     *) abort_forbidden_names_check "names list" ;;
   esac
+  LC_ALL=C grep -q -F '\' "$names_list"
+  case $? in
+    0) abort_forbidden_names_check "names list: backslash inside a name" ;;
+    1) ;;
+    *) abort_forbidden_names_check "names list" ;;
+  esac
 }
 
 # Sets names_utf8_locale to the first of $NAMES_UTF8_LOCALES under which git grep folds the case of an accented letter.

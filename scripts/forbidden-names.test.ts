@@ -786,6 +786,16 @@ describe('refuse_forbidden_names', () => {
       expect(stderr).toBe(listFailure('tab inside a name'));
     });
 
+    it.each([['a plain name', 'Zorbu\\lax'], ['an accented name', 'Quorvé\\lin']])('fails on a backslash inside %s, without printing it', (_label, listed) => {
+      const localSha = commitFile({ path: 'notes/backslash.md', content: `${listed}\n`, message: NEUTRAL_MESSAGE });
+
+      const { status, stdout, stderr } = refusalOutputOf(`${listed}\n`, pushLine({ localSha }));
+
+      expect(status).toBe(2);
+      expect(stderr).toBe(listFailure('backslash inside a name'));
+      expect(stdout).toBe('');
+    });
+
     it.each([['is absent or fails', 'exit 127'], ['accepts an invalid byte', 'exec cat']])('fails when iconv %s', (_label, script) => {
       const path = pathWithShim('iconv', script);
 
