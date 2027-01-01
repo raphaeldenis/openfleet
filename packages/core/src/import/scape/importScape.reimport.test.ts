@@ -5,7 +5,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { importScape } from './importScape.js';
 import {
-  BACKLOG_ROW_ID, BACKLOG_STORE_ID, buildScapeFixture, CCM_PROJECT_ID, editScapeDatastore, editScapeNotes, KANBAN_VIEW_ID, LEXICAL_NOTE_ID, MARKDOWN_NOTE_ID,
+  BACKLOG_ROW_ID, BACKLOG_STORE_ID, buildScapeFixture, CCM_PROJECT_ID, editScapeDatastore, editScapeNotes, KANBAN_VIEW_ID, LEXICAL_NOTE_ID, LOG_STORE_ID, MARKDOWN_NOTE_ID,
   OPENFLEET_PROJECT_ID, PRIORITY_COLUMN_ID, scapeBacklogTable, scapeTitleCellKey, STATUS_COLUMN_ID, TITLE_COLUMN_ID, type ScapeFixture,
 } from './scapeFixture.testkit.js';
 
@@ -162,6 +162,94 @@ describe('importScape on a home that already holds an import', () => {
       expect(report.counts).toMatchObject({
         projects: { conflict: 1, updated: 0 }, dataStores: { conflict: 1 }, views: { conflict: 1 }, columns: { conflict: 1 },
       });
+    });
+  });
+
+  describe('a Scape rename to a name already taken', () => {
+    const renameScapeTable = (storeId: string, name: string) => editScapeNotes(fixture, (db) => db.prepare('UPDATE data_store_meta SET displayName = ? WHERE id = ?').run(name, storeId));
+    const createTableInOpenFleet = (name: string) =>
+      editTarget('INSERT INTO data_stores (id, project_id, display_name, created_at, updated_at) VALUES (?, ?, ?, ?, ?)', 'made-in-openfleet', CCM_PROJECT_ID, name, OPENFLEET_EDIT_TIME, OPENFLEET_EDIT_TIME);
+    const tableNameOf = (storeId: string) => rowOf<{ display_name: string }>('SELECT display_name FROM data_stores WHERE id = ?', storeId).display_name;
+
+    it('keeps the old name of a table renamed to one made in OpenFleet, counts a conflict and writes the rest', () => {
+      run();
+      createTableInOpenFleet('Ledger');
+      renameScapeTable(BACKLOG_STORE_ID, 'Ledger');
+      editScapeDatastore(fixture, (db) => db.prepare(`UPDATE ${scapeBacklogTable} SET ${scapeTitleCellKey} = 'renamed in Scape', row_updated_at = row_updated_at + 1000 WHERE row_id = ?`).run(BACKLOG_ROW_ID));
+
+      const report = run();
+
+      expect(report.counts.dataStores).toMatchObject({ conflict: 1, updated: 0 });
+      expect(tableNameOf(BACKLOG_STORE_ID)).toBe('backlog');
+      expect(tableNameOf('made-in-openfleet')).toBe('Ledger');
+      expect(JSON.parse(rowOf<{ data_json: string }>('SELECT data_json FROM ds_rows WHERE id = ?', BACKLOG_ROW_ID).data_json)[TITLE_COLUMN_ID]).toBe('renamed in Scape');
+    });
+
+    const swapTableNames = () => {
+      renameScapeTable(BACKLOG_STORE_ID, 'log');
+      renameScapeTable(LOG_STORE_ID, 'backlog');
+    };
+    const reportText = (report: ReturnType<typeof run>) => readFileSync(report.reportPath!, 'utf8');
+
+    it('keeps both old names when two tables swap their names', () => {
+      run();
+      swapTableNames();
+
+      const report = run();
+
+      expect(report.counts.dataStores).toMatchObject({ conflict: 2, updated: 0 });
+      expect([tableNameOf(BACKLOG_STORE_ID), tableNameOf(LOG_STORE_ID)]).toEqual(['backlog', 'log']);
+    });
+
+    it('names each table kept under its old name in the report and says how to get out', () => {
+      run();
+      swapTableNames();
+
+      const text = reportText(run());
+
+      expect(text).toContain('table "backlog" — Scape names it "log"');
+      expect(text).toContain('table "log" — Scape names it "backlog"');
+      expect(text).toContain('give it in Scape a name nothing in the project holds, then re-import');
+      expect(text).toContain('give both provisional names, re-import, give them their final names, re-import');
+    });
+
+    it('applies the swapped names once Scape passes through provisional ones', () => {
+      run();
+      swapTableNames();
+      run();
+      renameScapeTable(BACKLOG_STORE_ID, 'backlog-provisional');
+      renameScapeTable(LOG_STORE_ID, 'log-provisional');
+      run();
+      swapTableNames();
+
+      const report = run();
+
+      expect(report.counts.dataStores).toMatchObject({ conflict: 0, updated: 2 });
+      expect([tableNameOf(BACKLOG_STORE_ID), tableNameOf(LOG_STORE_ID)]).toEqual(['log', 'backlog']);
+      expect(reportText(report)).not.toContain('Scape names it');
+    });
+
+    it('keeps the old name of a column renamed to one its table holds', () => {
+      run();
+      editScapeNotes(fixture, (db) => db.prepare(`UPDATE data_store_column SET displayName = 'title' WHERE id = ?`).run(STATUS_COLUMN_ID));
+
+      const report = run();
+
+      expect(report.counts.columns).toMatchObject({ conflict: 1, updated: 0 });
+      expect(rowOf<{ display_name: string }>('SELECT display_name FROM ds_columns WHERE id = ?', STATUS_COLUMN_ID).display_name).toBe('status');
+      expect(reportText(report)).toContain('column "status" of table "backlog" — Scape names it "title"');
+    });
+
+    it('keeps the old name of a view renamed to one its table holds', () => {
+      editScapeNotes(fixture, (db) => db.prepare(`INSERT INTO data_store_view (id, storeID, name, viewType, sortOrder, config, createdAt, updatedAt) VALUES ('view-grid', ?, 'Grid', 'grid', 1, '{}', '2026-09-14 14:00:00.000', '2026-09-14 14:00:00.000')`).run(BACKLOG_STORE_ID));
+      run();
+      editScapeNotes(fixture, (db) => db.prepare(`UPDATE data_store_view SET name = 'Grid' WHERE id = ?`).run(KANBAN_VIEW_ID));
+
+      const report = run();
+
+      expect(report.counts.views).toMatchObject({ conflict: 1, updated: 0 });
+      expect(rowOf<{ display_name: string }>('SELECT display_name FROM ds_views WHERE id = ?', KANBAN_VIEW_ID).display_name).toBe('Kanban');
+      expect(reportText(report)).toContain('view "Kanban" of table "backlog" — Scape names it "Grid"');
     });
   });
 

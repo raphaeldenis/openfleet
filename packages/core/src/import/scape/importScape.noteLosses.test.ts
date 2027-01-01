@@ -246,6 +246,22 @@ describe('a mention of a table or a playbook in an imported note', () => {
     expect(report.unconvertedNodeTypes).toEqual({ 'mention:table-not-imported': 1 });
   });
 
+  it('keeps the label of a new table whose name a stored table keeps because its Scape rename is taken', () => {
+    const context = setupWithPlaybooks();
+    context.run();
+    context.createTableInOpenFleet('Ledger');
+    // Ledger sorts before backlog: the renamed table is walked first.
+    context.renameScapeTable(BACKLOG_STORE_ID, 'Ledger');
+    context.addScapeTable(SAME_NAME_STORE_ID, 'backlog');
+    context.writeMissionNote(tableMention(SAME_NAME_STORE_ID));
+
+    const report = context.run();
+
+    expect(report.counts.dataStores.conflict).toBe(2);
+    expect(context.storedMissionBody()).toBe('@ledger');
+    expect(report.unconvertedNodeTypes).toEqual({ 'mention:table-not-imported': 1 });
+  });
+
   it.each(['createdAt', 'updatedAt'])('runs one project although a playbook of another has an unreadable %s', (dateColumn) => {
     const context = setupWithPlaybooks();
     context.setUnreadablePlaybookDate(NATIVE_PLAYBOOK_ID, dateColumn);

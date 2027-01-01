@@ -55,6 +55,8 @@ export interface ImportReport extends SourceLosses {
   isArchivingPlaybooks: boolean;
   /** One line per playbook the import leaves approved or armed: changed in OpenFleet, or deleted in Scape. Led by its name. */
   playbooksStillApprovedOrArmed: string[];
+  /** One line per table, column or view that keeps its old name because the Scape one is taken. Led by its kind and old name. */
+  keptUnderOldName: string[];
   counts:Record<EntityName, EntityCounts>;
   projectsWithoutDocsFolder: string[];
   unconvertedNodeTypes: Record<string, number>;
@@ -84,6 +86,13 @@ export const inlineMarkdownText = (text: string): string => text.replace(WHITESP
 /** A name from a source, as one line of inert Markdown with any recognised credential masked. */
 export const reportedName = (name: string): string => inlineMarkdownText(maskedLiteralCredentials(name));
 
+export function addNameKept(report: ImportReport, kept: { kind: 'table' | 'column' | 'view'; oldName: string; scapeName: string; tableName?: string }): void {
+  const ofTable = kept.tableName === undefined ? '' : ` of table "${reportedName(kept.tableName)}"`;
+  report.keptUnderOldName.push(
+    `${kept.kind} "${reportedName(kept.oldName)}"${ofTable} — Scape names it "${reportedName(kept.scapeName)}", which is taken: give it in Scape a name nothing in the project holds, then re-import`,
+  );
+}
+
 export function addManagerFinding(report: ImportReport, finding: { managerName: string; text: string }): void {
   report.managerFindings.push(`${reportedName(finding.managerName)} — ${finding.text}`);
 }
@@ -105,6 +114,7 @@ export const emptyReport = (input: { dryRun: boolean }): ImportReport => ({
   playbookImport: emptyPlaybookImportTally(),
   isArchivingPlaybooks: false,
   playbooksStillApprovedOrArmed: [],
+  keptUnderOldName: [],
   counts:Object.fromEntries(ENTITY_NAMES.map((name) => [name, emptyCounts()])) as Record<EntityName, EntityCounts>,
   projectsWithoutDocsFolder: [],
   unconvertedNodeTypes: {},
@@ -214,7 +224,11 @@ export function renderImportReport(report: ImportReport): string {
     '',
     'Updated: the record was changed in Scape and not in OpenFleet since the last import, so the Scape change is applied.',
     '',
-    'Conflict: the record was changed in OpenFleet since the last import (edited, renamed, foreign history entry or note version) or deleted there, or OpenFleet holds a record of the same name that the import did not write; it is left as it is, and a record deleted in OpenFleet is never written again.',
+    'Conflict: the record was changed in OpenFleet since the last import (edited, renamed, foreign history entry or note version) or deleted there, or OpenFleet holds a record of the same name that the import did not write, or the new name Scape gives a table, column or view is taken; it is left as it is, and a record deleted in OpenFleet is never written again.',
+    '',
+    '## Names kept because the new one is taken',
+    'Each table, column or view below keeps its old name, and nothing else of its definition is applied either. To apply it, give it in Scape a name nothing in the project holds, then re-import. For two that swap names: give both provisional names, re-import, give them their final names, re-import.',
+    ...bulletList(report.keptUnderOldName),
     '',
     'Removed in Scape: the last import wrote the record and the Scape source no longer holds it; it stays in OpenFleet. Not counted by a run limited to one project.',
     '',

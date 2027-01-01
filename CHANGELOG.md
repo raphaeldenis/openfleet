@@ -4,6 +4,8 @@ The MCP tool contract of the OpenFleet server. One section per `contract_version
 
 ## Unreleased — no contract_version change
 
+- IMPORT-SCAPE-RENAME-CONFLICT-ABORTS-RUN01 (Scape import only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: a re-import no longer fails with `IMPORT_WRITE_FAILED` when Scape renames a table, column or view to a name that is taken. That record keeps everything it held, old name included, counts as a conflict, and the report names it and how to get out; the rest is written. No provisional names are used: two tables (or columns, or views) that swap names count 2 conflicts on every re-import until Scape gives them names that are free, and a name freed later in the same run counts a conflict and is applied by the next re-import.
+
 - CORE-WORKTREE-BROKEN-REF-AUTO-REMOVE01 (core only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: a remote-tracking ref that is there and cannot be read (broken, empty, naming a missing object or a missing ref) no longer reads as a gone upstream. The automatic removal keeps that worktree, ignored files included, and leaves it to triage as `status_failed`; the stale cleanup reports `status_failed` too. A deleted remote-tracking ref still reads as a gone upstream.
 
 - ERR-11 (documentation and generator only; no tool, route, input schema, migration, error code or `contract_version` change; no visible change): `docs/errors.md` also lists the default message and hint `describeError` answers for each typed error, with the class that raises it, and the desktop app's generic copy by code.

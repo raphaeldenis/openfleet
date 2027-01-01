@@ -67,6 +67,14 @@ card fields, column order and showUngrouped are preserved. Unsupported or invali
 view properties remain listed as losses, including partially preserved lists.
 Re-import enriches intact views imported by older versions; local edits remain conflicts.
 
+A re-import that finds the new Scape name of a table, column or view taken leaves
+that record as it was (old name and everything else), counts a conflict, names it
+under "Names kept because the new one is taken" and writes the rest. No provisional
+names are used: a swap counts 2 conflicts on each re-import until, in Scape, both
+have names nothing in the project holds (give provisional names, re-import, give the
+final names, re-import). A name freed later in the same run (tables are walked in
+Scape `displayName` order) is applied by the next re-import.
+
 View sort: `sortColumnID` and `sortDescending` become `orderBy: [{ columnId, dir }]` on grid and kanban views (ascending when `sortDescending` is absent). A `sortColumnID` that names no imported column creates no `orderBy`; the view is listed under "View settings not converted" with `sortColumnID`. A `null` or empty `sortColumnID` means no sort column. A `sortDescending` that is not a boolean, or that comes without a sort column, is listed (the former is read as ascending). `sortMode` is never converted: its semantics are not established on the Scape side, and no value is guessed. Each view holding one is listed with its raw value (`sortMode = <value>`, neutralized; an object or array shows as `(object)` or `(array)`).
 
 Lexical conversion: links, autolinks, horizontal rules, tabs and checklist items (`- [x]` / `- [ ]`) are converted. A link is converted only when its URL starts with `http://`, `https://` or `mailto:` (any letter case), is at most 2048 characters long and holds only letters, digits and `-._~:/?#@!$&'*+,;=%` (so no space, parenthesis, `<`, `>`, bracket, backslash, backtick, quote, control or invisible character), and its text has no line break, paired brackets (a backslash escapes the character after it), no trailing backslash and an even number of backticks. Any other link keeps its marker and its text, and the URL is lost. A converted URL is kept as it is: a `https://user:pass@host` URL in a source note reaches the imported Markdown with its credentials, because the import does not mask secrets held in notes. The type name written in a `[non converti: ...]` marker is one line, with backslashes shown as slashes and brackets as parentheses. A `!` right before a link is escaped so it cannot turn the link into an image. A tab node always becomes one tab. A node type that is not a non-empty string is named `(sans type)` (a number or boolean is named by its value). Nesting deeper than 100 levels is cut with a `[non converti: nesting-too-deep]` marker, and the text below the cut is lost.
