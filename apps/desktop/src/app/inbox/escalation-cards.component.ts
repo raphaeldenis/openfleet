@@ -25,8 +25,10 @@ const oldestFirstThenById = (first: EscalationView, second: EscalationView): num
   return first.id < second.id ? -1 : 1;
 };
 
-const classesLabelOf = ({ effectiveClasses, reason }: EscalationQuestionView): string =>
-  [...effectiveClasses, ...(reason ? [reason] : [])].join(', ');
+const identityLabelOf = ({ questionId, effectiveClasses, reason }: EscalationQuestionView): string => {
+  const classesAndReason = [...effectiveClasses, ...(reason ? [reason] : [])].join(', ');
+  return [questionId, classesAndReason].filter(Boolean).join(' · ');
+};
 
 /** The cards of the escalations waiting for a human answer: one answer per pending question, sent together. Every daemon text is drawn as inert plain text. */
 @Component({
@@ -51,7 +53,7 @@ const classesLabelOf = ({ effectiveClasses, reason }: EscalationQuestionView): s
             @for (field of card.fields; track field.questionId) {
               <div class="question" data-testid="escalation-question">
                 <label class="question-text" [for]="field.fieldId">{{ field.text }}</label>
-                <span class="classes" data-testid="escalation-classes">{{ field.shownQuestionId }} · {{ field.classes }}</span>
+                <span class="classes" data-testid="escalation-classes">{{ field.identity }}</span>
                 @if (field.options.length > 0) {
                   <ul class="options" aria-label="Options">
                     @for (option of field.options; track $index) {
@@ -175,10 +177,9 @@ export class EscalationCardsComponent {
     return this.sortedEscalations().map((escalation) => {
       const fields = escalation.questions.filter(isAwaitingHuman).map((question) => ({
         questionId: question.questionId,
-        shownQuestionId: showBidiControlsAsEscapes(question.questionId),
         fieldId: `escalation-answer-${escalation.id}-${question.questionId}`,
         text: showBidiControlsAsEscapes(question.text),
-        classes: showBidiControlsAsEscapes(classesLabelOf(question)),
+        identity: showBidiControlsAsEscapes(identityLabelOf(question)),
         options: (question.options ?? []).map(showBidiControlsAsEscapes),
         recommendation: question.recommendation === undefined ? undefined : showBidiControlsAsEscapes(question.recommendation),
         answer: drafts[draftKeyOf(escalation.id, question.questionId)] ?? '',

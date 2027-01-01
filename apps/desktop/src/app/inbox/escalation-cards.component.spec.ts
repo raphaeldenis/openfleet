@@ -80,10 +80,18 @@ describe('EscalationCardsComponent', () => {
       const questions = [questionOf('q1', { text: 'Bump the contract version?' }), questionOf('q2', { text: 'Buy the larger runner?' })];
       await setup([escalationOf({ id: 'esc-7f3a', questions })]);
 
-      const cardText = screen.getByTestId('escalation-card').textContent ?? '';
-      expect(cardText).toContain('q1');
-      expect(cardText).toContain('q2');
-      expect(cardText).not.toContain('esc-7f3a');
+      const [first, second] = screen.getAllByTestId('escalation-question');
+      expect(first).toHaveTextContent('Bump the contract version?');
+      expect(within(first!).getByTestId('escalation-classes')).toHaveTextContent('q1 · contract');
+      expect(second).toHaveTextContent('Buy the larger runner?');
+      expect(within(second!).getByTestId('escalation-classes')).toHaveTextContent('q2 · contract');
+      expect(screen.getByTestId('escalation-card')).not.toHaveTextContent('esc-7f3a');
+    });
+
+    it('shows the question identifier without a separator when the question has no class and no reason', async () => {
+      await setup([escalationOf({ questions: [questionOf('q1', { effectiveClasses: [] })] })]);
+
+      expect(screen.getByTestId('escalation-classes').textContent?.trim()).toBe('q1');
     });
 
     it('shows the escalation with its manager, ticket and age', async () => {
