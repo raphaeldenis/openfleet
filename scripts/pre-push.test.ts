@@ -421,13 +421,16 @@ describe('pre-push gate', () => {
         beforeRun: () => {
           writeRepoFile('packages/core/src/tracked.ts', 'changed\n');
           writeRepoFile('notes-zorblax.txt', 'x\n');
+          writeRepoFile('drafts/first-zorblax.txt', 'x\n');
+          writeRepoFile('drafts/second-zorblax.txt', 'x\n');
           return undefined;
         },
       });
 
       expect(status).toBe(1);
-      expect(stderr).toContain('no proof written: the working tree is not clean (2 paths) — push aborted');
-      expect(stdout + stderr).not.toMatch(/tracked\.ts|notes-zorblax/);
+      expect(stderr).toContain('no proof written: the working tree is not clean (4 paths) — push aborted');
+      expect(stdout + stderr).not.toMatch(/tracked\.ts|zorblax|drafts/);
+      expect(stdout + stderr).not.toContain('step skipped');
       expect(toolCalls()).toBe('');
       expect(hasProofForHead()).toBe(false);
     });
@@ -564,6 +567,16 @@ describe('pre-push gate', () => {
 
       expect(result.status).toBe(status);
       expect(readProof()).toBe(proofOfThePush);
+    });
+
+    it('is not refused to a call by hand from a terminal on a dirty tree', () => {
+      installHook({ e2eSetting: '' });
+      writeRepoFile('notes.txt', 'x\n');
+
+      const result = callByHandFromATerminal();
+
+      expect(result.status).toBe(0);
+      expect(result.stdout).toContain('no proof written: the call is by hand, with no pushed ref');
     });
 
     it('missing after a push that a step left dirty comes with a new commit pushed from a clean tree', () => {
