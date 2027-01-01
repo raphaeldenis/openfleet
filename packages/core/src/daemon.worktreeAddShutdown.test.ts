@@ -103,9 +103,11 @@ const describeProcess = (pid: number): string => {
 
 const describeSurvivors = (processIds: number[], wasHookTerminated: () => boolean): string => {
   const survivorLines = processIds.flatMap((pid, rank) => (isAlive(pid) ? [`${RECORDED_PROCESS_NAMES[rank]} is alive: pid ${pid}, ${describeProcess(pid)}`] : []));
+  // A process that exits after the last poll has no survivor line: the recorded ids still give its role.
+  const recordedIdsLine = `recorded process ids: ${RECORDED_PROCESS_NAMES.map((name, rank) => `${name} = ${processIds[rank]}`).join(', ')}`;
   const markerLine = `hook termination marker: ${wasHookTerminated() ? 'written' : 'missing'}`;
   const loadLine = `load average: ${loadavg().map((load) => load.toFixed(1)).join(' ')}`;
-  return [...survivorLines, markerLine, loadLine].join('\n');
+  return [...survivorLines, recordedIdsLine, markerLine, loadLine].join('\n');
 };
 
 const expectAllStopped = (processIds: number[], wasHookTerminated: () => boolean) =>
