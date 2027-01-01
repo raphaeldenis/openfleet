@@ -118,7 +118,7 @@ const moveRustFile = (change: (source: string) => string = (source) => source) =
 const changeCode = (source: string) => source.replace('    1\n', '    2\n');
 const changeModTests = (source: string) => source.replace('wheel_turns(), 1', 'wheel_turns(), 2');
 
-const logged =(name: string) => (existsSync(join(fixture, name)) ? readFileSync(join(fixture, name), 'utf8') : '');
+const logged = (name: string) => (existsSync(join(fixture, name)) ? readFileSync(join(fixture, name), 'utf8') : '');
 
 const openPr = ({ head, base = 'main', cwd = repo, extraArgs = [] }: { head: string; base?: string; cwd?: string; extraArgs?: string[] }) => {
   const bodyFile = join(fixture, 'body.md');
@@ -322,6 +322,22 @@ describe('open-pr.sh on a fix/ branch', () => {
       git('checkout', '-q', 'main');
 
       expectOpened(openPr({ head: 'fix/wheel' }));
+    });
+
+    it('reads the mod tests of the head, not those of the checked out branch', () => {
+      publishBranch('fix/wheel', () => editRustFile('wheel_turns(), 1', 'wheel_turns(), 2'));
+      git('checkout', '-q', 'main');
+
+      expectOpened(openPr({ head: 'fix/wheel' }));
+    });
+
+    it('ignores a mod tests change that only the checked out branch holds', () => {
+      publishBranch('fix/wheel', () => writeRepoFile(RUST_FILE, changeCode(RUST_SOURCE)));
+      startBranch('feat/rope', 'fix/wheel');
+      writeRepoFile(RUST_FILE, changeModTests(changeCode(RUST_SOURCE)));
+      commitAll('a Rust test on another branch');
+
+      expectRefused(openPr({ head: 'fix/wheel' }));
     });
   });
 
