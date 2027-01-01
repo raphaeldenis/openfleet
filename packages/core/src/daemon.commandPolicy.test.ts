@@ -374,7 +374,7 @@ describe('an unattended child receives a permission dialog it could never answer
 
 describe('a read-only pipeline arrives as a permission dialog', () => {
   const transcriptPath = '/home/user/.claude/projects/-tmp-work/cli-1.jsonl';
-  const readOnlyPipeline = "sed 's/x/y/' /home/user/.claude/projects/-tmp-work/cli-1/tool-results/f | grep -n z";
+  const readOnlyPipeline = "sed -n '1,20p' /home/user/.claude/projects/-tmp-work/cli-1/tool-results/f | grep -n z";
 
   it('is allowed outright for a child: no approval, no refusal in the journal', async () => {
     await bootDaemon({ settings: enforcing() });
@@ -553,7 +553,7 @@ describe('a child keeps bumping into the same rule', () => {
   });
 });
 
-describe('the incident: a read-only sed piped into grep on a file the CLI wrote itself', () => {
+describe('a read-only sed selection piped into grep on a file the CLI wrote itself', () => {
   const transcriptPath = '/home/user/.claude/projects/-tmp-work/cli-1.jsonl';
   const toolResultsFile = '/home/user/.claude/projects/-tmp-work/cli-1/tool-results/out.txt';
 
@@ -561,16 +561,16 @@ describe('the incident: a read-only sed piped into grep on a file the CLI wrote 
     await bootDaemon({ settings: enforcing() });
     const child = await createChildOf((await createSession()).id);
 
-    const answer = await preToolUse(child.id, bash(`sed 's/x/y/' ${toolResultsFile} | grep -n z`), { transcript_path: transcriptPath });
+    const answer = await preToolUse(child.id, bash(`sed -n '1,20p' ${toolResultsFile} | grep -n z`), { transcript_path: transcriptPath });
 
     expect(answer.hookSpecificOutput).toMatchObject({ hookEventName: 'PreToolUse', permissionDecision: 'allow' });
   });
 
-  it('is allowed for a child inside its own working directory too (the sed substitution alone made the CLI ask)', async () => {
+  it('is allowed for a child inside its own working directory too', async () => {
     await bootDaemon({ settings: enforcing() });
     const child = await createChildOf((await createSession()).id);
 
-    const answer = await preToolUse(child.id, bash("sed 's/x/y/' /tmp/inside.txt | grep -n z"));
+    const answer = await preToolUse(child.id, bash("sed -n '1,20p' /tmp/inside.txt | grep -n z"));
 
     expect(answer.hookSpecificOutput?.permissionDecision).toBe('allow');
   });

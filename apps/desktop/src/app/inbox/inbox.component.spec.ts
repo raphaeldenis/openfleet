@@ -10,6 +10,7 @@ import { fakeFleetEvents } from '../testing/fleet-events.testing';
 
 function fakeEvents(approval: Record<string, unknown> = {}) {
   return fakeFleetEvents({
+    connected: signal(true),
     sessions: signal([{ id: 's1', name: 'Gimli', emoji: '⚔️', state: 'waiting_permission' }]),
     approvals: signal([{ id: 'a1', sessionId: 's1', toolName: 'Bash', toolInput: { command: 'rm -rf dist' }, status: 'pending', createdAt: 't', ...approval }]),
   });
@@ -506,7 +507,7 @@ describe('InboxComponent', () => {
       { id: 'a1', sessionId: 's1', toolName: 'Bash', toolInput: {}, status: 'pending', createdAt: 't' },
       { id: 'a2', sessionId: 's1', toolName: 'Write', toolInput: {}, status: 'pending', createdAt: 't' },
     ]);
-    const events = fakeFleetEvents({ sessions: signal([{ id: 's1', name: 'Gimli', emoji: '⚔️', state: 'waiting_permission' }]), approvals });
+    const events = fakeFleetEvents({ sessions: signal([{ id: 's1', name: 'Gimli', emoji: '⚔️', state: 'waiting_permission' }]), approvals, connected: signal(true) });
     const api = { decide: vi.fn(() => new Promise(() => {})) }; // never settles — a1 stays pending
     await render(InboxComponent, { providers: [{ provide: FleetApiService, useValue: api }, { provide: FleetEventsService, useValue: events }] });
     const firstCard = screen.getAllByTestId('inbox-gate-card')[0];
@@ -528,7 +529,7 @@ describe('InboxComponent', () => {
   it('drops a gate the moment it is resolved elsewhere, even with its own decision still in flight', async () => {
     // Arrange
     const approvals = signal([{ id: 'a1', sessionId: 's1', toolName: 'Bash', toolInput: {}, status: 'pending', createdAt: 't' }]);
-    const events = fakeFleetEvents({ sessions: signal([{ id: 's1', name: 'Gimli', emoji: '⚔️', state: 'waiting_permission' }]), approvals });
+    const events = fakeFleetEvents({ sessions: signal([{ id: 's1', name: 'Gimli', emoji: '⚔️', state: 'waiting_permission' }]), approvals, connected: signal(true) });
     let resolveDecide: (value: unknown) => void = () => {};
     const api = { decide: vi.fn(() => new Promise((resolve) => { resolveDecide = resolve; })) };
     await render(InboxComponent, { providers: [{ provide: FleetApiService, useValue: api }, { provide: FleetEventsService, useValue: events }] });
@@ -547,6 +548,7 @@ describe('InboxComponent', () => {
     // Arrange
     const api = { decide: vi.fn().mockRejectedValue(new ApiError(409, 'already_resolved')) };
     const events = fakeFleetEvents({
+      connected: signal(true),
       sessions: signal([{ id: 's1', name: 'Gimli', emoji: '⚔️', state: 'waiting_permission' }]),
       approvals: signal([
         { id: 'a1', sessionId: 's1', toolName: 'Bash', toolInput: {}, status: 'pending', createdAt: 't' },
