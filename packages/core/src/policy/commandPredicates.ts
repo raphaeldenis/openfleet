@@ -6,12 +6,15 @@ import { globMatches } from './pathGlob.js';
 import { isPlainReadWithin } from './readOnlyAccess.js';
 import { writesFileOutside } from './shellFileWrites.js';
 import { parseSearchArguments } from './searchArguments.js';
+import { isStrictReadWithin } from './strictReadOnlyCommands.js';
 
 /** What a predicate is asked about: one simple command, or a tool call that names files instead. */
 export interface PredicateContext {
   command?: SimpleCommand;
   writtenPaths: readonly string[];
   request: PolicyRequest;
+  /** True when a match grants permission: in an `allow` rule, outside any `not`. */
+  isGranting?: boolean;
 }
 
 type Check = (predicate: RulePredicate, context: PredicateContext) => boolean;
@@ -106,6 +109,16 @@ function rootsOf(templates: string[], request: PolicyRequest): string[] {
   return templates.flatMap(resolveTemplate);
 }
 
+/**
+ * The analyzed command is a plain read. Where that grants permission, the whole text also holds nothing the strict
+ * reader doubts; a rule that refuses, and a `not`, keep the plain reading, so the strict one never loosens them.
+ */
+function readsOnlyInside(templates: string[], command: SimpleCommand, { request, isGranting }: PredicateContext): boolean {
+  const scope = { cwd: request.cwd, roots: rootsOf(templates, request) };
+  if (!isPlainReadWithin(command, scope)) return false;
+  return isGranting !== true || isStrictReadWithin(request, scope);
+}
+
 function addressesFleetSession(request: PolicyRequest): boolean {
   const { recipient } = request;
   if (recipient === undefined) return false;
@@ -123,15 +136,15 @@ const CHECKS: readonly Check[] = [
   ({ writesPathMatching }, { command, writtenPaths }) => writesPathMatching === undefined
     || [...writtenPaths, ...(command === undefined ? [] : writtenPathsOf(command))].some((path) => writesPathMatching.some((glob) => globMatches(glob, path))),
   ({ argMatching }, { command }) => argMatching === undefined || (command !== undefined && command.args.some((arg) => argMatching.some((glob) => globMatches(glob, arg)))),
-  ({ readsOnlyWithin }, { command, request }) => readsOnlyWithin === undefined
-    || (command !== undefined && isPlainReadWithin(command, { cwd: request.cwd, roots: rootsOf(readsOnlyWithin, request) })),
+  ({ readsOnlyWithin }, context) => readsOnlyWithin === undefined
+    || (context.command !== undefined && readsOnlyInside(readsOnlyWithin, context.command, context)),
   ({ recipientIsFleetSession }, { request }) => recipientIsFleetSession === undefined || addressesFleetSession(request) === recipientIsFleetSession,
   ({ writesFilesOutside }, { command, request }) => writesFilesOutside === undefined
     || (command !== undefined && writesFileOutside(command, { cwd: request.cwd, roots: rootsOf(writesFilesOutside, request) })),
   ({ runsDeclaredCommand: declared }, { command, request }) => declared === undefined || (command !== undefined && runsDeclaredCommand(command, declared, request)),
   ({ anyOf }, context) => anyOf === undefined || anyOf.some((child) => matchesPredicate(child, context)),
   ({ allOf }, context) => allOf === undefined || allOf.every((child) => matchesPredicate(child, context)),
-  ({ not }, context) => not === undefined || !matchesPredicate(not, context),
+  ({ not }, context) => not === undefined || !matchesPredicate(not, { ...context, isGranting: false }),
 ];
 
 /** Tells whether every key of the predicate holds in the context. An empty predicate always holds. */
