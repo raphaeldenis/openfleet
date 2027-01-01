@@ -17,7 +17,7 @@ const statesById = (states: WorkingState[]) => new Map(states.map((state) => [st
 async function renderInbox({ approvals = [], states = [], escalations = [] }: { approvals?: Approval[]; states?: WorkingState[]; escalations?: EscalationView[] }) {
   const sessions = ['s1', 's2', 's3'].map((id) => sessionOf({ id, name: `Agent ${id}` }));
   const approvalsSignal = signal(approvals);
-  const events = Object.assign(fakeWorkingStateEvents({ sessions, states, escalations }), { approvals: approvalsSignal });
+  const events = Object.assign(fakeWorkingStateEvents({ sessions, states, escalations }), { approvals: approvalsSignal, connected: signal(true) });
   const api = { decide: vi.fn().mockResolvedValue({}), sendMessage: vi.fn().mockResolvedValue({ status: 'delivered', messageId: 'm1' }) };
   const view = await render(InboxComponent, {
     providers: [provideRouter([]), { provide: FleetApiService, useValue: api }, { provide: FleetEventsService, useValue: events }],

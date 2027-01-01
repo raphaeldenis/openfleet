@@ -53,7 +53,7 @@ export function registerWorktreeTools(server: McpServer, deps: RegisterWorktreeT
 
   server.registerTool('remove_worktree', {
     description: 'Remove one clean linked worktree of your own repository (managers and root sessions only). Refuses the main worktree, a worktree outside the OpenFleet worktrees root, a locked or detached one, '
-      + 'one with uncommitted or untracked files, one with initialized submodules, and one a live session works in; the refusal names its reason. It never forces and never deletes the branch. '
+      + 'one with uncommitted or untracked files, one with initialized submodules, one a live session works in, and one your project did not create (project_unverified); the refusal names its reason. It never forces and never deletes the branch. '
       + 'Ignored files (node_modules, .env, build output) are not protected: they are deleted with the worktree, and ignoredFileCount in the result says how many. '
       + 'repo_path defaults to your own directory and must be your own repository; path is the worktree to remove',
     inputSchema: { repo_path: z.string().optional(), path: z.string().min(1) },
@@ -62,7 +62,7 @@ export function registerWorktreeTools(server: McpServer, deps: RegisterWorktreeT
     const repoPath = repo_path ?? caller.directory;
     if (!(await sameGitRepository(caller.directory, repoPath))) return refuse('outside_own_repository', 'repo_path must be the git repository of your own session directory');
     try {
-      return ok(await worktrees.removeFromRepository(repoPath, path));
+      return ok(await worktrees.removeFromRepository(repoPath, path, { requiredProject: { id: caller.projectId } }));
     } catch (error) {
       throw asAgentRefusal(error);
     }

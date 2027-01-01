@@ -9,6 +9,7 @@ import { ApprovalService } from '../governance/approvalService.js';
 import { createWorktree } from '../git/worktrees.js';
 import { pathWithFailingCommand, pathWithFailingListing } from '../git/failingListingGit.testkit.js';
 import { makeRepo } from '../git/testRepo.js';
+import { writeProjectMarker } from '../git/worktreeProjectMarker.js';
 import { FakeHarness } from '../harness/fakeHarness.js';
 import { newId } from '../ids.js';
 import { ManagerRepository } from '../managers/managerRepository.js';
@@ -67,8 +68,13 @@ const aRepositoryWithARemote = (): string => {
   git(repoPath, 'push', '-u', 'origin', 'main');
   return repoPath;
 };
-const aWorktree = async (branchName: string): Promise<string> =>
+const anUnmarkedWorktree = async (branchName: string): Promise<string> =>
   realpathSync((await createWorktree({ repoPath: project.repoPath, branchName, worktreesRoot })).path);
+const aWorktree = async (branchName: string): Promise<string> => {
+  const worktreePath = await anUnmarkedWorktree(branchName);
+  await writeProjectMarker({ worktreePath, projectId: project.projectId });
+  return worktreePath;
+};
 const aPushedWorktree = async (branchName: string): Promise<string> => {
   const worktree = await aWorktree(branchName);
   git(worktree, 'push', '-u', 'origin', branchName);
@@ -133,6 +139,33 @@ describe('POST /api/projects/:id/worktrees/stale-cleanup', () => {
     expect(itemOf(result, pushed)).toMatchObject({ branch: 'task/pushed', reason: 'fully_pushed', eligible: true, outcome: 'proposed' });
     expect(result.removed).toEqual([]);
     expect(existsSync(pushed)).toBe(true);
+  });
+
+  it.each([
+    ['carries no project marker', async (_worktree: string) => {}],
+    ['is marked for another project', async (worktree: string) => writeProjectMarker({ worktreePath: worktree, projectId: newId() })],
+  ])('keeps a fully pushed worktree that %s as project_unverified, proposed or applied', async (_case, mark) => {
+    const worktree = await anUnmarkedWorktree('task/unverified');
+    git(worktree, 'push', '-u', 'origin', 'task/unverified');
+    await mark(worktree);
+
+    const proposed = await cleanup(project.projectId);
+    const applied = await cleanup(project.projectId, '?apply=true');
+
+    const kept = { reason: 'project_unverified', eligible: false, outcome: 'kept' };
+    expect(itemOf(proposed, worktree)).toMatchObject(kept);
+    expect(itemOf(applied, worktree)).toMatchObject(kept);
+    expect(applied.removed).toEqual([]);
+    expect(existsSync(worktree)).toBe(true);
+  });
+
+  it('still lets the human remove an unmarked worktree one at a time', async () => {
+    const worktree = await anUnmarkedWorktree('task/by-hand');
+
+    const res = await call('DELETE', `/api/projects/${project.projectId}/worktrees?path=${encodeURIComponent(worktree)}`);
+
+    expect(res.status).toBe(200);
+    expect(existsSync(worktree)).toBe(false);
   });
 
   it('flags a worktree holding a commit that is not pushed, and never removes it', async () => {
