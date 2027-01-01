@@ -435,6 +435,27 @@ describe('pre-push gate', () => {
       expect(hasProofForHead()).toBe(false);
     });
 
+    it('ends the dirty-tree refusal with the way out that loses nothing', () => {
+      installHook({ e2eSetting: '' });
+
+      const { stderr } = gitPush({ beforeRun: () => void writeRepoFile('notes.txt', 'x\n') });
+
+      expect(stderr.trimEnd().endsWith('Commit what belongs to this push; stash the rest, or move untracked files under .scratch/. Delete or discard nothing to pass.')).toBe(true);
+    });
+
+    it('refuses a push of HEAD before any step when the state of the working tree cannot be read', () => {
+      installHook({ e2eSetting: '' });
+      recordToolCalls();
+
+      const { status, stdout, stderr } = gitPush({ beforeRun: () => void writeRepoFile('.git/index', 'not an index\n') });
+
+      expect(status).toBe(1);
+      expect(stderr).toContain('no proof written: the state of the working tree cannot be read — push aborted');
+      expect(stdout + stderr).not.toContain('paths)');
+      expect(toolCalls()).toBe('');
+      expect(hasProofForHead()).toBe(false);
+    });
+
     it('runs every step and writes the proof for a push of HEAD from a clean tree', () => {
       installHook({ e2eSetting: '' });
       recordToolCalls();

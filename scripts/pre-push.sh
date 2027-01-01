@@ -10,6 +10,8 @@ SETTINGS_FILE=scripts/pre-push.conf
 TAURI_MANIFEST=apps/desktop/src-tauri/Cargo.toml
 CLIPPY_RUST_VERSION=1.99.0
 DIRTY_TREE_REFUSAL="the working tree is not clean"
+UNREADABLE_TREE_REFUSAL="the state of the working tree cannot be read"
+SAFE_WAY_OUT="Commit what belongs to this push; stash the rest, or move untracked files under .scratch/. Delete or discard nothing to pass."
 
 fail() {
   echo "pre-push: $1" >&2
@@ -45,8 +47,8 @@ record_not_run() {
   record_in_proof "not-run: $1 | $2"
 }
 
-is_working_tree_clean() {
-  changes=$(git status --porcelain --untracked-files=all) && [ -z "$changes" ]
+read_working_tree_changes() {
+  changes=$(git status --porcelain --untracked-files=all)
 }
 
 is_head_pushed() {
@@ -60,18 +62,22 @@ check_proof_preconditions() {
     proof_refusal="the call is by hand, with no pushed ref"
   elif ! is_head_pushed "$proven_sha"; then
     proof_refusal="the push does not include HEAD"
-  elif ! is_working_tree_clean; then
+  elif ! read_working_tree_changes; then
+    proof_refusal=$UNREADABLE_TREE_REFUSAL
+  elif [ -n "$changes" ]; then
     proof_refusal=$DIRTY_TREE_REFUSAL
   elif [ "$(git rev-parse HEAD)" != "$proven_sha" ]; then
     proof_refusal="HEAD moved during the run"
   fi
 }
 
-# A push that would prove HEAD stops here on a dirty tree: every step would run for no proof. Counts the paths, never names them.
+# A push that would prove HEAD stops here on a dirty or unreadable tree: every step would run for no proof. Counts the paths, never names them.
 refuse_dirty_tree_push() {
-  [ "$is_dry_run" = no ] && [ "$proof_refusal" = "$DIRTY_TREE_REFUSAL" ] || return 0
+  [ "$is_dry_run" = no ] || return 0
+  [ "$proof_refusal" != "$UNREADABLE_TREE_REFUSAL" ] || fail "✖ no proof written: $proof_refusal — push aborted"
+  [ "$proof_refusal" = "$DIRTY_TREE_REFUSAL" ] || return 0
   dirty_path_count=$(printf '%s' "$changes" | grep -c '')
-  fail "✖ no proof written: $proof_refusal ($dirty_path_count paths) — push aborted"
+  fail "✖ no proof written: $proof_refusal ($dirty_path_count paths) — push aborted. $SAFE_WAY_OUT"
 }
 
 remove_proofs_of_pushed_commits() {
