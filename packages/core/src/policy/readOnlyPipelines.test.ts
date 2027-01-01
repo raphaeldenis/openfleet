@@ -17,17 +17,14 @@ const isAllowedByRule = (command: string, overrides = {}) => {
 };
 
 describe('the read-only pipeline allow rule: what it lets through', () => {
-  it('lets through the incident command: a sed substitution read on a tool-results file piped to grep', () => {
-    const incident = `sed 's/x/y/' ${TOOL_RESULTS}/toolu_01.txt | grep -n z`;
+  it('lets through a sed selection read on a tool-results file piped to grep', () => {
+    const selection = `sed -n '1,20p' ${TOOL_RESULTS}/toolu_01.txt | grep -n z`;
 
-    expect(verdictOf(incident)).toEqual({ decision: 'allow', allowedBy: READ_ONLY_RULE_ID });
+    expect(verdictOf(selection)).toEqual({ decision: 'allow', allowedBy: READ_ONLY_RULE_ID });
   });
 
   it.each([
-    "sed 's/x/y/' notes.txt",
     "sed -n '1,20p' notes.txt",
-    "sed -e 's/a/b/g' -e '/c/d' notes.txt",
-    "sed -E 's/(a|b)+/c/Ig' src/a.ts",
     "sed -n '$p' notes.txt",
     'grep -rn foo src',
     'grep -n z notes.txt 2>/dev/null',
@@ -38,12 +35,9 @@ describe('the read-only pipeline allow rule: what it lets through', () => {
     'ls -la',
     'ls /work/repo/src',
     'wc -l a.txt b.txt',
-    "find . -name '*.ts' | wc -l",
     'tail -n 5 f | sort | uniq -c | sort -rn | head',
-    "awk '{print $1}' data.csv",
     "cut -d: -f1 data.csv | tr a-z A-Z",
     'cat < notes.txt',
-    '(cat a.txt; cat b.txt) | wc -l',
     'cat ./src/../README.md',
   ])('lets through %j', (command) => {
     expect(isAllowedByRule(command)).toBe(true);
@@ -51,6 +45,19 @@ describe('the read-only pipeline allow rule: what it lets through', () => {
 
   it('lets through the same reads for an attended session', () => {
     expect(isAllowedByRule('grep -n z notes.txt', { presence: 'attended' })).toBe(true);
+  });
+});
+
+describe('the read-only pipeline allow rule: forms left to a confirmation', () => {
+  it.each([
+    `sed 's/x/y/' ${TOOL_RESULTS}/toolu_01.txt | grep -n z`,
+    "sed 's/x/y/' notes.txt",
+    "sed -e 's/a/b/g' -e '/c/d' notes.txt",
+    "sed -E 's/(a|b)+/c/Ig' src/a.ts",
+    "find . -name '*.ts' | wc -l",
+    "awk '{print $1}' data.csv",
+  ])('does not vouch for %j', (command) => {
+    expect(isAllowedByRule(command)).toBe(false);
   });
 });
 
