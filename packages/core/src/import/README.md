@@ -69,11 +69,13 @@ Re-import enriches intact views imported by older versions; local edits remain c
 
 A re-import that finds the new Scape name of a table, column or view taken leaves
 that record as it was (old name and everything else), counts a conflict, names it
-under "Names kept because the new one is taken" and writes the rest. No provisional
-names are used: a swap counts 2 conflicts on each re-import until, in Scape, both
-have names nothing in the project holds (give provisional names, re-import, give the
-final names, re-import). A name freed later in the same run (tables are walked in
-Scape `displayName` order) is applied by the next re-import.
+under "Names kept because the new one is taken". The rest is written, except what
+needs the kept name: a new table or column that asks for it, and the rows of that
+table, are not written until the name is free, and the report does not name them.
+No provisional names are used: a swap counts 2 conflicts on each re-import until,
+in Scape, both have names nothing in the project holds (give provisional names,
+re-import, give the final names, re-import). A name freed later in the same run
+(tables are walked in Scape `displayName` order) is applied by a later re-import.
 
 View sort: `sortColumnID` and `sortDescending` become `orderBy: [{ columnId, dir }]` on grid and kanban views (ascending when `sortDescending` is absent). A `sortColumnID` that names no imported column creates no `orderBy`; the view is listed under "View settings not converted" with `sortColumnID`. A `null` or empty `sortColumnID` means no sort column. A `sortDescending` that is not a boolean, or that comes without a sort column, is listed (the former is read as ascending). `sortMode` is never converted: its semantics are not established on the Scape side, and no value is guessed. Each view holding one is listed with its raw value (`sortMode = <value>`, neutralized; an object or array shows as `(object)` or `(array)`).
 
