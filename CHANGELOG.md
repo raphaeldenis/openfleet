@@ -4,6 +4,8 @@ The MCP tool contract of the OpenFleet server. One section per `contract_version
 
 ## Unreleased — no contract_version change
 
+- PUBLIC-REPO-NAMES-LIST-NORMALIZE01 (development tooling only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): The pre-push forbidden-names check is stricter: it either searches the names, reports the step as skipped, or fails.
+
 - CORE-WORKTREE-BROKEN-REF-AUTO-REMOVE01 (core only; no tool, route, input schema, migration, error code or `contract_version` change; visible change): Fixed: a remote-tracking ref that is there and cannot be read (broken, empty, naming a missing object or a missing ref) no longer reads as a gone upstream. The automatic removal keeps that worktree, ignored files included, and leaves it to triage as `status_failed`; the stale cleanup reports `status_failed` too. A deleted remote-tracking ref still reads as a gone upstream.
 
 - ERR-11 (documentation and generator only; no tool, route, input schema, migration, error code or `contract_version` change; no visible change): `docs/errors.md` also lists the default message and hint `describeError` answers for each typed error, with the class that raises it, and the desktop app's generic copy by code.
