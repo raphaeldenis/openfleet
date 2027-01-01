@@ -231,6 +231,36 @@ describe('ProjectService docs folder change with file-backed notes', () => {
       expect(storedPathOf(note)).toBe(pathUnder(newFolder, note));
     });
 
+    it.skipIf(isRoot)('counts a missing note as not under the project folder when its folder cannot be listed', () => {
+      const { project, note } = aProjectWithOneNote();
+      aStaleTwinOf(note, join(oldFolder, 'unlisted'));
+      const unlistedFolder = join(oldFolder, 'unlisted', 'specs');
+      mkdirSync(unlistedFolder, { recursive: true });
+      copyIntoNewFolder(note);
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+      chmodSync(unlistedFolder, 0o100);
+
+      try {
+        moveToNewFolder(project.id);
+      } finally {
+        chmodSync(unlistedFolder, 0o755);
+      }
+
+      expect(storedPathOf(note)).toBe(pathUnder(newFolder, note));
+    });
+
+    it('compares the stored paths when only the note files have moved out of the listed folder', () => {
+      const { project, note } = aProjectWithOneNote();
+      aStaleTwinOf(note, join(parentFolder, 'Earlier'));
+      mkdirSync(join(newFolder, 'specs'), { recursive: true });
+      renameSync(note.filePath!, pathUnder(newFolder, note));
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+      moveToNewFolder(project.id);
+
+      expect(storedPathOf(note)).toBe(pathUnder(newFolder, note));
+    });
+
     it('probes no folder when another note already holds the file', () => {
       const { project, note } = aProjectWithOneNote();
       const stale = aStaleTwinOf(note, join(parentFolder, 'Earlier'));
