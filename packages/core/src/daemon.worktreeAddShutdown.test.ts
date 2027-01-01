@@ -1,5 +1,7 @@
+import { execFileSync } from 'node:child_process';
 import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { loadavg } from 'node:os';
+import { basename, join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { LONG_WALL_CLOCK_WAIT_MS } from './__testing__/wallClockWait.js';
 import { loadConfig, type Config } from './config.js';
@@ -85,7 +87,32 @@ function holdTheCloseInItsAwaitedStops(): () => void {
   return release;
 }
 
-const expectAllStopped = (processIds: number[]) => vi.waitFor(() => expect(processIds.filter(isAlive)).toEqual([]), { timeout: LONG_WALL_CLOCK_WAIT_MS, interval: 20 });
+// The order in which the post-checkout hook records the process ids.
+const RECORDED_PROCESS_NAMES = ['hook $$', 'git $PPID', 'sleep $!'];
+
+/** Reads the program by its name alone: a command line or a path can carry private data into a test log. */
+const describeProcess = (pid: number): string => {
+  try {
+    const columns = execFileSync('ps', ['-o', 'ppid=,pgid=,stat=,comm=', '-p', String(pid)], { encoding: 'utf8' });
+    const [ppid, pgid, state, ...programPath] = columns.trim().split(/\s+/);
+    return `ppid ${ppid}, pgid ${pgid}, state ${state}, program ${basename(programPath.join(' '))}`;
+  } catch {
+    return 'ps has no answer for it';
+  }
+};
+
+const describeSurvivors = (processIds: number[], wasHookTerminated: () => boolean): string => {
+  const survivorLines = processIds.flatMap((pid, rank) => (isAlive(pid) ? [`${RECORDED_PROCESS_NAMES[rank]} is alive: pid ${pid}, ${describeProcess(pid)}`] : []));
+  const markerLine = `hook termination marker: ${wasHookTerminated() ? 'written' : 'missing'}`;
+  const loadLine = `load average: ${loadavg().map((load) => load.toFixed(1)).join(' ')}`;
+  return [...survivorLines, markerLine, loadLine].join('\n');
+};
+
+const expectAllStopped = (processIds: number[], wasHookTerminated: () => boolean) =>
+  vi.waitFor(() => expect(processIds.filter(isAlive)).toEqual([]), { timeout: LONG_WALL_CLOCK_WAIT_MS, interval: 20 }).catch((error: Error) => {
+    error.message = `${error.message}\n${describeSurvivors(processIds, wasHookTerminated)}`;
+    throw error;
+  });
 
 describe('the daemon close while git worktree add is in its post-checkout hook', () => {
   it('sends SIGTERM to the hook and stops git', async () => {
@@ -97,21 +124,21 @@ describe('the daemon close while git worktree add is in its post-checkout hook',
     await running.close();
     daemon = undefined;
 
-    await expectAllStopped(processIds);
+    await expectAllStopped(processIds, wasHookTerminated);
     expect(wasHookTerminated()).toBe(true);
   }, TEST_TIMEOUT_MS);
 
   it('stops the hook and git before the other stops are over', async () => {
     const { config, daemon: running } = await bootDaemon();
     const releaseTheClose = holdTheCloseInItsAwaitedStops();
-    const { repoPath, runningProcessIds } = repoWithSlowPostCheckoutHook();
+    const { repoPath, runningProcessIds, wasHookTerminated } = repoWithSlowPostCheckoutHook();
     requestWorktreeSession({ config, daemon: running }, repoPath);
     const processIds = await runningProcessIds();
 
     const closing = running.close();
     daemon = undefined;
 
-    await expectAllStopped(processIds);
+    await expectAllStopped(processIds, wasHookTerminated);
     releaseTheClose();
     await closing;
   }, TEST_TIMEOUT_MS);
@@ -119,7 +146,7 @@ describe('the daemon close while git worktree add is in its post-checkout hook',
   it('stops a worktree add that starts while the close is waiting for another stop', async () => {
     const { config, daemon: running } = await bootDaemon();
     const releaseTheClose = holdTheCloseInItsAwaitedStops();
-    const { repoPath, runningProcessIds } = repoWithSlowPostCheckoutHook();
+    const { repoPath, runningProcessIds, wasHookTerminated } = repoWithSlowPostCheckoutHook();
 
     const closing = running.close();
     daemon = undefined;
@@ -128,7 +155,7 @@ describe('the daemon close while git worktree add is in its post-checkout hook',
     releaseTheClose();
     await closing;
 
-    await expectAllStopped(processIds);
+    await expectAllStopped(processIds, wasHookTerminated);
   }, TEST_TIMEOUT_MS);
 
   const powerThatFailsToClose: DaemonOptions = { power: { api: { acquire: () => ({ release: () => {} }), close: () => Promise.reject(new Error('power close failed')) } } };
@@ -139,7 +166,7 @@ describe('the daemon close while git worktree add is in its post-checkout hook',
     const { config, daemon: running } = await bootDaemon(options);
     const releaseTheClose = holdTheCloseInItsAwaitedStops();
     breakTheStep();
-    const { repoPath, runningProcessIds } = repoWithSlowPostCheckoutHook();
+    const { repoPath, runningProcessIds, wasHookTerminated } = repoWithSlowPostCheckoutHook();
 
     const closing = running.close().then(() => 'closed', () => 'failed');
     requestWorktreeSession({ config, daemon: running }, repoPath);
@@ -147,7 +174,7 @@ describe('the daemon close while git worktree add is in its post-checkout hook',
     releaseTheClose();
 
     expect(await closing).toBe('failed');
-    await expectAllStopped(processIds);
+    await expectAllStopped(processIds, wasHookTerminated);
     await running.server.close();
     daemon = undefined;
   }, TEST_TIMEOUT_MS);
