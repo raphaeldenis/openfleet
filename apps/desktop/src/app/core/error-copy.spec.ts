@@ -43,14 +43,36 @@ describe('copyFor', () => {
       expect(text).not.toContain('_');
     });
 
-    it('never leaks the daemon message or a status number', () => {
-      expect(text).not.toContain('raw daemon message');
+    it('never leaks a status number, and shows the daemon message only for a git failure', () => {
+      // The daemon words its git failures for the user, each with its own instruction.
+      expect(text.toLowerCase().includes('raw daemon message')).toBe(code === 'git_unavailable');
       expect(text).not.toMatch(/\b[45]\d\d\b/);
     });
 
     it('says "try again" exactly when a retry can help', () => {
       const canRetry = envelope.retry !== 'never';
       expect(/try again/i.test(text)).toBe(canRetry);
+    });
+  });
+
+  describe('a git failure', () => {
+    const textOf = (patch: Partial<ErrorEnvelope>) => copyFor(apiErrorOf(envelopeOf('git_unavailable', patch)), { action: 'create_session' }).text;
+
+    it('keeps what the daemon says to do when a worktree creation does not finish', () => {
+      const text = textOf({
+        message: 'Check what it left before retrying: git timed out. Do not work or push there: hooks, overlay and post-create setup are missing.',
+        hint: 'Get its path with git worktree list in the repository.',
+      });
+
+      expect(text).toBe(
+        'Check what it left before retrying: git timed out. Do not work or push there: hooks, overlay and post-create setup are missing. Get its path with git worktree list in the repository.',
+      );
+    });
+
+    it('says the daemon cannot use git when the failure comes without the daemon’s words', () => {
+      const { text } = copyFor(new ApiError(503, 'POST → 503', 'git_unavailable'), { action: 'generic' });
+
+      expect(text).toBe('The daemon cannot use git — check that git is installed and runs on this repository.');
     });
   });
 
@@ -175,7 +197,7 @@ describe('copyFor', () => {
   });
 
   describe('the retry of the envelope decides the ending of every action', () => {
-    const ACTIONS = ['generic', 'send', 'create_session', 'create_manager', 'resume', 'rename', 'close', 'load_handoff', 'save_handoff', 'save_project', 'reopen_manager', 'save_manager', 'load_worktrees', 'remove_worktree', 'save_project_hook', 'save_project_escalation', 'retry_escalation_handover'] as const;
+    const ACTIONS = ['generic', 'send', 'create_session', 'create_manager', 'resume', 'rename', 'close', 'load_handoff', 'save_handoff', 'save_project', 'resume_manager', 'reopen', 'reopen_manager', 'save_manager', 'load_worktrees', 'remove_worktree', 'save_project_hook', 'save_project_escalation', 'retry_escalation_handover'] as const;
     const RETRIES = ['never', 'later', 'after_refresh'] as const;
     const wordsOfEnvelope = (code: ErrorCode, retry: ErrorEnvelope['retry'], action: (typeof ACTIONS)[number]) => {
       const envelope = envelopeOf(code, { retry, ...(ERROR_CODES[code].kind === 'internal' && { id: '3f9a1c2e' }) });
@@ -301,6 +323,12 @@ describe('copyFor', () => {
     it('asks to check the connection when the daemon cannot be reached', () => {
       expect(copyFor(new TypeError('Failed to fetch'), { action: 'save_project' }).text).toBe('The project was not saved — check your connection, then try again.');
     });
+  });
+
+  it('asks to check the connection when a session cannot be resumed because the daemon is unreachable', () => {
+    const { text } = copyFor(new TypeError('Failed to fetch'), { action: 'resume' });
+
+    expect(text).toBe('Could not resume the session — check your connection, then try again.');
   });
 
   describe('the worktree actions', () => {

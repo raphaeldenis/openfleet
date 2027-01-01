@@ -8,7 +8,7 @@ import { FleetEventsService } from '../core/fleet-events.service';
 import { fakeFleetEvents } from '../testing/fleet-events.testing';
 
 function fakeEvents(delivered: string[] = []) {
-  return fakeFleetEvents({ deliveredMessageIds: signal(new Set(delivered)) });
+  return fakeFleetEvents({ connected: signal(true), deliveredMessageIds: signal(new Set(delivered)) });
 }
 
 describe('ComposerComponent', () => {

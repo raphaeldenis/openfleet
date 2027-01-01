@@ -112,7 +112,7 @@ async function spawnAs(caller: Session, name = `Child ${newId()}`) {
   const client = new Client({ name: 'test', version: '0.0.0' });
   openClients.push(client);
   await client.connect(new StreamableHTTPClientTransport(new URL(`${server.url}/mcp`), { requestInit: { headers: { Authorization: `Bearer ${launch.mcpToken}` } } }));
-  const result = (await client.callTool({ name: 'create_session', arguments: { name, directory, allow_duplicate: true } })) as { isError?: boolean; content: { text: string }[] };
+  const result = (await client.callTool({ name: 'create_session', arguments: { model: 'sonnet', name, directory, allow_duplicate: true } })) as { isError?: boolean; content: { text: string }[] };
   return { isError: result.isError === true, text: result.content[0]!.text };
 }
 

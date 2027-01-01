@@ -79,6 +79,8 @@ async function reachFirstSessionStep({ repositoryPath = REPOSITORY_PATH, canOpen
   await user.type(screen.getByLabelText('Repository path'), repositoryPath);
   await createOnboardingProject(user);
   await user.click(screen.getByRole('button', { name: 'Continue' }));
+  // The form of the step appears once the open sessions are listed, which the free session name is read from.
+  await letTimePass(0, view.fixture);
   return { ...view, user };
 }
 
@@ -384,6 +386,7 @@ describe('Onboarding — hostile black-box suite', () => {
       await user.type(screen.getByLabelText('Repository path'), REPOSITORY_PATH);
       await createOnboardingProject(user);
       await user.click(screen.getByRole('button', { name: 'Continue' }));
+      await letTimePass(0, fixture);
       expect(router.url).toBe('/onboarding?mode=manager');
 
       await user.click(screen.getByRole('button', { name: 'Create session' }));

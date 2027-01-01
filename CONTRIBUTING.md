@@ -9,7 +9,8 @@ Read [docs/house-rules.md](docs/house-rules.md) first. Build, test and run comma
 ## Branches
 
 - Branch from `main` and open the PR against `main` (`scripts/open-pr.sh:7`, default `--base main`; `.github/workflows/ci.yml:3-5`).
-- There is no enforced naming scheme. Merged branches of the last 60 PRs (`gh pr list --state merged`) are lowercase and hyphenated: `night7-usage-tokens`, `integration-night-escalation`, `tables-row-cas01`; a few carry a type prefix: `docs/glossary-fix168`, `chore/git-guardrails-fix169`.
+- A bug fix on a `fix/` branch ships a test: `scripts/open-pr.sh` refuses a `fix/` branch that adds or changes no test file (`docs/playbook-shims.md`). Work for which no test is possible goes on a `chore/` or `docs/` branch.
+- There is no other enforced naming scheme. Merged branches of the last 60 PRs (`gh pr list --state merged`) are lowercase and hyphenated: `night7-usage-tokens`, `integration-night-escalation`, `tables-row-cas01`; a few carry a type prefix: `docs/glossary-fix168`, `chore/git-guardrails-fix169`.
 - Ticket in the branch name: for work driven by a manager, the findings gate takes the ticket from the branch name with `findingsGate.ticketPattern` (default `[A-Z][A-Z0-9]+-\d+`, `docs/command-policy.md:58,66,71`) and refuses a branch that names none. None of the last 60 merged branch names matches that default. How those PRs passed the gate is UNVERIFIED. A branch name convention: to be decided by Raphael.
 - `main` is protected on GitHub (no force-push, pull request required) according to `docs/git-guardrails.md:5`. The setting itself is UNVERIFIED from the repository.
 - Removing a worktree keeps its branch (`docs/worktrees.md:83`). A rule on deleting merged branches: to be decided by Raphael.
@@ -41,7 +42,8 @@ bash scripts/open-pr.sh --repo <owner/repo> --title <title> --body-file <file> -
 - Required: `--repo`, `--title`, `--body-file` (an existing file), `--head`. Defaults: `--base main`, `--worktree .` (`scripts/open-pr.sh:4-34`).
 - It never pushes. Push first (`git push -u origin <branch>`), then fetch. It refuses a branch missing from `origin`, or whose local commit differs from `origin/<branch>`, with exit 2 (`scripts/shim-guards.sh:13-23`, `docs/playbook-shims.md:40-46`).
 - It refuses a directory that is not a git worktree, exit 2 (`scripts/shim-guards.sh:3-11`).
-- It calls `gh pr create --repo … --head …`; authentication is your configured GitHub CLI (`scripts/open-pr.sh:40`).
+- It calls `gh pr create --repo … --head …`; authentication is your configured GitHub CLI (`scripts/open-pr.sh:109`).
+- On a `fix/` branch (any letter case), it exits 2 when the change against `--base`, as GitHub holds it, adds or changes no test file. No flag skips this (`docs/playbook-shims.md`).
 - For a session driven by a manager, `gh pr create` typed in the session is judged by the findings gate; a call hidden inside a script such as `open-pr.sh` is not seen by it (`docs/command-policy.md:74`). The effect on `open-pr.sh` is UNVERIFIED.
 
 ## Pull requests

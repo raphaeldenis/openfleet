@@ -1,7 +1,8 @@
 import { existsSync, realpathSync, statSync } from 'node:fs';
 import { basename, dirname, join, resolve, sep } from 'node:path';
 import { OpenFleetError, type RemovedWorktree, type WorktreeRefusalReason } from '@openfleet/shared';
-import { GitReadFailure, isMissingPathWithin, isOutsideAnyRepository, isPathWithin, NO_SUCH_REVISION_STATUS, run, WorktreeError } from './worktrees.js';
+import { findRevision, GitReadFailure, isMissingPathWithin, isOutsideAnyRepository, isPathWithin, run, WorktreeError, type GitRunOptions } from './worktrees.js';
+import { findProjectMarkerPath, projectIdInMarker } from './worktreeProjectMarker.js';
 
 const STATUS_TIMEOUT_MS = 30_000;
 const LISTING_TIMEOUT_MS = 15_000;
@@ -143,6 +144,8 @@ export function notRemovableReasonOf(worktree: RepoWorktree & { isInUse?: boolea
 }
 
 const REMOTE_TRACKING_REF_PREFIX = 'refs/remotes/';
+/** `symbolic-ref --quiet` exits with this status when the name is not a symbolic ref. */
+const NOT_A_SYMBOLIC_REF_STATUS = 1;
 
 export type UpstreamState = 'fully_pushed' | 'unpushed_commits' | 'no_upstream' | 'upstream_gone';
 
@@ -153,8 +156,28 @@ const asReadFailure = (error: unknown): never => {
 };
 
 /**
+ * Tells a ref that `rev-parse` does not resolve because it is not there from one it cannot read: false when `for-each-ref` lists the ref
+ * or names it on stderr, or when `symbolic-ref` answers for it. A dangling symbolic link that leads outside `refs/` reads as absent.
+ */
+async function isAbsentRef(ref: string, gitOptions: GitRunOptions): Promise<boolean> {
+  const untranslatedOptions = { ...gitOptions, env: { ...gitOptions.env, LC_ALL: 'C' } };
+  const { stdout, stderr } = await run(['for-each-ref', '--format=%(refname)', '--', ref], untranslatedOptions).catch(asReadFailure);
+  const isListed = stdout.split('\n').includes(ref);
+  const isNamedInWarning = stderr.split('\n').some((line) => line.split(' ').includes(ref));
+  if (isListed || isNamedInWarning) return false;
+  try {
+    await run(['symbolic-ref', '--quiet', ref], gitOptions);
+    return false;
+  } catch (error) {
+    const isNotSymbolic = (error as { code?: unknown }).code === NOT_A_SYMBOLIC_REF_STATUS;
+    return isNotSymbolic ? true : asReadFailure(error);
+  }
+}
+
+/**
  * Where the commits of the worktree branch stand against its remote upstream, judged on the remote-tracking ref as last fetched. A local
- * upstream counts as none; a remote one that vanished is `upstream_gone`. Throws `git_unavailable` when git fails to answer.
+ * upstream counts as none; a remote one that vanished is `upstream_gone`. Throws `git_unavailable` when git fails to answer, including
+ * for a remote-tracking ref that is there and cannot be read.
  */
 export async function upstreamStateOf(worktree: RepoWorktree, env?: NodeJS.ProcessEnv): Promise<UpstreamState> {
   if (worktree.branch === null) return 'no_upstream';
@@ -164,11 +187,10 @@ export async function upstreamStateOf(worktree: RepoWorktree, env?: NodeJS.Proce
   const upstreamRef = stdout.trim();
   const hasRemoteUpstream = upstreamRef.startsWith(REMOTE_TRACKING_REF_PREFIX);
   if (!hasRemoteUpstream) return 'no_upstream';
-  try {
-    await run(['rev-parse', '--verify', '--quiet', `${upstreamRef}^{commit}`], gitOptions);
-  } catch (error) {
-    const isMissingRef = (error as { code?: unknown }).code === NO_SUCH_REVISION_STATUS;
-    return isMissingRef ? 'upstream_gone' : asReadFailure(error);
+  const upstreamCommit = await findRevision({ ...gitOptions, repoPath: worktree.repoPath, revision: `${upstreamRef}^{commit}` });
+  if (upstreamCommit === undefined) {
+    if (await isAbsentRef(upstreamRef, gitOptions)) return 'upstream_gone';
+    throw new GitReadFailure();
   }
   const { stdout: unpushedCount } = await run(['rev-list', '--count', `${upstreamRef}..${branchRef}`], gitOptions).catch(asReadFailure);
   return unpushedCount.trim() === '0' ? 'fully_pushed' : 'unpushed_commits';
@@ -203,7 +225,7 @@ const REFUSAL_TEXT: Record<Exclude<WorktreeRefusalReason, 'in_use'>, { message: 
   locked: { message: 'the worktree is locked.', hint: 'Unlock it with git first.' },
   detached: { message: 'the worktree has a detached HEAD: its commits would be lost.', hint: 'Check out a branch in it first.' },
   status_failed: { message: 'the worktree state cannot be read.', hint: 'Retry; check the worktree with git status.' },
-  dirty: { message: 'the worktree has uncommitted or untracked files.', hint: 'Commit, stash or delete them first.' },
+  dirty: { message: 'the worktree has uncommitted or untracked files.', hint: 'Commit or stash them first.' },
   submodules: { message: 'the worktree has initialized submodules.', hint: 'Deinitialize them first.' },
   removal_refused: { message: 'git refused to remove the worktree.', hint: 'Check it with git status.' },
 };
@@ -216,20 +238,46 @@ function refusalFor(reason: WorktreeRefusalReason, liveSessionId: string | undef
   return new OpenFleetError('constraint_violation', message, { hint, detail: { reason } });
 }
 
-/** A half-deleted worktree lists as dirty, whose advice is to commit: this message says the opposite first. */
-function stoppedRemovalError(): OpenFleetError {
-  return new OpenFleetError('constraint_violation', 'do not commit what is left: git was stopped while removing the worktree, which may be half deleted, and the missing files would be committed as deletions.', {
-    hint: 'First save files to keep (git status there; if it fails, look through the directory). Then delete the directory and run git worktree remove <path> in the repository. The branch is kept.',
-    detail: { reason: 'removal_refused' },
+function projectUnverifiedError(): OpenFleetError {
+  return new OpenFleetError('constraint_violation', 'the daemon cannot confirm that your project created this worktree.', {
+    hint: 'Leave it in place and tell the human which worktree it is.',
+    detail: { reason: 'project_unverified' },
   });
+}
+
+/** Answers, each time it is called, whether the worktree's marker names the required project; always true when none is required. */
+async function projectCheckOf({ requiredProject, env }: RemoveWorktreeInput, worktreePath: string): Promise<() => boolean> {
+  if (!requiredProject) return () => true;
+  // git cannot be started in a missing directory, and that failure reads as a missing git.
+  const markerPath = isDirectory(worktreePath) ? await findProjectMarkerPath({ worktreePath, env }) : undefined;
+  return () => markerPath !== undefined && requiredProject.id !== undefined && projectIdInMarker(markerPath) === requiredProject.id;
+}
+
+const partialRemovals = new WeakSet<OpenFleetError>();
+
+/** Whether the refusal is of a removal that leaves part of the worktree on disk. */
+export const isPartialRemoval = (error: OpenFleetError): boolean => partialRemovals.has(error);
+
+function partialRemovalError(message: string, hint: string): OpenFleetError {
+  const error = new OpenFleetError('constraint_violation', message, { hint, detail: { reason: 'removal_refused' } });
+  partialRemovals.add(error);
+  return error;
+}
+
+/** A half-removed worktree lists as dirty, whose advice is to commit: this message says the opposite first. */
+function stoppedRemovalError(): OpenFleetError {
+  return partialRemovalError(
+    'do not commit what is left: git was stopped while removing the worktree, which may be half removed, and the missing files would be committed as deletions.',
+    'First save files to keep (git status there; if it fails, look through the directory). Then delete the directory and run git worktree remove <path> in the repository. The branch is kept.',
+  );
 }
 
 /** git dropped the worktree from its list, so no git command reads what remains in the directory. */
 function unregisteredLeftoverError(): OpenFleetError {
-  return new OpenFleetError('constraint_violation', 'do not commit what is left: git did not delete the whole worktree, files remain, and git no longer lists it as a worktree.', {
-    hint: 'First save any files to keep. Then run chmod -R u+w on the directory and delete the directory. The branch is kept.',
-    detail: { reason: 'removal_refused' },
-  });
+  return partialRemovalError(
+    'do not commit what is left: git removed only part of the worktree, files remain, and git no longer lists it as a worktree.',
+    'First save any files to keep. Then delete the directory; if the system refuses, make it writable first. The branch is kept.',
+  );
 }
 
 /** True only when git answers its list and the worktree is not on it while its directory is still there. */
@@ -257,6 +305,8 @@ async function countIgnoredFiles(worktreePath: string, env: NodeJS.ProcessEnv | 
 
 export interface RemoveWorktreeInput extends InventoryInput {
   worktreePath: string;
+  /** When set, only a worktree whose marker names this project is removed; an undefined id removes nothing. */
+  requiredProject?: { id: string | undefined };
   /** The id of a live session working in the given worktree, when there is one. */
   findLiveSessionIn?: (worktree: RepoWorktree) => string | undefined;
   /** Runs once every check passed, right before git is asked to remove: lets a test change the worktree in that window. */
@@ -279,10 +329,17 @@ export async function removeWorktree(input: RemoveWorktreeInput): Promise<Remove
 
   const liveSessionId = input.findLiveSessionIn?.(worktree);
   const refusalReason = notRemovableReasonOf({ ...worktree, isInUse: liveSessionId !== undefined });
+  const isNeverRemovable = refusalReason === 'main' || refusalReason === 'outside_root';
+  if (isNeverRemovable) throw refusalFor(refusalReason, liveSessionId);
+
+  // Before any refusal about its state: nothing about another project's worktree is told.
+  const isCreatedForRequiredProject = await projectCheckOf(input, worktree.path);
+  if (!isCreatedForRequiredProject()) throw projectUnverifiedError();
   if (refusalReason) throw refusalFor(refusalReason, liveSessionId);
 
   input.afterChecks?.();
   const ignoredFileCount = await countIgnoredFiles(worktree.path, input.env);
+  if (!isCreatedForRequiredProject()) throw projectUnverifiedError();
   const isRefusedAtTheLastMoment = input.isStillAllowed?.() === false;
   if (isRefusedAtTheLastMoment) throw refusalFor('removal_refused', undefined);
   try {

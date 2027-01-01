@@ -193,7 +193,7 @@ describe('a manager spawning a child manager through MCP create_session', () => 
     const directory = join(worktreesRoot, `child-${randomUUID()}`);
     mkdirSync(directory);
 
-    const result = await client.callTool({ name: 'create_session', arguments: { directory, name: 'SubLead', attended: true, manager: { children_cap: 1, mission: 'Sub', pulse_seconds: 3600 } } });
+    const result = await client.callTool({ name: 'create_session', arguments: { model: 'sonnet', directory, name: 'SubLead', attended: true, manager: { children_cap: 1, mission: 'Sub', pulse_seconds: 3600 } } });
 
     const child = JSON.parse((result as { content: { text: string }[] }).content[0]!.text) as { id: string; attended?: boolean };
     expect(child.attended).toBeUndefined();

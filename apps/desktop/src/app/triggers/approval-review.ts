@@ -24,8 +24,8 @@ const RUN_FIELDS: Readonly<Record<string, readonly string[]>> = {
   run_playbook: ['kind', 'playbookId', 'inputs'],
 };
 
-/** The RUN fields that hold the id of a session. */
-const TARGET_ID_FIELDS: readonly string[] = ['managerId', 'sessionId'];
+/** The RUN fields that hold the id of a session or of a playbook. */
+const TARGET_ID_FIELDS: readonly string[] = ['managerId', 'sessionId', 'playbookId'];
 
 const POLICY_FIELDS = ['cooldownSeconds', 'maxFiresPerDay', 'batchMode', 'backlogPolicy', 'backlogMaxAgeMinutes'] as const;
 const CONDITION_FIELDS = ['id', 'lhs', 'op', 'rhs', 'join', 'caseInsensitive'] as const;

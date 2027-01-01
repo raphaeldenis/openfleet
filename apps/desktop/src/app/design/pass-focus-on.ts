@@ -1,4 +1,4 @@
-import { DestroyRef, ElementRef, afterEveryRender, inject } from '@angular/core';
+import { DestroyRef, ElementRef, afterEveryRender, inject, untracked } from '@angular/core';
 
 type FocusTarget = () => HTMLElement | null | undefined;
 
@@ -15,7 +15,8 @@ export function passFocusOnWhenControlLeaves(targetAfter: (control: HTMLElement)
 
   const holdFocusedControl = (event: Event): void => {
     const control = event.target as HTMLElement;
-    const target = host.contains(control) ? targetAfter(control) : undefined;
+    // `focusin` fires inside whatever calls `focus()`, an effect included: the reads stay out of that effect's dependencies.
+    const target = host.contains(control) ? untracked(() => targetAfter(control)) : undefined;
     held = target && { control, target };
   };
   /** A press moves the focus after its event: a scrollbar leaves it in place, blank space drops it. */

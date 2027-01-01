@@ -84,7 +84,8 @@ const tableNameKey = (projectId: string, name: string): string => `${projectId}/
 
 /**
  * The Scape tables whose insert the unique table name refuses. Stores are walked in the order the writer takes them:
- * a stored table OpenFleet left alone frees its name for the Scape one at its turn, and a new table needs a name free at its turn.
+ * a stored table OpenFleet left alone trades its name for the Scape one at its turn when that one is free, else keeps it
+ * (and is still imported), and a new table needs a name free at its turn.
  */
 function tableIdsRefusedForTheirName(source: ScapeSource, options: PlanOptions): Set<string> {
   const { storedTables, deletedTargetIds } = options;
@@ -98,7 +99,7 @@ function tableIdsRefusedForTheirName(source: ScapeSource, options: PlanOptions):
     if (stored === undefined) {
       if (takenNames.has(scapeName)) refusedIds.add(store.id);
       takenNames.add(scapeName);
-    } else if (stored.isUntouched) {
+    } else if (stored.isUntouched && !takenNames.has(scapeName)) {
       takenNames.delete(tableNameKey(stored.projectId, stored.name));
       takenNames.add(scapeName);
     }

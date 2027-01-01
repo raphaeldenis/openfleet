@@ -200,8 +200,7 @@ export class SessionDetailsComponent {
   protected readonly isResumeOffered = computed(() => {
     const { state, exitCode, closeReason } = this.session();
     if (state !== 'closed') return false;
-    const resumeRequestError = this.requests.errorOf(this.sessionId(), 'resume') ?? undefined;
-    return closedSessionPresentationFor({ exitCode, reason: closeReason, resumeRequestError }).isResumeOffered;
+    return closedSessionPresentationFor({ exitCode, reason: closeReason }).isResumeOffered;
   });
   protected readonly isHandoffOpen = signal(false);
   protected readonly handoffPanelId = computed(() => `session-handoff-panel-${this.sessionId()}`);

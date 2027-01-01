@@ -73,7 +73,7 @@ async function bootLead() {
 async function bootReviewerInDevWorktree(branch = 'CCM-123-verdict') {
   const { root, lead, leadClient } = await bootLead();
   const devDirectory = worktreeOnBranch(branch);
-  const reviewer = parsed(await leadClient.callTool({ name: 'create_session', arguments: { directory: devDirectory, name: 'Reviewer', role: 'reviewer' } }));
+  const reviewer = parsed(await leadClient.callTool({ name: 'create_session', arguments: { model: 'sonnet', directory: devDirectory, name: 'Reviewer', role: 'reviewer' } }));
   return { root, lead, leadClient, devDirectory, reviewer, reviewerClient: await connectAs(reviewer.id) };
 }
 
@@ -249,7 +249,7 @@ describe('QE — report_ship_verdict on a booted daemon', () => {
 
   it('refuses a plain worker that is not a reviewer with not_a_manager', async () => {
     const { leadClient, devDirectory } = await bootReviewerInDevWorktree();
-    const worker = parsed(await leadClient.callTool({ name: 'create_session', arguments: { directory: emptyDirectory('worker'), name: 'Worker' } }));
+    const worker = parsed(await leadClient.callTool({ name: 'create_session', arguments: { model: 'sonnet', directory: emptyDirectory('worker'), name: 'Worker' } }));
     const workerClient = await connectAs(worker.id);
 
     const result = await reportVerdict(workerClient, { verdict: 'go', reasons: [verifiedRun], sha: headOf(devDirectory) });
@@ -260,7 +260,7 @@ describe('QE — report_ship_verdict on a booted daemon', () => {
 
   it('refuses a child that declares the reviewer role under a parent that is not a manager', async () => {
     const { leadClient } = await bootLead();
-    const worker = parsed(await leadClient.callTool({ name: 'create_session', arguments: { directory: emptyDirectory('worker'), name: 'Worker' } }));
+    const worker = parsed(await leadClient.callTool({ name: 'create_session', arguments: { model: 'sonnet', directory: emptyDirectory('worker'), name: 'Worker' } }));
     const workerClient = await connectAs(worker.id);
     const devDirectory = worktreeOnBranch('CCM-777-impostor');
     const impostor = parsed(await workerClient.callTool({ name: 'create_session', arguments: { directory: devDirectory, name: 'Impostor', role: 'reviewer' } }));
@@ -305,7 +305,7 @@ describe('QE — the reviewer tool profile', () => {
 
   it('any other role keeps its whole registry: tables, notes, sessions and the verdict tool', async () => {
     const { leadClient, root } = await bootReviewerInDevWorktree();
-    const worker = parsed(await leadClient.callTool({ name: 'create_session', arguments: { directory: emptyDirectory('w'), name: 'W', role: 'dev' } }));
+    const worker = parsed(await leadClient.callTool({ name: 'create_session', arguments: { model: 'sonnet', directory: emptyDirectory('w'), name: 'W', role: 'dev' } }));
     const workerClient = await connectAs(worker.id);
 
     const workerTools = await toolNamesOf(workerClient);

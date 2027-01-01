@@ -125,7 +125,7 @@ export function createMcpHandler(deps: { triggers?: TriggerService; triggerFires
     if (deps.scheduledEvents) registerScheduledEventTools(toolServer, { scheduledEvents: deps.scheduledEvents, managers: deps.managers, caller });
     if (deps.ciWatch) registerCiWatchTools(toolServer, { ciWatch: deps.ciWatch, managers: deps.managers, caller });
     if (deps.github) registerGithubReadTools(toolServer, { github: deps.github });
-    if (deps.secrets) registerSecretTools(toolServer, { secrets: deps.secrets });
+    if (deps.secrets && deps.playbooks) registerSecretTools(toolServer, { secrets: deps.secrets, playbooks: deps.playbooks, caller });
     if (deps.triggers && deps.triggerFires) registerTriggerTools(toolServer, { triggers: deps.triggers, sessions: deps.sessions, fires: deps.triggerFires, caller });
     if (deps.playbooks) registerPlaybookTools(toolServer, { playbooks: deps.playbooks, caller });
     if (deps.playbooks && deps.playbookRunning) {

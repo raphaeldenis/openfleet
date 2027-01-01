@@ -17,6 +17,7 @@ import { RightPanelSessionToggleComponent } from './right-panel-session-toggle.c
 import { OpenTabs } from './open-tabs';
 import { SessionTabBarComponent } from './session-tab-bar.component';
 
+const ALREADY_RESOLVED_NOTICE_MS = 8_000;
 const FRESH_CONFIRM_QUESTION = 'Start a new conversation? The previous one is not resumed.';
 const FRESH_REPLAYS_MISSION = 'Its mission is sent again as the first prompt.';
 const FRESH_REPLAYS_BRIEF = 'Its original brief is sent again as the first prompt when one is stored, otherwise it starts with no prompt.';
@@ -70,8 +71,9 @@ type LifecycleBanner = { kind: 'resuming'; isFresh: boolean } | { kind: 'strip';
             <of-terminal [sessionId]="s.id" [isSessionClosed]="s.state === 'closed'" />
           </div>
           @if (pendingApproval(); as approval) {
-            <of-permission-gate-card [approval]="approval" [directory]="s.directory" [isDisconnected]="!isConnected()" />
+            <of-permission-gate-card [approval]="approval" [directory]="s.directory" [isDisconnected]="!isConnected()" [reportAlreadyResolved]="noteAlreadyResolved" />
           }
+          <p class="resolved-notice" role="status" aria-label="Permission request">{{ isAlreadyResolvedNoticeShown() ? 'Already resolved — no action taken.' : '' }}</p>
         </div>
         @if (closedPresentation(); as closed) {
           <div class="closed-card" data-testid="session-closed-footer" [attr.data-variant]="closed.cardTone">
@@ -119,6 +121,8 @@ type LifecycleBanner = { kind: 'resuming'; isFresh: boolean } | { kind: 'strip';
     :host { display: flex; flex: 1; min-width: 0; min-height: 0; }
     .session-view { flex: 1; min-width: 0; display: flex; flex-direction: column; height: 100%; min-height: 0; }
     .terminal-area { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; gap: .625rem; padding: 0 .5rem; }
+    .resolved-notice { flex: none; margin: 0; font-size: .75rem; color: var(--mut); }
+    .resolved-notice:empty { position: absolute; }
     .terminal-group {
       position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column;
       border-radius: var(--term-radius); background: var(--term-bg); box-shadow: var(--term-shadow);
@@ -221,7 +225,8 @@ export class SessionViewComponent {
     const session = this.session();
     if (!session || session.state !== 'closed') return undefined;
     const { exitCode, closeReason: reason, worktree } = session;
-    return closedSessionPresentationFor({ exitCode, reason, worktree, resumeRequestError: this.resumeError() ?? undefined });
+    const isFreshStartRequest = this.requests.isLastResumeFresh(session.id);
+    return closedSessionPresentationFor({ exitCode, reason, worktree, resumeRequestError: this.resumeError() ?? undefined, isFreshStartRequest });
   });
 
   protected readonly lifecycleBanner = computed<LifecycleBanner | undefined>(() => {
@@ -258,11 +263,16 @@ export class SessionViewComponent {
     return session !== undefined && this.earlyEscapeHint.isHinting(session);
   });
 
+  /** Shown for as long as the daemon holds a request, whatever the session reports: answering one request puts it back to generating. */
   protected readonly pendingApproval = computed(() => {
     const session = this.session();
-    if (!session || session.state !== 'waiting_permission') return undefined;
+    if (!session) return undefined;
     return this.events.approvals().find((a) => a.sessionId === session.id && a.status === 'pending');
   });
+
+  private readonly alreadyResolvedSessionId = signal<string | undefined>(undefined);
+  protected readonly isAlreadyResolvedNoticeShown = computed(() => this.alreadyResolvedSessionId() === this.sessionId());
+  protected readonly noteAlreadyResolved = (sessionId: string): void => this.alreadyResolvedSessionId.set(sessionId);
 
   private readonly openTabs = inject(OpenTabs);
   // Changes with the session shown, never with a patch to it, so a tab just closed stays closed.
@@ -284,6 +294,11 @@ export class SessionViewComponent {
     effect(() => {
       this.sessionOfClosedState();
       untracked(() => this.confirmingFreshOfSessionId.set(undefined));
+    });
+    effect((onCleanup) => {
+      if (this.alreadyResolvedSessionId() === undefined) return;
+      const dismissal = setTimeout(() => this.alreadyResolvedSessionId.set(undefined), ALREADY_RESOLVED_NOTICE_MS);
+      onCleanup(() => clearTimeout(dismissal));
     });
     // Focus enters the question on its safe answer.
     effect(() => this.cancelFreshButton()?.nativeElement.focus());
@@ -329,7 +344,7 @@ export class SessionViewComponent {
     if (this.resuming()) return this.cancelFresh();
     this.confirmingFreshOfSessionId.set(undefined);
     this.terminalArea()?.nativeElement.focus();
-    const reopenErrorFor = (error: unknown) => copyFor(error, { action: 'resume' }).text;
+    const reopenErrorFor = (error: unknown) => copyFor(error, { action: 'reopen' }).text;
     await this.requests.run({ sessionId, kind: 'resume', message: reopenErrorFor, action: () => this.api.reopenSession(sessionId, 'fresh'), isFreshStart: true });
   }
 }

@@ -21,6 +21,8 @@ export interface WorktreeGrowthGuardDeps {
   /** The paths of the worktrees git lists for the repository now; throws when git cannot say. */
   listedWorktreePathsOf: (repoPath: string) => Promise<string[]>;
   limit: number;
+  /** The project the worktree is marked as created for; undefined when its marker cannot say. */
+  creatingProjectOf: (worktreePath: string) => Promise<string | undefined>;
   /** Called once per crossing of the limit by a project whose removal is off. */
   announce: (warning: WorktreeGrowthWarning) => void;
 }
@@ -47,7 +49,7 @@ export class WorktreeGrowthGuard {
     const isRemovalOn = projectId !== undefined && this.deps.projects.get(projectId)?.worktreeAutoRemoval === true;
     if (isRemovalOn) await this.healOrKeepLastKnownStates({ projectId, repoPath });
 
-    const removableCount = await this.removableCountOf(repoPath);
+    const removableCount = await this.removableCountOf({ repoPath, removingProjectId: isRemovalOn ? projectId : undefined });
     const isUnderLimit = removableCount < this.deps.limit;
     if (isUnderLimit) {
       this.announcedRepositories.delete(repoPath);
@@ -72,12 +74,17 @@ export class WorktreeGrowthGuard {
     if (removableCount < this.deps.limit) this.announcedRepositories.delete(repoPath);
   }
 
-  /** The removable decisions of the repository whose worktree git still lists; the decisions alone when git cannot list. */
-  private async removableCountOf(repoPath: string): Promise<number> {
+  /**
+   * The removable decisions of the repository whose worktree git still lists; the decisions alone when git cannot list. A project that
+   * removes counts only the worktrees it can remove: its own.
+   */
+  private async removableCountOf({ repoPath, removingProjectId }: { repoPath: string; removingProjectId: string | undefined }): Promise<number> {
     const removableRecords = this.deps.state.listOfRepository(repoPath).filter(({ decision }) => decision === 'removable');
     const listedPaths = await this.deps.listedWorktreePathsOf(repoPath).catch(() => undefined);
-    if (listedPaths === undefined) return removableRecords.length;
-    return removableRecords.filter(({ worktreePath }) => listedPaths.includes(worktreePath)).length;
+    const stillListed = removableRecords.filter(({ worktreePath }) => listedPaths?.includes(worktreePath) ?? true);
+    if (removingProjectId === undefined) return stillListed.length;
+    const creators = await Promise.all(stillListed.map(({ worktreePath }) => this.deps.creatingProjectOf(worktreePath)));
+    return creators.filter((creator) => creator === removingProjectId).length;
   }
 
   private announceOncePerCrossing({ repoPath, warning }: { repoPath: string; warning: WorktreeGrowthWarning }): void {
@@ -88,6 +95,6 @@ export class WorktreeGrowthGuard {
 
   private refusalOf(warning: WorktreeGrowthWarning): OpenFleetError {
     const message = `Too many merged worktrees wait for removal in ${warning.repo}: ${warning.removableCount} removable, the limit is ${warning.limit}.`;
-    return new OpenFleetError('worktree_growth_limit', message, { hint: 'remove the merged worktrees, then retry', detail: warning });
+    return new OpenFleetError('worktree_growth_limit', message, { hint: 'tell your manager or your human that merged worktrees wait for removal, and retry once it is fixed', detail: warning });
   }
 }

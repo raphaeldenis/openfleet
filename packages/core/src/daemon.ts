@@ -75,6 +75,7 @@ import type { Harness } from './harness/harness.js';
 import { newId } from './ids.js';
 import { createNodeGitPort } from './git/nodeGitPort.js';
 import { terminateRunningGitGroups } from './git/processGroupGit.js';
+import { terminateRunningScriptGroups } from './git/scriptProcess.js';
 import { log } from './logger.js';
 import { createPtyUsageWarning, probeSystemPtyUsage } from './process/ptyUsageWarning.js';
 import { CaffeinatePowerApi } from './power/caffeinatePowerApi.js';
@@ -164,6 +165,7 @@ import { WorktreeGrowthGuard } from './worktrees/worktreeGrowthGuard.js';
 import { announceWorktreeGrowth } from './worktrees/worktreeGrowthAnnouncer.js';
 import { loadWorktreeGrowthLimit } from './worktrees/worktreeGrowthSettings.js';
 import { mainWorktreeOf } from './git/worktreeInventory.js';
+import { creatingProjectOf } from './git/worktreeProjectMarker.js';
 import { WorktreeGcDailyRepository } from './worktrees/worktreeGcDailyRepository.js';
 import { WorktreeGcStateRepository } from './worktrees/worktreeGcStateRepository.js';
 import { WorktreeService } from './worktrees/worktreeService.js';
@@ -549,6 +551,7 @@ export async function startDaemon(config: Config, options: DaemonOptions = {}): 
     state: worktreeGcState, projects, limit: loadWorktreeGrowthLimit(join(config.home, 'config.json')),
     heal: (target) => worktreeGc.passOfRepository(target), repositoryRootOf: async (directory) => (await mainWorktreeOf(directory)) ?? directory,
     listedWorktreePathsOf: async (repoPath) => (await worktrees.listWorktreesOf(repoPath)).map(({ path }) => path),
+    creatingProjectOf: (worktreePath) => creatingProjectOf({ worktreePath }).catch(() => undefined),
     announce: (warning) => announceWorktreeGrowth({ bus, activity: systemActivity, warning }),
   });
   const scheduledEvents = new ScheduledEventService({ repository: new ScheduledEventRepository(db), sessions, managers: managerRepository, bus });
@@ -707,12 +710,17 @@ export async function startDaemon(config: Config, options: DaemonOptions = {}): 
     await server.close();
   };
   const close = async () => {
-    // At once, in case the close never reaches its end, and again after it for a `git worktree add` started meanwhile.
-    terminateRunningGitGroups();
+    // At once, in case the close never reaches its end, and again after it for a `git worktree add` or a post-create script
+    // started meanwhile.
+    const terminateRunningWorktreeProcesses = () => {
+      terminateRunningGitGroups();
+      terminateRunningScriptGroups();
+    };
+    terminateRunningWorktreeProcesses();
     try {
       await closeServices();
     } finally {
-      terminateRunningGitGroups();
+      terminateRunningWorktreeProcesses();
     }
   };
   try {

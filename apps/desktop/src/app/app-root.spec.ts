@@ -4,6 +4,7 @@ import { signal } from '@angular/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppRoot } from './app-root';
 import { routes } from './app.routes';
+import { DiagnosticsExport } from './core/diagnostics-export';
 import { FleetEventsService } from './core/fleet-events.service';
 import { fakeFleetEvents } from './testing/fleet-events.testing';
 
@@ -76,6 +77,7 @@ describe('AppRoot', () => {
         providers: [
           provideRouter(routes),
           { provide: FleetEventsService, useValue: fakeFleetEvents({ connected: signal(true), snapshotReceived: signal(true) }) },
+          { provide: DiagnosticsExport, useValue: { isAvailable: true } },
         ],
       });
       const fixture = TestBed.createComponent(AppRoot);
@@ -86,10 +88,14 @@ describe('AppRoot', () => {
       return fixture.nativeElement;
     }
 
-    const firstButtonOf = (screenElement: HTMLElement) => screenElement.querySelector('button')!;
-
-    it.each(['/onboarding', '/components', '/manager/m1'])('leaves the first Enter to the browser and cancels its auto-repeat on %s', async (url) => {
-      const button = firstButtonOf(await showScreen(url));
+    it.each([
+      ['/onboarding', 'button'],
+      ['/components', 'button'],
+      ['/manager/m1', 'button'],
+      ['/settings?tab=diagnostics', '[data-testid="diagnostics-export"]'],
+    ])('leaves the first Enter to the browser and cancels its auto-repeat on %s', async (url, buttonSelector) => {
+      const button = (await showScreen(url)).querySelector(buttonSelector)!;
+      expect(button).toBeEnabled();
 
       expect(isKeydownLeftToTheBrowser(button, { key: 'Enter' })).toBe(true);
       expect(isKeydownLeftToTheBrowser(button, { key: 'Enter', repeat: true })).toBe(false);
@@ -97,7 +103,7 @@ describe('AppRoot', () => {
     });
 
     it.each(['Tab', 'ArrowDown'])('leaves a held %s on a button to the browser', async (key) => {
-      const button = firstButtonOf(await showScreen('/components'));
+      const button = (await showScreen('/components')).querySelector('button')!;
 
       expect(isKeydownLeftToTheBrowser(button, { key, repeat: true })).toBe(true);
     });
@@ -129,6 +135,30 @@ describe('AppRoot', () => {
       const element = await showElement(markup);
 
       expect(isKeydownLeftToTheBrowser(element, { key: 'Enter', repeat: true })).toBe(true);
+    });
+
+    it.each([
+      ['a textarea', '<textarea data-target></textarea>'],
+      ['an editable text', '<div contenteditable="true"><p data-target>Line</p></div>'],
+    ])('cancels the auto-repeat on %s of an Enter pressed on another control', async (_, markup) => {
+      const element = await showElement(`<button type="button">Edit</button>${markup}`);
+      const opener = element.closest('[data-testid="held-key-fixture"]')!.querySelector('button')!;
+
+      isKeydownLeftToTheBrowser(opener, { key: 'Enter' });
+
+      expect(isKeydownLeftToTheBrowser(element, { key: 'Enter', repeat: true })).toBe(false);
+      isKeydownLeftToTheBrowser(element, { key: 'Enter' });
+      expect(isKeydownLeftToTheBrowser(element, { key: 'Enter', repeat: true })).toBe(true);
+    });
+
+    it('cancels the auto-repeat on a textarea when another key is pressed there while Enter stays down', async () => {
+      const textarea = await showElement('<button type="button">Edit</button><textarea data-target></textarea>');
+      const opener = textarea.closest('[data-testid="held-key-fixture"]')!.querySelector('button')!;
+
+      isKeydownLeftToTheBrowser(opener, { key: 'Enter' });
+      isKeydownLeftToTheBrowser(textarea, { key: 'Shift' });
+
+      expect(isKeydownLeftToTheBrowser(textarea, { key: 'Enter', repeat: true })).toBe(false);
     });
 
     it('keeps the auto-repeat of Enter away from the handlers of the element and of the document', async () => {

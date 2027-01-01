@@ -47,7 +47,7 @@ const spawnChild = async (client: Client, { sessionName }: { sessionName?: strin
   const name = `restart-child-${spawnedChildCount}`;
   const directory = join(config.worktreesRoot, name);
   mkdirSync(directory, { recursive: true });
-  const result = await client.callTool({ name: 'create_session', arguments: { directory, name: sessionName ?? name } });
+  const result = await client.callTool({ name: 'create_session', arguments: { model: 'sonnet', directory, name: sessionName ?? name } });
   const text = textOf(result);
   return { isError: result.isError === true, text, childId: result.isError ? '' : (JSON.parse(text) as { id: string }).id };
 };
@@ -58,6 +58,7 @@ const latestHandleOf = (sessionId: string): FakeHandle => {
 };
 const launchCountOf = (sessionId: string) => fakeHarness.launches.filter((launch) => launch.sessionId === sessionId).length;
 const stateOf = (sessionId: string) => (daemon.db.prepare('SELECT state FROM sessions WHERE id = ?').get(sessionId) as { state: string }).state;
+const openChildCountOf = (managerId: string) => (daemon.db.prepare("SELECT COUNT(*) AS count FROM sessions WHERE parent_id = ? AND state != 'closed'").get(managerId) as { count: number }).count;
 const messageBodiesOf = (sessionId: string) => (daemon.db.prepare('SELECT body FROM message_queue WHERE session_id = ? ORDER BY created_at').all(sessionId) as { body: string }[]).map((row) => row.body);
 
 /** The child's process dies on its own after having printed something: a crash, not a failed start. */
@@ -194,6 +195,51 @@ describe('a child that crashes on its own', () => {
     expect(spawnWhilePending.isError).toBe(true);
     expect(spawnWhilePending.text).toContain('children_cap');
     await runNextScheduledRestart();
+  });
+
+  it('is never refused its automatic restart at the per-manager cap, even once the cap drops below its open children', async () => {
+    const { id: managerId, client } = await aManager({ childrenCap: 2 });
+    const { childId } = await spawnChild(client);
+    await spawnChild(client);
+    crashAfterOutput(childId);
+    await api(`/api/managers/${managerId}`, { method: 'PATCH', body: JSON.stringify({ childrenCap: 1 }) });
+
+    await runNextScheduledRestart();
+
+    expect(stateOf(childId)).not.toBe('closed');
+    expect(launchCountOf(childId)).toBe(2);
+  });
+
+  it('is never refused its automatic restart at the global cap, even once 13 children count against it', async () => {
+    const { id: managerId, client } = await aManager({ childrenCap: 64 });
+    const closedByParent = await spawnChild(client);
+    await client.callTool({ name: 'close_session', arguments: { session_id: closedByParent.childId } });
+    const { childId } = await spawnChild(client);
+    const furtherSpawns = [];
+    for (let index = 0; index < 11; index += 1) furtherSpawns.push(await spawnChild(client));
+    expect(furtherSpawns.filter((spawn) => spawn.isError)).toEqual([]);
+    crashAfterOutput(childId);
+    const reopening = await api(`/api/sessions/${closedByParent.childId}/reopen`, { method: 'POST', body: '{}' });
+
+    await runNextScheduledRestart();
+
+    expect(reopening.status).toBe(200);
+    expect(stateOf(childId)).not.toBe('closed');
+    expect(launchCountOf(childId)).toBe(2);
+    expect(openChildCountOf(managerId)).toBe(13);
+  }, 60_000);
+
+  it('is never refused its automatic restart for a name another open session took while it waited', async () => {
+    const { client } = await aManager();
+    const { childId } = await spawnChild(client, { sessionName: 'name-taken-while-down' });
+    crashAfterOutput(childId);
+    const namesake = await api('/api/sessions', { method: 'POST', body: JSON.stringify({ directory: '/tmp', harness: 'fake', name: 'name-taken-while-down' }) });
+
+    await runNextScheduledRestart();
+
+    expect(namesake.status).toBe(201);
+    expect(stateOf(childId)).not.toBe('closed');
+    expect(launchCountOf(childId)).toBe(2);
   });
 
   it('shows restartPending to the manager and the API while the restart waits, and no longer once it ran', async () => {

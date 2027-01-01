@@ -4,7 +4,7 @@ import { ApiError } from './fleet-api.service';
 import { REFUSAL_COPY_BY_REASON, refusalReasonOf } from './worktree-refusal';
 
 /** What the user was doing when the error came back: it decides the advice ("shorten the mission" vs "shorten the name"). */
-export type ErrorAction = 'generic' | 'send' | 'create_session' | 'create_manager' | 'resume' | 'load_todos' | 'rename' | 'close' | 'load_handoff' | 'save_handoff' | 'save_project' | 'reopen_manager' | 'save_manager' | 'pause_manager' | 'load_worktrees' | 'remove_worktree' | 'save_project_hook' | 'save_project_escalation' | 'retry_escalation_handover';
+export type ErrorAction = 'generic' | 'send' | 'create_session' | 'create_manager' | 'resume' | 'load_todos' | 'rename' | 'close' | 'load_handoff' | 'save_handoff' | 'save_project' | 'resume_manager' | 'reopen' | 'reopen_manager' | 'save_manager' | 'pause_manager' | 'load_worktrees' | 'remove_worktree' | 'save_project_hook' | 'save_project_escalation' | 'retry_escalation_handover';
 
 export interface ErrorContext {
   action: ErrorAction;
@@ -236,25 +236,35 @@ function createCopy(kind: 'session' | 'manager'): ActionCopy {
   };
 }
 
+function resumeCopy(subject: 'session' | 'manager'): ActionCopy {
+  return {
+    not_closed: { what: `This ${subject} is not closed`, fix: 'nothing to resume' },
+    directory_missing: { what: `This ${subject}'s directory no longer exists`, fix: 'nothing to resume into' },
+    directory_changed: { what: `This ${subject}'s directory changed since it closed`, fix: 'resume refused for safety' },
+    directory_unreadable: { what: `This ${subject}'s directory can't be read`, fix: 'check its permissions' },
+    launch_failed: { what: 'The harness failed to relaunch', isRetryableAtOnce: true },
+  };
+}
+
+function reopenCopy(subject: 'session' | 'manager'): ActionCopy {
+  return {
+    not_closed: { what: `This ${subject} is not closed`, fix: 'there is nothing to reopen' },
+    directory_missing: { what: `This ${subject}'s directory no longer exists`, fix: 'there is nothing to reopen into' },
+    directory_changed: { what: `This ${subject}'s directory changed since it closed`, fix: 'reopening is refused for safety' },
+    directory_unreadable: { what: `This ${subject}'s directory can't be read`, fix: 'check its permissions' },
+    launch_failed: { what: 'The harness failed to relaunch', isRetryableAtOnce: true },
+  };
+}
+
 const COPY_BY_ACTION: Record<ErrorAction, ActionCopy> = {
   generic: {},
   send: {},
   create_session: createCopy('session'),
   create_manager: createCopy('manager'),
-  resume: {
-    not_closed: { what: 'This session is not closed', fix: 'nothing to resume' },
-    directory_missing: { what: "This session's directory no longer exists", fix: 'nothing to resume into' },
-    directory_changed: { what: "This session's directory changed since it closed", fix: 'resume refused for safety' },
-    directory_unreadable: { what: "This session's directory can't be read", fix: 'check its permissions' },
-    launch_failed: { what: 'The harness failed to relaunch', isRetryableAtOnce: true },
-  },
-  reopen_manager: {
-    not_closed: { what: 'This manager is not closed', fix: 'there is nothing to reopen' },
-    directory_missing: { what: "This manager's directory no longer exists", fix: 'there is nothing to reopen into' },
-    directory_changed: { what: "This manager's directory changed since it closed", fix: 'reopening is refused for safety' },
-    directory_unreadable: { what: "This manager's directory can't be read", fix: 'check its permissions' },
-    launch_failed: { what: 'The harness failed to relaunch', isRetryableAtOnce: true },
-  },
+  resume: resumeCopy('session'),
+  resume_manager: resumeCopy('manager'),
+  reopen: reopenCopy('session'),
+  reopen_manager: reopenCopy('manager'),
   save_manager: {
     invalid_body: { what: 'The daemon rejected these values', fix: 'check the pulse, the children cap and the mission' },
     manager_not_found: { what: 'This manager no longer exists' },
@@ -301,6 +311,8 @@ const FALLBACK_BY_ACTION: Partial<Record<ErrorAction, string>> = {
   create_session: 'Could not create the session — try again.',
   create_manager: 'Could not create the manager — try again.',
   resume: GENERIC_REOPEN_ERROR,
+  resume_manager: 'Could not resume the manager — try again.',
+  reopen: 'Could not reopen the session — try again.',
   reopen_manager: 'Could not reopen the manager — try again.',
   save_manager: 'The manager was not saved — try again.',
   pause_manager: 'The pulses were not changed — try again.',
@@ -318,7 +330,9 @@ const NOT_CONNECTED_BY_ACTION: Partial<Record<ErrorAction, string>> = {
   send: SEND_ERROR,
   create_session: 'Could not create the session — check your connection, then try again.',
   create_manager: 'Could not create the manager — check your connection, then try again.',
-  resume: GENERIC_REOPEN_ERROR,
+  resume: 'Could not resume the session — check your connection, then try again.',
+  resume_manager: 'Could not resume the manager — check your connection, then try again.',
+  reopen: 'Could not reopen the session — check your connection, then try again.',
   reopen_manager: 'Could not reopen the manager — check your connection, then try again.',
   save_manager: 'The manager was not saved — check your connection, then try again.',
   pause_manager: 'The pulses were not changed — check your connection, then try again.',
@@ -403,7 +417,11 @@ function copyOfFailure(failure: Failure, { action }: ErrorContext): ErrorCopy {
   const code = isKnownCode(failure.code) ? failure.code : undefined;
   const retry = retryOfFailure(failure, code);
   const isRemovalGitDidNotComplete = action === 'remove_worktree' && refusalReasonOf(envelope) === 'removal_refused';
-  if (envelope && isRemovalGitDidNotComplete) return withRef(copyOfDaemonWords(envelope), envelope);
+  // A git failure covers an unreadable repository as well as a stopped worktree creation: only the daemon's words tell them apart.
+  // They carry no retry ending, so they stand only where the envelope asks for none.
+  const isFinalGitFailure = code === 'git_unavailable' && retry === 'never';
+  const areDaemonWordsNeeded = isRemovalGitDidNotComplete || isFinalGitFailure;
+  if (envelope && areDaemonWordsNeeded) return withRef(copyOfDaemonWords(envelope), envelope);
   if (code) return withRef(WORDS_OF_RETRY[retry](copyOfKnownCode({ action, code, envelope })), envelope);
   if (envelope) return withRef(copyOfDaemonWords(envelope), envelope);
   const copyOfBareStatus = COPY_BY_BARE_STATUS.get(failure.status);

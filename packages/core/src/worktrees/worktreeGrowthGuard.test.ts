@@ -7,6 +7,7 @@ import { openDatabase } from '../db/database.js';
 import { createFakeGh, listedPullRequest, type FakeGh } from '../github/fakeGh.testkit.js';
 import { createGhRepositoryPullRequestsPort } from '../github/ghPullRequestPort.js';
 import { makeRepo } from '../git/testRepo.js';
+import { creatingProjectOf, writeProjectMarker } from '../git/worktreeProjectMarker.js';
 import { createWorktree } from '../git/worktrees.js';
 import { childEnvironmentForGit } from '../process/childEnvironment.js';
 import { ProjectRepository } from '../projects/projectRepository.js';
@@ -40,8 +41,9 @@ let mergedWorktrees: LinkedWorktree[];
 const git = (cwd: string, ...args: string[]): string =>
   execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', ...args], { cwd, env: childEnvironmentForGit(process.env), encoding: 'utf8' });
 
-async function aMergedWorktree(branch: string): Promise<LinkedWorktree> {
+async function aMergedWorktree(branch: string, { projectId = PROJECT_WITH_REMOVAL } = {}): Promise<LinkedWorktree> {
   const path = realpathSync((await createWorktree({ repoPath, branchName: branch, worktreesRoot })).path);
+  await writeProjectMarker({ projectId, worktreePath: path });
   writeFileSync(join(path, `${branch}.txt`), branch);
   git(path, 'add', '.');
   git(path, 'commit', '-m', `work on ${branch}`);
@@ -81,7 +83,7 @@ beforeEach(() => {
     gh: createGhRepositoryPullRequestsPort({ ghExecutable: gh.executable }), githubRepositoryOf: async () => 'acme/widgets', processCwds: async () => [],
   });
   guard = new WorktreeGrowthGuard({
-    state, projects, limit: LIMIT, repositoryRootOf: async (directory) => directory, listedWorktreePathsOf: async (repository) => (await worktrees.listWorktreesOf(repository)).map(({ path }) => path), announce: (warning) => announced.push(warning),
+    state, projects, limit: LIMIT, creatingProjectOf: (worktreePath) => creatingProjectOf({ worktreePath }),repositoryRootOf: async (directory) => directory, listedWorktreePathsOf: async (repository) => (await worktrees.listWorktreesOf(repository)).map(({ path }) => path), announce: (warning) => announced.push(warning),
     heal: (target) => (isHealingBroken ? Promise.reject(new Error('the pass cannot run')) : gc.passOfRepository(target)),
   });
 });
@@ -191,6 +193,15 @@ describe('the growth guard for a project whose automatic removal is on', () => {
 });
 
 describe('the growth guard on a repository shared by two projects', () => {
+  it('counts for a removing project only the worktrees created for it', async () => {
+    await aMergedWorktree('feat-own');
+    await aMergedWorktree('feat-theirs', { projectId: PROJECT_WITHOUT_REMOVAL });
+    await decidedByPassOfRemovalOffProject();
+    isHealingBroken = true;
+
+    expect(await createFor(PROJECT_WITH_REMOVAL)).toBeUndefined();
+  });
+
   it('follows the setting of the project of the call, at the same count', async () => {
     await aMergedWorktree('feat-one');
     await aMergedWorktree('feat-two');

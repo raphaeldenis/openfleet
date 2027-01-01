@@ -39,6 +39,7 @@ import type { ManagerDenials } from '../policy/managerDenials.js';
 import type { ReviewFindingsRepository } from '../review/reviewFindingsRepository.js';
 import type { ScheduledEventService } from '../managers/scheduledEventService.js';
 import { scheduledEventView } from './scheduledEventTools.js';
+import { localDateTimeOf } from '../managers/localDateTime.js';
 
 const isArbiter = (session: Session): boolean => session.role === ARBITER_ROLE;
 const refuseArbiterLifecycle = () => refuse('outside_lineage', 'an arbiter is run by the escalation service: only the daemon and the human open, message or close it');
@@ -97,6 +98,8 @@ export interface RegisterToolsDeps {
   /** Where a note_not_read warning is recorded for the count of a manager's warnings; absent, the warning is not counted. */
   denialJournal?: Pick<DenialJournal, 'record'>;
 }
+
+const MODEL_REQUIRED_MESSAGE = 'a manager must name the model of its child: haiku, sonnet, opus or fable.';
 
 const BASE_NOT_READ_MESSAGE = 'You have not read the current manager base (get_manager_base, whole), so no child is spawned.';
 const BASE_NOT_READ_HINT = 'Call get_manager_base without section, then spawn again.';
@@ -256,11 +259,11 @@ export function registerTools(server: McpServer, deps: RegisterToolsDeps): void 
     const growthWarning = await sessions.judgeWorktreeGrowth({ projectId: caller.projectId, directory: repo_path });
     const hook = postCreateHookOf(project);
     const overlay = overlayOf(project, deps.worktreesRoot);
-    const created = await createWorktreeWithHook({ repoPath: repo_path, branchName: branch_name, baseRef: base_ref, worktreesRoot: deps.worktreesRoot, hook, overlay });
+    const created = await createWorktreeWithHook({ repoPath: repo_path, branchName: branch_name, baseRef: base_ref, worktreesRoot: deps.worktreesRoot, projectId: project?.id, hook, overlay });
     return ok(growthWarning ? { ...created, growthWarning } : created);
   });
 
-  server.registerTool('create_session', { description: `Spawn a child coding session in a directory (use create_worktree first). ${COMPACT_SESSION}`, inputSchema: {
+  server.registerTool('create_session', { description: `Spawn a child coding session in a directory (use create_worktree first). A manager must pass model (haiku, sonnet, opus or fable), except on gemini-cli. ${COMPACT_SESSION}`, inputSchema: {
     directory: z.string(), name: z.string().refine((name) => name.trim().length > 0, 'name must not be blank'), emoji: z.string().optional(), model: ModelIdSchema.optional(),
     seeded_prompt: z.string().optional(), role: z.string().optional(), permission_mode: z.enum(PERMISSION_MODES).optional(),
     allow_duplicate: z.boolean().optional(), effort: z.string().optional(), config_dir: z.string().optional(),
@@ -285,6 +288,11 @@ export function registerTools(server: McpServer, deps: RegisterToolsDeps): void 
     // The child runs on the caller's harness, so that harness decides which effort levels exist.
     const effortRefusal = input.effort === undefined ? undefined : effortRefusalOf(caller.harness, input.effort);
     if (effortRefusal) return refuse('invalid_body', effortRefusal);
+
+    // A manager without a model would leave the choice to the CLI, whose default may be the most expensive tier.
+    const isManagerNamingNoModel = caller.role === MANAGER_ROLE && input.model === undefined;
+    const doesChildHarnessHaveTiers = caller.harness !== 'gemini-cli';
+    if (isManagerNamingNoModel && doesChildHarnessHaveTiers) return refuse('invalid_body', MODEL_REQUIRED_MESSAGE);
 
     // The account profile is chosen by the caller alone: nothing detects or picks one, and the refusal never repeats the requested path.
     const configDirHarnessRefusal = input.config_dir === undefined ? undefined : configDirHarnessRefusalOf(caller.harness);
@@ -447,7 +455,7 @@ export function registerTools(server: McpServer, deps: RegisterToolsDeps): void 
       .filter((line) => line.severity === 'no-go')
       .map(({ ticket, sha, reasons }) => ({ ticket, sha, reasons }));
     const scheduledEvents = (deps.scheduledEvents?.pendingOf(caller.id) ?? []).map(scheduledEventView);
-    return ok({ contract_version: CONTRACT_VERSION, manager, children, blockedTickets, scheduled_events: scheduledEvents });
+    return ok({ contract_version: CONTRACT_VERSION, now_local: localDateTimeOf(new Date()), manager, children, blockedTickets, scheduled_events: scheduledEvents });
   });
 
   server.registerTool('pulse_now', { description: 'Trigger an immediate pulse for a manager (yourself, or a manager you are the parent of)', inputSchema: { session_id: z.string().optional() } }, async ({ session_id }) => {

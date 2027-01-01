@@ -3,7 +3,7 @@ import { Component, DestroyRef, Injector, inject } from '@angular/core';
 import { Router, RouterOutlet } from '@angular/router';
 import { FleetApiService } from './core/fleet-api.service';
 import { FleetEventsService } from './core/fleet-events.service';
-import { dropAutoRepeatedEnter } from './core/held-enter';
+import { autoRepeatedEnterDropper } from './core/held-enter';
 import { NativeNotifications } from './core/native-notifications.service';
 import { ThemeService } from './core/theme.service';
 import { VersionsService } from './core/versions.service';
@@ -40,6 +40,7 @@ export class AppRoot {
   private dropAutoRepeatedEnterEverywhere(): void {
     const page = inject(DOCUMENT);
     const inCapturePhase = { capture: true };
+    const dropAutoRepeatedEnter = autoRepeatedEnterDropper();
     page.addEventListener('keydown', dropAutoRepeatedEnter, inCapturePhase);
     inject(DestroyRef).onDestroy(() => page.removeEventListener('keydown', dropAutoRepeatedEnter, inCapturePhase));
   }

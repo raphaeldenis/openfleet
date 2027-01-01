@@ -43,7 +43,7 @@ export type WorktreeDecision = z.infer<typeof WorktreeDecisionSchema>;
 /** Why the daemon decided as it did; a closed list, never a path or a message. */
 export const WORKTREE_DECISION_REASONS = [
   'merged', 'main', 'outside_root', 'missing', 'locked', 'detached', 'dirty', 'status_failed', 'submodules', 'pr-open', 'closed-unmerged', 'no-pr', 'gh-unavailable',
-  'no_upstream', 'unpushed_commits', 'commits-beyond-pr', 'in_use', 'removal_refused', 'unknown',
+  'no_upstream', 'unpushed_commits', 'commits-beyond-pr', 'in_use', 'removal_refused', 'project_unverified', 'unknown',
 ] as const;
 export const WorktreeDecisionReasonSchema = z.enum(WORKTREE_DECISION_REASONS);
 export type WorktreeDecisionReason = z.infer<typeof WorktreeDecisionReasonSchema>;
@@ -79,7 +79,7 @@ export interface WorktreeList {
 
 /** Why a linked worktree is, or is not, proposed for removal; `fully_pushed` is the only reason that makes it eligible. */
 export const STALE_WORKTREE_PUSH_REASONS = ['fully_pushed', 'unpushed_commits', 'no_upstream'] as const;
-export type StaleWorktreeReason = (typeof STALE_WORKTREE_PUSH_REASONS)[number] | WorktreeRefusalReason;
+export type StaleWorktreeReason = (typeof STALE_WORKTREE_PUSH_REASONS)[number] | WorktreeRefusalReason | 'project_unverified';
 
 /** `proposed`: eligible, dry run. `removed`: eligible and removed. `kept`: not removed (not eligible, or git refused at the last moment). */
 export type StaleWorktreeOutcome = 'proposed' | 'removed' | 'kept';
