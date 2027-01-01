@@ -59,7 +59,7 @@ A project can name one script that runs in every worktree created for one of its
   | `OPENFLEET_PROJECT_ID` | the project id |
 
   The values are data: quote them in the script.
-- At the timeout the script and every process it started are killed.
+- At the timeout the script's process group is killed; a process that leaves the group is not killed.
 - A daemon that shuts down sends SIGTERM to the running script and to its process group. The worktree stays in place, and its setup may be incomplete. The limits:
   - a process that ignores SIGTERM or leaves the script's process group is not stopped;
   - a daemon that is killed or crashes stops nothing;
