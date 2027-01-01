@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { cpSync, existsSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { renderTemplate, TeamVariablesSchema, type TeamVariables } from '@openfleet/shared';
@@ -6,6 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { syntheticToken } from '../syntheticTokens.js';
 import { createTempDirTracker } from '../tempDirTracker.js';
 import { loadTeamPack, shippedTeamPackDirectory } from './loadTeamPack.js';
+import { teamPackSha256 } from './teamPackSha256.js';
 
 const tempDirs = createTempDirTracker();
 afterEach(() => tempDirs.removeAll());
@@ -29,7 +29,7 @@ const rehash = (directory: string): void => {
   const manifest = jsonOf(directory, 'pack.json');
   for (const item of manifest.items) {
     const path = join(directory, item.file);
-    if (existsSync(path)) item.sha256 = createHash('sha256').update(readFileSync(path, 'utf8').replaceAll('\r\n', '\n'), 'utf8').digest('hex');
+    if (existsSync(path)) item.sha256 = teamPackSha256(readFileSync(path, 'utf8'));
   }
   writeJson(directory, 'pack.json', manifest);
 };
@@ -91,6 +91,23 @@ describe('a pack file that differs from its manifest', () => {
     expect(refusalOf(directory)).toBe(`team pack: sha256 mismatch: ${BRIEF}`);
   });
 
+  it.each([PROFILE, PERMISSIONS])('is refused when %s no longer matches its hash', (file) => {
+    const directory = copyOfShippedPack();
+    writeFileSync(join(directory, file), `${textOf(directory, file)}\n`);
+
+    expect(refusalOf(directory)).toBe(`team pack: sha256 mismatch: ${file}`);
+  });
+
+  it('is refused on the hash of an item the daemon does not read further', () => {
+    const directory = copyOfShippedPack();
+    const manifest = jsonOf(directory, 'pack.json');
+    manifest.items.push({ key: 'doc.zorbulax', kind: 'document', file: 'zorbulax.md', sha256: 'a'.repeat(64) });
+    writeJson(directory, 'pack.json', manifest);
+    writeFileSync(join(directory, 'zorbulax.md'), 'quenthira\n');
+
+    expect(refusalOf(directory)).toBe('team pack: sha256 mismatch: zorbulax.md');
+  });
+
   it('loads when its lines end with CRLF', () => {
     const directory = copyOfShippedPack();
     for (const file of [BRIEF, PROFILE, PERMISSIONS]) writeFileSync(join(directory, file), textOf(directory, file).replaceAll('\n', '\r\n'));
@@ -149,7 +166,26 @@ describe('a pack with a bad placeholder', () => {
   });
 });
 
+describe('a manifest that holds what no pack file may hold', () => {
+  it.each([
+    ['{{secret:quenthira}}', 'secret token or token pattern: pack.json'],
+    ['{{zorbulax.name}}', 'unknown variable "zorbulax.name": pack.json'],
+  ])('is refused on %s', (packId, refusal) => {
+    expect(refusalOf(packWithJson('pack.json', (manifest) => (manifest.packId = packId)))).toBe(`team pack: ${refusal}`);
+  });
+});
+
 describe('a pack made for another daemon', () => {
+  const packNeeding = (minDaemon: string) => packWithJson('pack.json', (manifest) => (manifest.minDaemon = minDaemon));
+
+  it.each(['2.2.9', '2.3.3'])('is refused by daemon %s when it needs 2.3.4', (daemonVersion) => {
+    expect(refusalOf(packNeeding('2.3.4'), daemonVersion)).toBe('team pack: needs daemon 2.3.4 or newer');
+  });
+
+  it.each(['2.3.4', '2.4.0'])('loads on daemon %s when it needs 2.3.4', (daemonVersion) => {
+    expect(load(packNeeding('2.3.4'), daemonVersion).manifest.minDaemon).toBe('2.3.4');
+  });
+
   it('is refused on an unsupported schema', () => {
     expect(refusalOf(packWithJson('pack.json', (manifest) => (manifest.schema = 2)))).toBe('team pack: schema 2 is not supported');
   });
@@ -228,6 +264,38 @@ describe('the permission rules of a shipped pack', () => {
       expect(refusalOf(packWithRule({ match, decision: 'allow' }))).toBe(`team pack: rule allows every shell command: ${PERMISSIONS}`);
     },
   );
+
+  const harmlessRule = { match: 'Edit', decision: 'allow' };
+
+  it('refuses a faulty rule that follows a sound one', () => {
+    const directory = packWithJson(PERMISSIONS, (permissions) => (permissions.rules = [harmlessRule, { match: 'Bash(*)', decision: 'allow' }]));
+
+    expect(refusalOf(directory)).toBe(`team pack: rule allows every shell command: ${PERMISSIONS}`);
+  });
+
+  it('refuses a path that follows a root in what an edit stays within', () => {
+    const directory = packWithRule({ match: 'Edit', decision: 'allow', paths: { within: [{ root: 'worktree' }, 'zorbulax'] } });
+
+    expect(refusalOf(directory)).toBe(`team pack: invalid ${PERMISSIONS}: rules.0.paths.within.1`);
+  });
+
+  it('refuses a variable in a deny rule', () => {
+    const directory = packWithRule({ match: 'Bash({{commands.test}}*)', decision: 'deny', why: 'No tests.' });
+
+    expect(refusalOf(directory)).toBe(`team pack: variable in a permission rule: ${PERMISSIONS}`);
+  });
+
+  it('refuses a profile that allows by default', () => {
+    const directory = packWithJson(PERMISSIONS, (permissions) => (permissions.default = 'allow'));
+
+    expect(refusalOf(directory)).toBe(`team pack: default decision allow is not allowed: ${PERMISSIONS}`);
+  });
+
+  it.each(['gate', 'deny'])('accepts a profile that answers %s by default', (decision) => {
+    const directory = packWithJson(PERMISSIONS, (permissions) => (permissions.default = decision));
+
+    expect(load(directory).permissionProfiles['perm.worker']?.default).toBe(decision);
+  });
 
   it('accepts a deny rule that covers every shell command', () => {
     const directory = packWithRule({ match: 'Bash(*)', decision: 'deny', why: 'No shell.' });

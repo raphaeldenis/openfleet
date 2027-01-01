@@ -179,6 +179,7 @@ function profileOf(file: string, text: string): TeamProfile {
 function permissionProfileOf(file: string, text: string): TeamPermissionProfile {
   const permissionProfile = checked(file, TeamPermissionProfileSchema, parsedJson(file, text));
   assertShippedMode(file, permissionProfile.mode);
+  if (permissionProfile.default === 'allow') throw refusal(`default decision allow is not allowed: ${file}`);
   permissionProfile.rules.forEach((rule, index) => assertShippedRule(file, rule, index));
   return permissionProfile;
 }
