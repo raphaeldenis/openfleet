@@ -4,7 +4,8 @@ import { DatabaseSync } from 'node:sqlite';
 import { describe, expect, it } from 'vitest';
 import { importScape, type ImportScapeOptions } from './importScape.js';
 import { addPlaybook, aManualStep, aStep, buildPlaybookFixture, withTarget } from './nativePlaybooks.testkit.js';
-import { BACKLOG_STORE_ID, buildScapeFixture, CCM_PROJECT_ID,editScapeNotes, LEXICAL_NOTE_ID,MARKDOWN_NOTE_ID, OPENFLEET_NOTE_ID, OPENFLEET_PROJECT_ID,type ScapeFixture } from './scapeFixture.testkit.js';
+import { aGrant, anArgus, writeArguses } from './scapeArguses.testkit.js';
+import { BACKLOG_STORE_ID, buildScapeFixture, CCM_PROJECT_ID, createTableInOpenFleet as createTableInHome, editScapeNotes, LEXICAL_NOTE_ID, MARKDOWN_NOTE_ID, OPENFLEET_NOTE_ID, OPENFLEET_PROJECT_ID, renameScapeTable as renameTableInScape, type ScapeFixture } from './scapeFixture.testkit.js';
 
 const UNKNOWN_NOTE_ID = 'N0000099-0000-0000-0000-000000000099';
 
@@ -99,6 +100,7 @@ describe('a mention of a table or a playbook in an imported note', () => {
   const UNKNOWN_ID = 'X0000099-0000-0000-0000-000000000099';
   const NATIVE_PLAYBOOK_ID = 'P0000001-0000-0000-0000-000000000001';
   const UNCONVERTED_PLAYBOOK_ID = 'P0000002-0000-0000-0000-000000000002';
+  const READING_PLAYBOOK_ID = 'P0000003-0000-0000-0000-000000000003';
   const tableMention = (id: string) => ({ type: 'mention', mentionKind: 'dataStore', mentionId: id, text: '@ledger' });
   const playbookMention = (id: string) => ({ type: 'mention', mentionKind: 'playbook', mentionId: id, text: '@verify' });
 
@@ -112,19 +114,17 @@ describe('a mention of a table or a playbook in an imported note', () => {
     const addScapeTable = (id: string, name: string, projectId = CCM_PROJECT_ID) => editScapeNotes(fixture, (db) => {
       db.prepare('INSERT INTO data_store_meta (id, projectID, displayName, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?)').run(id, projectId, name, '2026-09-14 14:00:00.000', '2026-09-14 14:00:00.000');
     });
-    const renameScapeTable = (id: string, name: string) => editScapeNotes(fixture, (db) => {
-      db.prepare('UPDATE data_store_meta SET displayName = ? WHERE id = ?').run(name, id);
-    });
     const renameTableInOpenFleet = (id: string, name: string) => withTarget(options.home, (db) => {
       db.prepare('UPDATE data_stores SET display_name = ? WHERE id = ?').run(name, id);
     });
-    const createTableInOpenFleet = (name: string) => withTarget(options.home, (db) => {
-      db.prepare('INSERT INTO data_stores (id, project_id, display_name, created_at, updated_at) VALUES (?, ?, ?, ?, ?)').run('made-in-openfleet', CCM_PROJECT_ID, name, '2026-09-15T00:00:00.000Z', '2026-09-15T00:00:00.000Z');
-    });
+    const renameScapeTable = (id: string, name: string) => renameTableInScape(fixture, id, name);
+    const createTableInOpenFleet = (name: string) => createTableInHome(options.home, name);
+    const addReadingPlaybook = (storeId: string) => addPlaybook(fixture, { id: READING_PLAYBOOK_ID, projectId: CCM_PROJECT_ID, nodes: [aStep('readFromStore', { storeID: storeId })] });
+    const grantTableToAManager = (storeId: string) => writeArguses(fixture, [anArgus({ resourceGrants: [aGrant({ resourceType: 'dataStore', resourceId: storeId, access: 'read' })] })]);
     const setUnreadablePlaybookDate = (id: string, dateColumn: string) => editScapeNotes(fixture, (db) => {
       db.prepare(`UPDATE playbooks SET ${dateColumn} = 'yesterday' WHERE id = ?`).run(id);
     });
-    return { ...setup({ fixture, options }), deleteInOpenFleet, addScapeTable, renameScapeTable, renameTableInOpenFleet, createTableInOpenFleet, setUnreadablePlaybookDate };
+    return { ...setup({ fixture, options }), deleteInOpenFleet, addScapeTable, renameScapeTable, renameTableInOpenFleet, createTableInOpenFleet, setUnreadablePlaybookDate, addReadingPlaybook, grantTableToAManager };
   }
 
   const SAME_NAME_STORE_ID = 'S0000009-0000-0000-0000-000000000009';
@@ -260,6 +260,33 @@ describe('a mention of a table or a playbook in an imported note', () => {
     expect(report.counts.dataStores.conflict).toBe(2);
     expect(context.storedMissionBody()).toBe('@ledger');
     expect(report.unconvertedNodeTypes).toEqual({ 'mention:table-not-imported': 1 });
+  });
+
+  function keepTheOldNameOfTheBacklog(context: ReturnType<typeof setupWithPlaybooks>) {
+    context.run();
+    context.createTableInOpenFleet('Ledger');
+    context.renameScapeTable(BACKLOG_STORE_ID, 'Ledger');
+  }
+
+  it('converts a playbook reading a table that keeps its old name', () => {
+    const context = setupWithPlaybooks();
+    keepTheOldNameOfTheBacklog(context);
+    context.addReadingPlaybook(BACKLOG_STORE_ID);
+
+    const report = context.run();
+
+    expect(report.playbookImport.notConvertedBecause).not.toHaveProperty('table not imported');
+    expect(report.counts.nativePlaybooks.written).toBe(1);
+  });
+
+  it('grants a manager a table that keeps its old name', () => {
+    const context = setupWithPlaybooks();
+    keepTheOldNameOfTheBacklog(context);
+    context.grantTableToAManager(BACKLOG_STORE_ID);
+
+    const report = context.run();
+
+    expect(report.counts.managers).toMatchObject({ written: 1, notConverted: 0 });
   });
 
   it.each(['createdAt', 'updatedAt'])('runs one project although a playbook of another has an unreadable %s', (dateColumn) => {

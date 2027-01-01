@@ -89,7 +89,7 @@ export const reportedName = (name: string): string => inlineMarkdownText(maskedL
 export function addNameKept(report: ImportReport, kept: { kind: 'table' | 'column' | 'view'; oldName: string; scapeName: string; tableName?: string }): void {
   const ofTable = kept.tableName === undefined ? '' : ` of table "${reportedName(kept.tableName)}"`;
   report.keptUnderOldName.push(
-    `${kept.kind} "${reportedName(kept.oldName)}"${ofTable} — Scape names it "${reportedName(kept.scapeName)}", which is taken: give it in Scape a name nothing in the project holds, then re-import`,
+    `${kept.kind} "${reportedName(kept.oldName)}"${ofTable} — Scape names it "${reportedName(kept.scapeName)}", which was still taken when the import reached it: re-import first; if this line comes back, give it in Scape a name nothing in the project holds, then re-import`,
   );
 }
 
@@ -227,7 +227,7 @@ export function renderImportReport(report: ImportReport): string {
     'Conflict: the record was changed in OpenFleet since the last import (edited, renamed, foreign history entry or note version) or deleted there, or OpenFleet holds a record of the same name that the import did not write, or the new name Scape gives a table, column or view is taken; it is left as it is, and a record deleted in OpenFleet is never written again.',
     '',
     '## Names kept because the new one is taken',
-    'Each table, column or view below keeps its old name, and nothing else of its definition is applied either. To apply it, give it in Scape a name nothing in the project holds, then re-import. For two that swap names: give both provisional names, re-import, give them their final names, re-import.',
+    'Each table, column or view below keeps its old name, and nothing else of its definition is applied either. For two that swap names: give both provisional names, re-import, give them their final names, re-import.',
     ...bulletList(report.keptUnderOldName),
     '',
     'Removed in Scape: the last import wrote the record and the Scape source no longer holds it; it stays in OpenFleet. Not counted by a run limited to one project.',

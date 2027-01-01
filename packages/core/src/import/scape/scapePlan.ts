@@ -99,11 +99,8 @@ function tableIdsRefusedForTheirName(source: ScapeSource, options: PlanOptions):
     if (stored === undefined) {
       if (takenNames.has(scapeName)) refusedIds.add(store.id);
       takenNames.add(scapeName);
-    } else if (stored.isUntouched) {
-      const storedName = tableNameKey(stored.projectId, stored.name);
-      const isRenameRefused = scapeName !== storedName && takenNames.has(scapeName);
-      if (isRenameRefused) continue;
-      takenNames.delete(storedName);
+    } else if (stored.isUntouched && !takenNames.has(scapeName)) {
+      takenNames.delete(tableNameKey(stored.projectId, stored.name));
       takenNames.add(scapeName);
     }
   }
