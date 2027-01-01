@@ -331,6 +331,75 @@ mod tests {
     assert_no_file_holds_the_typed_text(&home);
   }
 
+  /// The Settings field drops these from a pasted text; its spec `log-hash-tool.component.spec.ts` lists the same code points.
+  const LINE_END_CODE_POINTS: [u32; 2] = [0x0A, 0x0D];
+  const KEPT_CODE_POINTS: [u32; 12] = [0x00, 0x09, 0x0B, 0x0C, 0x1B, 0x20, 0x85, 0xA0, 0x200B, 0x2028, 0x2029, 0xFEFF];
+
+  #[test]
+  fn a_daemon_text_line_loses_only_cr_and_lf_from_its_end_before_it_is_tagged() {
+    let home = scratch_folder("log-tag-line-ends");
+    let log = crate::log_file::start_on_disk(&home, || 0);
+    let code_points: Vec<u32> = LINE_END_CODE_POINTS.into_iter().chain(KEPT_CODE_POINTS).collect();
+    for code_point in &code_points {
+      let line = format!("ab{}\n", char::from_u32(*code_point).unwrap());
+      log.ingest_daemon_chunk(crate::event_log::Stream::Out, line.as_bytes());
+    }
+    assert!(log.flush_and_close(std::time::Duration::from_secs(5)));
+
+    let bare = projected_ring_buffer(&[serde_json::Value::String("ab".to_string())], &home, 0);
+    let bare_tag = tag_after(&bare[0].fields["text"], "[text:");
+    let desktop_log = std::fs::read_to_string(home.join("logs").join("desktop.log")).unwrap();
+    let logged_tags: Vec<&str> = desktop_log.lines().filter(|line| line.contains(" daemon_text ")).map(|line| tag_after(line, "text=")).collect();
+
+    assert_eq!(logged_tags.len(), code_points.len(), "{desktop_log}");
+    for (code_point, logged_tag) in code_points.iter().zip(logged_tags) {
+      let is_line_end = LINE_END_CODE_POINTS.contains(code_point);
+      assert_eq!(logged_tag == bare_tag, is_line_end, "U+{code_point:04X}");
+    }
+  }
+
+  /// The tags `desktop.log` writes for one daemon output line and for one daemon record whose message is `message`.
+  fn logged_tags_of(home: &Path, output_line: &str, message: &str) -> (String, String) {
+    let log = crate::log_file::start_on_disk(home, || 0);
+    let record = serde_json::json!({ "level": "warn", "msg": message });
+    log.ingest_daemon_chunk(crate::event_log::Stream::Err, format!("{output_line}\n").as_bytes());
+    log.ingest_daemon_chunk(crate::event_log::Stream::Out, format!("{record}\n").as_bytes());
+    assert!(log.flush_and_close(std::time::Duration::from_secs(5)));
+    let desktop_log = std::fs::read_to_string(home.join("logs").join("desktop.log")).unwrap();
+    let raw_entry = desktop_log.lines().find(|line| line.contains(" daemon_text ")).unwrap();
+    let json_entry = desktop_log.lines().find(|line| line.contains(" daemon_line ")).unwrap();
+    (tag_after(raw_entry, "text=").to_string(), tag_after(json_entry, "msg=").to_string())
+  }
+
+  fn tag_of(home: &Path, typed: &str) -> String {
+    let projected = projected_ring_buffer(&[serde_json::Value::String(typed.to_string())], home, 0);
+    tag_after(&projected[0].fields["text"], "[text:").to_string()
+  }
+
+  #[test]
+  fn a_text_without_control_characters_gets_the_tag_of_both_its_daemon_text_and_its_message() {
+    let home = scratch_folder("log-tag-plain");
+    let typed = ["disk", "full", "\u{e9}"].join(" ");
+
+    let (daemon_text_tag, message_tag) = logged_tags_of(&home, &typed, &typed);
+
+    assert_eq!(tag_of(&home, &typed), daemon_text_tag);
+    assert_eq!(tag_of(&home, &typed), message_tag);
+  }
+
+  /// The limit of the tool: the daemon's logger drops control characters from a message before the shell reads it.
+  #[test]
+  fn a_text_with_a_tab_gets_the_tag_of_its_daemon_text_and_not_of_its_message() {
+    let home = scratch_folder("log-tag-tab");
+    let typed = ["disk", "full"].join("\t");
+    let message_as_the_daemon_writes_it = typed.replace('\t', "");
+
+    let (daemon_text_tag, message_tag) = logged_tags_of(&home, &typed, &message_as_the_daemon_writes_it);
+
+    assert_eq!(tag_of(&home, &typed), daemon_text_tag);
+    assert_ne!(tag_of(&home, &typed), message_tag);
+  }
+
   #[test]
   fn another_install_tags_the_same_text_differently() {
     let home = scratch_folder("log-tag-here");

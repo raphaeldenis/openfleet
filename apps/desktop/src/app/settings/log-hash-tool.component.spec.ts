@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/angular/zoneless';
+import { fireEvent, render, screen } from '@testing-library/angular/zoneless';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DiagnosticsExport } from '../core/diagnostics-export';
@@ -69,8 +69,9 @@ describe('Settings → Diagnostics → find a text in the logs', () => {
     expect(textField()).toHaveAccessibleDescription(
       'Type the text as the daemon wrote it, without quotes or JSON escapes. '
       + 'For a daemon_text line, type the whole line without its final line break. '
-      + 'For msg and err_msg, the log holds the text after paths become ~ or $OPENFLEET_HOME, secrets are masked, '
-      + 'line breaks and tabs are removed and long texts are cut (after 5,120 characters at most), so the original text may find nothing. '
+      + 'For msg and err_msg, the log holds the text after paths become ~ or $OPENFLEET_HOME, secrets are masked '
+      + 'and long texts are cut (after 5,120 characters at most), so the original text may find nothing. '
+      + 'The msg and err_msg lines drop control and invisible characters (tab included) before the tag; a pasted text that contains any will not find those lines. '
       + 'A catalogued message shows as its id, without a tag.',
     );
   });
@@ -97,6 +98,57 @@ describe('Settings → Diagnostics → find a text in the logs', () => {
     await pasteAndCompute(user, 'a\r\nb');
 
     expect(logTagOf).toHaveBeenCalledWith('ab');
+  });
+
+  const carrying = (text: string) => ({ getData: () => text });
+  const insertions: [string, (field: HTMLElement, text: string) => boolean][] = [
+    ['pasted', (field, text) => fireEvent.paste(field, { clipboardData: carrying(text) })],
+    ['dropped', (field, text) => fireEvent.drop(field, { dataTransfer: carrying(text) })],
+  ];
+
+  it.each(insertions)('inserts a %s text without its line breaks, in place of the browser', async (_way, insert) => {
+    await renderTool();
+
+    const isLeftToTheBrowser = insert(textField(), 'a\r\nb');
+
+    expect(isLeftToTheBrowser).toBe(false);
+    expect(textField()).toHaveValue('ab');
+  });
+
+  it.each(insertions)('inserts a %s text that has no line break exactly as it is', async (_way, insert) => {
+    await renderTool();
+
+    insert(textField(), '  e\u0301  b ');
+
+    expect(textField()).toHaveValue('  e\u0301  b ');
+  });
+
+  // The Rust test `a_daemon_text_line_loses_only_cr_and_lf_from_its_end_before_it_is_tagged` lists the same code points.
+  const LINE_END_CODE_POINTS = [0x0a, 0x0d];
+  const KEPT_CODE_POINTS = [0x00, 0x09, 0x0b, 0x0c, 0x1b, 0x20, 0x85, 0xa0, 0x200b, 0x2028, 0x2029, 0xfeff];
+  const codePointCases = [...LINE_END_CODE_POINTS, ...KEPT_CODE_POINTS].map((codePoint) => ({
+    name: `U+${codePoint.toString(16).padStart(4, '0').toUpperCase()}`,
+    character: String.fromCharCode(codePoint),
+    isLineEnd: LINE_END_CODE_POINTS.includes(codePoint),
+  }));
+
+  it.each(codePointCases)('removes $name from a pasted text only when the log removes it from a line end', async ({ character, isLineEnd }) => {
+    await renderTool();
+
+    fireEvent.paste(textField(), { clipboardData: carrying(`ab${character}`) });
+
+    expect(textField()).toHaveValue(isLineEnd ? 'ab' : `ab${character}`);
+  });
+
+  it('inserts a pasted text over the selection, and hands the resulting text over', async () => {
+    const { user, logTagOf } = await renderTool();
+    await user.type(textField(), 'one two');
+    (textField() as HTMLInputElement).setSelectionRange(4, 7);
+
+    fireEvent.paste(textField(), { clipboardData: carrying('a\r\nb') });
+    await user.click(computeButton());
+
+    expect(logTagOf).toHaveBeenCalledWith('one ab');
   });
 
   it('leaves the text alone: no spellcheck, completion, correction or capitalisation, and no length cap', async () => {

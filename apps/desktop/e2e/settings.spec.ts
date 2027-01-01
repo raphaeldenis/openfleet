@@ -182,7 +182,42 @@ for (const rootFontSize of ['16px', '20px']) {
   });
 }
 
-test('the computed log tag can be selected', async ({ page }) => {
+test('the disabled log tag field looks unlike an enabled one', async ({ page }) => {
+  await openSettings(page);
+  await sectionTab(page, 'Diagnostics').click();
+  const lookOf = () => logTextField(page).evaluate((field) => `${getComputedStyle(field).opacity} ${getComputedStyle(field).borderStyle}`);
+  const disabledLook = await lookOf();
+  await logTextField(page).evaluate((field: HTMLInputElement) => { field.disabled = false; });
+  expect(await lookOf()).not.toBe(disabledLook);
+});
+
+test('the log tag and what to search for are set in the mono font', async ({ page }) => {
+  await openSettings(page);
+  await fakeDesktopShell(page);
+  await sectionTab(page, 'Diagnostics').click();
+  await logTextField(page).fill('disk full');
+  await computeTagButton(page).click();
+
+  const monoFont = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--mono').split(',')[0]!.trim());
+  const codes = page.getByTestId('log-tag-result').locator('code');
+  await expect(codes).toHaveCount(2);
+  for (const code of await codes.all()) expect(await code.evaluate((element) => getComputedStyle(element).fontFamily)).toContain(monoFont);
+});
+
+test('a text pasted with a line break loses the break, not gains a space',async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await openSettings(page);
+  await fakeDesktopShell(page);
+  await sectionTab(page, 'Diagnostics').click();
+  await page.evaluate(() => navigator.clipboard.writeText('a\r\nb'));
+
+  await logTextField(page).focus();
+  await page.keyboard.press('ControlOrMeta+V');
+
+  await expect(logTextField(page)).toHaveValue('ab');
+});
+
+test('the computed log tag can be selected',async ({ page }) => {
   await openSettings(page);
   await fakeDesktopShell(page);
   await sectionTab(page, 'Diagnostics').click();
