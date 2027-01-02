@@ -50,6 +50,7 @@ it.each([{ decision: 'approve', status: 'approved' }, { decision: 'deny', status
   expect((await decide(proposalId, decision, 'covered by policy')).status).toBe(409);
   const notifications = messages();
   expect(notifications).toHaveLength(1);
+  expect(notifications[0]!.body.split('\n')[0]).toBe(`[from agent · session governan · msg governance-${proposalId}]`);
   expect(notifications[0]!.body).toContain(`Proposal ${proposalId} ${status}: covered by policy`);
   expect(notifications[0]!.body).toContain('governance');
   expect(notifications[0]!.body).toContain('untrusted');

@@ -46,6 +46,7 @@ Records in [docs/adr](docs/adr):
 - [0004 Worker permission posture](docs/adr/0004-worker-permission-posture-by-default.md): new projects start on the worker permission profile.
 - [0005 Templates in English](docs/adr/0005-templates-in-english.md): team pack templates stay in English, only the preamble is translated.
 - [0006 Maintainer-specific content](docs/adr/0006-no-personal-content-in-default-pack.md): maintainer-specific content stays out of the default pack.
+- [0007 Edited copies of the team pack](docs/adr/0007-edited-copies-live-in-notes.md): edited copies live in project notes, profiles in rows.
 
 ### Sessions, managers and worktrees
 
@@ -132,7 +133,7 @@ Requires Node >=26 (`engines`); The pre-push hook, the packaged app and the work
     pnpm dev:core          # daemon on 127.0.0.1:7331
     pnpm dev               # daemon + Tauri window
 
-`pnpm e2e` starts its daemon on a fresh `OPENFLEET_HOME` (`$TMPDIR/of-e2e-XXXXXX`) created once per run and removed when the run ends, so a database migrated by another branch never leaks into it. It picks two free ports at run time (daemon and web), so it is safe to run next to `pnpm dev` on 7331/1420 (and in parallel with another e2e run). `OPENFLEET_E2E_PORTS=<webPort>,<daemonPort>` pins them for a deterministic run. The daemon accepts the e2e web origin through `OPENFLEET_ALLOWED_ORIGINS` (comma-separated `http://localhost:<port>`-style loopback origins; anything else is ignored).
+`pnpm e2e` starts its daemon on a fresh `OPENFLEET_HOME` (`$TMPDIR/of-e2e-XXXXXX`) created once per run and removed when the run ends, so a database migrated by another branch never leaks into it. It picks two free ports at run time (daemon and web), so it is safe to run next to `pnpm dev` on 7331/1420 (and in parallel with another e2e run). `OPENFLEET_E2E_PORTS=<webPort>,<daemonPort>` pins them for a deterministic run. `OPENFLEET_E2E_WEBSERVER_TIMEOUT_MS=<milliseconds>` (1 to 2147483647) sets how long each of the two servers may take to start, for a loaded machine; absent or empty, Playwright's default applies (60000 ms), and any other value stops the run when the config loads. The daemon accepts the e2e web origin through `OPENFLEET_ALLOWED_ORIGINS` (comma-separated `http://localhost:<port>`-style loopback origins; anything else is ignored).
 
 When 7331 is taken, `pnpm dev:core` listens on a free port instead and prints the URL to open the web app on it (`http://localhost:1420/?daemon=http://127.0.0.1:<port>`; only loopback http origins are accepted). An explicit `OPENFLEET_PORT` is never replaced. The Tauri window (`pnpm dev` / `tauri dev`) keeps 7331 and 1420: its dev URL, CSP and daemon probe are fixed, and so is the packaged app, which reuses a daemon on 7331.
 
@@ -214,7 +215,7 @@ Clippy is blocking in the hook, as in `ci.yml`: all Tauri targets run with `-D w
 | `pnpm e2e` | unless `scripts/pre-push.conf` cuts it off | `ci.yml` lists it for macOS and Ubuntu |
 | `cargo +1.88.0 test --lib`, `cargo +1.99.0 clippy --all-targets -- -D warnings` (both `--locked`) | always | tests use the declared minimum Rust version, Clippy uses an exact pin, both disable bundle inputs and block on failure |
 | `playwright install` | never | the browsers are installed once on the machine |
-| clean clone of the pushed commit | working tree | the hook fails on untracked, non-ignored files under `packages/`, `apps/`, `scripts/` (absent from a clean clone: `git add` them or list them in `.gitignore`) and warns on uncommitted tracked changes |
+| clean clone of the pushed commit | working tree | the hook fails on untracked, non-ignored files under `packages/`, `apps/`, `scripts/` (absent from a clean clone: `git add` them or list them in `.gitignore`), refuses a push of `HEAD` from a dirty tree before any step, and warns on uncommitted tracked changes otherwise |
 | macOS shared runner | your machine | nothing runs on a shared runner while the workflow is disabled |
 
 `scripts/ci-hook-parity.test.ts` fails when `ci.yml` runs a `pnpm` command that the hook neither runs nor lists, with a reason, in its `EXCEPTIONS`. It also checks Cargo command parity, the test toolchain against `rust-version`, the exact Clippy pin and blocking arguments, failure propagation and the shared bundle-free configuration.

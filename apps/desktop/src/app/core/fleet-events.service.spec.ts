@@ -860,7 +860,7 @@ describe('FleetEventsService offline sends (AUD-14)', () => {
 
     service.sendAttach('s1');
     service.sendResize('s1', 80, 24);
-    service.dropQueuedSendsFor('s1');
+    service.forgetTerminalOf('s1');
     socket.dispatchOpen();
 
     expect(sentTypes(socket)).not.toContain('attach');
@@ -910,6 +910,158 @@ describe('FleetEventsService reconnect cycle attach dedupe (AUD-14)', () => {
     FakeWebSocket.instances[1]!.dispatchOpen();
 
     expect(sentTypes(FakeWebSocket.instances[1]!).filter((type) => type === 'attach')).toHaveLength(1);
+  });
+});
+
+describe('FleetEventsService terminal output around an attach', () => {
+  beforeEach(() => {
+    FakeWebSocket.instances = [];
+    vi.stubGlobal('WebSocket', FakeWebSocket);
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: () => Promise.resolve({ ticket: 'fake-ticket' }) }));
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  async function openedService() {
+    const service = new FleetEventsService();
+    await service.connect();
+    const socket = FakeWebSocket.instances[0]!;
+    socket.dispatchOpen();
+    const shown: string[] = [];
+    service.output('s1').subscribe(({ data }) => shown.push(data));
+    return { service, socket, shown };
+  }
+
+  const liveOutput = (data: string) => ({ type: 'session.output', sessionId: 's1', data });
+  const replayOf = (data: string) => ({ type: 'session.replay', sessionId: 's1', data });
+
+  // The daemon sends the replay in the turn it reads the output buffer: a frame before the replay is in it, a frame after is not.
+  it('shows once the output the daemon sends before the replay, and once the output it sends after', async () => {
+    const { service, socket, shown } = await openedService();
+    service.sendAttach('s1');
+
+    socket.dispatchMessage(liveOutput('written before the daemon got the attach;'));
+    socket.dispatchMessage(liveOutput('written while it handled the attach;'));
+    socket.dispatchMessage(replayOf('written before the daemon got the attach;written while it handled the attach;'));
+    socket.dispatchMessage(liveOutput('written after the replay;'));
+
+    expect(shown.join('')).toBe('written before the daemon got the attach;written while it handled the attach;written after the replay;');
+  });
+
+  it('holds back the live output of an attach that was queued until the socket opened', async () => {
+    const service = new FleetEventsService();
+    await service.connect();
+    const shown: string[] = [];
+    service.output('s1').subscribe(({ data }) => shown.push(data));
+    service.sendAttach('s1');
+    const socket = FakeWebSocket.instances[0]!;
+    socket.dispatchOpen();
+
+    socket.dispatchMessage(liveOutput('early;'));
+    socket.dispatchMessage(replayOf('early;'));
+
+    expect(shown).toEqual(['early;']);
+  });
+
+  it('announces the live output it holds back from the terminal as fresh output', async () => {
+    const { service, socket } = await openedService();
+    const fresh: string[] = [];
+    service.liveOutputSessionIds.subscribe((sessionId) => fresh.push(sessionId));
+    service.sendAttach('s1');
+
+    socket.dispatchMessage(liveOutput('early'));
+
+    expect(fresh).toEqual(['s1']);
+  });
+
+  // A second attach of the same socket sends nothing, so no further replay comes to carry the output.
+  it('keeps showing live output to a terminal that comes back to a session already replayed', async () => {
+    const { service, socket, shown } = await openedService();
+    service.sendAttach('s1');
+    socket.dispatchMessage(replayOf('history;'));
+    service.sendAttach('s1');
+
+    socket.dispatchMessage(liveOutput('after coming back;'));
+
+    expect(shown).toEqual(['history;', 'after coming back;']);
+  });
+
+  it('gives the whole history once to a terminal that comes back to a session it left', async () => {
+    const { service, socket } = await openedService();
+    const firstVisit = service.output('s1').subscribe();
+    service.sendAttach('s1');
+    socket.dispatchMessage(replayOf('history;'));
+    firstVisit.unsubscribe();
+    service.forgetTerminalOf('s1');
+
+    const shownOnReturn: string[] = [];
+    service.output('s1').subscribe(({ data }) => shownOnReturn.push(data));
+    service.sendAttach('s1');
+    socket.dispatchMessage(liveOutput('written while coming back;'));
+    socket.dispatchMessage(replayOf('history;written while coming back;'));
+    socket.dispatchMessage(liveOutput('written after;'));
+
+    expect(shownOnReturn.join('')).toBe('history;written while coming back;written after;');
+  });
+
+  it('gives the history once to a terminal that comes back before the previous replay arrived', async () => {
+    const { service, socket } = await openedService();
+    const firstVisit = service.output('s1').subscribe();
+    service.sendAttach('s1');
+    firstVisit.unsubscribe();
+    service.forgetTerminalOf('s1');
+    const shownOnReturn: string[] = [];
+    service.output('s1').subscribe(({ data }) => shownOnReturn.push(data));
+    service.sendAttach('s1');
+
+    socket.dispatchMessage(replayOf('history;'));
+    socket.dispatchMessage(liveOutput('written between the two replays;'));
+    socket.dispatchMessage(replayOf('history;written between the two replays;'));
+    socket.dispatchMessage(liveOutput('written after;'));
+
+    expect(shownOnReturn.join('')).toBe('history;written between the two replays;written after;');
+  });
+
+  // A terminal asks for its replay again from an effect, which runs after the socket has opened and may have spoken.
+  it('holds back the output a fresh socket sends to an open terminal before that terminal attaches again', async () => {
+    const { service, socket, shown } = await openedService();
+    service.sendAttach('s1');
+    socket.dispatchMessage(replayOf('history;'));
+    socket.dispatchClose();
+    await vi.advanceTimersByTimeAsync(1000);
+    const nextSocket = FakeWebSocket.instances[1]!;
+    nextSocket.dispatchOpen();
+
+    nextSocket.dispatchMessage(liveOutput('before the terminal asked again;'));
+    service.sendAttach('s1');
+    nextSocket.dispatchMessage(replayOf('history;before the terminal asked again;'));
+
+    expect(shown).toEqual(['history;', 'history;before the terminal asked again;']);
+  });
+
+  it('gives the history to a terminal that comes back after the socket dropped its unanswered attach', async () => {
+    // Not openedService(): its terminal stays on s1, and a reconnect resets the count of an open terminal.
+    const service = new FleetEventsService();
+    await service.connect();
+    const socket = FakeWebSocket.instances[0]!;
+    socket.dispatchOpen();
+    const firstVisit = service.output('s1').subscribe();
+    service.sendAttach('s1');
+    firstVisit.unsubscribe();
+    service.forgetTerminalOf('s1');
+    socket.dispatchClose();
+    await vi.advanceTimersByTimeAsync(1000);
+    const nextSocket = FakeWebSocket.instances[1]!;
+    nextSocket.dispatchOpen();
+
+    const shownOnReturn: string[] = [];
+    service.output('s1').subscribe(({ data }) => shownOnReturn.push(data));
+    service.sendAttach('s1');
+    nextSocket.dispatchMessage(replayOf('history;'));
+
+    expect(shownOnReturn).toEqual(['history;']);
   });
 });
 
@@ -1441,7 +1593,7 @@ describe('FleetEventsService daemon issues and background failures', () => {
     });
 
     describe('known escalation ids', () => {
-      const knownIds = () => [...service.knownEscalationIds()];
+      const knownIds = () => [...service.knownEscalationIds().keys()];
 
       it('holds no id before any snapshot', () => {
         expect(knownIds()).toEqual([]);

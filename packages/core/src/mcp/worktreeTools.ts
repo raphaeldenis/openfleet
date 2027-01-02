@@ -1,8 +1,8 @@
 import { MANAGER_ROLE, OpenFleetError, type Session, type WorktreeRefusalReason } from '@openfleet/shared';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
-import { isPartialRemoval } from '../git/worktreeInventory.js';
-import { sameGitRepository } from '../git/worktrees.js';
+import { isPartialRemoval, isUnknownStateRefusal } from '../git/worktreeInventory.js';
+import { isUnfinishedAdd, sameGitRepository, WorktreeError } from '../git/worktrees.js';
 import type { WorktreeService } from '../worktrees/worktreeService.js';
 import { ok, refuse } from './toolResults.js';
 
@@ -30,12 +30,28 @@ const AGENT_HINT_BY_REASON: Record<AgentRefusalReason, string | undefined> = {
   removal_refused: 'Check it with git status; if it is still refused, leave it and tell a human.',
 };
 
+// No remove_worktree here: an unfinished worktree has no project marker, so the tool refuses it.
+const UNFINISHED_ADD_AGENT_HINT = `${LEAVE_IT_TO_A_HUMAN} Retry once with a new branch name (if the branch existed, use it as base_ref). If that stops too, stop and tell a human.`;
+
+/** The failure of a create_worktree as an agent reads it: a stopped `git worktree add` leaves its leftover to a human. */
+export function asAgentCreationFailure(error: unknown): unknown {
+  const isStoppedCreation = error instanceof WorktreeError && isUnfinishedAdd(error);
+  if (!isStoppedCreation) return error;
+  return new WorktreeError(error.code, error.message, UNFINISHED_ADD_AGENT_HINT);
+}
+
+function agentHintOf(error: OpenFleetError, reason: AgentRefusalReason): string | undefined {
+  if (isUnknownStateRefusal(error)) return 'Do not remove or prune anything: leave it and tell a human.';
+  if (isPartialRemoval(error)) return LEAVE_IT_TO_A_HUMAN;
+  return AGENT_HINT_BY_REASON[reason];
+}
+
 /** The refusal as an agent reads it: the reason travels in the text, as the error line carries no structured detail. */
 function asAgentRefusal(error: unknown): unknown {
   if (!(error instanceof OpenFleetError)) return error;
   const detail = error.options.detail as { reason?: AgentRefusalReason } | undefined;
   if (detail?.reason === undefined) return error;
-  const reasonHint = isPartialRemoval(error) ? LEAVE_IT_TO_A_HUMAN : AGENT_HINT_BY_REASON[detail.reason];
+  const reasonHint = agentHintOf(error, detail.reason);
   return new OpenFleetError(error.code, `${error.message} (reason: ${detail.reason})`, { hint: reasonHint ?? error.options.hint, detail });
 }
 

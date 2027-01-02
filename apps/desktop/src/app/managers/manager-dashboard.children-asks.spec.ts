@@ -3,7 +3,7 @@ import { signal } from '@angular/core';
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
 import { of } from 'rxjs';
 import { beforeEach, describe, expect, it } from 'vitest';
-import type { Approval, WorkingState } from '@openfleet/shared';
+import { escalationItemOf, type Approval, type WorkingState } from '@openfleet/shared';
 import { ManagerDashboardComponent } from './manager-dashboard.component';
 import { FleetApiService } from '../core/fleet-api.service';
 import { FleetEventsService } from '../core/fleet-events.service';
@@ -24,7 +24,7 @@ async function renderChildRow({ child = CHILD_SESSION, states = [], approvals = 
     sessions: signal([MANAGER_SESSION, child]),
     approvals: signal(approvals),
     escalations: signal(openEscalationIds.map((id) => ({ id }))),
-    knownEscalationIds: signal<ReadonlySet<string>>(new Set([...openEscalationIds, ...settledEscalationIds])),
+    knownEscalationIds: signal<ReadonlyMap<string, string>>(new Map([...openEscalationIds, ...settledEscalationIds].map((id) => [id, 'CCM-1']))),
     snapshotReceived: signal(true),
     workingStates: signal(new Map(states.map((state) => [state.sessionId, state]))),
     workingStatesReported: signal(true),
@@ -83,10 +83,11 @@ describe('ManagerDashboardComponent children table, what each child waits on', (
   });
 
   it('user reads the question of an open escalation and that it is in the Inbox', async () => {
-    const row = await renderChildRow({ states: [childState({ questionsForHuman: ['[esc:e1] Ship today?'] })], openEscalationIds: ['e1'] });
+    const row = await renderChildRow({ states: [childState({ questionsForHuman: [escalationItemOf({ id: 'e1', ticket: 'CCM-1' })] })], openEscalationIds: ['e1'] });
 
-    const line = within(row.getByTitle('Ship today? (in the Inbox)'));
-    expect(line.getByText('Ship today?')).toBeTruthy();
+    const question = 'Escalation on CCM-1: a human answer is needed, see the Inbox';
+    const line = within(row.getByTitle(`${question} (in the Inbox)`));
+    expect(line.getByText(question)).toBeTruthy();
     expect(line.getByText('(in the Inbox)')).toBeTruthy();
   });
 
@@ -110,9 +111,9 @@ describe('ManagerDashboardComponent children table, what each child waits on', (
   });
 
   it('user does not see the line of a settled escalation as a pending question', async () => {
-    const row = await renderChildRow({ states: [childState({ questionsForHuman: ['[esc:e1] Ship today?'] })], settledEscalationIds: ['e1'] });
+    const row = await renderChildRow({ states: [childState({ questionsForHuman: [escalationItemOf({ id: 'e1', ticket: 'CCM-1' })] })], settledEscalationIds: ['e1'] });
 
-    expect(row.queryByText(/Ship today/)).toBeNull();
+    expect(row.queryByText(/Escalation on CCM-1/)).toBeNull();
   });
 
   it('user does not see a question again once their reply to it is delivered', async () => {

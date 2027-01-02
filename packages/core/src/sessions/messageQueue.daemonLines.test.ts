@@ -55,7 +55,7 @@ describe('the daemon lines a session waiting on the human skips', () => {
   });
 
   it('skips the [verdict] line that report_ship_verdict wraps in an agent message envelope', () => {
-    const verdictEnvelope = wrapAgentMessage({ fromSessionId: 'c1c1c1c1-0000-0000-0000-000000000000', fromBranch: 'ccm-5151', messageId: 'm1', body: '[verdict] no-go CCM-5151 @ 91b30d17: missing test' });
+    const verdictEnvelope = wrapAgentMessage({ fromSessionId: 'c1c1c1c1-0000-0000-0000-000000000000', messageId: 'm1', body: '[verdict] no-go CCM-5151 @ 91b30d17: missing test' });
     const queue = aQueueWith([verdictEnvelope, 'human hello']);
 
     const next = queue.nextPending('s1', { skipDaemonLines: true });

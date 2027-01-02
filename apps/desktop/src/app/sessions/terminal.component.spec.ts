@@ -9,6 +9,9 @@ import { fakeFleetEvents } from '../testing/fleet-events.testing';
 
 const fakeEventsService = () => fakeFleetEvents({ connected: signal(true) });
 
+const live = (data: string) => ({ data, isReplay: false });
+const replay = (data: string) => ({ data, isReplay: true });
+
 const visibleText = (terminal: Terminal): string => {
   const lines = Array.from({ length: terminal.rows }, (_, row) => terminal.buffer.active.getLine(row)?.translateToString(true) ?? '');
   return lines.join('\n').trim();
@@ -27,8 +30,8 @@ describe('TerminalComponent', () => {
     component.terminal!.input('y');
     expect(fake.sendInput).toHaveBeenCalledWith('s1', 'y');
 
-    fake.output('s1').next('replayed ');
-    fake.output('s1').next('live');
+    fake.output('s1').next(replay('replayed '));
+    fake.output('s1').next(live('live'));
     await waitFor(() => {
       expect(component.terminal!.buffer.active.getLine(0)?.translateToString(true)).toContain('replayed live');
     });
@@ -60,9 +63,9 @@ describe('TerminalComponent', () => {
     sessionId.set('s3');
     await fixture.whenStable();
 
-    fake.output('s1').next('stale for s1');
-    fake.output('s2').next('stale for s2');
-    fake.output('s3').next('current live');
+    fake.output('s1').next(live('stale for s1'));
+    fake.output('s2').next(live('stale for s2'));
+    fake.output('s3').next(live('current live'));
 
     await waitFor(() => {
       expect(visibleText(fixture.componentInstance.terminal!)).toBe('current live');
@@ -204,7 +207,7 @@ describe('TerminalComponent', () => {
       providers: [{ provide: FleetEventsService, useValue: fake }],
     });
     expect(fake.sendAttach).toHaveBeenCalledTimes(1);
-    fake.output('s1').next('stale before the drop\r\n'); // xterm's clear() keeps the cursor line, so the text sits on the line above it
+    fake.output('s1').next(live('stale before the drop\r\n')); // xterm's clear() keeps the cursor line, so the text sits on the line above it
     await waitFor(() => {
       expect(visibleText(fixture.componentInstance.terminal!)).toBe('stale before the drop');
     });

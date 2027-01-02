@@ -1,5 +1,6 @@
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 import { adminHeaders, api, COMMAND_POLICY_LOCK, signInAsAdmin } from './support/daemon';
+import { interceptFromTheFirstLoad } from './support/inFlightFocus';
 
 const POLICY_STATUS = 'policy-save-status';
 const LONGEST_RULE_ID = 'no-generic-send-message-to-fleet-session';
@@ -210,6 +211,7 @@ test.describe('command policy screen', { lock: COMMAND_POLICY_LOCK }, () => {
   });
 
   test('a failed save keeps the previous mode on screen and says nothing changed', async ({ page }) => {
+    await interceptFromTheFirstLoad(page);
     await openCommandPolicy(page);
     await page.route(`${api}/api/command-policy`, async (route) => {
       if (route.request().method() !== 'PUT') return route.fallback();

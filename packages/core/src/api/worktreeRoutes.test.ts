@@ -433,6 +433,8 @@ describe('DELETE /api/projects/:id/worktrees', () => {
     async function aDeletedWorktreeWithALiveSession() {
       const project = await projectWithAWorktree('task/gone');
       const session = await sessionIn(project.worktree, project.projectId);
+      // Keeps the worktrees root non-empty: an empty one cannot be told from an unreachable one.
+      mkdirSync(join(dirname(project.worktree), 'neighbour'));
       rmSync(project.worktree, { recursive: true });
       return { ...project, session };
     }

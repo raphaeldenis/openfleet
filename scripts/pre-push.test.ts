@@ -406,14 +406,92 @@ describe('pre-push gate', () => {
       expect(hasProofForHead()).toBe(false);
     });
 
-    it('is not written when the tree is dirty at the start', () => {
+    const toolCallsLog = () => join(fakeBin, 'tool-calls.log');
+    const recordToolCalls = () => {
+      for (const tool of ['pnpm', 'cargo', 'rustup']) installFakeTool(tool, `echo "${tool} $*" >>"${toolCallsLog()}"`);
+    };
+    const toolCalls = () => (existsSync(toolCallsLog()) ? readFileSync(toolCallsLog(), 'utf8') : '');
+
+    it('refuses a push of HEAD from a dirty tree before any step, counting the paths without naming them', () => {
+      installHook({ e2eSetting: '' });
+      commitFiles('packages/core/src/tracked.ts');
+      recordToolCalls();
+
+      const { status, stdout, stderr } = gitPush({
+        beforeRun: () => {
+          writeRepoFile('packages/core/src/tracked.ts', 'changed\n');
+          writeRepoFile('notes-zorblax.txt', 'x\n');
+          writeRepoFile('drafts/first-zorblax.txt', 'x\n');
+          writeRepoFile('drafts/second-zorblax.txt', 'x\n');
+          return undefined;
+        },
+      });
+
+      expect(status).toBe(1);
+      expect(stderr).toContain('no proof written: the working tree is not clean (4 paths) — push aborted');
+      expect(stdout + stderr).not.toMatch(/tracked\.ts|zorblax|drafts/);
+      expect(stdout + stderr).not.toContain('step skipped');
+      expect(toolCalls()).toBe('');
+      expect(hasProofForHead()).toBe(false);
+    });
+
+    it('ends the dirty-tree refusal with the way out that loses nothing', () => {
       installHook({ e2eSetting: '' });
 
-      const { status, stdout } = gitPush({ beforeRun: () => void writeRepoFile('notes.txt', 'x\n') });
+      const { stderr } = gitPush({ beforeRun: () => void writeRepoFile('notes.txt', 'x\n') });
+
+      expect(stderr.trimEnd().endsWith('Commit what belongs to this push; stash the rest, or move untracked files under .scratch/ (.scratch/ is deleted with the worktree). Delete or discard nothing to pass.')).toBe(true);
+    });
+
+    it('refuses a push of HEAD before any step when the state of the working tree cannot be read', () => {
+      installHook({ e2eSetting: '' });
+      recordToolCalls();
+
+      const { status, stdout, stderr } = gitPush({ beforeRun: () => void writeRepoFile('.git/index', 'not an index\n') });
+
+      expect(status).toBe(1);
+      expect(stderr.trimEnd().endsWith('no proof written: the state of the working tree cannot be read — push aborted. Delete or discard nothing to pass; tell a human.')).toBe(true);
+      expect(stdout + stderr).not.toContain('paths)');
+      expect(toolCalls()).toBe('');
+      expect(hasProofForHead()).toBe(false);
+    });
+
+    it('runs every step and writes the proof for a push of HEAD from a clean tree', () => {
+      installHook({ e2eSetting: '' });
+      recordToolCalls();
+
+      const { status, stdout, stderr } = gitPush();
 
       expect(status).toBe(0);
-      expect(stdout).toContain('no proof written: the working tree is not clean');
-      expect(hasProofForHead()).toBe(false);
+      expect(stderr).not.toContain('not clean');
+      expect(stdout).toContain('proof written for');
+      expect(toolCalls()).toContain('pnpm test\n');
+      expect(toolCalls()).toContain('pnpm e2e\n');
+    });
+
+    it('runs every step for a push that does not include HEAD, even from a dirty tree', () => {
+      installHook({ e2eSetting: '' });
+      recordToolCalls();
+
+      const { status, stdout } = gitPush({
+        beforeRun: () => {
+          writeRepoFile('notes.txt', 'x\n');
+          return git('rev-parse', 'HEAD~1');
+        },
+      });
+
+      expect(status).toBe(0);
+      expect(stdout).toContain('no proof written: the push does not include HEAD');
+      expect(toolCalls()).toContain('pnpm test\n');
+    });
+
+    it('is not refused to a dry run on a dirty tree, which writes no proof anyway', () => {
+      installHook({ e2eSetting: '' });
+
+      const { status, stdout } = pushDocumentationOnly({ beforeRun: () => void writeRepoFile('notes.txt', 'x\n') });
+
+      expect(status).toBe(0);
+      expect(stdout).toContain('pnpm e2e');
     });
 
     it('is not written when a step dirties the tree', () => {
@@ -479,6 +557,7 @@ describe('pre-push gate', () => {
       { refusal: 'an untracked test input', refuse: () => writeRepoFile('scripts/forgotten.sh', 'x\n') },
       { refusal: 'the Node version', refuse: () => installFakeTool('node', 'echo 1.0.0') },
       { refusal: 'a missing pnpm', refuse: () => unlinkSync(join(fakeBin, 'pnpm')) },
+      { refusal: 'a dirty tree', refuse: () => writeRepoFile('notes.txt', 'x\n') },
     ])('of an earlier green run is removed when $refusal refuses the same commit', ({ refuse }) => {
       installHook({ e2eSetting: '' });
       gitPush({ beforeRun: commitInventedName, env: { CI: '' } });
@@ -511,10 +590,22 @@ describe('pre-push gate', () => {
       expect(readProof()).toBe(proofOfThePush);
     });
 
-    it('missing after a dirty-tree push comes with a new commit pushed from a clean tree', () => {
+    it('is not refused to a call by hand from a terminal on a dirty tree', () => {
       installHook({ e2eSetting: '' });
-      gitPush({ beforeRun: () => void writeRepoFile('notes.txt', 'x\n') });
-      unlinkSync(join(repo, 'notes.txt'));
+      writeRepoFile('notes.txt', 'x\n');
+
+      const result = callByHandFromATerminal();
+
+      expect(result.status).toBe(0);
+      expect(result.stdout).toContain('no proof written: the call is by hand, with no pushed ref');
+    });
+
+    it('missing after a push that a step left dirty comes with a new commit pushed from a clean tree', () => {
+      installHook({ e2eSetting: '' });
+      installFakeTool('pnpm', '[ "$1" = "lint" ] && echo x > left-behind.txt\nexit 0');
+      gitPush();
+      unlinkSync(join(repo, 'left-behind.txt'));
+      installFakeTool('pnpm', 'exit 0');
       const upToDatePush = spawnSync('/bin/sh', CALL_BY_GIT_PUSH, { cwd: repo, input: '', encoding: 'utf8', env: cleanEnv({ PATH: `${fakeBin}:/usr/bin:/bin`, HOME: fakeBin, OPENFLEET_FORBIDDEN_NAMES_FILE: join(fakeBin, 'no-list') }) });
       expect(upToDatePush.status).toBe(0);
       expect(hasProofForHead()).toBe(false);
