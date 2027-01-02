@@ -385,7 +385,8 @@ describe('importScape on a home that already holds an import', () => {
         expect(storedTitleOf(SECOND_ROW_ID)).toBe('retitled in Scape');
       });
 
-      // Deleting the column also records an OpenFleet history entry on this row, which holds it back by itself.
+      // Deleting the column removes this row's cell and changes its updated_at, so the row differs from the ledger
+      // before the table block and the history. It also records an OpenFleet history entry on this row, which holds it back by itself.
       it.fails('IMPORT-SCAPE-DELETED-COLUMN-ROWS01: writes a Scape change to a row that held a value in that column',() => {
         run();
         deletePriorityInOpenFleet();
