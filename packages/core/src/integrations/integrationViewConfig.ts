@@ -32,7 +32,7 @@ const identityOf = (kind: 'approved' | 'withheld', active: ActiveViewRecord): st
   JSON.stringify([kind, active.approvedRev, active.approvedDigest, active.jql, active.fields]);
 
 /**
- * A profile with no active configuration runs the default query, whatever proposal is waiting: a proposal never changes what is polled.
+ * A profile with no active configuration runs the default query of its resource (none for a resource that is not a project key), whatever proposal is waiting: a proposal never changes what is polled.
  * A profile with one runs the content a human approved and nothing else; when the stored content no longer matches its approval, nothing runs at all, the default query included.
  */
 export const pollQueryOf = (record: ViewConfigRecord | undefined): PollQuery => {

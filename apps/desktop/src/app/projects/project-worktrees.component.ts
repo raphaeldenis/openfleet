@@ -27,7 +27,7 @@ const folderNameOf = (path: string): string => path.split('/').filter(Boolean).a
 
 const pluralFilesIgnored = (count: number): string => `${count} ignored ${count === 1 ? 'file' : 'files'} deleted`;
 
-/** git stopped tracking the folder: files remain in it, or it is unreachable. The listing marks no other worktree `removal_refused`. */
+/** `removal_refused` marks a folder git stopped tracking while files remain in it, and any folder or worktree that is unreachable. */
 const isLeftover = ({ notRemovableReason }: WorktreeEntry): boolean => notRemovableReason === 'removal_refused';
 
 /** The worktrees of one project's repositories: why each one stays or goes, and a confirmed removal that never forces. */

@@ -1,4 +1,4 @@
-import { EVIDENCE_MESSAGE, OpenFleetError, WORKING_STATE_MAX_ITEMS_PER_SECTION, isExecutedClaim, type ArbiterOpinion, type EscalatingClass, type EscalationAnswerBody, type EscalationPolicy, type EscalationQuestionView, type EscalationStatus, type EscalationView, type PlanQuestion, type ReproClaim, type WorkingState, type WorkingStateSections } from '@openfleet/shared';
+import { ESCALATION_ITEM_PREFIX, EVIDENCE_MESSAGE, OpenFleetError, WORKING_STATE_MAX_ITEMS_PER_SECTION, escalationItemOf, isExecutedClaim, type ArbiterOpinion, type EscalatingClass, type EscalationAnswerBody, type EscalationPolicy, type EscalationQuestionView, type EscalationStatus, type EscalationView, type PlanQuestion, type ReproClaim, type WorkingState, type WorkingStateSections } from '@openfleet/shared';
 import type { DatabaseSync } from 'node:sqlite';
 import { inTransaction } from '../db/transaction.js';
 import { log } from '../logger.js';
@@ -6,7 +6,8 @@ import type { EventBus } from '../events/eventBus.js';
 import { BLANK_CLAIM_MESSAGE, hasBlankClaim, lacksExecutedEvidence, sanitizedReproClaim } from '../review/sanitizedReproClaim.js';
 import type { WorkingStateService } from '../workingState/workingStateService.js';
 import type { AuditWriter, AuditedDecision } from './auditWriter.js';
-import { ESCALATION_ITEM_PREFIX, UNCLASSIFIED_LABEL, escalationItemOf, humanReadableText, renderEscalationBody } from './escalationBody.js';
+import { assertHumanQuestionsAreComplete } from './decisionFields.js';
+import { UNCLASSIFIED_LABEL, humanReadableText, renderEscalationBody } from './escalationBody.js';
 import type { EscalationRepository, NewQuestion, StoredBatch, StoredEscalation, StoredQuestion, QuestionStatus } from './escalationRepository.js';
 import { routeQuestion, type QuestionRoute, type QuestionRouting } from './questionRouting.js';
 
@@ -112,10 +113,11 @@ const sectionsOf = (state: WorkingState | undefined): WorkingStateSections => ({
 });
 
 const questionViewOf = (question: StoredQuestion): EscalationQuestionView => {
-  const { questionId, text, declaredClass, effectiveClasses, reason, options, recommendation, humanAnswer, answeredAt } = question;
+  const { questionId, text, declaredClass, effectiveClasses, reason, context, whyNow, options, recommendation, expectedAnswer, humanAnswer, answeredAt } = question;
   return {
     questionId, text, declaredClass, effectiveClasses, status: question.status === 'answered' ? 'answered' : 'pending_human',
-    ...(reason && { reason }), ...(options && { options }), ...(recommendation && { recommendation }), ...(humanAnswer && { humanAnswer }), ...(answeredAt && { answeredAt }),
+    ...(reason && { reason }), ...(context && { context }), ...(whyNow && { whyNow }), ...(options && { options }), ...(recommendation && { recommendation }), ...(expectedAnswer && { expectedAnswer }),
+    ...(humanAnswer && { humanAnswer }), ...(answeredAt && { answeredAt }),
   };
 };
 
@@ -411,6 +413,7 @@ export class EscalationService {
         const reopen = reopenPlans.get(question.id);
         return { question, reopen, routing: this.routingOf({ question, reopen, policy: batch.policy }) };
       });
+      assertHumanQuestionsAreComplete(routed.filter(({ routing }) => routing.route === 'human').map(({ question }) => question));
       for (const { question, routing, reopen } of routed) repository.insertQuestion(this.newQuestionOf({ batchId, question, routing, reopen }));
 
       const idsOfRoute = (route: QuestionRoute) => routed.filter(({ routing }) => routing.route === route).map(({ question }) => question.id);
@@ -473,12 +476,16 @@ export class EscalationService {
     const reason = reasonOf(routing, reopen);
     const options = question.options?.map(humanReadableText);
     const recommendation = readableOptional(question.recommendation);
+    const context = readableOptional(question.context);
+    const whyNow = readableOptional(question.why_now);
+    const expectedAnswer = readableOptional(question.expected_answer);
     const paths = question.paths?.map(humanReadableText);
     const resolution = reopen?.evidence ?? question.resolution;
     return {
       batchId, questionId: question.id, text: humanReadableText(question.text), declaredClass: humanReadableText(question.class),
       computedClasses: routing.computed, effectiveClasses: routing.effective, route: routing.route, status: STATUS_OF_ROUTE[routing.route],
       ...(reason !== undefined && { reason }), ...(options && { options }), ...(recommendation && { recommendation }), ...(paths && { paths }),
+      ...(context && { context }), ...(whyNow && { whyNow }), ...(expectedAnswer && { expectedAnswer }),
       ...(resolution && { resolution }),
       ...(reopen?.contested && { reopensBatchId: reopen.contested.batchId, reopensQuestionId: reopen.contested.questionId }),
     };

@@ -146,7 +146,7 @@ describe('user can hand a design link or a spec path to a session and the daemon
 
 describe('user is protected from handovers the human never typed', () => {
   it('records nothing from an agent message, even one quoting a design link', async () => {
-    const agentMessage = wrapAgentMessage({ fromSessionId: 'aaaaaaaa-1111', fromBranch: 'main', messageId: 'm1', body: `please look at ${DESIGN_LINK} and ${SPEC_PATH}` });
+    const agentMessage = wrapAgentMessage({ fromSessionId: 'aaaaaaaa-1111', messageId: 'm1', body: `please look at ${DESIGN_LINK} and ${SPEC_PATH}` });
 
     const answer = await humanTypes(agentMessage);
 

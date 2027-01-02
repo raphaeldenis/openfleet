@@ -42,7 +42,8 @@ interface FleetAsks {
   readonly answeredReplies: ReadonlyMap<string, AnsweredReply>;
   readonly approvals: readonly Approval[];
   readonly openEscalationIds: ReadonlySet<string>;
-  readonly knownEscalationIds: ReadonlySet<string>;
+  /** The ticket of each known escalation, by id. */
+  readonly knownEscalationIds: ReadonlyMap<string, string>;
 }
 
 function gatedCallLineOf({ toolName, toolInput }: Approval): PendingLine {
@@ -64,8 +65,8 @@ function questionLineOf(line: string, openEscalationIds: ReadonlySet<string>): P
 
 /** The gated calls, open questions and unanswered blockers of each child, by session id. */
 export function childWaitsBySessionId({ children, states, answeredReplies, approvals, openEscalationIds, knownEscalationIds }: FleetAsks): ReadonlyMap<string, ChildWaits> {
-  const settledEscalationIds = new Set([...knownEscalationIds].filter((id) => !openEscalationIds.has(id)));
-  const unsettledStates = statesWithoutKnownEscalationLines(states, settledEscalationIds);
+  const settledEscalations = new Map([...knownEscalationIds].filter(([id]) => !openEscalationIds.has(id)));
+  const unsettledStates = statesWithoutKnownEscalationLines(states, settledEscalations);
   const unansweredItems = itemsNeedingYouOf(attentionItemsOf(children, unsettledStates, answeredReplies));
   return new Map(
     children.map((child) => {

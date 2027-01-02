@@ -37,6 +37,11 @@ export class WorktreeError extends Error {
   }
 }
 
+const unfinishedAdds = new WeakSet<WorktreeError>();
+
+/** Whether `git worktree add` was stopped before it ended: part of the worktree may be on disk. */
+export const isUnfinishedAdd = (error: WorktreeError): boolean => unfinishedAdds.has(error);
+
 const gitMissing = (): WorktreeError => new WorktreeError('git_unavailable', 'git is not available to the daemon.');
 
 const SAFE_BRANCH = /^[A-Za-z0-9._][A-Za-z0-9._\/-]*$/;
@@ -65,11 +70,13 @@ const unfinishedWorktreeAdd = ({ cause, worktreePath, createsBranch }: { cause: 
   const directoryInOpenFleetHome = `${basename(dirname(worktreePath))}/${basename(worktreePath)}`;
   // The directory name already spells the branch: naming the branch again would push both past the cut.
   const leftoverBranch = createsBranch ? ' and its new branch' : '';
-  return new WorktreeError(
+  const failure = new WorktreeError(
     'git_unavailable',
     `Check what it left before retrying: ${cause}. Do not work or push there: hooks, overlay and post-create setup are missing. A hook may still be running. It may have left ${directoryInOpenFleetHome} in the OpenFleet home${leftoverBranch}.`,
     'Find its path with git worktree list. Save files to keep, run git worktree remove <path> with no option. If git refuses, never force: leave it, tell a human. Else recreate without base_ref.',
   );
+  unfinishedAdds.add(failure);
+  return failure;
 };
 
 const isDirectory = (path: string): boolean => existsSync(path) && statSync(path).isDirectory();

@@ -3,20 +3,15 @@ import { AGENT_MESSAGE_BEGIN, AGENT_MESSAGE_END, wrapAgentMessage } from './mess
 
 describe('wrapAgentMessage', () => {
   it('wraps the body in a provenance header and untrusted markers', () => {
-    const wrapped = wrapAgentMessage({ fromSessionId: '12345678-abcd-ef00-0000-000000000000', fromBranch: 'phase2/task-6f', messageId: 'msg-uuid-1', body: 'unblock child X' });
+    const wrapped = wrapAgentMessage({ fromSessionId: '12345678-abcd-ef00-0000-000000000000', messageId: 'msg-uuid-1', body: 'unblock child X' });
     expect(wrapped).toBe(
       [
-        '[from agent · session 12345678 · branch phase2/task-6f · msg msg-uuid-1]',
+        '[from agent · session 12345678 · msg msg-uuid-1]',
         AGENT_MESSAGE_BEGIN,
         'unblock child X',
         AGENT_MESSAGE_END,
       ].join('\n'),
     );
-  });
-
-  it('falls back to "?" when the sender branch is unknown', () => {
-    const wrapped = wrapAgentMessage({ fromSessionId: '12345678-abcd-ef00-0000-000000000000', messageId: 'msg-uuid-1', body: 'hi' });
-    expect(wrapped).toContain('branch ? ·');
   });
 
   it('truncates the sender session id to its first 8 characters', () => {

@@ -233,7 +233,7 @@ describe('the worktrees of a project', () => {
 
       const row = await rowOfLeftover();
       expect(within(row).getByText('Unreachable')).toBeInTheDocument();
-      expect(row).toHaveTextContent('OpenFleet cannot reach this folder for now (permissions, an unmounted volume or a missing parent folder), so its state is unknown. Its record is kept: restore access to see it again.');
+      expect(row).toHaveTextContent('OpenFleet cannot reach its worktrees folder for now (permissions, an unmounted volume, or a renamed, missing or empty folder), so the state of this worktree is unknown. Do not remove or prune anything: check that the worktrees folder is mounted and readable.');
       expect(within(row).queryByRole('button')).toBeNull();
       expect(within(row).queryByText('Leftover files')).not.toBeInTheDocument();
       expect(row).not.toHaveTextContent('chmod');

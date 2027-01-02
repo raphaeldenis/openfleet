@@ -19,6 +19,7 @@ import { log } from '../logger.js';
 import { maskedSecrets } from '../redact.js';
 import { ProjectNotFoundError } from '../projects/projectErrors.js';
 import { ProjectRepository } from '../projects/projectRepository.js';
+import { WorktreeGcStateRepository } from '../worktrees/worktreeGcStateRepository.js';
 import { HandoffSeed } from '../notes/handoffSeed.js';
 import { NoteRepository } from '../notes/noteRepository.js';
 import { nodeHandoffFileReader } from '../notes/nodeHandoffFileReader.js';
@@ -479,6 +480,7 @@ export class SessionService {
   private readonly runtime: SessionRuntime;
   private readonly repo: SessionRepository;
   private readonly projects: ProjectRepository;
+  private readonly worktreeGcState: WorktreeGcStateRepository;
   private readonly handoffSeed: HandoffSeed;
   private readonly queue: MessageQueue;
   private readonly deliveryReconciler: DeliveryReconciler;
@@ -555,6 +557,7 @@ export class SessionService {
     this.repo = new SessionRepository(deps.db);
     this.binaryHealth = deps.binaryHealth ?? new BinaryHealthCheck();
     this.projects = new ProjectRepository(deps.db);
+    this.worktreeGcState = new WorktreeGcStateRepository(deps.db);
     this.handoffSeed = new HandoffSeed({ notes: new NoteRepository(deps.db), projects: this.projects, files: nodeHandoffFileReader });
     this.queue = new MessageQueue(deps.db);
     this.deliveryReconciler = new DeliveryReconciler(deps.db);
@@ -664,6 +667,7 @@ export class SessionService {
     this.assertWithinGlobalChildrenCap(spec);
     this.assertNameFree(spec);
     const worktree = await createWorktreeWithHook({ repoPath, branchName: spec.branchName, worktreesRoot: this.deps.worktreesRoot, projectId: project?.id, env: this.deps.env, hook, overlay });
+    this.worktreeGcState.forget(worktree.path);
     const session = await this.create({ ...spec, directory: worktree.path }, { branch: worktree.branch });
     return { ...session, ...(worktree.warnings && { warnings: worktree.warnings }), ...(growthWarning && { growthWarning }) };
   }
@@ -809,7 +813,7 @@ export class SessionService {
     // REST call and a manager's pulse never do, so its presence alone tells apart what needs the untrusted
     // envelope from what keeps its own shape (Task 6f).
     const body = input.fromSessionId
-      ? wrapAgentMessage({ fromSessionId: input.fromSessionId, fromBranch: this.senderBranchOf(input.fromSessionId), messageId, body: input.body })
+      ? wrapAgentMessage({ fromSessionId: input.fromSessionId, messageId, body: input.body })
       : input.body;
     if (input.messageId) {
       const existing = this.queue.getById(input.messageId);
@@ -931,13 +935,6 @@ export class SessionService {
     const watch: HumanDraftWatch = { handle, draft: new HumanDraft() };
     this.humanDrafts.set(sessionId, watch);
     return watch;
-  }
-
-  // ponytail: Session carries no branch field yet (only a worktree path), so the daemon has nothing to
-  // read here and every envelope shows '?' — add a branch column once a session records the one it runs
-  // on, rather than shelling out to git for it.
-  private senderBranchOf(_fromSessionId: string): string | undefined {
-    return undefined;
   }
 
   // ponytail: a relaunch costs a CLI restart (~2s) and drops the TUI's in-memory state that never made it

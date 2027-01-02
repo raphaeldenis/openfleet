@@ -138,6 +138,7 @@ const COPY_BY_CODE: Record<ErrorCode, CodeCopy> = {
   not_file_backed: { what: 'This note does not live in a file' },
   docs_folder_not_writable: { what: 'The docs folder is not writable', fix: 'fix the folder permissions' },
   docs_folder_already_used: { what: 'Another project already uses that docs folder', fix: 'pick another folder' },
+  docs_folder_notes_unmatched: { what: 'Some notes have no file in that folder', fix: 'copy the old docs folder into it, subfolders included' },
   docs_root_not_writable: { what: 'That docs root is not writable', fix: 'fix the folder permissions' },
 
   payload_too_large: { what: 'The request is too large' },
@@ -174,6 +175,7 @@ const COPY_BY_CODE: Record<ErrorCode, CodeCopy> = {
   integration_provider_unknown: { what: 'OpenFleet does not know that integration provider', fix: 'pick one of the providers it lists' },
   integration_host_not_allowed: { what: 'That host is not one the provider may reach', fix: 'use a host name of the provider, with no path or port' },
   integration_label_is_secret: { what: 'That name or resource looks like a credential', fix: 'use a plain label; set the credential through the secrets field' },
+  integration_resource_invalid: { what: 'That resource is not a Jira project key', fix: 'enter a key of 2 to 10 capitals, digits or underscores, a letter first, or leave the resource empty' },
   integration_view_jql_refused: { what: 'That query uses a clause, a field or an operator the daemon does not run', fix: 'write simple AND clauses on the listed fields, with at most one ORDER BY' },
   integration_view_config_not_found: { what: 'That integration has no view configuration yet', fix: 'write one to propose it' },
   integration_view_proposal_not_found: { what: 'That integration has no proposal waiting for approval', fix: 'write a proposal, then approve it' },
