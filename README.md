@@ -215,7 +215,7 @@ Clippy is blocking in the hook, as in `ci.yml`: all Tauri targets run with `-D w
 | `pnpm e2e` | unless `scripts/pre-push.conf` cuts it off | `ci.yml` lists it for macOS and Ubuntu |
 | `cargo +1.88.0 test --lib`, `cargo +1.99.0 clippy --all-targets -- -D warnings` (both `--locked`) | always | tests use the declared minimum Rust version, Clippy uses an exact pin, both disable bundle inputs and block on failure |
 | `playwright install` | never | the browsers are installed once on the machine |
-| clean clone of the pushed commit | working tree | the hook fails on untracked, non-ignored files under `packages/`, `apps/`, `scripts/` (absent from a clean clone: `git add` them or list them in `.gitignore`) and warns on uncommitted tracked changes |
+| clean clone of the pushed commit | working tree | the hook fails on untracked, non-ignored files under `packages/`, `apps/`, `scripts/` (absent from a clean clone: `git add` them or list them in `.gitignore`), refuses a push of `HEAD` from a dirty tree before any step, and warns on uncommitted tracked changes otherwise |
 | macOS shared runner | your machine | nothing runs on a shared runner while the workflow is disabled |
 
 `scripts/ci-hook-parity.test.ts` fails when `ci.yml` runs a `pnpm` command that the hook neither runs nor lists, with a reason, in its `EXCEPTIONS`. It also checks Cargo command parity, the test toolchain against `rust-version`, the exact Clippy pin and blocking arguments, failure propagation and the shared bundle-free configuration.
