@@ -114,11 +114,33 @@ function writeNotes(input: { db: DatabaseSync; ledger: ImportLedger; plan: Impor
   }
 }
 
-/** The stores whose own record or one of whose columns is missing from OpenFleet: nothing may hang on them. */
-function storesBlockedByAMissingDefinition(db: DatabaseSync, plan: ImportPlan): Set<string> {
+/** What OpenFleet lacks of the planned table definitions, and what that means for their rows. */
+interface DefinitionGaps {
+  /** The stores nothing may hang on. */
+  blockedStores: Set<string>;
+  /** The blocked stores whose only obstacle is a natural key column that is missing. */
+  storesBlockedByTheirKeyOnly: Set<string>;
+  /** The columns deleted in OpenFleet whose stores are written: rows leave their cells out. */
+  leftOutColumnIds: Set<string>;
+}
+
+const storedNaturalKeyColumnIdOf = (db: DatabaseSync, storeId: string): string | null =>
+  (db.prepare('SELECT natural_key_column_id AS id FROM data_stores WHERE id = ?').get(storeId) as { id: string | null } | undefined)?.id ?? null;
+
+function definitionGapsOf(db: DatabaseSync, plan: ImportPlan, columnOutcomes: Map<string, UpsertOutcome>): DefinitionGaps {
+  const storeIdOf = (column: PlannedRecord) => String(column.record.store_id);
+  const missingColumns = plan.columns.filter((column) => !isStored(db, 'ds_columns', column.id));
+  const isDeletedInOpenFleet = (column: PlannedRecord) => columnOutcomes.get(column.id) === 'deletedInOpenFleet';
   const missingStores = plan.dataStores.filter((store) => !isStored(db, 'data_stores', store.id)).map((store) => store.id);
-  const storesMissingAColumn = plan.columns.filter((column) => !isStored(db, 'ds_columns', column.id)).map((column) => String(column.record.store_id));
-  return new Set([...missingStores, ...storesMissingAColumn]);
+  const storesWithARefusedColumn = missingColumns.filter((column) => !isDeletedInOpenFleet(column)).map(storeIdOf);
+  const missingColumnIds = new Set(missingColumns.map((column) => column.id));
+  const storesKeyedOnAMissingColumn = plan.dataStores.map((store) => store.id).filter((storeId) => missingColumnIds.has(storedNaturalKeyColumnIdOf(db, storeId) ?? ''));
+
+  const storesBlockedWhateverTheirKey = new Set([...missingStores, ...storesWithARefusedColumn]);
+  const blockedStores = new Set([...storesBlockedWhateverTheirKey, ...storesKeyedOnAMissingColumn]);
+  const storesBlockedByTheirKeyOnly = new Set(storesKeyedOnAMissingColumn.filter((storeId) => !storesBlockedWhateverTheirKey.has(storeId)));
+  const leftOutColumnIds = new Set(missingColumns.filter((column) => !blockedStores.has(storeIdOf(column))).map((column) => column.id));
+  return { blockedStores, storesBlockedByTheirKeyOnly, leftOutColumnIds };
 }
 
 const COLUMN_COLUMNS_ADDED_AFTER_FIRST_IMPORTS = ['column_format', 'required', 'display_column_id', 'config_json', 'display_width', 'wrap_mode', 'wrap_max_lines'];
@@ -159,18 +181,19 @@ const reportingTheNameKept = (input: { db: DatabaseSync; report: ImportReport; k
   },
 });
 
-function reportColumnsNotImported(input: { db: DatabaseSync; report: ImportReport; columns: PlannedRecord[]; columnOutcomes: Map<string, UpsertOutcome> }): void {
+function reportColumnsNotImported(input: { db: DatabaseSync; report: ImportReport; columns: PlannedRecord[]; columnOutcomes: Map<string, UpsertOutcome>; leftOutColumnIds: Set<string> }): void {
   const { db, report, columnOutcomes } = input;
   for (const column of input.columns) {
     const storeId = String(column.record.store_id);
     const isMissingFromAStoredTable = !isStored(db, 'ds_columns', column.id) && isStored(db, 'data_stores', storeId);
     const outcome = columnOutcomes.get(column.id);
     if (!isMissingFromAStoredTable || (outcome !== 'conflict' && outcome !== 'deletedInOpenFleet')) continue;
-    addColumnNotImported(report, { columnName: String(column.record.display_name), tableName: storedTableNameOf(db, storeId), outcome });
+    const reason = input.leftOutColumnIds.has(column.id) ? 'leftOutOfRows' : outcome;
+    addColumnNotImported(report, { columnName: String(column.record.display_name), tableName: storedTableNameOf(db, storeId), reason });
   }
 }
 
-function writeDataStoreDefinitions(input: { db: DatabaseSync; ledger: ImportLedger; plan: ImportPlan; report: ImportReport }): Set<string> {
+function writeDataStoreDefinitions(input: { db: DatabaseSync; ledger: ImportLedger; plan: ImportPlan; report: ImportReport }): DefinitionGaps {
   const { db, plan, report } = input;
   writeEntities({ ...input, entity: 'dataStores', kind: 'data_store', table: 'data_stores', planned: plan.dataStores, policyOf: (store) => ({ ...DATA_STORE_WRITE_POLICY, ...reportingTheNameKept({ db, report, kind: 'table', planned: store }) }) });
   const storesWithoutRecord = new Set(plan.dataStores.filter((store) => !isStored(db, 'data_stores', store.id)).map((store) => store.id));
@@ -181,11 +204,12 @@ function writeDataStoreDefinitions(input: { db: DatabaseSync; ledger: ImportLedg
     policyOf: (column) => ({ ...onlyWhereTheStoreExists(column), ...reportingTheNameKept({ db, report, kind: 'column', planned: column }), columnsOmittedFromHashWhenEmpty: COLUMN_COLUMNS_ADDED_AFTER_FIRST_IMPORTS }),
     isNotConverted: (extra) => extra.hasUnconvertedPart,
   });
-  reportColumnsNotImported({ db, report, columns: plan.columns, columnOutcomes });
+  const gaps = definitionGapsOf(db, plan, columnOutcomes);
+  reportColumnsNotImported({ db, report, columns: plan.columns, columnOutcomes, leftOutColumnIds: gaps.leftOutColumnIds });
   writeEntities({ ...input, entity: 'views', kind: 'view', table: 'ds_views', planned: plan.views, policyOf: (view) => ({ ...onlyWhereTheStoreExists(view), ...reportingTheNameKept({ db, report, kind: 'view', planned: view }) }),isNotConverted: (extra) => extra.hasDroppedFields });
   report.counts.views.expected += plan.skippedViewCount;
   report.counts.views.notConverted += plan.skippedViewCount;
-  return storesBlockedByAMissingDefinition(db, plan);
+  return gaps;
 }
 
 /** The option ids each select column holds in OpenFleet now, after the column definitions were written. */
@@ -194,8 +218,15 @@ function storedOptionIdsByColumn(db: DatabaseSync): Map<string, Set<string>> {
   return new Map(columns.map((column) => [column.id, new Set((JSON.parse(column.options_json ?? '[]') as { id: string }[]).map((option) => option.id))]));
 }
 
-function writeRows(input: { db: DatabaseSync; ledger: ImportLedger; plan: ImportPlan; report: ImportReport; blockedStores: Set<string> }): Map<string, UpsertOutcome> {
-  const { db, blockedStores } = input;
+function recordWithoutCells(record: RecordValues, columnIds: Set<string>): RecordValues {
+  const cells = Object.entries(JSON.parse(String(record.data_json)) as Record<string, unknown>);
+  const keptCells = cells.filter(([columnId]) => !columnIds.has(columnId));
+  return { ...record, data_json: JSON.stringify(Object.fromEntries(keptCells)) };
+}
+
+function writeRows(input: { db: DatabaseSync; ledger: ImportLedger; plan: ImportPlan; report: ImportReport; gaps: DefinitionGaps }): Map<string, UpsertOutcome> {
+  const { db } = input;
+  const { blockedStores, storesBlockedByTheirKeyOnly, leftOutColumnIds } = input.gaps;
   const storedOptionIds = storedOptionIdsByColumn(db);
   const storesHoldingARowBack = new Set<string>();
   const unlessTheStoreIsBlocked = (storeId: string, isOtherwiseAllowed: boolean): boolean => {
@@ -205,6 +236,7 @@ function writeRows(input: { db: DatabaseSync; ledger: ImportLedger; plan: Import
   };
   const rowOutcomes = writeEntities({
     ...input, entity: 'rows', kind: 'row', table: 'ds_rows', planned: input.plan.rows, isNotConverted: (extra) => extra.hasStaleSelectValue,
+    recordOf: (row) => recordWithoutCells(row.record, leftOutColumnIds),
     policyOf: (row) => {
       const storeId = String(row.record.store_id);
       const usesAnOptionTheStoredColumnLacks = row.extra.selectedOptions.some(({ columnId, optionId }) => isStored(db, 'ds_columns', columnId) && !storedOptionIds.get(columnId)?.has(optionId));
@@ -216,7 +248,8 @@ function writeRows(input: { db: DatabaseSync; ledger: ImportLedger; plan: Import
   });
   // A blocked store that is stored lacks a column; one that is not stored lacks the whole table.
   for (const storeId of storesHoldingARowBack) {
-    if (isStored(db, 'data_stores', storeId)) addRowsNotWritten(input.report, { tableName: storedTableNameOf(db, storeId) });
+    const obstacle = storesBlockedByTheirKeyOnly.has(storeId) ? 'missingNaturalKey' : 'missingColumn';
+    if (isStored(db, 'data_stores', storeId)) addRowsNotWritten(input.report, { tableName: storedTableNameOf(db, storeId), obstacle });
   }
   return rowOutcomes;
 }
@@ -251,9 +284,9 @@ export function writePlan(db: DatabaseSync, plan: ImportPlan, report: ImportRepo
     inTransaction(db, 'importScapeNotes', () => writeNotes({ db, ledger, plan, report }));
     inTransaction(db, 'importScapePlaybooks', () => writePlaybookArchives({ db, ledger, archives: plan.playbookArchives, isArchiving: options.isArchivingPlaybooks, report }));
     inTransaction(db, 'importScapeNativePlaybooks', () => writeNativePlaybooks({ db, ledger, playbooks: plan.nativePlaybooks, scapePlaybookIds: plan.scapePlaybookIds, coversEveryProject: options.coversEveryProject, report }));
-    const blockedStores = inTransaction(db, 'importScapeDataStores', () => writeDataStoreDefinitions({ db, ledger, plan, report }));
-    const rowOutcomes = inTransaction(db, 'importScapeRows', () => writeRows({ db, ledger, plan, report, blockedStores }));
-    inTransaction(db, 'importScapeHistory', () => writeHistory({ db, ledger, plan, report, blockedStores, rowOutcomes }));
+    const gaps = inTransaction(db, 'importScapeDataStores', () => writeDataStoreDefinitions({ db, ledger, plan, report }));
+    const rowOutcomes = inTransaction(db, 'importScapeRows', () => writeRows({ db, ledger, plan, report, gaps }));
+    inTransaction(db, 'importScapeHistory', () => writeHistory({ db, ledger, plan, report, blockedStores: gaps.blockedStores, rowOutcomes }));
     const managerOutcomes = inTransaction(db, 'importScapeManagers', () => writeManagers(db, plan, report));
     inTransaction(db, 'importScapeLaws', () => writeLaws(db, plan, report));
     inTransaction(db, 'importScapeWorkingStates', () => writeWorkingStates(db, plan, report, managerOutcomes));
