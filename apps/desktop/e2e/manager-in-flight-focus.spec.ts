@@ -1,6 +1,6 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import { adminHeaders, api, enactLaw, exitFakeCli, interceptDaemonGet, sessionStateLabel, signInAsAdmin, uniqueName, useFakeSessions } from './support/daemon';
-import { expectFocusKeptWhileInFlight } from './support/inFlightFocus';
+import { expectFocusKeptWhileInFlight, interceptFromTheFirstLoad } from './support/inFlightFocus';
 
 /** The manager screens: a button keeps the keyboard focus while its own request is in flight, and sends one request. */
 
@@ -10,6 +10,10 @@ const ANY_PULSE_SECONDS = 3600;
 const PAUSE_REQUEST = { method: 'PATCH', path: /^\/api\/managers\/[^/]+$/ } as const;
 const PULSE_REQUEST = { method: 'POST', path: /^\/api\/managers\/[^/]+\/pulse$/ } as const;
 const REOPEN_REQUEST = { method: 'POST', path: /^\/api\/sessions\/[^/]+\/reopen$/ } as const;
+
+test.beforeEach(async ({ page }) => {
+  await interceptFromTheFirstLoad(page);
+});
 
 async function openManager(page: Page, request: APIRequestContext) {
   await signInAsAdmin(page, { rightPanel: 'open' });
