@@ -4,6 +4,7 @@ import { DiagnosticsExport } from '../core/diagnostics-export';
 import { buildBundle, sizeLabelOf } from './diagnostics-bundle';
 import { copiedReferencesLabel, referenceListText, referencesOf } from './diagnostics-references';
 import { ErrorLineComponent } from '../design/error-line.component';
+import { LogHashToolComponent } from './log-hash-tool.component';
 import { SettingsRowComponent } from './settings-row.component';
 
 type ExportState =
@@ -31,7 +32,7 @@ const COPY_FAILURE_TEXT = {
 @Component({
   selector: 'of-diagnostics-settings',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ErrorLineComponent, SettingsRowComponent],
+  imports: [ErrorLineComponent, LogHashToolComponent, SettingsRowComponent],
   template: `
     <section class="panel" data-testid="settings-diagnostics">
       <h1>Diagnostics</h1>
@@ -74,6 +75,7 @@ const COPY_FAILURE_TEXT = {
       @if (copyFailure(); as failure) {
         <p class="line" role="alert" data-testid="diagnostics-copy-failed"><of-error-line>{{ failure }}</of-error-line></p>
       }
+      <of-log-hash-tool />
     </section>
   `,
   styles: `
