@@ -200,20 +200,24 @@ describe('the scope', () => {
   it('reads nothing from an integration of another project', async () => {
     const { world, lead } = await worldWithLead();
     world.db.prepare("INSERT INTO projects (id, name, created_at) VALUES ('other', 'Other', 'now')").run();
-    const foreign = world.createIntegration({ projectId: 'other', name: 'Foreign' });
+    const foreign = world.createIntegration({ name: 'Foreign' });
     foreign.publish([issue('CCM-1')]);
     const triggerId = await armIntegrationTrigger({ integrationId: foreign.id, managerId: lead.id });
+    world.db.prepare("UPDATE integration_profiles SET project_id = 'other' WHERE id = ?").run(foreign.id);
+    const cursorBeforeTheChange = world.cursorOf(triggerId);
 
     foreign.publish([issue('CCM-1', { updatedAt: SECOND_REVISION }), issue('CCM-2')]);
     await world.restart();
 
     expect(world.firesOf(triggerId)).toEqual([]);
-    expect(world.cursorOf(triggerId)).toBeUndefined();
+    expect(world.cursorOf(triggerId)).toEqual(cursorBeforeTheChange);
   });
 
   it('offers nothing for an integration that does not exist', async () => {
     const { world, lead } = await worldWithLead();
-    const triggerId = await armIntegrationTrigger({ integrationId: 'missing', managerId: lead.id });
+    const integration = world.createIntegration();
+    const triggerId = await armIntegrationTrigger({ integrationId: integration.id, managerId: lead.id });
+    world.db.prepare('DELETE FROM integration_profiles WHERE id = ?').run(integration.id);
 
     await world.restart();
 

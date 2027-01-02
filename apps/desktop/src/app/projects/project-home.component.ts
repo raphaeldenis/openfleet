@@ -257,6 +257,7 @@ function rememberLastVisitedProjectId(projectId: string): void {
     .tile-label { font-size: .6875rem; color: var(--mut); }
     .total { font-family: var(--mono); font-size: 1.25rem; font-weight: 500; letter-spacing: -.02em; color: var(--fg); }
     .pending { color: var(--mut); }
+    .total, .pending { line-height: 1.8125rem; }
     .lists { display: flex; flex-wrap: wrap; gap: 1rem; align-items: flex-start; }
     .list { flex: 1 1 18rem; min-width: 0; }
     .list-head { display: flex; align-items: center; gap: .5rem; padding: .625rem .875rem; border-bottom: 1px solid var(--line); }

@@ -8,6 +8,8 @@ export const MAX_LABEL_CHARS = 64;
 export type IssueSummary = IntegrationIssueItem;
 
 export const ISSUE_KEY = /^[A-Z][A-Z0-9_]{1,19}-\d{1,9}$/;
+/** The key of a Jira project, the only resource a Jira integration narrows to. An instance configured for longer keys is refused. */
+export const PROJECT_KEY = /^[A-Z][A-Z0-9_]{1,9}$/;
 const CONTROL_AND_INVISIBLE_CHARACTERS = /[\u0000-\u0008\u000E-\u001F\u007F-\u009F​-‏‪-‮⁠-⁤⁦-⁩﻿]/g;
 const ELLIPSIS = '…';
 

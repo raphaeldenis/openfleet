@@ -7,7 +7,7 @@ import { inTransaction } from '../db/transaction.js';
 import { maskedSecrets } from '../redact.js';
 import type { SecretRef, SecretRefRepository } from '../secrets/secretRefRepository.js';
 import type { SecretService } from '../secrets/secretService.js';
-import { allowedHostOf, isAddressAllowedFor, type IntegrationProvider, type IntegrationProviderRegistry } from './integrationProviders.js';
+import { allowedHostOf, isAddressAllowedFor, isResourceRefusedBy, type IntegrationProvider, type IntegrationProviderRegistry } from './integrationProviders.js';
 import type { IntegrationProbe } from './integrationProbe.js';
 import type { ConnectionRecord, IntegrationRepository, ItemFilter, ProfileRecord } from './integrationRepository.js';
 
@@ -103,6 +103,7 @@ export class IntegrationService {
     const labels = [body.name, ...(body.resource === undefined ? [] : [body.resource])];
     this.refuseLabelsShapedLikeCredentials(labels);
     await this.refuseLabelsEqualToStoredCredential(connection, labels);
+    this.refuseResourceTheProviderDoesNotAllow(connection, body.resource);
     const profile: ProfileRecord = { id: this.deps.newId(), projectId: body.projectId, connectionId: connection.id, name: body.name, ...(body.resource !== undefined && { resource: body.resource }) };
     const hasSameName = this.deps.repository.listProfilesOfProject(body.projectId).some((existing) => existing.name === profile.name);
     if (hasSameName) throw new OpenFleetError('duplicate_name', 'an integration of that name exists in this project.');
@@ -116,7 +117,7 @@ export class IntegrationService {
     return profiles.map((profile) => this.integrationViewOf(profile, this.connectionNamed(profile.connectionId), readings.get(profile.connectionId)!));
   }
 
-  /** Reads the health recorded by the last refresh. It makes no call to the provider. */
+  /** Reads the health recorded by the last check, a refresh or a poll. It makes no call to the provider. */
   healthOf(projectId: string, integrationId: string): Promise<IntegrationView> {
     const profile = this.profileOf(projectId, integrationId);
     return this.integrationViewOfProfile(profile, this.connectionNamed(profile.connectionId));
@@ -201,6 +202,11 @@ export class IntegrationService {
 
   private refuseLabelsShapedLikeCredentials(labels: string[]): void {
     if (labels.some(looksLikeACredential)) throw refusedLabel();
+  }
+
+  private refuseResourceTheProviderDoesNotAllow(connection: ConnectionRecord, resource: string | undefined): void {
+    if (!isResourceRefusedBy(this.deps.providers.find(connection.provider), resource)) return;
+    throw new OpenFleetError('integration_resource_invalid', 'a Jira resource is a project key: 2 to 10 characters among A-Z, 0-9 and _, a letter first; without a resource the integration reads the issues assigned to the owner of the token.');
   }
 
   /** Compares in memory and answers with a typed refusal that carries neither value. The comparison runs whenever this device can read the value, whatever the shared status says; a device with no value has nothing to be equal to. */
@@ -294,8 +300,9 @@ export class IntegrationService {
     const health = this.deps.repository.healthOf(profile.id);
     const { credential, credentialChecked } = this.connectionViewOf(connection, reading);
     const healthDetail = health === undefined ? undefined : integrationHealthDetailOf(health.status);
+    const hasRefusedResource = isResourceRefusedBy(this.deps.providers.find(connection.provider), profile.resource);
     return {
-      id: profile.id, projectId: profile.projectId, connectionId: connection.id, name: profile.name, provider: connection.provider, ...(profile.resource !== undefined && { resource: profile.resource }),
+      id: profile.id, projectId: profile.projectId, connectionId: connection.id, name: profile.name, provider: connection.provider, ...(profile.resource !== undefined && { resource: profile.resource }), ...(hasRefusedResource && { resourceProblem: 'not_a_project_key' as const }),
       credential, ...(credentialChecked !== undefined && { credentialChecked }), health: health?.status ?? INTEGRATION_HEALTH_UNKNOWN, ...(healthDetail !== undefined && { healthDetail }), ...(health !== undefined && { checkedAt: health.checkedAt }),
     };
   }
