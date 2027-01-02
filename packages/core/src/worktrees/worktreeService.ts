@@ -1,14 +1,15 @@
-import { existsSync, lstatSync, realpathSync, statSync } from 'node:fs';
-import { dirname, join, sep } from 'node:path';
+import { lstatSync, realpathSync, statSync } from 'node:fs';
+import { join, sep } from 'node:path';
 import { OpenFleetError, type RemovedWorktree, type StaleWorktreeCleanup, type StaleWorktreeItem, type StaleWorktreeReason, type WorktreeEntry, type WorktreeList } from '@openfleet/shared';
 import { isLinkedWorktreeRoot } from '../git/linkedWorktree.js';
 import { creatingProjectOf } from '../git/worktreeProjectMarker.js';
 import { GitReadFailure, readFailureOrRethrow, WorktreeError } from '../git/worktrees.js';
-import { listRepoWorktrees, mainWorktreeOf, notRemovableReasonOf, pushStateOf, removeWorktree, type RemoveWorktreeInput, type RepoWorktree } from '../git/worktreeInventory.js';
+import { listRepoWorktrees, mainWorktreeOf, notRemovableReasonOf, pushStateOf, removeWorktree, unknownStateError, type RemoveWorktreeInput, type RepoWorktree } from '../git/worktreeInventory.js';
 import { ProjectNotFoundError } from '../projects/projectErrors.js';
 import type { ProjectRepository } from '../projects/projectRepository.js';
 import type { SessionService } from '../sessions/sessionService.js';
 import type { WorktreeGcRecord, WorktreeGcStateRepository } from './worktreeGcStateRepository.js';
+import { isWorktreesRootReachable } from './worktreesRootReachability.js';
 
 export interface WorktreeServiceDeps {
   projects: Pick<ProjectRepository, 'get'>;
@@ -16,7 +17,7 @@ export interface WorktreeServiceDeps {
   worktreesRoot: string;
   env?: NodeJS.ProcessEnv;
   /** Where the last pull request state and decision of each worktree are read from; the entries carry null without it. */
-  gcState?: Pick<WorktreeGcStateRepository, 'get' | 'listOfRepository'>;
+  gcState?: Pick<WorktreeGcStateRepository, 'get' | 'listOfRepository' | 'forget'>;
 }
 
 type PathOfRefusedRemoval = 'leftover' | 'unreachable' | 'no_longer_a_leftover';
@@ -29,26 +30,26 @@ const isStandaloneClone = (directory: string): boolean => {
   }
 };
 
-/** A missing path counts as deleted only while its parent folder is there: a whole root that is away, as on an unmounted volume, deletes nothing. */
-function pathOfRefusedRemoval(path: string): PathOfRefusedRemoval {
+/** A missing path counts as gone only under a reachable worktrees root: otherwise what is at the path is unknown. */
+function pathOfRefusedRemoval(path: string, worktreesRoot: string): PathOfRefusedRemoval {
   try {
     const isLeftoverFolder = statSync(path).isDirectory() && !isStandaloneClone(path) && !isLinkedWorktreeRoot(path);
     return isLeftoverFolder ? 'leftover' : 'no_longer_a_leftover';
   } catch (error) {
     const { code } = error as NodeJS.ErrnoException;
-    const isDeleted = (code === 'ENOENT' || code === 'ENOTDIR') && existsSync(dirname(path));
-    return isDeleted ? 'no_longer_a_leftover' : 'unreachable';
+    const isGone = (code === 'ENOENT' || code === 'ENOTDIR') && isWorktreesRootReachable(worktreesRoot);
+    return isGone ? 'no_longer_a_leftover' : 'unreachable';
   }
 }
 
 /**
  * The recorded removals git did not complete, for worktrees it no longer lists. `leftovers` are the folders still there to show;
- * `unreachable` cannot be read for now, so their records are kept and counted without being listed.
+ * `unreachable` cannot be read for now, so their records are kept and counted, and they are listed as unreachable.
  */
-export function refusedRemovalsOf(records: WorktreeGcRecord[], listed: Pick<RepoWorktree, 'path'>[]): { leftovers: WorktreeGcRecord[]; unreachable: WorktreeGcRecord[] } {
+export function refusedRemovalsOf({ records, listed, worktreesRoot }: { records: WorktreeGcRecord[]; listed: Pick<RepoWorktree, 'path'>[]; worktreesRoot: string }): { leftovers: WorktreeGcRecord[]; unreachable: WorktreeGcRecord[] } {
   const listedPaths = new Set(listed.map(({ path }) => path));
   const unlisted = records.filter(({ worktreePath, reason }) => reason === 'removal_refused' && !listedPaths.has(worktreePath));
-  const judged = unlisted.map((record) => ({ record, found: pathOfRefusedRemoval(record.worktreePath) }));
+  const judged = unlisted.map((record) => ({ record, found: pathOfRefusedRemoval(record.worktreePath, worktreesRoot) }));
   const recordsFound = (wanted: PathOfRefusedRemoval) => judged.filter(({ found }) => found === wanted).map(({ record }) => record);
   return { leftovers: recordsFound('leftover'), unreachable: recordsFound('unreachable') };
 }
@@ -104,11 +105,24 @@ export class WorktreeService {
     throw new OpenFleetError('not_found', 'the worktree does not exist.');
   }
 
-  removeFromRepository(repoPath: string, worktreePath: string, guards: Pick<RemoveWorktreeInput, 'requiredProject' | 'afterChecks' | 'isStillAllowed'> = {}): Promise<RemovedWorktree> {
-    return removeWorktree({
+  /** A completed removal also forgets what is recorded for the path. */
+  async removeFromRepository(repoPath: string, worktreePath: string, guards: Pick<RemoveWorktreeInput, 'requiredProject' | 'afterChecks' | 'isStillAllowed'> = {}): Promise<RemovedWorktree> {
+    const removal = await removeWorktree({
       repoPath, worktreePath, worktreesRoot: this.deps.worktreesRoot, env: this.deps.env,
       findLiveSessionIn: (worktree) => this.liveSessionIn(worktree.path), ...guards,
+    }).catch(async (error: unknown) => {
+      const isNotListed = error instanceof OpenFleetError && error.code === 'not_found';
+      throw isNotListed && await this.isListedAsUnreachable(repoPath, worktreePath) ? unknownStateError() : error;
     });
+    this.deps.gcState?.forget(removal.removed);
+    return removal;
+  }
+
+  /** A refused removal git no longer lists, at a path that cannot be read for now. */
+  private async isListedAsUnreachable(repoPath: string, worktreePath: string): Promise<boolean> {
+    const record = this.deps.gcState?.get(worktreePath);
+    const isRecordedForThisRepository = record !== undefined && record.repoPath === await mainWorktreeOf(repoPath, this.deps.env);
+    return isRecordedForThisRepository && refusedRemovalsOf({ records: [record], listed: [], worktreesRoot: this.deps.worktreesRoot }).unreachable.length > 0;
   }
 
   /**
@@ -207,11 +221,20 @@ export class WorktreeService {
   private async entriesOf(repoPath: string): Promise<WorktreeEntry[]> {
     const worktrees = await listRepoWorktrees({ repoPath, worktreesRoot: this.deps.worktreesRoot, env: this.deps.env });
     const mainPath = worktrees[0]?.repoPath ?? repoPath;
-    const { leftovers } = refusedRemovalsOf(this.deps.gcState?.listOfRepository(mainPath) ?? [], worktrees);
-    return [...worktrees.map((worktree) => this.entryOf(worktree)), ...leftovers.map((record) => this.leftoverEntryOf(record))];
+    const records = this.deps.gcState?.listOfRepository(mainPath) ?? [];
+    const { leftovers, unreachable } = refusedRemovalsOf({ records, listed: worktrees, worktreesRoot: this.deps.worktreesRoot });
+    return [
+      ...worktrees.map((worktree) => this.entryOf(worktree)),
+      ...leftovers.map((record) => this.leftoverEntryOf(record)),
+      ...unreachable.map((record) => this.unreachableEntryOf(record)),
+    ];
   }
 
-  /** A leftover reads as dirty, like any folder whose state git cannot tell. */
+  private unreachableEntryOf(record: WorktreeGcRecord): WorktreeEntry {
+    return { ...this.leftoverEntryOf(record), isUnreachable: true };
+  }
+
+  /** The entry of a refused removal git no longer lists. It reads as dirty, like any folder whose state git cannot tell. */
   private leftoverEntryOf({ repoPath, worktreePath, branch, pullRequest, decision, reason }: WorktreeGcRecord): WorktreeEntry {
     return {
       repoPath, path: worktreePath, branch, head: '', isMain: false, isDetached: false, isLocked: false, isPrunable: false, isDirty: true, ...this.usageOf(worktreePath),
@@ -234,6 +257,7 @@ export class WorktreeService {
       repoPath: worktree.repoPath, path: worktree.path, branch: worktree.branch, head: worktree.head, isMain: worktree.isMain, isDetached: worktree.isDetached,
       isLocked: worktree.isLocked, isPrunable: worktree.isPrunable, isDirty: worktree.isDirty, ...usage,
       isUnderWorktreesRoot: worktree.isUnderWorktreesRoot, removable: notRemovableReason === undefined, ...(notRemovableReason && { notRemovableReason }),
+      ...(worktree.isUnreachable && { isUnreachable: true as const }),
       prState: recorded?.pullRequest?.state ?? null, decision: recorded?.decision ?? null, reason: recorded?.reason ?? null,
     };
   }

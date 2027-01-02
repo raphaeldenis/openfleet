@@ -10,6 +10,7 @@ import { startDaemon } from '../daemon.js';
 import { openDatabase } from '../db/database.js';
 import { ProjectRepository } from '../projects/projectRepository.js';
 import { createTempDirTracker } from '../tempDirTracker.js';
+import { completeHumanQuestion } from './humanQuestion.testkit.js';
 
 const PROJECT_ID = randomUUID();
 const TICKET = 'CCM-123';
@@ -139,7 +140,7 @@ describe('QE — one reopen of an arbiter decision, then a dispute for the human
     await report(await connect(secondArbiter.id), opinion(reopened.batch_id, [decided('n1')]));
     expect(rowOf('n1').status).toBe('decided');
 
-    const disputed = parsed(await submit(manager.client, { plan_note_id: planNote.id, questions: [reopening('n2', 'n1')] }));
+    const disputed = parsed(await submit(manager.client, { plan_note_id: planNote.id, questions: [completeHumanQuestion('n2', reopening('n2', 'n1'))] }));
 
     expect(disputed.human).toEqual({ escalation_id: expect.any(String), question_ids: ['n2'] });
     expect(disputed.arbiter).toEqual({ status: 'pending', question_ids: [] });
@@ -268,7 +269,7 @@ describe('QE — one reopen of an arbiter decision, then a dispute for the human
     const booted = await bootManager();
     await submitAndDecide(booted, [technical('q1')]);
 
-    const reopened = parsed(await submit(booted.manager.client, { plan_note_id: booted.planNote.id, questions: [reopening('n1', 'q1', { text: 'do we bump the contract_version after all?' })] }));
+    const reopened = parsed(await submit(booted.manager.client, { plan_note_id: booted.planNote.id, questions: [completeHumanQuestion('n1', reopening('n1', 'q1', { text: 'do we bump the contract_version after all?' }))] }));
 
     expect(reopened.human.question_ids).toEqual(['n1']);
     expect(rowOf('n1')).toMatchObject({ route: 'human', status: 'pending_human', reopens_question_id: 'q1' });

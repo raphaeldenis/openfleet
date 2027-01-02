@@ -73,9 +73,17 @@ export const killProcessGroup = (pid: number, signal: NodeJS.Signals): void => {
   }
 };
 
+// ponytail: one list per process, which is one daemon; hand each daemon its own if two ever share a process.
+const runningGroups = new Set<number>();
+
+/** Sends SIGTERM to every group whose script is running: a detached group gets no signal of the daemon's own. */
+export function terminateRunningScriptGroups(): void {
+  runningGroups.forEach((pid) => killProcessGroup(pid, 'SIGTERM'));
+}
+
 /**
  * Starts the script with no shell and no argument, as the daemon's user, and answers how it failed, or undefined when it exited 0.
- * At the timeout the script and its whole process group are killed. It never throws.
+ * At the timeout the script and its whole process group are killed, and a daemon that shuts down sends the group SIGTERM. It never throws.
  */
 export function runScript(run: ScriptRun): Promise<ScriptFailure | undefined> {
   return new Promise<ScriptFailure | undefined>((resolve) => {
@@ -124,7 +132,10 @@ export function runScript(run: ScriptRun): Promise<ScriptFailure | undefined> {
     }, run.timeoutMs);
 
     child.on('error', () => finish({ reason: 'spawn_failed' }));
+    // Listed only while the script runs: what it leaves behind after that is not stopped.
+    if (child.pid !== undefined) runningGroups.add(child.pid);
     child.on('exit', (code) => {
+      runningGroups.delete(child.pid!);
       exit = { code };
       // A script that leaves a background process holding its output open must not hold the worktree creation: wait briefly for the streams, then answer.
       setTimeout(() => finish(failureFromExit()), STREAMS_CLOSE_GRACE_MS);

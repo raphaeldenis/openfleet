@@ -177,6 +177,7 @@ describe('listRepoWorktrees', () => {
   it('flags a worktree whose directory is gone as prunable', async () => {
     const fixture = aFixture();
     const worktree = await aWorktree(fixture, 'task/gone');
+    await aWorktree(fixture, 'task/neighbour');
     rmSync(worktree, { recursive: true, force: true });
 
     expect(await entryFor(fixture, worktree)).toMatchObject({ isPrunable: true });
@@ -185,6 +186,7 @@ describe('listRepoWorktrees', () => {
   it('keeps a worktree whose directory is gone under the root and not removable because it is missing', async () => {
     const fixture = aFixture();
     const worktree = await aWorktree(fixture, 'task/vanished');
+    await aWorktree(fixture, 'task/neighbour');
     rmSync(worktree, { recursive: true, force: true });
 
     const entry = await entryFor(fixture, worktree);
@@ -330,6 +332,7 @@ describe('removeWorktree', () => {
     it('a worktree whose directory is gone: missing', async () => {
       const fixture = aFixture();
       const worktree = await aWorktree(fixture, 'task/vanished');
+      await aWorktree(fixture, 'task/neighbour');
       rmSync(worktree, { recursive: true, force: true });
       const pathsBefore = worktreePathsOf(fixture.repoPath);
 
@@ -441,6 +444,7 @@ describe('removeWorktree', () => {
     const fixture = aFixture();
     const broken = await aWorktree(fixture, 'task/broken');
     const unmounted = await aWorktree(fixture, 'task/unmounted');
+    const neighbour = await aWorktree(fixture, 'task/neighbour');
     breakIt(broken);
     rmSync(unmounted, { recursive: true });
 
@@ -452,7 +456,7 @@ describe('removeWorktree', () => {
     });
     rmSync(broken, { recursive: true, force: true });
     git(fixture.repoPath, 'worktree', 'remove', broken);
-    expect(worktreePathsOf(fixture.repoPath)).toEqual([fixture.repoPath, unmounted]);
+    expect(worktreePathsOf(fixture.repoPath)).toEqual([fixture.repoPath, neighbour, unmounted]);
   });
 
   it('when git refuses and keeps the worktree, points to git status, which answers there, and names no cause', async () => {
@@ -463,6 +467,16 @@ describe('removeWorktree', () => {
 
     expect(describeError(failure)).toMatchObject({ message: 'git refused to remove the worktree.', hint: 'Check it with git status.' });
     expect(git(worktree, 'status', '--porcelain')).toContain('late.txt');
+  });
+
+  it('tells a human to commit or stash the files of a dirty worktree', async () => {
+    const fixture = aFixture();
+    const worktree = await aWorktree(fixture, 'task/zorbulax-dirty');
+    writeFileSync(join(worktree, 'wip.txt'), 'x');
+
+    const failure = await removeWorktree({ ...fixture, worktreePath: worktree }).then(() => undefined, (error: unknown) => error);
+
+    expect(describeError(failure)).toMatchObject({ hint: 'Commit or stash them first.' });
   });
 
   it('when git is stopped part way, says not to commit what is left and to look for files to keep before deleting it', async () => {
@@ -479,7 +493,7 @@ describe('removeWorktree', () => {
     expect(existsSync(join(worktree, 'alpha.txt'))).toBe(false);
     const envelope = describeError(failure);
     expect(envelope.message).toMatch(/^do not commit what is left: git was stopped/);
-    expect(envelope.message).toContain('half deleted');
+    expect(envelope.message).toContain('half removed');
     expect(envelope.hint).toMatch(/files to keep.*git status.*if it fails, look through the directory.*Then delete.*git worktree remove <path>/);
     expect(envelope.hint).toContain('The branch is kept.');
     expect(envelope.hint).not.toContain('prune');

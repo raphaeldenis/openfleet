@@ -1,0 +1,14 @@
+{
+  "key": "dev",
+  "role": "dev",
+  "title": "DEV",
+  "harness": "claude-cli",
+  "model": "sonnet",
+  "allowedRungs": ["sonnet", "opus"],
+  "escalationRung": "opus",
+  "permissionMode": "manual",
+  "permissionProfile": "worker",
+  "briefKey": "role.dev",
+  "requires": [],
+  "canSpawn": false
+}

@@ -5,6 +5,7 @@ import { clockTimeOf } from '../core/clock-time';
 import { FleetApiService, type ActivityQueryParams } from '../core/fleet-api.service';
 import { BannerComponent } from '../design/banner.component';
 import { ErrorLineComponent } from '../design/error-line.component';
+import { ActorBadgeComponent } from '../tables/actor-badge.component';
 
 type OutcomeFilter = 'all' | 'error' | 'denied';
 type ActivityLoad = 'loading' | 'failed' | 'loaded';
@@ -23,7 +24,7 @@ const AGENT_CALLS = 'agent';
 @Component({
   selector: 'of-toolkit-activity',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [BannerComponent, ErrorLineComponent],
+  imports: [ActorBadgeComponent, BannerComponent, ErrorLineComponent],
   template: `
     <div class="activity">
       <div class="filters">
@@ -60,7 +61,7 @@ const AGENT_CALLS = 'agent';
                   @for (call of rows(); track call.id) {
                     <tr [attr.data-testid]="'toolkit-activity-row-' + call.id">
                       <td class="mono mut">{{ timeOf(call) }}</td>
-                      <td>{{ safe(call.actorLabel) }}</td>
+                      <td>{{ safe(call.actorLabel) }}&ngsp;<of-actor-badge kind="agent" /></td>
                       <td class="mono">{{ safe(call.action) }}</td>
                       <td class="excerpts">
                         <span class="mono mut">{{ safe(call.argsExcerpt ?? '') }}</span>

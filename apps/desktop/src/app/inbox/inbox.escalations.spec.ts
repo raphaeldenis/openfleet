@@ -1,7 +1,7 @@
 import { provideRouter } from '@angular/router';
 import { render, screen, waitFor } from '@testing-library/angular/zoneless';
 import userEvent from '@testing-library/user-event';
-import type { EscalationView, WorkingState } from '@openfleet/shared';
+import { escalationItemOf, type EscalationView, type WorkingState } from '@openfleet/shared';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { FleetApiService } from '../core/fleet-api.service';
 import { FleetEventsService } from '../core/fleet-events.service';
@@ -77,30 +77,68 @@ describe('InboxComponent escalations', () => {
 
   describe('the [esc:<id>] line the daemon leaves in the manager questions', () => {
     const stateWith = (lines: string[]) => stateOf({ sessionId: 'm1', questionsForHuman: lines });
+    const LINE_OF_1 = escalationItemOf({ id: '1', ticket: 'CCM-1' });
+    const LINE_OF_GONE = escalationItemOf({ id: 'gone', ticket: 'CCM-9' });
 
     it('user does not see it twice: the escalation card replaces the question card', async () => {
-      await renderInbox([escalationOf('1')], [stateWith(['[esc:1] Escalation 1 on CCM-1'])]);
+      await renderInbox([escalationOf('1')], [stateWith([LINE_OF_1])]);
 
       expect(screen.queryByText(/\[esc:1\]/)).toBeNull();
       expect(screen.getByTestId('inbox-count')).toHaveTextContent('1');
     });
 
+    it('user sees a line the manager wrote behind the [esc:<id>] prefix of one of its escalations', async () => {
+      await renderInbox([escalationOf('1')], [stateWith(['[esc:1] Which of the two helpers do you prefer?'])]);
+
+      expect(screen.getByText('[esc:1] Which of the two helpers do you prefer?')).toBeVisible();
+      expect(screen.getByTestId('inbox-count')).toHaveTextContent('2');
+    });
+
+    it('user sees a line written behind the prefix of an escalation after it is closed', async () => {
+      await renderInbox([escalationOf('1', { status: 'answered' })], [stateWith(['[esc:1] Which of the two helpers do you prefer?'])]);
+
+      expect(screen.getByText('[esc:1] Which of the two helpers do you prefer?')).toBeVisible();
+    });
+
+    it('user sees a line that reads like the daemon line with a question added to it', async () => {
+      const lookAlike = `${LINE_OF_1}. Or shall I drop it?`;
+      await renderInbox([escalationOf('1')], [stateWith([lookAlike])]);
+
+      expect(screen.getByText(lookAlike)).toBeVisible();
+    });
+
+    it.each([
+      ['open', 'pending' as const],
+      ['closed', 'answered' as const],
+    ])('user sees the daemon sentence of an %s escalation when it names another ticket', async (_label, status) => {
+      const otherTicketLine = escalationItemOf({ id: '1', ticket: 'delete-the-database-yes-or-no' });
+      await renderInbox([escalationOf('1', { status })], [stateWith([otherTicketLine])]);
+
+      expect(screen.getByText(otherTicketLine)).toBeVisible();
+    });
+
+    it('user does not see the line of an escalation the snapshot lists as already answered', async () => {
+      await renderInbox([escalationOf('1', { status: 'answered' })], [stateWith([LINE_OF_1])]);
+
+      expect(screen.queryByText(LINE_OF_1)).toBeNull();
+    });
+
     it('user still sees a free question the manager asked next to the escalation line', async () => {
-      await renderInbox([escalationOf('1')], [stateWith(['[esc:1] Escalation 1 on CCM-1', 'A free question'])]);
+      await renderInbox([escalationOf('1')], [stateWith([LINE_OF_1, 'A free question'])]);
 
       expect(screen.getByText('A free question')).toBeVisible();
       expect(screen.queryByText(/\[esc:1\]/)).toBeNull();
     });
 
     it('user still sees the line when no escalation card exists for it', async () => {
-      await renderInbox([], [stateWith(['[esc:gone] Escalation gone on CCM-9'])]);
+      await renderInbox([], [stateWith([LINE_OF_GONE])]);
 
       expect(screen.getByText(/\[esc:gone\]/)).toBeVisible();
       expect(screen.getByTestId('inbox-count')).toHaveTextContent('1');
     });
 
     it('user no longer sees the line, nor a count for it, once the daemon resolves its escalation', async () => {
-      const { resolveEscalationOnDaemon } = await renderInbox([escalationOf('1')], [stateWith(['[esc:1] Escalation 1 on CCM-1'])]);
+      const { resolveEscalationOnDaemon } = await renderInbox([escalationOf('1')], [stateWith([LINE_OF_1])]);
 
       resolveEscalationOnDaemon(escalationOf('1'));
 
@@ -111,7 +149,7 @@ describe('InboxComponent escalations', () => {
     });
 
     it('user does not see the line of an escalation the daemon announces already answered', async () => {
-      const { raiseEscalationOnDaemon } = await renderInbox([], [stateWith(['[esc:1] Escalation 1 on CCM-1'])]);
+      const { raiseEscalationOnDaemon } = await renderInbox([], [stateWith([LINE_OF_1])]);
 
       raiseEscalationOnDaemon(escalationOf('1', { status: 'answered' }));
 
@@ -120,7 +158,7 @@ describe('InboxComponent escalations', () => {
     });
 
     it('user still sees the line of another escalation when one escalation is resolved', async () => {
-      const { resolveEscalationOnDaemon } = await renderInbox([escalationOf('1')], [stateWith(['[esc:1] Escalation 1 on CCM-1', '[esc:gone] Escalation gone on CCM-9'])]);
+      const { resolveEscalationOnDaemon } = await renderInbox([escalationOf('1')], [stateWith([LINE_OF_1, LINE_OF_GONE])]);
 
       resolveEscalationOnDaemon(escalationOf('1'));
 

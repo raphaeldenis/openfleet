@@ -46,6 +46,7 @@ Records in [docs/adr](docs/adr):
 - [0004 Worker permission posture](docs/adr/0004-worker-permission-posture-by-default.md): new projects start on the worker permission profile.
 - [0005 Templates in English](docs/adr/0005-templates-in-english.md): team pack templates stay in English, only the preamble is translated.
 - [0006 Maintainer-specific content](docs/adr/0006-no-personal-content-in-default-pack.md): maintainer-specific content stays out of the default pack.
+- [0007 Edited copies of the team pack](docs/adr/0007-edited-copies-live-in-notes.md): edited copies live in project notes, profiles in rows.
 
 ### Sessions, managers and worktrees
 
@@ -214,7 +215,7 @@ Clippy is blocking in the hook, as in `ci.yml`: all Tauri targets run with `-D w
 | `pnpm e2e` | unless `scripts/pre-push.conf` cuts it off | `ci.yml` lists it for macOS and Ubuntu |
 | `cargo +1.88.0 test --lib`, `cargo +1.99.0 clippy --all-targets -- -D warnings` (both `--locked`) | always | tests use the declared minimum Rust version, Clippy uses an exact pin, both disable bundle inputs and block on failure |
 | `playwright install` | never | the browsers are installed once on the machine |
-| clean clone of the pushed commit | working tree | the hook fails on untracked, non-ignored files under `packages/`, `apps/`, `scripts/` (absent from a clean clone: `git add` them or list them in `.gitignore`) and warns on uncommitted tracked changes |
+| clean clone of the pushed commit | working tree | the hook fails on untracked, non-ignored files under `packages/`, `apps/`, `scripts/` (absent from a clean clone: `git add` them or list them in `.gitignore`), refuses a push of `HEAD` from a dirty tree before any step, and warns on uncommitted tracked changes otherwise |
 | macOS shared runner | your machine | nothing runs on a shared runner while the workflow is disabled |
 
 `scripts/ci-hook-parity.test.ts` fails when `ci.yml` runs a `pnpm` command that the hook neither runs nor lists, with a reason, in its `EXCEPTIONS`. It also checks Cargo command parity, the test toolchain against `rust-version`, the exact Clippy pin and blocking arguments, failure propagation and the shared bundle-free configuration.

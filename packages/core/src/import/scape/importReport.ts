@@ -57,6 +57,8 @@ export interface ImportReport extends SourceLosses {
   playbooksStillApprovedOrArmed: string[];
   /** One line per table, column or view that keeps its old name because the Scape one is taken. Led by its kind and old name. */
   keptUnderOldName: string[];
+  /** One line per column OpenFleet lacks and the import does not write, and per table whose rows that holds back. */
+  missingColumnLines: string[];
   counts:Record<EntityName, EntityCounts>;
   projectsWithoutDocsFolder: string[];
   unconvertedNodeTypes: Record<string, number>;
@@ -93,6 +95,23 @@ export function addNameKept(report: ImportReport, kept: { kind: 'table' | 'colum
   );
 }
 
+const REASON_A_COLUMN_IS_NOT_IMPORTED = {
+  conflict: 'another column of the table holds its name, letter case ignored. Re-import once; if this line stays, give this column a name the table does not hold in Scape, then re-import',
+  deletedInOpenFleet: 'deleted in OpenFleet, so it is never written again',
+} as const;
+
+export type ColumnNotImportedOutcome = keyof typeof REASON_A_COLUMN_IS_NOT_IMPORTED;
+
+export function addColumnNotImported(report: ImportReport, missing: { columnName: string; tableName: string; outcome: ColumnNotImportedOutcome }): void {
+  report.missingColumnLines.push(
+    `column "${reportedName(missing.columnName)}" of table "${reportedName(missing.tableName)}" — not imported: ${REASON_A_COLUMN_IS_NOT_IMPORTED[missing.outcome]}`,
+  );
+}
+
+export function addRowsNotWritten(report: ImportReport, held: { tableName: string }): void {
+  report.missingColumnLines.push(`table "${reportedName(held.tableName)}" — rows new or changed in Scape are not written while a column of the table is missing from OpenFleet`);
+}
+
 export function addManagerFinding(report: ImportReport, finding: { managerName: string; text: string }): void {
   report.managerFindings.push(`${reportedName(finding.managerName)} — ${finding.text}`);
 }
@@ -115,6 +134,7 @@ export const emptyReport = (input: { dryRun: boolean }): ImportReport => ({
   isArchivingPlaybooks: false,
   playbooksStillApprovedOrArmed: [],
   keptUnderOldName: [],
+  missingColumnLines: [],
   counts:Object.fromEntries(ENTITY_NAMES.map((name) => [name, emptyCounts()])) as Record<EntityName, EntityCounts>,
   projectsWithoutDocsFolder: [],
   unconvertedNodeTypes: {},
@@ -191,6 +211,11 @@ function nativePlaybooksSection({ playbookImport, playbooksStillApprovedOrArmed,
   ];
 }
 
+function missingColumnsSection({ missingColumnLines }: ImportReport): string[] {
+  if (missingColumnLines.length === 0) return [];
+  return ['## Columns missing from OpenFleet', ...bulletList(missingColumnLines), ''];
+}
+
 function managerMissionsSection(missions: ManagerMissionReport[]): string[] {
   const rows = missions.map((mission) => `| ${inlineMarkdownText(mission.name)} | ${mission.bytes} | ${yesOrNo(mission.isLegacyMission)} |`);
   return [
@@ -230,6 +255,7 @@ export function renderImportReport(report: ImportReport): string {
     'Each table, column or view below keeps its old name, and nothing else of its definition is applied either. For two that swap names: give both provisional names, re-import, give them their final names, re-import.',
     ...bulletList(report.keptUnderOldName),
     '',
+    ...missingColumnsSection(report),
     'Removed in Scape: the last import wrote the record and the Scape source no longer holds it; it stays in OpenFleet. Not counted by a run limited to one project.',
     '',
     'Not converted: notes and versions holding at least one piece of lexical content not converted (listed below); playbooks with no native form, which stay in Scape unless --archive-playbooks copies their text into one note per project (the write columns of the playbooks row count that note; native playbooks are counted apart); columns whose display format, a setting or an option color is dropped; views whose settings are dropped or that cannot be mapped; rows holding a select value that is not one of the column options; log entries that changed nothing; managers whose mission note is outside the import or whose mission is unusable, whose model is not a known alias, or whose granted note or table is not imported.',
