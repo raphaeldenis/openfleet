@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { DataStoreRepository } from '../../stores/dataStoreRepository.js';
+import { DataStoreService } from '../../stores/dataStoreService.js';
 import { importScape } from './importScape.js';
 import {
   BACKLOG_ROW_ID, BACKLOG_STORE_ID, buildScapeFixture, CCM_PROJECT_ID, createTableInOpenFleet, editScapeDatastore, editScapeNotes, KANBAN_VIEW_ID, LEXICAL_NOTE_ID, LOG_STORE_ID, MARKDOWN_NOTE_ID,
@@ -533,6 +534,49 @@ describe('importScape on a home that already holds an import', () => {
           expect(report.missingColumnLines).not.toContain(KEY_LINE);
           expect(second.counts.dataStores).toMatchObject({ written: 0, updated: 0 });
           expect(second.counts.rows).toMatchObject({ written: 0, updated: 0 });
+        });
+
+        describe('when the key that holds the rows is the one stored in OpenFleet, on a table edited there', () => {
+          const STORED_KEY_LINE = 'table "quillon" — rows new or changed in Scape are not written: its key column is missing from OpenFleet. In OpenFleet, clear it with set_data_store_natural_key (column: null), then re-import';
+          const renameTableInOpenFleet = () => editTarget(`UPDATE data_stores SET display_name = 'quillon', updated_at = ? WHERE id = ?`, OPENFLEET_EDIT_TIME, BACKLOG_STORE_ID);
+          const freezeTheEditedTableOnItsStoredKey = () => {
+            makeTitleTheScapeNaturalKey();
+            run();
+            renameTableInOpenFleet();
+            // The repository leaves the stored key pointing at the deleted column, as a home written by an earlier import does.
+            deleteTitleInOpenFleet();
+            addRowInScape();
+            return run();
+          };
+
+          it('names the way out in OpenFleet, in 200 characters at most', () => {
+            const report = freezeTheEditedTableOnItsStoredKey();
+
+            expect(report.missingColumnLines).toContain(STORED_KEY_LINE);
+            expect(STORED_KEY_LINE.length).toBeLessThanOrEqual(200);
+          });
+
+          it('keeps the rows held when the key is removed in Scape', () => {
+            freezeTheEditedTableOnItsStoredKey();
+            setScapeNaturalKey(null);
+
+            const report = run();
+
+            expect(rowOf<{ n: number }>('SELECT count(*) AS n FROM ds_rows WHERE id = ?', NEW_ROW_ID).n).toBe(0);
+            expect(report.missingColumnLines).toContain(STORED_KEY_LINE);
+          });
+
+          it('writes the rows once the key is cleared in OpenFleet', () => {
+            freezeTheEditedTableOnItsStoredKey();
+            const db = openTarget();
+            new DataStoreService({ repo: new DataStoreRepository(db), db, clock: () => OPENFLEET_EDIT_TIME, newId: () => 'unused' })
+              .setNaturalKey(BACKLOG_STORE_ID, { projectId: CCM_PROJECT_ID, columnId: null });
+
+            const report = run();
+
+            expect(storedDataOf(NEW_ROW_ID)).toEqual({ [PRIORITY_COLUMN_ID]: 7 });
+            expect(report.missingColumnLines).not.toContain(STORED_KEY_LINE);
+          });
         });
       });
 

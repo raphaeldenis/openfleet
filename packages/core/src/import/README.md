@@ -96,7 +96,9 @@ Scape's key no longer holds the rows, and the table counts as a conflict.
 The import writes a natural key only once the OpenFleet table holds its column;
 until then the table keeps the key it has. To release a table held by its key:
 in Scape, remove the key or pick a column the table has in OpenFleet, then
-re-import.
+re-import. When the missing key is the one OpenFleet holds, on a table edited in
+OpenFleet, nothing changed in Scape releases it: in OpenFleet, clear the key with
+`set_data_store_natural_key` (column: null), then re-import.
 
 Limit: a row that held a value in the deleted column is not written. Deleting the
 column removed its cell, changed `updated_at` and added an OpenFleet history
