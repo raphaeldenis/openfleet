@@ -17,6 +17,7 @@ export interface TriggerServiceDeps {
   repository: TriggerRepository;
   humanProof: HumanProofVerifier;
   projectExists: (projectId: string) => boolean;
+  integrationExistsInProject: (projectId: string, integrationId: string) => boolean;
   clock: () => string;
   newId: () => string;
   /** Called after a trigger is armed, so a source can look at what already is. */
@@ -89,9 +90,16 @@ export class TriggerService {
     const when = input.when ?? DEFAULT_TRIGGER_WHEN;
     const conditions = this.conditionsWithIds(input.conditions ?? []);
     assertDocumentIsSound({ when, conditions });
+    this.assertTheWatchedIntegrationExists(input.projectId, when);
     const id = newId();
     repository.insert({ id, projectId: input.projectId, ownerManagerId: input.ownerManagerId, title: titleOf(input.title), when, conditions, run: input.run ?? DEFAULT_TRIGGER_RUN, policy: TriggerPolicySchema.parse(input.policy ?? {}), createdAt: clock() });
     return this.getById(id);
+  }
+
+  private assertTheWatchedIntegrationExists(projectId: string, when: TriggerWhen): void {
+    if (when.source !== 'integration_records') return;
+    if (this.deps.integrationExistsInProject(projectId, when.integrationId)) return;
+    throw new OpenFleetError('integration_not_found', 'no such integration in your project.');
   }
 
   getById(id: string): TriggerRecord {
@@ -131,6 +139,7 @@ export class TriggerService {
     const edited = edit(current);
     const content = edited.conditions === undefined ? edited : { ...edited, conditions: withFirstJoinForced(edited.conditions) };
     assertDocumentIsSound({ when: content.when ?? current.when, conditions: content.conditions ?? current.conditions });
+    if (content.when !== undefined) this.assertTheWatchedIntegrationExists(current.projectId, content.when);
     if (content.title !== undefined) content.title = titleOf(content.title);
     const wasReplaced = repository.replaceContent({ id, expectedRev: current.contentRev, content, now: clock() });
     if (!wasReplaced) throw staleRevision(this.getById(id).contentRev);
@@ -150,6 +159,7 @@ export class TriggerService {
     const trigger = this.getById(input.id);
     const isOnAnOldRevision = input.approvedRev !== trigger.contentRev;
     if (isOnAnOldRevision) throw staleRevision(trigger.contentRev);
+    this.assertTheWatchedIntegrationExists(trigger.projectId, trigger.when);
 
     const isProvenHuman = humanProof.consume(input.proof, { action: 'arm_trigger', triggerId: trigger.id });
     if (!isProvenHuman) throw new OpenFleetError('human_proof_required', 'arming a trigger needs the proof of a human gesture in the desktop app.', { hint: 'Arm it from the Triggers screen.' });

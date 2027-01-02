@@ -577,7 +577,7 @@ export async function startDaemon(config: Config, options: DaemonOptions = {}): 
   const secretChannel = { ignoredAnswerCount: () => secretBridge?.ignoredAnswerCount() ?? 0 };
   const humanProof = options.humanProof ?? createOperatorHumanProof(secretNonces);
   const triggerRepository = new TriggerRepository(db);
-  const triggers = new TriggerService({ repository: triggerRepository, humanProof, projectExists: (projectId) => projects.get(projectId) !== undefined, clock: () => new Date().toISOString(), newId, onArmed: (armed) => { sessionStateSource.rescan(); tableSource.startFromNow(armed); cronSource.startFromNow(armed); silentRunSource.startFromNow(armed); integrationRecordsSource.startFromNow(armed); }, onChanged: (triggerId) => { cronSource.sync(triggerId); silentRunSource.sync(triggerId); } });
+  const triggers = new TriggerService({ repository: triggerRepository, humanProof, projectExists: (projectId) => projects.get(projectId) !== undefined, integrationExistsInProject: (projectId, integrationId) => integrationRepository.findProfileInProject(projectId, integrationId) !== undefined, clock: () => new Date().toISOString(), newId, onArmed: (armed) => { sessionStateSource.rescan(); tableSource.startFromNow(armed); cronSource.startFromNow(armed); silentRunSource.startFromNow(armed); integrationRecordsSource.startFromNow(armed); }, onChanged: (triggerId) => { cronSource.sync(triggerId); silentRunSource.sync(triggerId); } });
   const triggerClock = options.triggers?.clock ?? Date.now;
   const announceBreakerOpened = (trigger: { id: string; title: string }) => {
     log('warn', `trigger ${trigger.id} fired more than the cap in a minute and was disarmed`);
