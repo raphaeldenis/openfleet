@@ -120,6 +120,8 @@ interface DefinitionGaps {
   blockedStores: Set<string>;
   /** The blocked stores whose only obstacle is a natural key column that is missing. */
   storesBlockedByTheirKeyOnly: Set<string>;
+  /** Among those, the stores edited in OpenFleet whose stored key column is missing: only a change in OpenFleet releases them. */
+  storesHeldByTheirOpenFleetKey: Set<string>;
   /** The columns deleted in OpenFleet whose stores are written: rows leave their cells out. */
   leftOutColumnIds: Set<string>;
 }
@@ -129,6 +131,12 @@ const storedNaturalKeyColumnIdOf = (db: DatabaseSync, storeId: string): string |
 
 const plannedNaturalKeyColumnIdOf = (store: PlannedRecord): string | null =>
   typeof store.record.natural_key_column_id === 'string' ? store.record.natural_key_column_id : null;
+
+function isStoreEditedInOpenFleet(input: { db: DatabaseSync; ledger: ImportLedger; store: PlannedRecord }): boolean {
+  const { db, ledger, store } = input;
+  const stored = db.prepare(`SELECT ${Object.keys(store.record).join(', ')} FROM data_stores WHERE id = ?`).get(store.id) as RecordValues | undefined;
+  return stored !== undefined && !isDataStoreAsLastImported(ledger, { id: store.id, stored });
+}
 
 /**
  * The planned stores whose natural key column OpenFleet does not hold yet, each with the record to write meanwhile: it keeps
@@ -141,10 +149,8 @@ function recordsWithholdingTheKey(input: { db: DatabaseSync; ledger: ImportLedge
   for (const store of input.stores) {
     const plannedKey = plannedNaturalKeyColumnIdOf(store);
     if (plannedKey === null || isStored(db, 'ds_columns', plannedKey)) continue;
-    const stored = db.prepare(`SELECT ${Object.keys(store.record).join(', ')} FROM data_stores WHERE id = ?`).get(store.id) as RecordValues | undefined;
-    const isEditedInOpenFleet = stored !== undefined && !isDataStoreAsLastImported(ledger, { id: store.id, stored });
-    if (isEditedInOpenFleet) continue;
-    withheld.set(store.id, { ...store.record, natural_key_column_id: stored?.natural_key_column_id ?? null });
+    if (isStoreEditedInOpenFleet({ db, ledger, store })) continue;
+    withheld.set(store.id, { ...store.record, natural_key_column_id: storedNaturalKeyColumnIdOf(db, store.id) });
   }
   return withheld;
 }
@@ -163,8 +169,8 @@ function writeKeysNowHeld(input: { db: DatabaseSync; ledger: ImportLedger; repor
   }
 }
 
-function definitionGapsOf(input: { db: DatabaseSync; plan: ImportPlan; columnOutcomes: Map<string, UpsertOutcome>; storesWithAWithheldKey: PlannedRecord[] }): DefinitionGaps {
-  const { db, plan, columnOutcomes } = input;
+function definitionGapsOf(input: { db: DatabaseSync; ledger: ImportLedger; plan: ImportPlan; columnOutcomes: Map<string, UpsertOutcome>; storesWithAWithheldKey: PlannedRecord[] }): DefinitionGaps {
+  const { db, ledger, plan, columnOutcomes } = input;
   const storeIdOf = (column: PlannedRecord) => String(column.record.store_id);
   const missingColumns = plan.columns.filter((column) => !isStored(db, 'ds_columns', column.id));
   const isDeletedInOpenFleet = (column: PlannedRecord) => columnOutcomes.get(column.id) === 'deletedInOpenFleet';
@@ -179,8 +185,11 @@ function definitionGapsOf(input: { db: DatabaseSync; plan: ImportPlan; columnOut
   const storesBlockedWhateverTheirKey = new Set([...missingStores, ...storesWithARefusedColumn]);
   const blockedStores = new Set([...storesBlockedWhateverTheirKey, ...storesKeyedOnAMissingColumn]);
   const storesBlockedByTheirKeyOnly = new Set(storesKeyedOnAMissingColumn.filter((storeId) => !storesBlockedWhateverTheirKey.has(storeId)));
+  const isHeldByItsOpenFleetKey = (store: PlannedRecord) =>
+    storesBlockedByTheirKeyOnly.has(store.id) && missingColumnIds.has(storedNaturalKeyColumnIdOf(db, store.id) ?? '') && isStoreEditedInOpenFleet({ db, ledger, store });
+  const storesHeldByTheirOpenFleetKey = new Set(plan.dataStores.filter(isHeldByItsOpenFleetKey).map((store) => store.id));
   const leftOutColumnIds = new Set(missingColumns.filter((column) => !blockedStores.has(storeIdOf(column))).map((column) => column.id));
-  return { blockedStores, storesBlockedByTheirKeyOnly, leftOutColumnIds };
+  return { blockedStores, storesBlockedByTheirKeyOnly, storesHeldByTheirOpenFleetKey, leftOutColumnIds };
 }
 
 const COLUMN_COLUMNS_ADDED_AFTER_FIRST_IMPORTS = ['column_format', 'required', 'display_column_id', 'config_json', 'display_width', 'wrap_mode', 'wrap_max_lines'];
@@ -251,7 +260,7 @@ function writeDataStoreDefinitions(input: { db: DatabaseSync; ledger: ImportLedg
     isNotConverted: (extra) => extra.hasUnconvertedPart,
   });
   writeKeysNowHeld({ db, ledger: input.ledger, report, stores: storesWithAWithheldKey, storeOutcomes });
-  const gaps = definitionGapsOf({ db, plan, columnOutcomes, storesWithAWithheldKey });
+  const gaps = definitionGapsOf({ db, ledger: input.ledger, plan, columnOutcomes, storesWithAWithheldKey });
   reportColumnsNotImported({ db, report, columns: plan.columns, columnOutcomes, leftOutColumnIds: gaps.leftOutColumnIds });
   writeEntities({ ...input, entity: 'views', kind: 'view', table: 'ds_views', planned: plan.views, policyOf: (view) => ({ ...onlyWhereTheStoreExists(view), ...reportingTheNameKept({ db, report, kind: 'view', planned: view }) }),isNotConverted: (extra) => extra.hasDroppedFields });
   report.counts.views.expected += plan.skippedViewCount;
@@ -273,7 +282,11 @@ function recordWithoutCells(record: RecordValues, columnIds: Set<string>): Recor
 
 function writeRows(input: { db: DatabaseSync; ledger: ImportLedger; plan: ImportPlan; report: ImportReport; gaps: DefinitionGaps }): Map<string, UpsertOutcome> {
   const { db } = input;
-  const { blockedStores, storesBlockedByTheirKeyOnly, leftOutColumnIds } = input.gaps;
+  const { blockedStores, storesBlockedByTheirKeyOnly, storesHeldByTheirOpenFleetKey, leftOutColumnIds } = input.gaps;
+  const obstacleOf = (storeId: string) => {
+    if (storesHeldByTheirOpenFleetKey.has(storeId)) return 'missingOpenFleetKey';
+    return storesBlockedByTheirKeyOnly.has(storeId) ? 'missingNaturalKey' : 'missingColumn';
+  };
   const storedOptionIds = storedOptionIdsByColumn(db);
   const storesHoldingARowBack = new Set<string>();
   const unlessTheStoreIsBlocked = (storeId: string, isOtherwiseAllowed: boolean): boolean => {
@@ -295,8 +308,7 @@ function writeRows(input: { db: DatabaseSync; ledger: ImportLedger; plan: Import
   });
   // A blocked store that is stored lacks a column; one that is not stored lacks the whole table.
   for (const storeId of storesHoldingARowBack) {
-    const obstacle = storesBlockedByTheirKeyOnly.has(storeId) ? 'missingNaturalKey' : 'missingColumn';
-    if (isStored(db, 'data_stores', storeId)) addRowsNotWritten(input.report, { tableName: storedTableNameOf(db, storeId), obstacle });
+    if (isStored(db, 'data_stores', storeId)) addRowsNotWritten(input.report, { tableName: storedTableNameOf(db, storeId), obstacle: obstacleOf(storeId) });
   }
   return rowOutcomes;
 }
