@@ -245,6 +245,73 @@ describe('SessionService delivery while the human has an unsent draft in the ter
     expect(service.releaseHeldMessage(session.id, 'unknown-message')).toBe(false);
   });
 
+  describe('what the terminal answers by itself holds no text', () => {
+    const COLOR_REPLY = '\x1b]11;rgb:1e1e/1e1e/2e2e\x1b\\';
+    const terminalReplies: Array<[string, string]> = [
+      ['foreground colour', '\x1b]10;rgb:ffff/ffff/ffff\x1b\\'],
+      ['background colour', COLOR_REPLY],
+      ['cursor colour', '\x1b]12;rgb:0000/0000/0000\x1b\\'],
+      ['palette colour', '\x1b]4;255;rgb:eeee/eeee/eeee\x1b\\'],
+      ['scroll region status', '\x1bP1$r1;24r\x1b\\'],
+      ['cursor style status', '\x1bP1$r2 q\x1b\\'],
+      ['unknown status', '\x1bP0$r\x1b\\'],
+      ['device attributes', '\x1b[?1;2c'],
+      ['cursor position', '\x1b[12;40R'],
+    ];
+    const anythingElse: Array<[string, string[]]> = [
+      ['a colour reply cut short', [COLOR_REPLY.slice(0, -2)]],
+      ['a colour reply cut in two chunks', [COLOR_REPLY.slice(0, 8), COLOR_REPLY.slice(8)]],
+      ['a malformed colour', ['\x1b]11;rgb:1e1e/1e1e\x1b\\']],
+      ['words where the colour goes', ['\x1b]11;fix the build\x1b\\']],
+      ['words where the status goes', ['\x1bP1$rfix the build\x1b\\']],
+      ['a reply followed by text', [`${COLOR_REPLY}hi`]],
+      ['text followed by a reply', [`hi${COLOR_REPLY}`]],
+      ['a reply pasted by the human', [`\x1b[200~${COLOR_REPLY}\x1b[201~`]],
+      ['Alt+] then typed characters', ['\x1b]', '1', '1']],
+    ];
+
+    it.each(terminalReplies)('delivers behind a %s reply', async (_name, reply) => {
+      const { typeAsHuman, sendFromAgent } = await idleSession();
+      typeAsHuman(reply);
+
+      const result = sendFromAgent();
+
+      expect(result.heldFor).toBeUndefined();
+    });
+
+    it.each(anythingElse)('holds behind %s', async (_name, chunks) => {
+      const { typeAsHuman, sendFromAgent } = await idleSession();
+      chunks.forEach(typeAsHuman);
+
+      const result = sendFromAgent();
+
+      expect(result.heldFor).toBe('human_draft');
+    });
+
+    it('keeps the draft a reply arrives behind', async () => {
+      const { typeAsHuman, sendFromAgent } = await idleSession();
+      typeAsHuman('hi');
+      typeAsHuman(COLOR_REPLY);
+
+      const result = sendFromAgent();
+
+      expect(result.heldFor).toBe('human_draft');
+    });
+
+    it('does not read two Escapes around a reply as the double Escape that empties the prompt', async () => {
+      const { typeAsHuman, sendFromAgent } = await idleSession();
+      typeAsHuman('hi');
+      typeAsHuman('\x1b');
+      await vi.advanceTimersByTimeAsync(300);
+      typeAsHuman(COLOR_REPLY);
+      typeAsHuman('\x1b');
+
+      const result = sendFromAgent();
+
+      expect(result.heldFor).toBe('human_draft');
+    });
+  });
+
   describe('chunk-boundary invariance: the same bytes leave the same draft wherever the transport cuts them', () => {
     const CTRL_A = '\x01';
     const SHIFT_ENTER = '\x1b\r';

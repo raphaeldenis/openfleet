@@ -930,7 +930,7 @@ describe('FleetEventsService terminal output around an attach', () => {
     const socket = FakeWebSocket.instances[0]!;
     socket.dispatchOpen();
     const shown: string[] = [];
-    service.output('s1').subscribe((data) => shown.push(data));
+    service.output('s1').subscribe(({ data }) => shown.push(data));
     return { service, socket, shown };
   }
 
@@ -954,7 +954,7 @@ describe('FleetEventsService terminal output around an attach', () => {
     const service = new FleetEventsService();
     await service.connect();
     const shown: string[] = [];
-    service.output('s1').subscribe((data) => shown.push(data));
+    service.output('s1').subscribe(({ data }) => shown.push(data));
     service.sendAttach('s1');
     const socket = FakeWebSocket.instances[0]!;
     socket.dispatchOpen();
@@ -997,7 +997,7 @@ describe('FleetEventsService terminal output around an attach', () => {
     service.forgetTerminalOf('s1');
 
     const shownOnReturn: string[] = [];
-    service.output('s1').subscribe((data) => shownOnReturn.push(data));
+    service.output('s1').subscribe(({ data }) => shownOnReturn.push(data));
     service.sendAttach('s1');
     socket.dispatchMessage(liveOutput('written while coming back;'));
     socket.dispatchMessage(replayOf('history;written while coming back;'));
@@ -1013,7 +1013,7 @@ describe('FleetEventsService terminal output around an attach', () => {
     firstVisit.unsubscribe();
     service.forgetTerminalOf('s1');
     const shownOnReturn: string[] = [];
-    service.output('s1').subscribe((data) => shownOnReturn.push(data));
+    service.output('s1').subscribe(({ data }) => shownOnReturn.push(data));
     service.sendAttach('s1');
 
     socket.dispatchMessage(replayOf('history;'));
@@ -1057,7 +1057,7 @@ describe('FleetEventsService terminal output around an attach', () => {
     nextSocket.dispatchOpen();
 
     const shownOnReturn: string[] = [];
-    service.output('s1').subscribe((data) => shownOnReturn.push(data));
+    service.output('s1').subscribe(({ data }) => shownOnReturn.push(data));
     service.sendAttach('s1');
     nextSocket.dispatchMessage(replayOf('history;'));
 
