@@ -233,6 +233,9 @@ describe('the prefix lint of the condition paths (TRIG-FIELD-LINT01)', () => {
 
   it('refuses event.row.* on an integration trigger and names event.record.*', async () => {
     const trigger = await created();
+    const createdAt = new Date().toISOString();
+    fixture.daemon.integrationRepository.insertConnection({ id: 'c1', name: 'Jira', provider: 'jira_cloud', credentialKind: 'token', allowedHosts: ['acme.atlassian.net'] }, { createdAt });
+    fixture.daemon.integrationRepository.insertProfile({ id: 'i1', projectId: 'project-own', connectionId: 'c1', name: 'Backlog' }, { createdAt });
     await call(lead, 'set_trigger_when', { trigger: trigger.id, kind: 'integration_records', args: { integrationId: 'i1', event: 'new_record' } });
 
     const refused = await call(lead, 'add_trigger_condition', { trigger: trigger.id, ...conditionOf('event.row.title') });
