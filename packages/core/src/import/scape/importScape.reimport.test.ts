@@ -466,7 +466,7 @@ describe('importScape on a home that already holds an import', () => {
       });
 
       describe('that is the natural key of the table in Scape', () => {
-        const KEY_LINE = 'table "backlog" — rows new or changed in Scape are not written: its natural key is a column missing from OpenFleet';
+        const KEY_LINE = 'table "backlog" — rows new or changed in Scape are not written: its key column is missing from OpenFleet. In Scape, remove the key or pick a column the table has in OpenFleet, then re-import';
         const makeTitleTheScapeNaturalKey = () =>
           editScapeNotes(fixture, (db) => db.prepare('UPDATE data_store_meta SET naturalKeyColumnID = ? WHERE id = ?').run(TITLE_COLUMN_ID, BACKLOG_STORE_ID));
         const deleteTitleInOpenFleet = () =>
@@ -486,13 +486,19 @@ describe('importScape on a home that already holds an import', () => {
           expect(report.missingColumnLines).not.toContain(KEY_LINE);
         });
 
-        it('keeps the rows held when the OpenFleet table names the missing column as its key', () => {
+        const freezeTheTableOnItsKey = () => {
           run();
           deleteTitleInOpenFleet();
           makeTitleTheScapeNaturalKey();
           addRowInScape();
+          return run();
+        };
+        const setScapeNaturalKey = (columnId: string | null) =>
+          editScapeNotes(fixture, (db) => db.prepare('UPDATE data_store_meta SET naturalKeyColumnID = ? WHERE id = ?').run(columnId, BACKLOG_STORE_ID));
+        const storedNaturalKey = () => rowOf<{ key: string | null }>('SELECT natural_key_column_id AS key FROM data_stores WHERE id = ?', BACKLOG_STORE_ID).key;
 
-          const report = run();
+        it('keeps the rows held when Scape names the missing column as the key, and says how to leave', () => {
+          const report = freezeTheTableOnItsKey();
 
           expect(rowOf<{ n: number }>('SELECT count(*) AS n FROM ds_rows WHERE id = ?', NEW_ROW_ID).n).toBe(0);
           expect(report.missingColumnLines).toEqual([
@@ -500,6 +506,33 @@ describe('importScape on a home that already holds an import', () => {
             KEY_LINE,
           ]);
           expect(KEY_LINE.length).toBeLessThanOrEqual(200);
+        });
+
+        it('gives the stored table no key it does not hold, run after run', () => {
+          freezeTheTableOnItsKey();
+
+          const again = run();
+
+          expect(storedNaturalKey()).toBeNull();
+          expect(again.counts.dataStores).toMatchObject({ written: 0, updated: 0 });
+          expect(again.missingColumnLines).toContain(KEY_LINE);
+        });
+
+        it.each([
+          ['a column the table holds in OpenFleet is the key in Scape', STATUS_COLUMN_ID],
+          ['the key is removed in Scape', null],
+        ])('writes the rows and that key once %s', (_exit, scapeKey) => {
+          freezeTheTableOnItsKey();
+          setScapeNaturalKey(scapeKey);
+
+          const report = run();
+          const second = run();
+
+          expect(storedDataOf(NEW_ROW_ID)).toEqual({ [PRIORITY_COLUMN_ID]: 7 });
+          expect(storedNaturalKey()).toBe(scapeKey);
+          expect(report.missingColumnLines).not.toContain(KEY_LINE);
+          expect(second.counts.dataStores).toMatchObject({ written: 0, updated: 0 });
+          expect(second.counts.rows).toMatchObject({ written: 0, updated: 0 });
         });
       });
 

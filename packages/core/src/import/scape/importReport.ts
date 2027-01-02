@@ -103,7 +103,7 @@ const REASON_A_COLUMN_IS_NOT_IMPORTED = {
 
 const WHY_ROWS_ARE_NOT_WRITTEN = {
   missingColumn: ' while a column of the table is missing from OpenFleet',
-  missingNaturalKey: ': its natural key is a column missing from OpenFleet',
+  missingNaturalKey: ': its key column is missing from OpenFleet. In Scape, remove the key or pick a column the table has in OpenFleet, then re-import',
 } as const;
 
 export function addColumnNotImported(report: ImportReport, missing: { columnName: string; tableName: string; reason: keyof typeof REASON_A_COLUMN_IS_NOT_IMPORTED }): void {

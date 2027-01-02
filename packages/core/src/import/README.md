@@ -89,8 +89,13 @@ When every column a table lacks was deleted in OpenFleet, a re-import writes the
 rows of the table without the cells of those columns, and their history entries
 as Scape holds them, including the ones that name a deleted column. The column is
 not created again. The table stays held in two cases: one of its missing columns
-is refused for a taken name, or the OpenFleet table names a missing column as its
-natural key.
+is refused for a taken name, or its natural key, in Scape or in OpenFleet, is a
+missing column.
+
+The import writes a natural key only once the OpenFleet table holds its column;
+until then the table keeps the key it has. To release a table held by its key:
+in Scape, remove the key or pick a column the table has in OpenFleet, then
+re-import.
 
 Limit: a row that held a value in the deleted column is not written. Deleting the
 column removed its cell, changed `updated_at` and added an OpenFleet history

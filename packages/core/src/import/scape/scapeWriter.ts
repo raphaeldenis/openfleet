@@ -10,7 +10,7 @@ import { writeMemories, type MemoryWriteContext } from './scapeMemoriesWriter.js
 import { writeWorkingStates } from './scapeWorkingStatesWriter.js';
 import { ImportLedger, type LedgerKind } from './scapeLedger.js';
 import { reportRemovedInScape } from './scapeRemovals.js';
-import { DATA_STORE_WRITE_POLICY, isLeftAlone, upsertRecord,type RecordValues, type UpsertOutcome, type WritePolicy } from './scapeTarget.js';
+import { DATA_STORE_WRITE_POLICY, isDataStoreAsLastImported, isLeftAlone, upsertRecord,type RecordValues, type UpsertOutcome, type WritePolicy } from './scapeTarget.js';
 import { writeNativePlaybooks } from './nativePlaybooks.js';
 import { writePlaybookArchives } from './playbookArchive.js';
 import { maskedLiteralCredentials } from './literalCredentials.js';
@@ -127,14 +127,53 @@ interface DefinitionGaps {
 const storedNaturalKeyColumnIdOf = (db: DatabaseSync, storeId: string): string | null =>
   (db.prepare('SELECT natural_key_column_id AS id FROM data_stores WHERE id = ?').get(storeId) as { id: string | null } | undefined)?.id ?? null;
 
-function definitionGapsOf(db: DatabaseSync, plan: ImportPlan, columnOutcomes: Map<string, UpsertOutcome>): DefinitionGaps {
+const plannedNaturalKeyColumnIdOf = (store: PlannedRecord): string | null =>
+  typeof store.record.natural_key_column_id === 'string' ? store.record.natural_key_column_id : null;
+
+/**
+ * The planned stores whose natural key column OpenFleet does not hold yet, each with the record to write meanwhile: it keeps
+ * the stored key. A store edited in OpenFleet is not among them: its planned record is a conflict as a whole.
+ */
+function recordsWithholdingTheKey(input: { db: DatabaseSync; ledger: ImportLedger; stores: PlannedRecord[] }): Map<string, RecordValues> {
+  const { db, ledger } = input;
+  const withheld = new Map<string, RecordValues>();
+  for (const store of input.stores) {
+    const plannedKey = plannedNaturalKeyColumnIdOf(store);
+    if (plannedKey === null || isStored(db, 'ds_columns', plannedKey)) continue;
+    const stored = db.prepare(`SELECT ${Object.keys(store.record).join(', ')} FROM data_stores WHERE id = ?`).get(store.id) as RecordValues | undefined;
+    const isEditedInOpenFleet = stored !== undefined && !isDataStoreAsLastImported(ledger, { id: store.id, stored });
+    if (isEditedInOpenFleet) continue;
+    withheld.set(store.id, { ...store.record, natural_key_column_id: stored?.natural_key_column_id ?? null });
+  }
+  return withheld;
+}
+
+/** Writes the withheld keys whose column the table holds once the columns are written; a store counts once. */
+function writeKeysNowHeld(input: { db: DatabaseSync; ledger: ImportLedger; report: ImportReport; stores: PlannedRecord[]; storeOutcomes: Map<string, UpsertOutcome> }): void {
+  const { db, ledger, storeOutcomes } = input;
+  const counts = input.report.counts.dataStores;
+  for (const store of input.stores) {
+    const outcome = storeOutcomes.get(store.id)!;
+    if (isLeftAlone(outcome) || !isStored(db, 'ds_columns', plannedNaturalKeyColumnIdOf(store)!)) continue;
+    const keyOutcome = upsertRecord(db, { table: 'data_stores', kind: 'data_store', id: store.id, record: store.record, policy: DATA_STORE_WRITE_POLICY, ledger });
+    if (outcome !== 'alreadyPresent' || keyOutcome !== 'updated') continue;
+    counts.alreadyPresent--;
+    counts.updated++;
+  }
+}
+
+function definitionGapsOf(input: { db: DatabaseSync; plan: ImportPlan; columnOutcomes: Map<string, UpsertOutcome>; storesWithAWithheldKey: PlannedRecord[] }): DefinitionGaps {
+  const { db, plan, columnOutcomes } = input;
   const storeIdOf = (column: PlannedRecord) => String(column.record.store_id);
   const missingColumns = plan.columns.filter((column) => !isStored(db, 'ds_columns', column.id));
   const isDeletedInOpenFleet = (column: PlannedRecord) => columnOutcomes.get(column.id) === 'deletedInOpenFleet';
   const missingStores = plan.dataStores.filter((store) => !isStored(db, 'data_stores', store.id)).map((store) => store.id);
   const storesWithARefusedColumn = missingColumns.filter((column) => !isDeletedInOpenFleet(column)).map(storeIdOf);
   const missingColumnIds = new Set(missingColumns.map((column) => column.id));
-  const storesKeyedOnAMissingColumn = plan.dataStores.map((store) => store.id).filter((storeId) => missingColumnIds.has(storedNaturalKeyColumnIdOf(db, storeId) ?? ''));
+  const withheldKeys = new Map(input.storesWithAWithheldKey.map((store) => [store.id, plannedNaturalKeyColumnIdOf(store)!]));
+  const isKeyedOnAMissingColumn = (storeId: string) =>
+    [storedNaturalKeyColumnIdOf(db, storeId), withheldKeys.get(storeId)].some((key) => missingColumnIds.has(key ?? ''));
+  const storesKeyedOnAMissingColumn = plan.dataStores.map((store) => store.id).filter(isKeyedOnAMissingColumn);
 
   const storesBlockedWhateverTheirKey = new Set([...missingStores, ...storesWithARefusedColumn]);
   const blockedStores = new Set([...storesBlockedWhateverTheirKey, ...storesKeyedOnAMissingColumn]);
@@ -195,7 +234,13 @@ function reportColumnsNotImported(input: { db: DatabaseSync; report: ImportRepor
 
 function writeDataStoreDefinitions(input: { db: DatabaseSync; ledger: ImportLedger; plan: ImportPlan; report: ImportReport }): DefinitionGaps {
   const { db, plan, report } = input;
-  writeEntities({ ...input, entity: 'dataStores', kind: 'data_store', table: 'data_stores', planned: plan.dataStores, policyOf: (store) => ({ ...DATA_STORE_WRITE_POLICY, ...reportingTheNameKept({ db, report, kind: 'table', planned: store }) }) });
+  const withheldKeyRecords = recordsWithholdingTheKey({ db, ledger: input.ledger, stores: plan.dataStores });
+  const storesWithAWithheldKey = plan.dataStores.filter((store) => withheldKeyRecords.has(store.id));
+  const storeOutcomes = writeEntities({
+    ...input, entity: 'dataStores', kind: 'data_store', table: 'data_stores', planned: plan.dataStores,
+    recordOf: (store) => withheldKeyRecords.get(store.id) ?? store.record,
+    policyOf: (store) => ({ ...DATA_STORE_WRITE_POLICY, ...reportingTheNameKept({ db, report, kind: 'table', planned: store }) }),
+  });
   const storesWithoutRecord = new Set(plan.dataStores.filter((store) => !isStored(db, 'data_stores', store.id)).map((store) => store.id));
   const onlyWhereTheStoreExists = (planned: PlannedRecord): WritePolicy => ({ canInsert: () => !storesWithoutRecord.has(String(planned.record.store_id)) });
   const columnOutcomes = writeEntities({
@@ -204,7 +249,8 @@ function writeDataStoreDefinitions(input: { db: DatabaseSync; ledger: ImportLedg
     policyOf: (column) => ({ ...onlyWhereTheStoreExists(column), ...reportingTheNameKept({ db, report, kind: 'column', planned: column }), columnsOmittedFromHashWhenEmpty: COLUMN_COLUMNS_ADDED_AFTER_FIRST_IMPORTS }),
     isNotConverted: (extra) => extra.hasUnconvertedPart,
   });
-  const gaps = definitionGapsOf(db, plan, columnOutcomes);
+  writeKeysNowHeld({ db, ledger: input.ledger, report, stores: storesWithAWithheldKey, storeOutcomes });
+  const gaps = definitionGapsOf({ db, plan, columnOutcomes, storesWithAWithheldKey });
   reportColumnsNotImported({ db, report, columns: plan.columns, columnOutcomes, leftOutColumnIds: gaps.leftOutColumnIds });
   writeEntities({ ...input, entity: 'views', kind: 'view', table: 'ds_views', planned: plan.views, policyOf: (view) => ({ ...onlyWhereTheStoreExists(view), ...reportingTheNameKept({ db, report, kind: 'view', planned: view }) }),isNotConverted: (extra) => extra.hasDroppedFields });
   report.counts.views.expected += plan.skippedViewCount;
