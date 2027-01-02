@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import type { EscalationView } from '../../../packages/shared/src/escalation';
 import { fulfillWithJson, interceptDaemonPost, proxyDaemonSocket, signInAsAdmin } from './support/daemon';
+import { interceptFromTheFirstLoad } from './support/inFlightFocus';
 
 /**
  * Where the focus goes when an escalation card leaves the Inbox, played in a real Chromium (jsdom does not
@@ -69,6 +70,7 @@ async function fillAnswerOf(page: Page, escalation: EscalationView): Promise<voi
 
 test.beforeEach(async ({ page }) => {
   await signInAsAdmin(page);
+  await interceptFromTheFirstLoad(page);
 });
 
 test('after the last card is answered and gone, the focus is on the Inbox heading', async ({ page }) => {
