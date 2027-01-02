@@ -24,14 +24,14 @@ test('interception is refused on a page that has already loaded', async ({ page 
 test('a first route set after the page loads is refused', async ({ page }) => {
   await page.goto('/');
 
-  await expect(interceptAnyPost(page)).rejects.toThrow(REFUSAL);
+  expect(() => page.route('**/*', (route) => route.fallback())).toThrow(REFUSAL);
 });
 
 test('a page opened later in the context refuses a late first route too', async ({ context }) => {
   const otherPage = await context.newPage();
   await otherPage.goto('/');
 
-  await expect(interceptAnyPost(otherPage)).rejects.toThrow(REFUSAL);
+  expect(() => otherPage.route('**/*', (route) => route.fallback())).toThrow(REFUSAL);
 });
 
 test('a page intercepted from its first load takes later routes until unrouteAll', async ({ page }) => {
