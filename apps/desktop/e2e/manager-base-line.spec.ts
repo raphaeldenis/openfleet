@@ -1,8 +1,13 @@
 import { expect, test } from '@playwright/test';
 import { adminHeaders, api, fulfillWithJson, interceptDaemonGet, signInAsAdmin, uniqueName, useFakeSessions } from './support/daemon';
+import { interceptFromTheFirstLoad } from './support/inFlightFocus';
 
 const fakeSessions = useFakeSessions();
 const READ_AT = '2026-10-15T12:00:00.000Z';
+
+test.beforeEach(async ({ page }) => {
+  await interceptFromTheFirstLoad(page);
+});
 
 const openProfile = async (page: import('@playwright/test').Page, managerId: string) => {
   await page.goto(`/manager/${managerId}`);

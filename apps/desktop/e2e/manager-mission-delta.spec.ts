@@ -1,7 +1,12 @@
 import { expect, test, type Page } from '@playwright/test';
 import { fulfillWithJson, interceptDaemonGet, signInAsAdmin, uniqueName, useFakeSessions } from './support/daemon';
+import { interceptFromTheFirstLoad } from './support/inFlightFocus';
 
 const fakeSessions = useFakeSessions();
+
+test.beforeEach(async ({ page }) => {
+  await interceptFromTheFirstLoad(page);
+});
 
 const LEGACY_MISSION_BYTES = 30_000;
 const MISSION_COUNTER = (page: Page) => page.getByTestId('manager-mission-size');
