@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { DataStoreRepository } from '../../stores/dataStoreRepository.js';
 import { importScape } from './importScape.js';
 import {
   BACKLOG_ROW_ID, BACKLOG_STORE_ID, buildScapeFixture, CCM_PROJECT_ID, createTableInOpenFleet, DUE_COLUMN_ID,editScapeDatastore, editScapeNotes, KANBAN_VIEW_ID, LEXICAL_NOTE_ID, LOG_STORE_ID, MARKDOWN_NOTE_ID,
@@ -303,7 +304,7 @@ describe('importScape on a home that already holds an import', () => {
       });
     };
 
-    const NEW_COLUMN_LINE = 'column "status" of table "backlog" — not imported: another column of the table holds its name, letter case ignored. Re-import once; if this line stays, give this column a name the table does not hold in Scape, then re-import';
+    const NEW_COLUMN_LINE = 'column "status" of table "backlog" — not imported: name taken. Re-import once; if still listed, rename it in Scape to a name free among this table\'s OpenFleet columns, case ignored, then re-import';
     const ROWS_LINE = 'table "backlog" — rows new or changed in Scape are not written while a column of the table is missing from OpenFleet';
 
     it('names the new column that is not imported, its table and the reason', () => {
@@ -316,6 +317,84 @@ describe('importScape on a home that already holds an import', () => {
       expect(report.missingColumnLines).toEqual([NEW_COLUMN_LINE, ROWS_LINE]);
       expect(reportLines(report)).toContain(`- ${NEW_COLUMN_LINE}`);
       expect(reportLines(report).filter((line) => line === '## Columns missing from OpenFleet')).toHaveLength(1);
+    });
+
+    const renameTheNewColumnInScape = (name: string) =>
+      editScapeNotes(fixture, (db) => db.prepare(`UPDATE data_store_column SET displayName = ? WHERE id = 'new-status'`).run(name));
+    const backlogRowData = () => JSON.parse(rowOf<{ data_json: string }>('SELECT data_json FROM ds_rows WHERE id = ?', BACKLOG_ROW_ID).data_json);
+    const columnNamed = (name: string) => openTarget().prepare('SELECT id FROM ds_columns WHERE store_id = ? AND display_name = ?').get(BACKLOG_STORE_ID, name);
+
+    const reimportAfterRenamingTheNewColumn = (input: { columnMadeInOpenFleet: string; newNameInScape: string }) => {
+      run();
+      editTarget(`INSERT INTO ds_columns (id, store_id, display_name, column_type, sort_order, created_at) VALUES ('of-column', ?, ?, 'text', 9, ?)`, BACKLOG_STORE_ID, input.columnMadeInOpenFleet, OPENFLEET_EDIT_TIME);
+      addStatusColumnUnderTheFreedName();
+      editScapeDatastore(fixture, (db) => db.prepare(`UPDATE ${scapeBacklogTable} SET col_newstatus = 'zarnabel' WHERE row_id = ?`).run(BACKLOG_ROW_ID));
+      run();
+      renameTheNewColumnInScape(input.newNameInScape);
+      return run();
+    };
+
+    it('writes the column and the held rows once Scape gives it a name free in the OpenFleet table', () => {
+      const report = reimportAfterRenamingTheNewColumn({ columnMadeInOpenFleet: 'Quorvex', newNameInScape: 'plimsoll' });
+
+      expect(columnNamed('plimsoll')).toEqual({ id: 'new-status' });
+      expect(report.missingColumnLines).toEqual([]);
+      expect(backlogRowData()).toMatchObject({ [TITLE_COLUMN_ID]: 'renamed in Scape', 'new-status': 'zarnabel' });
+    });
+
+    it('keeps the line when the new name is held in OpenFleet only, letter case ignored', () => {
+      const report = reimportAfterRenamingTheNewColumn({ columnMadeInOpenFleet: 'Quorvex', newNameInScape: 'quorvex' });
+
+      expect(columnNamed('Quorvex')).toEqual({ id: 'of-column' });
+      expect(columnNamed('quorvex')).toBeUndefined();
+      expect(report.missingColumnLines).toEqual([NEW_COLUMN_LINE.replace('column "status"', 'column "quorvex"'), ROWS_LINE]);
+      expect(backlogRowData()[TITLE_COLUMN_ID]).toBe('first task');
+    });
+
+    describe('after a column is deleted in OpenFleet', () => {
+      const SECOND_ROW_ID = 'R0000002-0000-0000-0000-000000000002';
+      const deletePriorityInOpenFleet = () => {
+        const db = openTarget();
+        new DataStoreRepository(db).deleteColumn(BACKLOG_STORE_ID, { columnId: PRIORITY_COLUMN_ID, actor: { kind: 'human', label: 'human' }, at: OPENFLEET_EDIT_TIME });
+      };
+      const retitleInScape = (rowId: string) =>
+        editScapeDatastore(fixture, (db) => db.prepare(`UPDATE ${scapeBacklogTable} SET ${scapeTitleCellKey} = 'retitled in Scape', row_updated_at = row_updated_at + 1000 WHERE row_id = ?`).run(rowId));
+      const storedTitleOf = (rowId: string) => {
+        const row = openTarget().prepare('SELECT data_json FROM ds_rows WHERE id = ?').get(rowId) as { data_json: string } | undefined;
+        return row && JSON.parse(row.data_json)[TITLE_COLUMN_ID];
+      };
+
+      // Known freeze: each case states the wished outcome and is expected to fail.
+      it.fails('IMPORT-SCAPE-DELETED-COLUMN-ROWS01: writes a row new in Scape',() => {
+        run();
+        deletePriorityInOpenFleet();
+        editScapeDatastore(fixture, (db) => db.prepare(`INSERT INTO ${scapeBacklogTable} (row_id, row_created_at, row_updated_at, ${scapeTitleCellKey}) VALUES ('R-quenthira', 1790246300, 1790246300, 'vellichor')`).run());
+
+        run();
+
+        expect(storedTitleOf('R-quenthira')).toBe('vellichor');
+      });
+
+      it.fails('IMPORT-SCAPE-DELETED-COLUMN-ROWS01: writes a Scape change to a row that held no value in that column',() => {
+        run();
+        deletePriorityInOpenFleet();
+        retitleInScape(SECOND_ROW_ID);
+
+        run();
+
+        expect(storedTitleOf(SECOND_ROW_ID)).toBe('retitled in Scape');
+      });
+
+      // Deleting the column also records an OpenFleet history entry on this row, which holds it back by itself.
+      it.fails('IMPORT-SCAPE-DELETED-COLUMN-ROWS01: writes a Scape change to a row that held a value in that column',() => {
+        run();
+        deletePriorityInOpenFleet();
+        retitleInScape(BACKLOG_ROW_ID);
+
+        run();
+
+        expect(storedTitleOf(BACKLOG_ROW_ID)).toBe('retitled in Scape');
+      });
     });
 
     it('names the table whose rows are not written because a column is missing', () => {
