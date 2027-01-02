@@ -132,7 +132,8 @@ const plannedNaturalKeyColumnIdOf = (store: PlannedRecord): string | null =>
 
 /**
  * The planned stores whose natural key column OpenFleet does not hold yet, each with the record to write meanwhile: it keeps
- * the stored key. A store edited in OpenFleet is not among them: its planned record is a conflict as a whole.
+ * the stored key. A store edited in OpenFleet is not among them: its planned record is a conflict as a whole, and the key it
+ * has in Scape holds no row back.
  */
 function recordsWithholdingTheKey(input: { db: DatabaseSync; ledger: ImportLedger; stores: PlannedRecord[] }): Map<string, RecordValues> {
   const { db, ledger } = input;

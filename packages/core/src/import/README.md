@@ -90,7 +90,8 @@ rows of the table without the cells of those columns, and their history entries
 as Scape holds them, including the ones that name a deleted column. The column is
 not created again. The table stays held in two cases: one of its missing columns
 is refused for a taken name, or its natural key, in Scape or in OpenFleet, is a
-missing column.
+missing column. In a table edited in OpenFleet (renamed, or given another key),
+Scape's key no longer holds the rows, and the table counts as a conflict.
 
 The import writes a natural key only once the OpenFleet table holds its column;
 until then the table keeps the key it has. To release a table held by its key:
