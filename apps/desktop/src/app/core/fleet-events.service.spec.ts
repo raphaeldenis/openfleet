@@ -1040,6 +1040,29 @@ describe('FleetEventsService terminal output around an attach', () => {
 
     expect(shown).toEqual(['history;', 'history;before the terminal asked again;']);
   });
+
+  it('gives the history to a terminal that comes back after the socket dropped its unanswered attach', async () => {
+    // Not openedService(): its terminal stays on s1, and a reconnect resets the count of an open terminal.
+    const service = new FleetEventsService();
+    await service.connect();
+    const socket = FakeWebSocket.instances[0]!;
+    socket.dispatchOpen();
+    const firstVisit = service.output('s1').subscribe();
+    service.sendAttach('s1');
+    firstVisit.unsubscribe();
+    service.forgetTerminalOf('s1');
+    socket.dispatchClose();
+    await vi.advanceTimersByTimeAsync(1000);
+    const nextSocket = FakeWebSocket.instances[1]!;
+    nextSocket.dispatchOpen();
+
+    const shownOnReturn: string[] = [];
+    service.output('s1').subscribe((data) => shownOnReturn.push(data));
+    service.sendAttach('s1');
+    nextSocket.dispatchMessage(replayOf('history;'));
+
+    expect(shownOnReturn).toEqual(['history;']);
+  });
 });
 
 describe('FleetEventsService closedAt', () => {
