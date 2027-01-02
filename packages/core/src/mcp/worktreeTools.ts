@@ -2,7 +2,7 @@ import { MANAGER_ROLE, OpenFleetError, type Session, type WorktreeRefusalReason 
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { isPartialRemoval, isUnknownStateRefusal } from '../git/worktreeInventory.js';
-import { sameGitRepository } from '../git/worktrees.js';
+import { isUnfinishedAdd, sameGitRepository, WorktreeError } from '../git/worktrees.js';
 import type { WorktreeService } from '../worktrees/worktreeService.js';
 import { ok, refuse } from './toolResults.js';
 
@@ -29,6 +29,16 @@ const AGENT_HINT_BY_REASON: Record<AgentRefusalReason, string | undefined> = {
   submodules: LEAVE_IT_TO_A_HUMAN,
   removal_refused: 'Check it with git status; if it is still refused, leave it and tell a human.',
 };
+
+// No remove_worktree here: an unfinished worktree has no project marker, so the tool refuses it.
+const UNFINISHED_ADD_AGENT_HINT = `${LEAVE_IT_TO_A_HUMAN} Retry once with a new branch name (if the branch existed, use it as base_ref). If that stops too, stop and tell a human.`;
+
+/** The failure of a create_worktree as an agent reads it: a stopped `git worktree add` leaves its leftover to a human. */
+export function asAgentCreationFailure(error: unknown): unknown {
+  const isStoppedCreation = error instanceof WorktreeError && isUnfinishedAdd(error);
+  if (!isStoppedCreation) return error;
+  return new WorktreeError(error.code, error.message, UNFINISHED_ADD_AGENT_HINT);
+}
 
 function agentHintOf(error: OpenFleetError, reason: AgentRefusalReason): string | undefined {
   if (isUnknownStateRefusal(error)) return 'Do not remove or prune anything: leave it and tell a human.';
