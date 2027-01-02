@@ -18,9 +18,9 @@ const NODES_PER_CHUNK = 2000;
       <h2 #title class="title" tabindex="-1" data-testid="note-editor-title">{{ displayTitle() }}</h2>
       @if (note().docsRelativePath; as path) {
         @if (canRevealFile()) {
-          <button type="button" class="path path--reveal" data-testid="note-editor-path" title="Open folder in Finder" (click)="revealFile.emit()">{{ path }}</button>
+          <button type="button" class="path path--reveal" data-testid="note-editor-path" title="Open folder in Finder" (click)="revealFile.emit()"><span aria-hidden="true">▤</span> file · {{ path }}</button>
         } @else {
-          <span class="path" data-testid="note-editor-path">{{ path }}</span>
+          <span class="path" data-testid="note-editor-path"><span aria-hidden="true">▤</span> file · {{ path }}</span>
         }
       }
       <span class="spacer"></span>
@@ -106,8 +106,8 @@ const NODES_PER_CHUNK = 2000;
     .header { flex: none; display: flex; align-items: center; gap: .75rem; padding: .625rem 1.25rem; border-bottom: 1px solid var(--line); background: var(--panel) }
     .title { min-width: 0; margin: 0; font-size: inherit; font-weight: 600; outline: 0; overflow-wrap: anywhere }
     .empty-body { color: var(--mut); font-style: italic }
-    .path { font-family: var(--mono); font-size: .6875rem; color: var(--mut) }
-    .path--reveal { padding: 0 .375rem; border: 1px solid var(--line); border-radius: .25rem; background: transparent; cursor: pointer }
+    .path { padding: 0 .375rem; border: 1px solid var(--line); border-radius: .25rem; font-family: var(--mono); font-size: .6875rem; color: var(--mut) }
+    .path--reveal { background: transparent; cursor: pointer }
     .path--reveal:focus-visible { outline: .125rem solid var(--accent); outline-offset: -.125rem }
     .spacer { flex: 1 }
     .last-change { font-size: .75rem; color: var(--mut); white-space: nowrap }

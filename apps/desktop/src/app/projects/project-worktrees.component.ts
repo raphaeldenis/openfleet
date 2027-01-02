@@ -5,7 +5,7 @@ import { showInvisibleControlsAsEscapes } from '../core/bidi-escapes';
 import { copyFor } from '../core/error-copy';
 import { ApiError, FleetApiService } from '../core/fleet-api.service';
 import { FleetEventsService } from '../core/fleet-events.service';
-import { leftoverSentence, refusalSentence } from '../core/worktree-refusal';
+import { leftoverSentence, refusalSentence, UNREACHABLE_SENTENCE } from '../core/worktree-refusal';
 import { ErrorLineComponent } from '../design/error-line.component';
 
 type LoadState = { status: 'loading' } | { status: 'failed'; text: string } | { status: 'ready'; items: readonly WorktreeEntry[] };
@@ -27,7 +27,7 @@ const folderNameOf = (path: string): string => path.split('/').filter(Boolean).a
 
 const pluralFilesIgnored = (count: number): string => `${count} ignored ${count === 1 ? 'file' : 'files'} deleted`;
 
-/** git stopped tracking the folder and files remain in it: the listing marks no other worktree `removal_refused`. */
+/** `removal_refused` marks a folder git stopped tracking while files remain in it, and any folder or worktree that is unreachable. */
 const isLeftover = ({ notRemovableReason }: WorktreeEntry): boolean => notRemovableReason === 'removal_refused';
 
 /** The worktrees of one project's repositories: why each one stays or goes, and a confirmed removal that never forces. */
@@ -215,6 +215,7 @@ export class ProjectWorktreesComponent {
   }
 
   protected stateLabelOf(entry: WorktreeEntry): string {
+    if (entry.isUnreachable) return 'Unreachable';
     if (isLeftover(entry)) return 'Leftover files';
     // git also lists a directory that lost its .git file as prunable: a session may still work in it.
     if (entry.isPrunable) return entry.isInUse ? 'Not found by git' : 'Missing';
@@ -233,6 +234,7 @@ export class ProjectWorktreesComponent {
   }
 
   protected refusalOf(entry: WorktreeEntry): string | undefined {
+    if (entry.isUnreachable) return UNREACHABLE_SENTENCE;
     if (isLeftover(entry)) return leftoverSentence(entry);
     return entry.notRemovableReason ? refusalSentence(entry.notRemovableReason) : undefined;
   }

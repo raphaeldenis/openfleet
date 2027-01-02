@@ -141,9 +141,9 @@ export class FleetEventsService {
   readonly proposals = signal<GovernanceProposalView[]>([]);
   /** The escalations still awaiting a human answer; empty for a daemon that reports none. */
   readonly escalations = signal<EscalationView[]>([]);
-  private readonly settledEscalationIds = signal<ReadonlySet<string>>(new Set());
-  /** The ids of the escalations awaiting an answer and of those this client saw settled; the snapshot does not forget the settled ones. */
-  readonly knownEscalationIds = computed(() => new Set([...this.escalations().map(({ id }) => id), ...this.settledEscalationIds()]));
+  private readonly settledEscalationTickets = signal<ReadonlyMap<string, string>>(new Map());
+  /** The ticket of each escalation awaiting an answer or that this client saw settled, by id; the snapshot does not forget the settled ones. */
+  readonly knownEscalationIds = computed(() => new Map([...this.settledEscalationTickets(), ...this.escalations().map(({ id, ticket }) => [id, ticket] as const)]));
   private readonly queuedCounts = signal<Readonly<Record<string, number>>>({});
   /** How many proposals wait for a pending place across all managers; zero for a daemon that reports no waiting list. */
   readonly queuedTotal = computed(() => Object.values(this.queuedCounts()).reduce((sum, count) => sum + count, 0));
@@ -500,7 +500,7 @@ export class FleetEventsService {
 
   private rememberSettled(settled: readonly EscalationView[]): void {
     if (settled.length === 0) return;
-    this.settledEscalationIds.update((ids) => new Set([...ids, ...settled.map(({ id }) => id)]));
+    this.settledEscalationTickets.update((tickets) => new Map([...tickets, ...settled.map(({ id, ticket }) => [id, ticket] as const)]));
   }
 
   private upsertManager(manager: ManagerView): void {

@@ -6,6 +6,7 @@ import { readableConfigReason } from '../configReason.js';
 import { log } from '../logger.js';
 import { updateConfigFile } from '../models.js';
 import { DocsFolderNotWritableError, InvalidDocsFolderError } from './docsFolderService.js';
+import { withoutRedundantSlashes } from './redundantSlashes.js';
 
 const DEFAULT_ROOT_UNDER_HOME = join('Documents', 'OpenFleet');
 const RESERVED_FOLDERS_UNDER_HOME = ['.claude', '.scape', '.openfleet', '.openfleet-dev'];
@@ -232,13 +233,6 @@ export class DocsRootSettings {
     }
     return realpathSync.native(resolvedRoot);
   }
-}
-
-/** The path without doubled slashes and without trailing slashes (the root `/` stays), as a terminal tab completion leaves it. Dot segments are kept. */
-export function withoutRedundantSlashes(path: string): string {
-  const withSingleSlashes = path.replace(/\/{2,}/g, '/');
-  const isRootPath = withSingleSlashes === '/';
-  return isRootPath ? withSingleSlashes : withSingleSlashes.replace(/\/+$/, '');
 }
 
 /** One folder name for a project: separators and control characters become dashes and a leading dot is dropped. Empty when nothing usable remains. */

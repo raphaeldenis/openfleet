@@ -4,7 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { importScape } from './importScape.js';
 import { hashOfValues } from './scapeLedger.js';
-import { BACKLOG_STORE_ID, buildScapeFixture, editScapeNotes, LOG_STORE_ID, STATUS_COLUMN_ID, TITLE_COLUMN_ID, type ScapeFixture } from './scapeFixture.testkit.js';
+import { BACKLOG_STORE_ID, buildScapeFixture, editScapeDatastore, editScapeNotes, LOG_STORE_ID, scapeBacklogTable, STATUS_COLUMN_ID, TITLE_COLUMN_ID, type ScapeFixture } from './scapeFixture.testkit.js';
 
 interface StoredStore { project_id: string; display_name: string; created_at: string; natural_key_column_id: string | null }
 
@@ -85,6 +85,18 @@ describe('importScape natural key of a data store', () => {
     const report = run();
 
     expect(report.counts.dataStores).toMatchObject({ updated: 0, conflict: 0, written: 0 });
+  });
+
+  it('follows a re-import to a key on a column new in Scape, as one update', () => {
+    run();
+    editScapeNotes(fixture, (db) => db.prepare(`INSERT INTO data_store_column (id, storeID, displayName, columnType, sortOrder) VALUES ('new-code', ?, 'code', 'text', 9)`).run(BACKLOG_STORE_ID));
+    editScapeDatastore(fixture, (db) => db.exec(`ALTER TABLE ${scapeBacklogTable} ADD COLUMN col_newcode TEXT`));
+    setNaturalKeyInScape(BACKLOG_STORE_ID, 'new-code');
+
+    const report = run();
+
+    expect(naturalKeyOf(BACKLOG_STORE_ID)).toBe('new-code');
+    expect(report.counts.dataStores).toMatchObject({ updated: 1, alreadyPresent: 1, conflict: 0 });
   });
 
   it('keeps a key set in OpenFleet when Scape names another column', () => {

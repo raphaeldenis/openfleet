@@ -1,0 +1,17 @@
+{
+  "id": "worker",
+  "description": "Implementer in its own worktree: edits inside the worktree, single-line test and commit commands, no force push, everything else is asked. The daemon does not apply this profile, and the rule format is not final.",
+  "mode": "manual",
+  "rules": [
+    { "match": "Edit", "decision": "allow", "paths": { "within": [{ "root": "worktree" }] } },
+    { "match": "Write", "decision": "allow", "paths": { "within": [{ "root": "worktree" }] } },
+    { "match": "Bash(pnpm test*)", "decision": "allow" },
+    { "match": "Bash(git commit -m *)", "decision": "allow" },
+    { "match": "Bash(git push --force*)", "decision": "deny", "why": "A force push rewrites shared history." },
+    { "match": "Bash(git push -f*)", "decision": "deny", "why": "A force push rewrites shared history." },
+    { "match": "Bash(git push * --force*)", "decision": "deny", "why": "A force push rewrites shared history." },
+    { "match": "Bash(git push * -f*)", "decision": "deny", "why": "A force push rewrites shared history." },
+    { "match": "Bash(git push * +*)", "decision": "deny", "why": "A refspec that starts with a plus sign forces the push." }
+  ],
+  "default": "gate"
+}

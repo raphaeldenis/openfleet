@@ -74,7 +74,7 @@ Every claim below cites `file:line` on `main` (a43c0797). `UNVERIFIED` marks wha
 | --- | --- |
 | Build, run, test, pre-push hook, CI parity | [README](../README.md), [house rules](house-rules.md) |
 | Terms | [GLOSSARY](../GLOSSARY.md) |
-| Decisions | [ADR 0001 to 0006](adr/), for example [0003, human merge by default](adr/0003-merge-policy-human-by-default.md) |
+| Decisions | [ADR 0001 to 0007](adr/), for example [0003, human merge by default](adr/0003-merge-policy-human-by-default.md) |
 | Release, signing, rollback | [RELEASING](../RELEASING.md), [cutover runbook](cutover-runbook.md) |
 | Managers and pulse | [manager mode](manager-mode.md), [notification events](notification-events.md) |
 | Power and sleep | [sleep guard](sleep-guard.md) |

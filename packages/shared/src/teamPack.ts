@@ -108,12 +108,16 @@ export type TeamProfile = z.infer<typeof TeamProfileSchema>;
 
 // ------------------------------------------------------ permission profile
 
+/** The folders a rule can stay within without naming a path. */
+export const TEAM_PERMISSION_ROOTS = ['worktree'] as const;
+const PermissionScopeSchema = z.union([oneLineText(), z.strictObject({ root: z.enum(TEAM_PERMISSION_ROOTS) })]);
+
 const TeamPermissionRuleSchema = z
   .strictObject({
     match: oneLineText(),
     decision: PermissionDecisionSchema,
     why: longText().optional(),
-    paths: z.strictObject({ within: z.array(oneLineText()).optional(), deny: z.array(oneLineText()).optional() }).optional(),
+    paths: z.strictObject({ within: z.array(PermissionScopeSchema).optional(), deny: z.array(oneLineText()).optional() }).optional(),
   })
   .refine((rule) => rule.decision === 'allow' || rule.why !== undefined, { message: 'a gate or deny rule explains itself with why', path: ['why'] });
 

@@ -128,7 +128,7 @@ describe('NotesViewComponent last change', () => {
   it('opens the folder of the file from its path', async () => {
     const { opener } = await renderView({ isOpenerAvailable: true });
 
-    await userEvent.click(screen.getByRole('button', { name: 'specs/daemon-protocol.md' }));
+    await userEvent.click(screen.getByRole('button', { name: 'file · specs/daemon-protocol.md' }));
 
     expect(opener.open).toHaveBeenCalledWith('/docs/openfleet/specs');
   });
@@ -137,6 +137,6 @@ describe('NotesViewComponent last change', () => {
     await renderView();
 
     expect(screen.getByTestId('note-editor-path')).toHaveTextContent('specs/daemon-protocol.md');
-    expect(screen.queryByRole('button', { name: 'specs/daemon-protocol.md' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'file · specs/daemon-protocol.md' })).not.toBeInTheDocument();
   });
 });

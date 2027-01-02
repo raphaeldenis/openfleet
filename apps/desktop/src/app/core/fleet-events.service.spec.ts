@@ -1441,7 +1441,7 @@ describe('FleetEventsService daemon issues and background failures', () => {
     });
 
     describe('known escalation ids', () => {
-      const knownIds = () => [...service.knownEscalationIds()];
+      const knownIds = () => [...service.knownEscalationIds().keys()];
 
       it('holds no id before any snapshot', () => {
         expect(knownIds()).toEqual([]);
