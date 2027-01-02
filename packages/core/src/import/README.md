@@ -85,6 +85,24 @@ OpenFleet. It also names the table when a row is held back for that reason alone
 The columns of a table that OpenFleet lacks are never listed. The section is
 absent when there is nothing to list.
 
+When every column a table lacks was deleted in OpenFleet, a re-import writes the
+rows of the table without the cells of those columns, and their history entries
+as Scape holds them, including the ones that name a deleted column. The column is
+not created again. The table stays held in two cases: one of its missing columns
+is refused for a taken name, or its natural key, in Scape or in OpenFleet, is a
+missing column. In a table edited in OpenFleet (renamed, or given another key),
+Scape's key no longer holds the rows, and the table counts as a conflict.
+
+The import writes a natural key only once the OpenFleet table holds its column;
+until then the table keeps the key it has. To release a table held by its key:
+in Scape, remove the key or pick a column the table has in OpenFleet, then
+re-import.
+
+Limit: a row that held a value in the deleted column is not written. Deleting the
+column removed its cell, changed `updated_at` and added an OpenFleet history
+entry, so a re-import counts the row as a conflict and leaves it as it is, even
+when Scape changed another of its cells.
+
 View sort: `sortColumnID` and `sortDescending` become `orderBy: [{ columnId, dir }]` on grid and kanban views (ascending when `sortDescending` is absent). A `sortColumnID` that names no imported column creates no `orderBy`; the view is listed under "View settings not converted" with `sortColumnID`. A `null` or empty `sortColumnID` means no sort column. A `sortDescending` that is not a boolean, or that comes without a sort column, is listed (the former is read as ascending). `sortMode` is never converted: its semantics are not established on the Scape side, and no value is guessed. Each view holding one is listed with its raw value (`sortMode = <value>`, neutralized; an object or array shows as `(object)` or `(array)`).
 
 Lexical conversion: links, autolinks, horizontal rules, tabs and checklist items (`- [x]` / `- [ ]`) are converted. A link is converted only when its URL starts with `http://`, `https://` or `mailto:` (any letter case), is at most 2048 characters long and holds only letters, digits and `-._~:/?#@!$&'*+,;=%` (so no space, parenthesis, `<`, `>`, bracket, backslash, backtick, quote, control or invisible character), and its text has no line break, paired brackets (a backslash escapes the character after it), no trailing backslash and an even number of backticks. Any other link keeps its marker and its text, and the URL is lost. A converted URL is kept as it is: a `https://user:pass@host` URL in a source note reaches the imported Markdown with its credentials, because the import does not mask secrets held in notes. The type name written in a `[non converti: ...]` marker is one line, with backslashes shown as slashes and brackets as parentheses. A `!` right before a link is escaped so it cannot turn the link into an image. A tab node always becomes one tab. A node type that is not a non-empty string is named `(sans type)` (a number or boolean is named by its value). Nesting deeper than 100 levels is cut with a `[non converti: nesting-too-deep]` marker, and the text below the cut is lost.
