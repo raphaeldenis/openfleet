@@ -18,6 +18,8 @@ export abstract class DiagnosticsExport {
   abstract readDesktopLog(): Promise<string>;
   /** Projects each record of the daemon's ring buffer onto the desktop log's allowlist; the free text never comes back. */
   abstract projectDaemonRecords(records: unknown[]): Promise<ProjectedDaemonRecord[]>;
+  /** The 8 hex tag `desktop.log` writes for `text`, or null when the shell has no tag for it. */
+  abstract logTagOf(text: string): Promise<string | null>;
   /** Shows the native save dialog and writes the zip where the user chooses; a dismissed dialog answers `cancelled`. */
   abstract saveBundle(bundle: { fileName: string; bytes: Uint8Array }): Promise<SaveBundleOutcome>;
   /** Shows the last saved bundle in the file manager. */
@@ -25,6 +27,7 @@ export abstract class DiagnosticsExport {
 }
 
 const DEFAULT_NAME_HEADER = 'x-default-name';
+const TAGGED_TEXT = /^\[text:\d+:([0-9a-f]{8})\]$/;
 
 class TauriDiagnosticsExport extends DiagnosticsExport {
   readonly isAvailable = '__TAURI_INTERNALS__' in globalThis;
@@ -37,6 +40,11 @@ class TauriDiagnosticsExport extends DiagnosticsExport {
   async projectDaemonRecords(records: unknown[]): Promise<ProjectedDaemonRecord[]> {
     const { invoke } = await import('@tauri-apps/api/core');
     return invoke<ProjectedDaemonRecord[]>('project_daemon_records', { records });
+  }
+
+  async logTagOf(text: string): Promise<string | null> {
+    const [record] = await this.projectDaemonRecords([text]);
+    return TAGGED_TEXT.exec(record?.fields['text'] ?? '')?.[1] ?? null;
   }
 
   async saveBundle({ fileName, bytes }: { fileName: string; bytes: Uint8Array }): Promise<SaveBundleOutcome> {

@@ -25,6 +25,7 @@ function fakeExport(overrides: Partial<DiagnosticsExport> = {}) {
     projectDaemonRecords: vi.fn((records: unknown[]): Promise<ProjectedDaemonRecord[]> => Promise.resolve(records.map(() => A_PROJECTED_RECORD))),
     saveBundle: vi.fn((): Promise<SaveBundleOutcome> => Promise.resolve({ status: 'saved', path: '/Users/x/Desktop/bundle.zip' })),
     revealSavedBundle: vi.fn(() => Promise.resolve()),
+    logTagOf: vi.fn((): Promise<string | null> => Promise.resolve('0a1b2c3d')),
     ...overrides,
   };
 }
@@ -54,6 +55,16 @@ describe('Settings → Diagnostics → export bundle', () => {
     expect(exportButton()).toBeEnabled();
     expect(screen.queryByTestId('diagnostics-saved')).toBeNull();
     expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('offers to find a text in the logs, under the rows, inside the section', async () => {
+    await renderDiagnostics(fakeExport());
+
+    const button = screen.getByRole('button', { name: 'Compute tag' });
+    const lastRow = screen.getByText('Last crash');
+
+    expect(screen.getByTestId('settings-diagnostics')).toContainElement(button);
+    expect(button.compareDocumentPosition(lastRow)).toBe(Node.DOCUMENT_POSITION_PRECEDING);
   });
 
   it('keeps the focus on a busy Exporting… button while the dialog is open, and exports once', async () => {

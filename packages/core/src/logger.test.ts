@@ -971,3 +971,16 @@ describe('log — linear-time on adversarial input', () => {
     expect(recentLogLines().every((line) => line.length <= MAX_LINE_CHARS + 64)).toBe(true);
   });
 });
+
+// The desktop's log tag tool counts on both: see the `log-tag` tests of `apps/desktop/src-tauri/src/diagnostics_bundle.rs`.
+describe('the message a log line holds', () => {
+  it('is the text as given when it has no control character, and loses its tab otherwise', async () => {
+    const { log } = await loadLogger();
+    const plain = ['disk', 'full', '\u00e9'].join(' ');
+
+    log('warn', plain);
+    log('warn', ['disk', 'full'].join('\t'));
+
+    expect(writtenLines().map((line) => (JSON.parse(line) as ParsedLine).msg)).toEqual([plain, 'diskfull']);
+  });
+});
