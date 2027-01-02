@@ -205,6 +205,9 @@ export class FleetEventsService {
   // is what makes the second one a no-op instead of a duplicate replay. Cleared the moment the socket
   // drops, so a real future reconnect still attaches normally.
   private readonly attachedSinceOpenSessionIds = new Set<string>();
+  // Sessions whose terminal waits for a replay. The daemon reads and sends a replay in one turn, so the live output that
+  // arrives first is in it: giving both to the terminal would show that output twice.
+  private readonly awaitingReplaySessionIds = new Set<string>();
   // A daemon that keeps sending the same malformed frame would flood the console: each type is reported once per connection.
   private readonly typesWarnedAboutSinceOpen = new Set<string>();
 
@@ -240,6 +243,7 @@ export class FleetEventsService {
     socket.addEventListener('open', () => {
       this.connected.set(true);
       this.reconnectDelayMs = INITIAL_RECONNECT_DELAY_MS;
+      this.awaitReplayOfOpenTerminals();
       if (this.hasConnectedBefore) this.reconnectCount.update((n) => n + 1);
       this.hasConnectedBefore = true;
       this.typesWarnedAboutSinceOpen.clear();
@@ -276,6 +280,7 @@ export class FleetEventsService {
   private scheduleReconnect(): void {
     this.connected.set(false);
     this.attachedSinceOpenSessionIds.clear();
+    this.awaitingReplaySessionIds.clear();
     const jitteredDelayMs = this.reconnectDelayMs * (MIN_JITTER_SHARE + (1 - MIN_JITTER_SHARE) * Math.random());
     setTimeout(() => { void this.openSocket(); }, jitteredDelayMs);
     this.reconnectDelayMs = Math.min(this.reconnectDelayMs * 2, MAX_RECONNECT_DELAY_MS);
@@ -309,8 +314,20 @@ export class FleetEventsService {
       this.queuedAttachSessionIds.add(sessionId);
       return;
     }
+    this.sendAttachFrame(sessionId);
+  }
+
+  private sendAttachFrame(sessionId: string): void {
     this.attachedSinceOpenSessionIds.add(sessionId);
+    this.awaitingReplaySessionIds.add(sessionId);
     this.send({ type: 'attach', sessionId });
+  }
+
+  // A terminal open across a reconnect attaches again after the socket has opened, and output can arrive in between.
+  private awaitReplayOfOpenTerminals(): void {
+    for (const [sessionId, output] of this.outputBySession) {
+      if (output.observed) this.awaitingReplaySessionIds.add(sessionId);
+    }
   }
 
   /** Drops a session's queued attach/resize — nothing left to view means nothing worth sending on reconnect. */
@@ -328,10 +345,7 @@ export class FleetEventsService {
   }
 
   private flushQueuedSends(): void {
-    for (const sessionId of this.queuedAttachSessionIds) {
-      this.attachedSinceOpenSessionIds.add(sessionId);
-      this.send({ type: 'attach', sessionId });
-    }
+    for (const sessionId of this.queuedAttachSessionIds) this.sendAttachFrame(sessionId);
     this.queuedAttachSessionIds.clear();
     for (const [sessionId, size] of this.queuedResizeBySession) this.send({ type: 'resize', sessionId, ...size });
     this.queuedResizeBySession.clear();
@@ -369,10 +383,12 @@ export class FleetEventsService {
         return this.markClosed(event);
       case 'session.updated': return this.upsertSession(event.session);
       case 'session.output':
-        this.output(event.sessionId).next(event.data);
+        if (!this.awaitingReplaySessionIds.has(event.sessionId)) this.output(event.sessionId).next(event.data);
         this.liveOutputSessionIds.next(event.sessionId);
         return;
-      case 'session.replay': return this.output(event.sessionId).next(event.data);
+      case 'session.replay':
+        this.awaitingReplaySessionIds.delete(event.sessionId);
+        return this.output(event.sessionId).next(event.data);
       case 'session.model_changed': return this.patchSession(event.sessionId, { model: event.model });
       case 'session.permission_mode_changed': return this.patchSession(event.sessionId, { permissionMode: event.mode });
       // resumeOne() already wrote 'starting' to the DB before this event fires; the event itself carries

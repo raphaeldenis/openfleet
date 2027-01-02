@@ -173,9 +173,9 @@ export class TerminalComponent implements OnDestroy {
     this.refit();
 
     // Subscribe before requesting attach: the daemon answers on the same ordered channel as live
-    // output (replay first, then live), so subscribing first guarantees nothing is missed — no async
-    // gap where a session switch could interleave and leave two subscriptions or write to a disposed
-    // terminal (the bug this replaced: a REST fetch for replay, raced against the effect re-running).
+    // output, and the events service gives no live output before the replay, so subscribing first
+    // guarantees nothing is missed — no async gap where a session switch could interleave and leave
+    // two subscriptions or write to a disposed terminal.
     this.outputSub = this.events.output(sessionId).subscribe((data) => {
       if (this.sessionId() !== sessionId) return;
       terminal.write(data, () => this.followOutputAgain(terminal));
