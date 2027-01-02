@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/angular/zoneless';
 import { inputBinding, signal } from '@angular/core';
 import type { Terminal } from '@xterm/xterm';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { TerminalComponent } from './terminal.component';
 import { FleetEventsService } from '../core/fleet-events.service';
 import { fakeFleetEvents } from '../testing/fleet-events.testing';
@@ -38,6 +38,80 @@ function pauseAt(terminal: Terminal) {
   });
   return { isPaused, resume };
 }
+
+/** The daemon side of the events socket: records the frames the app sends and speaks when a test asks it to. */
+class FakeDaemonSocket {
+  static latest: FakeDaemonSocket;
+  static readonly CONNECTING = 0;
+  static readonly OPEN = 1;
+  readyState = FakeDaemonSocket.CONNECTING;
+  readonly sent: { type: string; sessionId: string }[] = [];
+  private readonly listeners: Record<string, ((event: { data: string }) => void)[]> = {};
+
+  constructor() {
+    FakeDaemonSocket.latest = this;
+  }
+
+  addEventListener(type: string, listener: (event: { data: string }) => void): void {
+    (this.listeners[type] ??= []).push(listener);
+  }
+
+  send(frame: string): void {
+    this.sent.push(JSON.parse(frame));
+  }
+
+  open(): void {
+    this.readyState = FakeDaemonSocket.OPEN;
+    this.emit('open', '');
+  }
+
+  replay(sessionId: string, data: string): void {
+    this.emit('message', JSON.stringify({ type: 'session.replay', sessionId, data }));
+  }
+
+  private emit(type: string, data: string): void {
+    for (const listener of this.listeners[type] ?? []) listener({ data });
+  }
+}
+
+describe('TerminalComponent on a return to a session', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('shows the replay again and sends no input for the requests it holds', async () => {
+    vi.stubGlobal('WebSocket', FakeDaemonSocket);
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: () => Promise.resolve({ ticket: 'fake-ticket' }) }));
+    const events = new FleetEventsService();
+    await events.connect();
+    const daemon = FakeDaemonSocket.latest;
+    daemon.open();
+    const sessionId = signal('a');
+    const { fixture } = await render(TerminalComponent, {
+      bindings: [inputBinding('sessionId', sessionId)],
+      providers: [{ provide: FleetEventsService, useValue: events }],
+    });
+    const terminal = () => fixture.componentInstance.terminal!;
+    const replayAndWrite = async (id: string) => {
+      daemon.replay(id, `history of ${id}${REQUESTS}`);
+      await new Promise<void>((resolve) => terminal().write('', resolve));
+    };
+    const showSession = async (id: string) => {
+      sessionId.set(id);
+      await fixture.whenStable();
+      await replayAndWrite(id);
+    };
+
+    await replayAndWrite('a');
+    await showSession('b');
+    await showSession('a');
+
+    const attachedSessionIds = daemon.sent.filter(({ type }) => type === 'attach').map((frame) => frame.sessionId);
+    expect(attachedSessionIds).toEqual(['a', 'b', 'a']);
+    expect(terminal().buffer.active.getLine(0)?.translateToString(true)).toBe('history of a');
+    expect(daemon.sent.filter(({ type }) => type === 'input')).toEqual([]);
+  });
+});
 
 describe('TerminalComponent while it writes a replay', () => {
   it('sends nothing in answer to the requests the replay holds', async () => {
