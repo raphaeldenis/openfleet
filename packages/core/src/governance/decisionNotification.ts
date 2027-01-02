@@ -14,7 +14,7 @@ export function escalationAnswerNotification(escalation: EscalationView): string
   const answerLines = escalation.questions.map(({ questionId, humanAnswer }) => `${questionId}: ${humanAnswer ?? '(no answer)'}`);
   const text = `Escalation ${escalation.id} on ${escalation.ticket} answered. ${answerLines.join(' | ')}`;
   const body = maskedSecrets(visibleTextOf(text)).slice(0, MAX_ESCALATION_ANSWER_NOTIFICATION_CHARS);
-  return wrapAgentMessage({ fromSessionId: 'governance', fromBranch: 'governance', messageId: `escalation-${escalation.id}`, body });
+  return wrapAgentMessage({ fromSessionId: 'governance', messageId: `escalation-${escalation.id}`, body });
 }
 
 export function decisionNotification(input: { proposal: GovernanceProposalView; reason?: string; releasedProposalIds?: string[] }): string {
@@ -25,5 +25,5 @@ export function decisionNotification(input: { proposal: GovernanceProposalView; 
   const roomForDecision = releaseMentions === '' ? MAX_NOTIFICATION_TEXT_CHARS : Math.max(0, MAX_NOTIFICATION_TEXT_CHARS - releaseMentions.length - '. '.length);
   const decisionText = maskedSecrets(visibleTextOf(`Proposal ${proposal.id} ${proposal.status}${suffix}`)).slice(0, roomForDecision);
   const body = releaseMentions === '' ? decisionText : `${decisionText}. ${releaseMentions}`.slice(0, MAX_NOTIFICATION_TEXT_CHARS);
-  return wrapAgentMessage({ fromSessionId: 'governance', fromBranch: 'governance', messageId: `governance-${proposal.id}`, body });
+  return wrapAgentMessage({ fromSessionId: 'governance', messageId: `governance-${proposal.id}`, body });
 }
