@@ -813,7 +813,7 @@ export class SessionService {
     // REST call and a manager's pulse never do, so its presence alone tells apart what needs the untrusted
     // envelope from what keeps its own shape (Task 6f).
     const body = input.fromSessionId
-      ? wrapAgentMessage({ fromSessionId: input.fromSessionId, fromBranch: this.senderBranchOf(input.fromSessionId), messageId, body: input.body })
+      ? wrapAgentMessage({ fromSessionId: input.fromSessionId, messageId, body: input.body })
       : input.body;
     if (input.messageId) {
       const existing = this.queue.getById(input.messageId);
@@ -935,13 +935,6 @@ export class SessionService {
     const watch: HumanDraftWatch = { handle, draft: new HumanDraft() };
     this.humanDrafts.set(sessionId, watch);
     return watch;
-  }
-
-  // ponytail: Session carries no branch field yet (only a worktree path), so the daemon has nothing to
-  // read here and every envelope shows '?' — add a branch column once a session records the one it runs
-  // on, rather than shelling out to git for it.
-  private senderBranchOf(_fromSessionId: string): string | undefined {
-    return undefined;
   }
 
   // ponytail: a relaunch costs a CLI restart (~2s) and drops the TUI's in-memory state that never made it

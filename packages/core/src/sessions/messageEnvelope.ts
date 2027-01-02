@@ -28,7 +28,7 @@ function neutralizeEnvelopeMarkers(body: string): string {
     .join('\n');
 }
 
-// Header fields (message_id today, sender id and branch too once those carry caller-controlled values)
+// Header fields (message_id, and the sender id if it ever carries a caller-controlled value)
 // are caller-supplied and unvalidated by the time they reach here — the MCP layer's own validation is the
 // first line of defence, this is the second. A literal newline would otherwise let a hostile field open
 // extra "header" lines before BEGIN even exists, where a reader has no untrusted-content cue at all. Only
@@ -55,12 +55,11 @@ export function wrapTriggerMessage(input: { header: string; body: string }): str
   return [header.displayValue, TRIGGER_MESSAGE_BEGIN, neutralizeEnvelopeMarkers(bodyWithSpillover), TRIGGER_MESSAGE_END].join('\n');
 }
 
-export function wrapAgentMessage(input: { fromSessionId: string; fromBranch?: string; messageId: string; body: string }): string {
+export function wrapAgentMessage(input: { fromSessionId: string; messageId: string; body: string }): string {
   const senderId = splitHeaderField(input.fromSessionId.slice(0, SENDER_ID_DISPLAY_LENGTH));
-  const branch = splitHeaderField(input.fromBranch ?? '?');
   const messageId = splitHeaderField(input.messageId);
-  const header = `[from agent · session ${senderId.displayValue} · branch ${branch.displayValue} · msg ${messageId.displayValue}]`;
-  const spillover = [senderId.spillover, branch.spillover, messageId.spillover].filter((part): part is string => part !== undefined);
+  const header = `[from agent · session ${senderId.displayValue} · msg ${messageId.displayValue}]`;
+  const spillover = [senderId.spillover, messageId.spillover].filter((part): part is string => part !== undefined);
   const bodyWithSpillover = [...spillover, normalizeLineEndings(input.body)].join('\n');
   return [header, AGENT_MESSAGE_BEGIN, neutralizeEnvelopeMarkers(bodyWithSpillover), AGENT_MESSAGE_END].join('\n');
 }
