@@ -44,11 +44,28 @@ export const PlanQuestionSchema = z.strictObject({
   class: z.string().max(MAX_QUESTION_CLASS_CHARS),
   options: z.array(z.string().min(1).max(MAX_QUESTION_TEXT_CHARS)).max(MAX_QUESTION_OPTIONS).optional(),
   recommendation: z.string().min(1).max(MAX_QUESTION_TEXT_CHARS).optional(),
+  context: z.string().min(1).max(MAX_QUESTION_TEXT_CHARS).optional(),
+  why_now: z.string().min(1).max(MAX_QUESTION_TEXT_CHARS).optional(),
+  expected_answer: z.string().min(1).max(MAX_QUESTION_TEXT_CHARS).optional(),
   paths: z.array(z.string().min(1).max(MAX_QUESTION_PATH_CHARS)).max(MAX_QUESTION_PATHS).optional(),
   resolution: ReproClaimSchema.optional(),
   reopens: z.string().min(1).max(MAX_QUESTION_ID_CHARS).regex(QUESTION_IDENTIFIER_PATTERN, QUESTION_IDENTIFIER_MESSAGE).optional(),
 });
 export type PlanQuestion = z.infer<typeof PlanQuestionSchema>;
+
+export const ESCALATION_ITEM_PREFIX = '[esc:';
+const DAEMON_LINE_PARTS = /^\[esc:([^\]]+)\] Escalation on ([A-Za-z0-9][A-Za-z0-9._-]{0,39}): /;
+
+/** The one line the daemon adds to the questions of the manager; it stays identical when the escalation grows, so the human is notified once. */
+export const escalationItemOf = ({ id, ticket }: { id: string; ticket: string }): string =>
+  `${ESCALATION_ITEM_PREFIX}${id}] Escalation on ${ticket}: a human answer is needed, see the Inbox`;
+
+/** The escalation id of a line that is exactly the one the daemon writes; undefined for any other line, even behind the same prefix. */
+export function escalationIdOfDaemonLine(line: string): string | undefined {
+  const [, id, ticket] = DAEMON_LINE_PARTS.exec(line) ?? [];
+  if (id === undefined || ticket === undefined) return undefined;
+  return line === escalationItemOf({ id, ticket }) ? id : undefined;
+}
 
 const hasDistinctQuestionIds = (decisions: readonly { question_id: string }[]): boolean =>
   new Set(decisions.map(({ question_id }) => question_id)).size === decisions.length;
@@ -130,8 +147,11 @@ export interface EscalationQuestionView {
   effectiveClasses: EscalatingClass[];
   /** Set when the question reached the human for a reason other than its class, for example `unclassified`. */
   reason?: string;
+  context?: string;
+  whyNow?: string;
   options?: string[];
   recommendation?: string;
+  expectedAnswer?: string;
   status: 'pending_human' | 'answered';
   humanAnswer?: string;
   answeredAt?: string;

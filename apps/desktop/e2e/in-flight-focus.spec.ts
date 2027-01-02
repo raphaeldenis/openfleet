@@ -2,7 +2,7 @@ import { expect, test, type APIRequestContext, type Locator, type Page } from '@
 import type { EscalationView } from '../../../packages/shared/src/escalation';
 import { adminHeaders, api, fulfillWithJson, interceptDaemonGet, proxyDaemonSocket, signInAsAdmin, uniqueName, useFakeSessions } from './support/daemon';
 import { measurePaintedTickContrast } from './support/colors';
-import { expectFocusKeptWhileInFlight, holdRequests, type HeldRequest } from './support/inFlightFocus';
+import { expectFocusKeptWhileInFlight, holdRequests, interceptFromTheFirstLoad, type HeldRequest } from './support/inFlightFocus';
 import { createProject, serveOnlyNewProject } from './support/projects';
 
 /**
@@ -15,6 +15,7 @@ const ANY_PULSE_SECONDS = 3600;
 
 test.beforeEach(async ({ page }) => {
   await signInAsAdmin(page);
+  await interceptFromTheFirstLoad(page);
 });
 
 async function openInboxWithGate(page: Page, request: APIRequestContext) {
@@ -224,6 +225,7 @@ test('project settings: a busy and a locked escalation box both refuse, only the
   const policy = page.getByRole('region', { name: 'Escalation policy' });
   const lockedBox = policy.getByRole('checkbox', { name: 'contract' });
   const busyBox = policy.getByRole('checkbox', { name: 'deployment' });
+  await expect(page.getByRole('group', { name: 'Counts' })).not.toContainText('…');
 
   await lockedBox.click({ force: true });
   await expect(lockedBox).toBeChecked();

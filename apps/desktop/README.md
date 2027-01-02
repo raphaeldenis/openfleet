@@ -38,18 +38,19 @@ Anything not backed by a file reference is marked `UNVERIFIED`: this guide was w
 ### Unit tests
 
 - `pnpm test` runs `ng test` (`package.json:10`): builder `@angular/build:unit-test`, setup file `src/test-setup.ts`, one isolated environment per spec (`angular.json:73-78`). The runner is Vitest (`package.json:41`); the DOM is `jsdom` (`package.json:38`).
-- From the root: `pnpm --filter @openfleet/desktop test` (root `README.md:64`). The pre-push hook runs it (root `README.md:132,146`).
+- From the root: `pnpm --filter @openfleet/desktop test` (root `README.md:130`). The pre-push hook runs it (root `README.md:198`).
 - Specs sit next to the code as `*.spec.ts`. Components are tested with `@testing-library/angular` (`package.json:35`).
 
 ### End-to-end tests
 
-- From the root: `pnpm e2e` (root `package.json:20`) = `playwright test` in this folder, with the fake harness and no Claude cost (root `README.md:65`).
-- Specs are in `e2e/` (`playwright.config.ts:14`), helpers in `e2e/support/`.
-- The config starts two servers per run (`playwright.config.ts:16-29`) and never reuses one already running (`reuseExistingServer: false`):
-  1. the daemon, `pnpm --filter @openfleet/core exec tsx src/main.ts`, polled on `/health` (`:18-22`);
-  2. the web app, `pnpm exec ng serve --port <webPort>` (`:25`).
-- The daemon is throwaway. It runs on a fresh `OPENFLEET_HOME` created once per run and removed at the end, so no database from another branch leaks in (`playwright.config.ts:7,22`; root `README.md:69`). It also receives `OPENFLEET_PORT` and `OPENFLEET_ALLOWED_ORIGINS` (the web URL) and the e2e flag (`:22`).
-- Ports are chosen at run time, not 7331 or 1420 (`scripts/e2e/e2ePorts.ts:25-29,40-41`). The order is: ports already announced in `OPENFLEET_E2E_API` / `OPENFLEET_E2E_WEB_URL` (`:36-38`), then the `OPENFLEET_E2E_PORTS=<webPort>,<daemonPort>` override (`:5,14-23`), then two free ports. A run is therefore safe beside `pnpm dev` and beside another e2e run (root `README.md:69`).
+- From the root: `pnpm e2e` (root `package.json:21`) = `playwright test` in this folder, with the fake harness and no Claude cost (root `README.md:131`).
+- Specs are in `e2e/` (`playwright.config.ts:17`), helpers in `e2e/support/`.
+- The config starts two servers per run (`playwright.config.ts:19-32`) and never reuses one already running (`reuseExistingServer: false`):
+  1. the daemon, `pnpm --filter @openfleet/core exec tsx src/main.ts`, polled on `/health` (`:21-25`);
+  2. the web app, `pnpm exec ng serve --port <webPort>` (`:28`).
+- `OPENFLEET_E2E_WEBSERVER_TIMEOUT_MS` sets the start-up timeout of both servers (`playwright.config.ts:8-9,32`; `scripts/e2e/e2eWebServerTimeout.ts`; root `README.md:135`).
+- The daemon is throwaway. It runs on a fresh `OPENFLEET_HOME` created once per run and removed at the end, so no database from another branch leaks in (`playwright.config.ts:10,25`; root `README.md:135`). It also receives `OPENFLEET_PORT` and `OPENFLEET_ALLOWED_ORIGINS` (the web URL) and the e2e flag (`:25`).
+- Ports are chosen at run time, not 7331 or 1420 (`scripts/e2e/e2ePorts.ts:25-29,40-41`). The order is: ports already announced in `OPENFLEET_E2E_API` / `OPENFLEET_E2E_WEB_URL` (`:36-38`), then the `OPENFLEET_E2E_PORTS=<webPort>,<daemonPort>` override (`:5,14-23`), then two free ports. A run is therefore safe beside `pnpm dev` and beside another e2e run (root `README.md:135`).
 - UNVERIFIED: that the e2e suite passes today.
 
 ## Architecture

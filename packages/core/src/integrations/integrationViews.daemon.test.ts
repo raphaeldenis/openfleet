@@ -185,6 +185,20 @@ describe('a pending proposal', () => {
   });
 });
 
+describe('an integration recorded with a resource that is not a project key', () => {
+  it('runs the query a human approved for it, which does not use the resource, and still signals the problem', async () => {
+    const { integration } = await connectedIntegration();
+    fixture.daemon.db.prepare('UPDATE integration_profiles SET resource = ? WHERE id = ?').run('ops', integration.id);
+    await propose(integration.id);
+    await approve(integration.id, { proof: approvalNonceFor(integration.id) });
+
+    await poll();
+
+    expect(jira.seen.map((request) => new URL(request.path, 'http://x').searchParams.get('jql'))).toEqual([CANONICAL_JQL]);
+    expect((await rest('GET', `/api/integrations?projectId=${OWN_PROJECT_ID}`)).json).toMatchObject([{ id: integration.id, resourceProblem: 'not_a_project_key' }]);
+  });
+});
+
 describe('an active configuration that no longer matches what a human approved', () => {
   it.each([
     ['a digest nobody computed', { activeJql: 'project = "CCM"', activeDigest: 'a digest nobody computed' }],

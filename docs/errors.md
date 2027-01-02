@@ -22,10 +22,10 @@ Retry rules: `never` means fix the input; `after_refresh` means reload what move
 
 | Kind | HTTP status | Codes |
 | --- | --- | --- |
-| `invalid_request` | 400 | 34 |
+| `invalid_request` | 400 | 35 |
 | `unauthorized` | 401 | 3 |
 | `not_found` | 404 | 26 |
-| `conflict` | 409 | 60 |
+| `conflict` | 409 | 61 |
 | `too_large` | 413 | 4 |
 | `unavailable` | 503 | 16 |
 | `internal` | 500 | 4 |
@@ -64,6 +64,7 @@ Retry rules: `never` means fix the input; `after_refresh` means reload what move
 | `integration_provider_unknown` | 400 | `never` |
 | `integration_host_not_allowed` | 400 | `never` |
 | `integration_label_is_secret` | 400 | `never` |
+| `integration_resource_invalid` | 400 | `never` |
 | `integration_view_jql_refused` | 400 | `never` |
 | `question_unclassified` | 400 | `never` |
 | `row_guard_violation` | 400 | `never` |
@@ -172,6 +173,7 @@ Retry rules: `never` means fix the input; `after_refresh` means reload what move
 | `not_file_backed` | 409 | `never` |
 | `docs_folder_not_writable` | 409 | `later` |
 | `docs_folder_already_used` | 409 | `never` |
+| `docs_folder_notes_unmatched` | 409 | `later` |
 | `docs_root_not_writable` | 409 | `later` |
 | `too_many_watched_prs` | 409 | `later` |
 
@@ -437,6 +439,7 @@ hint instead of its row, whatever the action.
 | `not_file_backed` | This note does not live in a file |  |
 | `docs_folder_not_writable` | The docs folder is not writable | fix the folder permissions |
 | `docs_folder_already_used` | Another project already uses that docs folder | pick another folder |
+| `docs_folder_notes_unmatched` | Some notes have no file in that folder | copy the old docs folder into it, subfolders included |
 | `docs_root_not_writable` | That docs root is not writable | fix the folder permissions |
 | `payload_too_large` | The request is too large |  |
 | `note_too_large` | This note is too large | shorten it |
@@ -471,6 +474,7 @@ hint instead of its row, whatever the action.
 | `integration_provider_unknown` | OpenFleet does not know that integration provider | pick one of the providers it lists |
 | `integration_host_not_allowed` | That host is not one the provider may reach | use a host name of the provider, with no path or port |
 | `integration_label_is_secret` | That name or resource looks like a credential | use a plain label; set the credential through the secrets field |
+| `integration_resource_invalid` | That resource is not a Jira project key | enter a key of 2 to 10 capitals, digits or underscores, a letter first, or leave the resource empty |
 | `integration_view_jql_refused` | That query uses a clause, a field or an operator the daemon does not run | write simple AND clauses on the listed fields, with at most one ORDER BY |
 | `integration_view_config_not_found` | That integration has no view configuration yet | write one to propose it |
 | `integration_view_proposal_not_found` | That integration has no proposal waiting for approval | write a proposal, then approve it |

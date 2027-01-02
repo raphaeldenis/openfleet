@@ -25,12 +25,38 @@ const CORS_HEADERS = { 'access-control-allow-origin': '*', 'access-control-allow
 
 /** The right panel starts as a first launch finds it (closed) unless `rightPanel` stores 'open' or 'closed' as the user's choice. */
 export async function signInAsAdmin(page: Page, { theme, rightPanel = 'unchosen' }: { theme?: 'light' | 'dark'; rightPanel?: 'open' | 'closed' | 'unchosen' } = {}): Promise<void> {
+  refuseLateFirstRoute(page);
+  page.context().on('page', refuseLateFirstRoute);
   await page.addInitScript(([adminToken, apiUrl, chosenTheme, rightPanelChoice]) => {
     localStorage.setItem('openfleet.adminToken', adminToken);
     localStorage.setItem('openfleet.apiUrl', apiUrl);
     if (rightPanelChoice !== 'unchosen') localStorage.setItem('openfleet.rightPanel.open', String(rightPanelChoice === 'open'));
     if (chosenTheme) localStorage.setItem('openfleet.theme', chosenTheme);
   }, [token, api, theme ?? '', rightPanel] as const);
+}
+
+const pagesRefusingALateFirstRoute = new WeakSet<Page>();
+
+/**
+ * Makes `page.route` throw when the page gets its first route after it loads: a request that follows such a route can
+ * leave without reaching it. `unrouteAll` leaves the page with no route, so the next one counts as a first one.
+ */
+export function refuseLateFirstRoute(page: Page): void {
+  if (pagesRefusingALateFirstRoute.has(page)) return;
+  pagesRefusingALateFirstRoute.add(page);
+  const route = page.route.bind(page);
+  const unrouteAll = page.unrouteAll.bind(page);
+  let hasRoute = false;
+  page.route = (...args) => {
+    const isLateFirstRoute = !hasRoute && page.url() !== 'about:blank';
+    if (isLateFirstRoute) throw new Error('page.route: call interceptFromTheFirstLoad(page) before the page loads, or the requests that follow this first route can leave unseen');
+    hasRoute = true;
+    return route(...args);
+  };
+  page.unrouteAll = (...args) => {
+    hasRoute = false;
+    return unrouteAll(...args);
+  };
 }
 
 /** A law of the manager, proposed by the manager and approved by the admin. */
@@ -110,6 +136,7 @@ export async function exitFakeCli(request: APIRequestContext, sessionId: string,
 
 /** Answers the CORS preflight itself and hands every GET of `pathname` to `respond`; any other request goes to the real daemon. */
 export async function interceptDaemonGet(page: Page, pathname: string, respond: (route: Route) => Promise<void>): Promise<void> {
+  refuseLateFirstRoute(page);
   const isRequestedPath = (url: URL) => url.origin === api && url.pathname === pathname;
   await page.route(isRequestedPath, async (route) => {
     const method = route.request().method();
@@ -121,6 +148,7 @@ export async function interceptDaemonGet(page: Page, pathname: string, respond: 
 
 /** Answers the CORS preflight itself and hands every POST of `pathname` to `respond`; any other request goes to the real daemon. */
 export async function interceptDaemonPost(page: Page, pathname: string, respond: (route: Route) => Promise<void>): Promise<void> {
+  refuseLateFirstRoute(page);
   const isRequestedPath = (url: URL) => url.origin === api && url.pathname === pathname;
   await page.route(isRequestedPath, async (route) => {
     const method = route.request().method();

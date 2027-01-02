@@ -1,7 +1,6 @@
 import { existsSync, mkdirSync, realpathSync, symlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
-import { OpenFleetError } from '@openfleet/shared';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { openDatabase } from '../db/database.js';
 import { newId } from '../ids.js';
@@ -14,6 +13,7 @@ import { NoteService } from '../notes/noteService.js';
 import { createTempDirTracker } from '../tempDirTracker.js';
 import { ProjectRepository } from './projectRepository.js';
 import { ProjectService } from './projectService.js';
+import { refusalOf } from './refusalOf.testkit.js';
 
 const CLOCK = '2026-10-29T10:00:00.000Z';
 const tempDirs = createTempDirTracker();
@@ -24,15 +24,6 @@ let projectService: ProjectService;
 let rootFolder: string;
 
 const projectRowCount = () => (db.prepare('SELECT COUNT(*) AS n FROM projects').get() as { n: number }).n;
-
-const refusalOf = (run: () => unknown): OpenFleetError => {
-  try {
-    run();
-  } catch (error) {
-    return error as OpenFleetError;
-  }
-  throw new Error('expected a refusal');
-};
 
 beforeEach(() => {
   db = openDatabase(':memory:');

@@ -9,6 +9,7 @@ import { loadConfig } from '../config.js';
 import { startDaemon } from '../daemon.js';
 import { openDatabase } from '../db/database.js';
 import { ProjectRepository } from '../projects/projectRepository.js';
+import { completeHumanQuestion } from '../escalation/humanQuestion.testkit.js';
 import { createTempDirTracker } from '../tempDirTracker.js';
 
 const PROJECT_ID = randomUUID();
@@ -97,7 +98,7 @@ afterEach(async () => {
 describe('QE — submit_plan_questions on a booted daemon', () => {
   it('A1: five technical questions and one contract question make one human escalation, one [esc:] item and five questions waiting for the arbiter', async () => {
     const { manager, planNote } = await bootManager();
-    const questions = [...['q1', 'q2', 'q3', 'q4', 'q5'].map((id) => technical(id)), { id: 'q6', text: 'may we bump the contract_version?', class: 'contract' }];
+    const questions = [...['q1', 'q2', 'q3', 'q4', 'q5'].map((id) => technical(id)), completeHumanQuestion('q6')];
 
     const result = await submit(manager.client, { plan_note_id: planNote.id, questions });
 
@@ -119,7 +120,7 @@ describe('QE — submit_plan_questions on a booted daemon', () => {
   it('keeps the five technical questions open without any decision while no arbiter exists: nothing is decided by the daemon or by the manager, and the human list stays the single escalation (fail closed, F6A)', async () => {
     const { manager, planNote } = await bootManager();
 
-    await submit(manager.client, { plan_note_id: planNote.id, questions: [technical('q1'), technical('q2'), { id: 'q3', text: 'the contract_version moves', class: 'technical' }] });
+    await submit(manager.client, { plan_note_id: planNote.id, questions: [technical('q1'), technical('q2'), completeHumanQuestion('q3', { text: 'the contract_version moves', class: 'technical' })] });
 
     expect(decisionCount()).toBe(0);
     expect(questionRows().filter(({ status }) => status === 'decided')).toEqual([]);
@@ -130,7 +131,7 @@ describe('QE — submit_plan_questions on a booted daemon', () => {
     const { manager, planNote } = await bootManager();
     const fakeToken = ['gh', 'p_'].join('') + 'abcdefghijklmnopqrstuvwxyz0123456789';
 
-    await submit(manager.client, { plan_note_id: planNote.id, questions: [{ id: 'q1', text: `rotate the credential ${fakeToken}?`, class: 'security', options: ['now', 'later'], recommendation: 'now' }] });
+    await submit(manager.client, { plan_note_id: planNote.id, questions: [completeHumanQuestion('q1', { text: `rotate the credential ${fakeToken}?`, class: 'security', options: ['now', 'later'], recommendation: 'now' })] });
 
     const [escalation] = escalationRows();
     expect(escalation!.body).toContain(`on ${TICKET}: 1 question(s) — security`);
@@ -143,7 +144,7 @@ describe('QE — submit_plan_questions on a booted daemon', () => {
   it('A5: a question labelled technical that cites contract_version goes to the human; the table keeps declared technical and computed contract', async () => {
     const { manager, planNote } = await bootManager();
 
-    const result = await submit(manager.client, { plan_note_id: planNote.id, questions: [{ id: 'q1', text: 'raise contract_version for this?', class: 'technical' }, { id: 'q2', text: 'where does the helper live', class: 'technical', paths: ['packages/core/src/mcp/contract.pinned.json'] }] });
+    const result = await submit(manager.client, { plan_note_id: planNote.id, questions: [completeHumanQuestion('q1', { text: 'raise contract_version for this?', class: 'technical' }), completeHumanQuestion('q2', { text: 'where does the helper live', class: 'technical', paths: ['packages/core/src/mcp/contract.pinned.json'] })] });
 
     expect(parsed(result).human.question_ids).toEqual(['q1', 'q2']);
     expect(questionRows().map(({ declared_class, computed_classes_json, effective_classes_json, route }) => ({ declared_class, computed: JSON.parse(computed_classes_json), effective: JSON.parse(effective_classes_json), route })))
@@ -153,7 +154,7 @@ describe('QE — submit_plan_questions on a booted daemon', () => {
   it('A6: a class outside the vocabulary is not refused: the question goes to the human as unknown', async () => {
     const { manager, planNote } = await bootManager();
 
-    const result = await submit(manager.client, { plan_note_id: planNote.id, questions: [{ id: 'q1', text: 'tabs or spaces', class: 'banana' }] });
+    const result = await submit(manager.client, { plan_note_id: planNote.id, questions: [completeHumanQuestion('q1', { text: 'tabs or spaces', class: 'banana' })] });
 
     expect(result.isError).toBeFalsy();
     expect(questionRows().map(({ declared_class, route, reason }) => ({ declared_class, route, reason }))).toEqual([{ declared_class: 'banana', route: 'human', reason: 'unclassified' }]);
@@ -173,10 +174,10 @@ describe('QE — submit_plan_questions on a booted daemon', () => {
 
   it('merges a later escalating batch of the same ticket into the open escalation: one escalation, one item, the same item text, a rebuilt body', async () => {
     const { manager, planNote } = await bootManager();
-    await submit(manager.client, { plan_note_id: planNote.id, questions: [{ id: 'q1', text: 'bump the contract_version', class: 'contract' }] });
+    await submit(manager.client, { plan_note_id: planNote.id, questions: [completeHumanQuestion('q1', { text: 'bump the contract_version' })] });
     const itemBefore = escalationItemsOf(manager.id);
 
-    const second = await submit(manager.client, { plan_note_id: planNote.id, questions: [{ id: 'q9', text: 'may we waive the criterion', class: 'dod_waiver' }] });
+    const second = await submit(manager.client, { plan_note_id: planNote.id, questions: [completeHumanQuestion('q9', { text: 'may we waive the criterion', class: 'dod_waiver' })] });
 
     const [escalation] = escalationRows();
     expect(escalationRows()).toHaveLength(1);
@@ -188,9 +189,9 @@ describe('QE — submit_plan_questions on a booted daemon', () => {
 
   it('opens a separate escalation for another ticket', async () => {
     const { manager, planNote } = await bootManager();
-    await submit(manager.client, { plan_note_id: planNote.id, questions: [{ id: 'q1', text: 'bump the contract_version', class: 'contract' }] });
+    await submit(manager.client, { plan_note_id: planNote.id, questions: [completeHumanQuestion('q1', { text: 'bump the contract_version' })] });
 
-    await manager.client.callTool({ name: 'submit_plan_questions', arguments: { ticket: 'CCM-456', plan_note_id: planNote.id, questions: [{ id: 'q1', text: 'bump the contract_version', class: 'contract' }] } });
+    await manager.client.callTool({ name: 'submit_plan_questions', arguments: { ticket: 'CCM-456', plan_note_id: planNote.id, questions: [completeHumanQuestion('q1', { text: 'bump the contract_version' })] } });
 
     expect(escalationRows().map(({ ticket }) => ticket).sort()).toEqual([TICKET, 'CCM-456']);
     expect(escalationItemsOf(manager.id)).toHaveLength(2);

@@ -4,7 +4,7 @@ import { renderImportReport, type ImportReport } from './importReport.js';
 import { importScape } from './importScape.js';
 import { addPlaybook, aManualStep, buildPlaybookFixture, withTarget } from './nativePlaybooks.testkit.js';
 import { anArgus, writeArguses } from './scapeArguses.testkit.js';
-import { BACKLOG_STORE_ID, editScapeNotes, LEXICAL_NOTE_ID, OPENFLEET_PROJECT_ID, renameScapeTable, STATUS_COLUMN_ID, TITLE_COLUMN_ID } from './scapeFixture.testkit.js';
+import { BACKLOG_STORE_ID, editScapeDatastore, editScapeNotes, LEXICAL_NOTE_ID, OPENFLEET_PROJECT_ID, renameScapeTable, scapeBacklogTable,STATUS_COLUMN_ID, TITLE_COLUMN_ID } from './scapeFixture.testkit.js';
 
 const LITERAL = 'syntheticValue123';
 const NAME_WITH_A_TOKEN = `sync https://tracker.example.test/issues?token=${LITERAL}`;
@@ -45,6 +45,23 @@ describe('names written by the import report', () => {
     const report = importScape(options);
 
     expect(report.keptUnderOldName).toEqual([expect.stringContaining('column "')]);
+    expect(everythingWritten(report)).not.toContain(raw);
+  });
+
+  it.each([
+    ['a credential', NAME_WITH_A_TOKEN, LITERAL],
+    ['Markdown syntax', '**ledger** [x](y)', '**ledger**'],
+  ])('keeps %s out of the lines of a missing column', (_what, name, raw) => {
+    const { fixture, options } = buildPlaybookFixture();
+    renameScapeTable(fixture, BACKLOG_STORE_ID, `${name} table`);
+    editScapeNotes(fixture, (db) => db.prepare('UPDATE data_store_column SET displayName = ? WHERE id = ?').run(`${name} column`, TITLE_COLUMN_ID));
+    importScape(options);
+    editScapeNotes(fixture, (db) => db.prepare(`INSERT INTO data_store_column (id, storeID, displayName, columnType, sortOrder) VALUES ('new-column', ?, ?, 'text', 4)`).run(BACKLOG_STORE_ID, `${name} column`));
+    editScapeDatastore(fixture, (db) => db.exec(`ALTER TABLE ${scapeBacklogTable} ADD COLUMN col_newcolumn TEXT; UPDATE ${scapeBacklogTable} SET col_newcolumn = 'zorbulax'`));
+
+    const report = importScape(options);
+
+    expect(report.missingColumnLines).toEqual([expect.stringContaining('column "'), expect.stringContaining('table "')]);
     expect(everythingWritten(report)).not.toContain(raw);
   });
 

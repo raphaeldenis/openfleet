@@ -110,6 +110,10 @@ export class NoteRepository {
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
       .run(note.id, note.projectId, note.title, note.bodyMd, note.folder, note.filePath, note.sourceHash, note.rev, Number(note.shared), note.createdAt, note.updatedAt);
   }
+  /** Points a file-backed note at another file; its body and revision stay as they are. */
+  setFilePath(id: string, filePath: string): void {
+    this.db.prepare('UPDATE notes SET file_path = ? WHERE id = ?').run(filePath, id);
+  }
   get(id: string): Note | undefined {
     const row = this.db.prepare('SELECT * FROM notes WHERE id = ?').get(id) as Row | undefined;
     return row ? toNote(row) : undefined;

@@ -53,6 +53,7 @@ export const ERROR_CODES = {
   integration_provider_unknown: { kind: 'invalid_request' },
   integration_host_not_allowed: { kind: 'invalid_request' },
   integration_label_is_secret: { kind: 'invalid_request' },
+  integration_resource_invalid: { kind: 'invalid_request' },
   // A view query outside the short allow list of clauses and operators: it is refused whole, before it is stored or run.
   integration_view_jql_refused: { kind: 'invalid_request' },
 
@@ -176,6 +177,8 @@ export const ERROR_CODES = {
   docs_folder_not_writable: { kind: 'conflict', retry: 'later' },
   // Another project already holds that folder (same directory once links and letter case are resolved): only another folder passes.
   docs_folder_already_used: { kind: 'conflict', retry: 'never' },
+  // At least one file-backed note has no usable file in the new docs folder: once each has its own there, the same change succeeds.
+  docs_folder_notes_unmatched: { kind: 'conflict', retry: 'later' },
   docs_root_not_writable: { kind: 'conflict', retry: 'later' },
 
   payload_too_large: { kind: 'too_large' },
