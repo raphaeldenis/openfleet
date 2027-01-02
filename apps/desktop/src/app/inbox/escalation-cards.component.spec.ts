@@ -54,6 +54,46 @@ afterEach(() => {
 
 describe('EscalationCardsComponent', () => {
   describe('reading', () => {
+    it('shows each question once and never the escalation identifier', async () => {
+      const body = [
+        'Escalation esc-7f3a on CCM-1: 2 question(s) — contract, spend',
+        '',
+        '1. [q1 · contract] Bump the contract version?',
+        '   options: Bump to 14 | Keep 13',
+        '   the manager recommends: Bump to 14',
+        '2. [q2 · spend] Buy the larger runner?',
+      ].join('\n');
+      const questions = [
+        questionOf('q1', { text: 'Bump the contract version?', options: ['Bump to 14', 'Keep 13'], recommendation: 'Bump to 14' }),
+        questionOf('q2', { text: 'Buy the larger runner?', effectiveClasses: ['spend'] }),
+      ];
+      await setup([escalationOf({ id: 'esc-7f3a', body, questions })]);
+
+      const cardText = screen.getByTestId('escalation-card').textContent ?? '';
+      const occurrencesOf = (text: string) => cardText.split(text).length - 1;
+      expect(occurrencesOf('Bump the contract version?')).toBe(1);
+      expect(occurrencesOf('Buy the larger runner?')).toBe(1);
+      expect(occurrencesOf('esc-7f3a')).toBe(0);
+    });
+
+    it('shows the identifier of each question and never the escalation identifier', async () => {
+      const questions = [questionOf('q1', { text: 'Bump the contract version?' }), questionOf('q2', { text: 'Buy the larger runner?' })];
+      await setup([escalationOf({ id: 'esc-7f3a', questions })]);
+
+      const [first, second] = screen.getAllByTestId('escalation-question');
+      expect(first).toHaveTextContent('Bump the contract version?');
+      expect(within(first!).getByTestId('escalation-classes')).toHaveTextContent('q1 · contract');
+      expect(second).toHaveTextContent('Buy the larger runner?');
+      expect(within(second!).getByTestId('escalation-classes')).toHaveTextContent('q2 · contract');
+      expect(screen.getByTestId('escalation-card')).not.toHaveTextContent('esc-7f3a');
+    });
+
+    it('shows the question identifier without a separator when the question has no class and no reason', async () => {
+      await setup([escalationOf({ questions: [questionOf('q1', { effectiveClasses: [] })] })]);
+
+      expect(screen.getByTestId('escalation-classes').textContent?.trim()).toBe('q1');
+    });
+
     it('shows the escalation with its manager, ticket and age', async () => {
       await setup([escalationOf()]);
 
@@ -61,7 +101,8 @@ describe('EscalationCardsComponent', () => {
       expect(within(card).getByText('ESCALATION')).toBeVisible();
       expect(within(card).getByText('Lloyd')).toBeVisible();
       expect(within(card).getByTestId('escalation-ticket')).toHaveTextContent('CCM-1');
-      expect(within(card).getByTestId('escalation-age')).toHaveTextContent('5 min');    });
+      expect(within(card).getByTestId('escalation-age')).toHaveTextContent('5 min');
+    });
 
     it('shows each question with its classes, its options and the manager recommendation', async () => {
       const question = questionOf('q1', { effectiveClasses: ['contract', 'security'], options: ['Bump to 14', 'Keep 13'], recommendation: 'Bump to 14' });

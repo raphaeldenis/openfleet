@@ -38,8 +38,10 @@ const oldestFirstThenById = (first: EscalationView, second: EscalationView): num
   return first.id < second.id ? -1 : 1;
 };
 
-const classesLabelOf = ({ effectiveClasses, reason }: EscalationQuestionView): string =>
-  [...effectiveClasses, ...(reason ? [reason] : [])].join(', ');
+const identityLabelOf = ({ questionId, effectiveClasses, reason }: EscalationQuestionView): string => {
+  const classesAndReason = [...effectiveClasses, ...(reason ? [reason] : [])].join(', ');
+  return [questionId, classesAndReason].filter(Boolean).join(' · ');
+};
 
 /** The cards of the escalations waiting for a human answer: one answer per pending question, sent together. Every daemon text is drawn as inert plain text. */
 @Component({
@@ -69,7 +71,7 @@ const classesLabelOf = ({ effectiveClasses, reason }: EscalationQuestionView): s
                 <div class="section" data-testid="escalation-section">
                   <h2 class="section-title" data-testid="escalation-section-title">Decision</h2>
                   <label class="question-text" [for]="field.fieldId">{{ field.text ?? notProvided }}</label>
-                  <span class="classes" data-testid="escalation-classes">{{ field.classes }}</span>
+                  <span class="classes" data-testid="escalation-classes">{{ field.identity }}</span>
                 </div>
                 <div class="section" data-testid="escalation-section">
                   <h2 class="section-title" data-testid="escalation-section-title">Context</h2>
@@ -217,7 +219,7 @@ export class EscalationCardsComponent {
         questionId: question.questionId,
         fieldId: `escalation-answer-${escalation.id}-${question.questionId}`,
         text: readableIfProvided(question.text),
-        classes: showBidiControlsAsEscapes(classesLabelOf(question)),
+        identity: showBidiControlsAsEscapes(identityLabelOf(question)),
         context: readableIfProvided(question.context),
         whyNow: readableIfProvided(question.whyNow),
         options: (question.options ?? []).filter(isProvided).map(showBidiControlsAsEscapes),
