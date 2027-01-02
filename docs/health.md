@@ -64,7 +64,7 @@ Each point follows from the handler: it reads the registry and the shutdown flag
 | --- | --- | --- |
 | Tauri shell | polls `GET /health` every 250 ms until a `200`; keeps polling in a slow state after the ready timeout; a `503` makes it wait before starting a new daemon | `apps/desktop/src-tauri/src/daemon.rs:26, 130-171, 462-475` |
 | Angular app | one request at boot (aborted after 5 s), polled on the onboarding daemon step; a `503` keeps the user on that step | `fleet-api.service.ts:20, 109-110`, `apps/desktop/src/app/onboarding/onboarding.hostile.spec.ts:130-170` |
-| Playwright e2e | waits on `${daemonUrl}/health` before the tests | `apps/desktop/playwright.config.ts:20` |
+| Playwright e2e | waits on `${daemonUrl}/health` before the tests | `apps/desktop/playwright.config.ts:23` |
 | Release bundle test | fetches `/health` on a bundled daemon | `scripts/release/bundle.test.ts:581` |
 | Cutover runbook | step 10 checks `GET http://127.0.0.1:7331/health` for HTTP 200 on two starts | `docs/cutover-runbook.md:136` |
 
