@@ -1,6 +1,6 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import { adminHeaders, api, exitFakeCli, proxyDaemonSocket, sessionStateLabel, signInAsAdmin, uniqueName, useFakeSessions } from './support/daemon';
-import { pressAndWaitForDraw, terminalInput, terminalRows, terminalScreen, waitForGrownTerminal, waitForRewrappedTerminal, waitForShrunkTerminal, waitForTwoFrames, watchSentFrames } from './support/terminal';
+import { pressAndWaitForDraw, terminalInput, terminalRows, terminalScreen, waitForGrownTerminal, waitForRewrappedTerminal, waitForShrunkTerminal, waitForTwoFrames, watchReplay, watchSentFrames } from './support/terminal';
 
 const fakeSessions = useFakeSessions();
 
@@ -23,8 +23,10 @@ async function openScrollbackSession(page: Page, request: APIRequestContext, { r
   const session = await fakeSessions.create(request, { name: uniqueName('Stale scroll') });
   await signInAsAdmin(page, { rightPanel });
   await session.hooks.announceIdle();
+  const isReplayed = watchReplay(page, session.id);
   await page.goto(`/session/${session.id}`);
   await expect(terminalInput(page)).toBeAttached();
+  await expect.poll(isReplayed).toBe(true);
   await writeOutput(request, session.id, output);
   await expect(terminalScreen(page)).toContainText(lastLine);
   return session;
@@ -152,7 +154,7 @@ test('a terminal read deep inside a line longer than the screen keeps that text 
   await waitForShrunkTerminal(page, liveRowCount);
   await terminalInput(page).focus();
   await expect.poll(async () => {
-    await page.keyboard.press('PageUp');
+    await pressAndWaitForDraw(page, ['PageUp']);
     return terminalScreen(page).innerText();
   }, { intervals: [50] }).toContain('s0000');
   await pressAndWaitForDraw(page, ['PageDown', 'PageDown', 'PageDown']);
@@ -176,7 +178,7 @@ test('a terminal read deep inside a long line shows the same row after the windo
   await openScrollbackSession(page, request, { rightPanel: 'closed', output: `${longLine}\r\n${numberedLines}` });
   await terminalInput(page).focus();
   await expect.poll(async () => {
-    await page.keyboard.press('Shift+PageUp');
+    await pressAndWaitForDraw(page, ['Shift+PageUp']);
     return terminalScreen(page).innerText();
   }, { intervals: [50] }).toContain('s0000');
   await page.keyboard.press('Shift+PageDown');

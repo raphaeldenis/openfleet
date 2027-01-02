@@ -20,6 +20,19 @@ export function recordAgentInput(page: Page): string[] {
   return inputs;
 }
 
+/**
+ * Call it before opening the page. The function it returns says whether the daemon has answered the attach of `sessionId`:
+ * output written from then on reaches the terminal live, not as part of its replay.
+ */
+export function watchReplay(page: Page, sessionId: string): () => boolean {
+  let isReplayed = false;
+  page.on('websocket', (socket) => socket.on('framereceived', ({ payload }) => {
+    const frame = JSON.parse(String(payload)) as { type: string; sessionId?: string };
+    if (frame.type === 'session.replay' && frame.sessionId === sessionId) isReplayed = true;
+  }));
+  return () => isReplayed;
+}
+
 // The scroll position follows a resize on the next animation frame, so keys pressed before it scroll from the old one.
 export const waitForTwoFrames = (page: Page) =>
   page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
