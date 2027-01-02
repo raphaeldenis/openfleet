@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import type { EscalationView } from '../../../packages/shared/src/escalation';
 import { fulfillWithJson, interceptDaemonGet, interceptDaemonPost, proxyDaemonSocket, signInAsAdmin, uniqueName, useFakeSessions } from './support/daemon';
-import { holdRequests } from './support/inFlightFocus';
+import { holdRequests, interceptFromTheFirstLoad } from './support/inFlightFocus';
 
 /**
  * The focus stays on screen when the control holding it leaves the page. Played in a real Chromium: jsdom lets
@@ -12,6 +12,7 @@ const fakeSessions = useFakeSessions();
 
 test.beforeEach(async ({ page }) => {
   await signInAsAdmin(page, { rightPanel: 'open' });
+  await interceptFromTheFirstLoad(page);
 });
 
 test('Interrupt leaves when the turn ends and the shown tab takes the focus', async ({ page, request }) => {
