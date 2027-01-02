@@ -49,6 +49,15 @@ describe('ToolkitActivityComponent', () => {
     expect(second).toHaveTextContent('—');
   });
 
+  it('marks every caller as an agent', async () => {
+    await renderActivity(() => Promise.resolve({ items: [row(), row({ id: 2, actorLabel: 'Nori' })] }));
+
+    const first = await screen.findByTestId('toolkit-activity-row-1');
+
+    expect(within(first).getByTestId('actor-badge')).toHaveTextContent('AGENT');
+    expect(within(screen.getByTestId('toolkit-activity-row-2')).getByTestId('actor-badge')).toHaveTextContent('AGENT');
+  });
+
   it('shows the marks of the log as they are, with no text of the call', async () => {
     await renderActivity(() => Promise.resolve({ items: [row()] }));
 

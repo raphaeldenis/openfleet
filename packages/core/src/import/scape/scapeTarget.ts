@@ -139,6 +139,10 @@ export const DATA_STORE_WRITE_POLICY: WritePolicy = { ignoredColumns: ['updated_
 const ledgerHashOf = (record: RecordValues, policy: WritePolicy): string =>
   hashOfValues(withoutEmptyColumns(withoutColumns(record, policy.ignoredColumns ?? []), policy.columnsOmittedFromHashWhenEmpty ?? []));
 
+/** Whether the stored data store record is as the last import wrote it. */
+export const isDataStoreAsLastImported = (ledger: ImportLedger, input: { id: string; stored: RecordValues }): boolean =>
+  ledger.hashOf('data_store', input.id) === ledgerHashOf(input.stored, DATA_STORE_WRITE_POLICY);
+
 function storedTablesIn(db: DatabaseSync): StoredTable[] {
   const ledger = new ImportLedger(db);
   const stored = db.prepare('SELECT id, project_id, display_name, natural_key_column_id, created_at, updated_at FROM data_stores').all() as (RecordValues & { id: string; project_id: string; display_name: string })[];
@@ -146,7 +150,7 @@ function storedTablesIn(db: DatabaseSync): StoredTable[] {
     id,
     projectId: record.project_id,
     name: record.display_name,
-    isUntouched: ledger.hashOf('data_store', id) === ledgerHashOf(record, DATA_STORE_WRITE_POLICY),
+    isUntouched: isDataStoreAsLastImported(ledger, { id, stored: record }),
   }));
 }
 

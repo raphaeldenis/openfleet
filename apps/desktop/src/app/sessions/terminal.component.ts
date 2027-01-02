@@ -4,6 +4,7 @@ import { Terminal, type IMarker } from '@xterm/xterm';
 import type { Subscription } from 'rxjs';
 import { FleetEventsService } from '../core/fleet-events.service';
 import { ThemeService } from '../core/theme.service';
+import { sendTerminalInput } from './terminal-input';
 import { terminalThemeFromTokens } from './terminal-theme';
 
 type Scroll = (terminal: Terminal) => void;
@@ -167,18 +168,20 @@ export class TerminalComponent implements OnDestroy {
       scroll(terminal);
       return false;
     });
-    terminal.onData((data) => this.events.sendInput(sessionId, data));
+    const writeReplay = sendTerminalInput(terminal, (data) => this.events.sendInput(sessionId, data));
     this.terminal = terminal;
     this.resizeObserver.observe(this.host().nativeElement);
     this.refit();
 
     // Subscribe before requesting attach: the daemon answers on the same ordered channel as live
-    // output (replay first, then live), so subscribing first guarantees nothing is missed — no async
-    // gap where a session switch could interleave and leave two subscriptions or write to a disposed
-    // terminal (the bug this replaced: a REST fetch for replay, raced against the effect re-running).
-    this.outputSub = this.events.output(sessionId).subscribe((data) => {
+    // output, and the events service gives no live output before the replay, so subscribing first
+    // guarantees nothing is missed — no async gap where a session switch could interleave and leave
+    // two subscriptions or write to a disposed terminal.
+    this.outputSub = this.events.output(sessionId).subscribe(({ data, isReplay }) => {
       if (this.sessionId() !== sessionId) return;
-      terminal.write(data, () => this.followOutputAgain(terminal));
+      const followOutput = () => this.followOutputAgain(terminal);
+      if (isReplay) writeReplay(data, followOutput);
+      else terminal.write(data, followOutput);
     });
     this.events.sendAttach(sessionId);
   }
@@ -269,7 +272,7 @@ export class TerminalComponent implements OnDestroy {
     this.isFollowLost = false;
     this.lastPositionRead = undefined;
     this.outputSub?.unsubscribe();
-    this.events.dropQueuedSendsFor(sessionId);
+    this.events.forgetTerminalOf(sessionId);
     this.terminal?.dispose();
     this.terminal = undefined;
   }

@@ -12,6 +12,12 @@ const MAX_BACKGROUND_FAILURES = 50;
 const MIN_JITTER_SHARE = 0.5;
 const TRIGGERS_KEPT_FOR_A_LATE_LISTENER = 20;
 
+/** What a session's terminal writes: the replay is history the daemon kept, the rest is what the session writes now. */
+export interface TerminalOutput {
+  data: string;
+  isReplay: boolean;
+}
+
 export interface BackgroundFailure {
   key: string;
   sessionId?: string;
@@ -141,9 +147,9 @@ export class FleetEventsService {
   readonly proposals = signal<GovernanceProposalView[]>([]);
   /** The escalations still awaiting a human answer; empty for a daemon that reports none. */
   readonly escalations = signal<EscalationView[]>([]);
-  private readonly settledEscalationIds = signal<ReadonlySet<string>>(new Set());
-  /** The ids of the escalations awaiting an answer and of those this client saw settled; the snapshot does not forget the settled ones. */
-  readonly knownEscalationIds = computed(() => new Set([...this.escalations().map(({ id }) => id), ...this.settledEscalationIds()]));
+  private readonly settledEscalationTickets = signal<ReadonlyMap<string, string>>(new Map());
+  /** The ticket of each escalation awaiting an answer or that this client saw settled, by id; the snapshot does not forget the settled ones. */
+  readonly knownEscalationIds = computed(() => new Map([...this.settledEscalationTickets(), ...this.escalations().map(({ id, ticket }) => [id, ticket] as const)]));
   private readonly queuedCounts = signal<Readonly<Record<string, number>>>({});
   /** How many proposals wait for a pending place across all managers; zero for a daemon that reports no waiting list. */
   readonly queuedTotal = computed(() => Object.values(this.queuedCounts()).reduce((sum, count) => sum + count, 0));
@@ -192,7 +198,7 @@ export class FleetEventsService {
   readonly noteChanges = new Subject<NoteChangeEvent>();
   /** A law was enacted, edited or withdrawn: the views that show the laws of its manager read them again. */
   readonly lawChanges = new Subject<Extract<ServerEvent, { type: 'law.created' | 'law.updated' | 'law.withdrawn' }>>();
-  private readonly outputBySession = new Map<string, Subject<string>>();
+  private readonly outputBySession = new Map<string, Subject<TerminalOutput>>();
   private socket?: WebSocket;
   private reconnectDelayMs = INITIAL_RECONNECT_DELAY_MS;
   private hasConnectedBefore = false;
@@ -200,11 +206,16 @@ export class FleetEventsService {
   // socket opens. Keystrokes are never queued here — replaying stale input into a live agent is dangerous.
   private readonly queuedAttachSessionIds = new Set<string>();
   private readonly queuedResizeBySession = new Map<string, { cols: number; rows: number }>();
-  // Sessions already attached since the current socket opened. A queued attach flushed on open and a
+  // Sessions whose current terminal has attached on the current socket. A queued attach flushed on open and that
   // terminal's own reconnect effect can both ask to attach the same session right after that open — this
-  // is what makes the second one a no-op instead of a duplicate replay. Cleared the moment the socket
-  // drops, so a real future reconnect still attaches normally.
+  // is what makes the second one a no-op instead of a duplicate replay. A session leaves when its terminal goes
+  // away, and all of them when the socket drops.
   private readonly attachedSinceOpenSessionIds = new Set<string>();
+  // Sessions whose terminal waits for a replay, with how many of their attaches have no reply yet (none while a terminal
+  // open across a reconnect has still to ask). The daemon reads and sends a replay in one turn and answers in order, so the
+  // live output that arrives before the reply to the latest attach is in that reply: giving the terminal both, or an
+  // earlier reply too, would show that output twice.
+  private readonly unansweredAttachesBySession = new Map<string, number>();
   // A daemon that keeps sending the same malformed frame would flood the console: each type is reported once per connection.
   private readonly typesWarnedAboutSinceOpen = new Set<string>();
 
@@ -240,6 +251,7 @@ export class FleetEventsService {
     socket.addEventListener('open', () => {
       this.connected.set(true);
       this.reconnectDelayMs = INITIAL_RECONNECT_DELAY_MS;
+      this.awaitReplayOfOpenTerminals();
       if (this.hasConnectedBefore) this.reconnectCount.update((n) => n + 1);
       this.hasConnectedBefore = true;
       this.typesWarnedAboutSinceOpen.clear();
@@ -276,15 +288,16 @@ export class FleetEventsService {
   private scheduleReconnect(): void {
     this.connected.set(false);
     this.attachedSinceOpenSessionIds.clear();
+    this.unansweredAttachesBySession.clear();
     const jitteredDelayMs = this.reconnectDelayMs * (MIN_JITTER_SHARE + (1 - MIN_JITTER_SHARE) * Math.random());
     setTimeout(() => { void this.openSocket(); }, jitteredDelayMs);
     this.reconnectDelayMs = Math.min(this.reconnectDelayMs * 2, MAX_RECONNECT_DELAY_MS);
   }
 
-  output(sessionId: string): Subject<string> {
+  output(sessionId: string): Subject<TerminalOutput> {
     const existing = this.outputBySession.get(sessionId);
     if (existing) return existing;
-    const subject = new Subject<string>();
+    const subject = new Subject<TerminalOutput>();
     this.outputBySession.set(sessionId, subject);
     return subject;
   }
@@ -309,12 +322,37 @@ export class FleetEventsService {
       this.queuedAttachSessionIds.add(sessionId);
       return;
     }
+    this.sendAttachFrame(sessionId);
+  }
+
+  private sendAttachFrame(sessionId: string): void {
     this.attachedSinceOpenSessionIds.add(sessionId);
+    const unansweredAttaches = this.unansweredAttachesBySession.get(sessionId) ?? 0;
+    this.unansweredAttachesBySession.set(sessionId, unansweredAttaches + 1);
     this.send({ type: 'attach', sessionId });
   }
 
-  /** Drops a session's queued attach/resize — nothing left to view means nothing worth sending on reconnect. */
-  dropQueuedSendsFor(sessionId: string): void {
+  // A terminal open across a reconnect attaches again after the socket has opened, and output can arrive in between.
+  private awaitReplayOfOpenTerminals(): void {
+    for (const [sessionId, output] of this.outputBySession) {
+      if (output.observed) this.unansweredAttachesBySession.set(sessionId, 0);
+    }
+  }
+
+  private receiveReplay({ sessionId, data }: Extract<ServerEvent, { type: 'session.replay' }>): void {
+    const unansweredAttaches = this.unansweredAttachesBySession.get(sessionId) ?? 0;
+    const isSupersededByALaterAttach = unansweredAttaches > 1;
+    if (isSupersededByALaterAttach) {
+      this.unansweredAttachesBySession.set(sessionId, unansweredAttaches - 1);
+      return;
+    }
+    this.unansweredAttachesBySession.delete(sessionId);
+    this.output(sessionId).next({ data, isReplay: true });
+  }
+
+  /** Forgets a session's terminal: nothing queued is left to send for it, and the next terminal of the session asks for its replay. */
+  forgetTerminalOf(sessionId: string): void {
+    this.attachedSinceOpenSessionIds.delete(sessionId);
     this.queuedAttachSessionIds.delete(sessionId);
     this.queuedResizeBySession.delete(sessionId);
   }
@@ -328,10 +366,7 @@ export class FleetEventsService {
   }
 
   private flushQueuedSends(): void {
-    for (const sessionId of this.queuedAttachSessionIds) {
-      this.attachedSinceOpenSessionIds.add(sessionId);
-      this.send({ type: 'attach', sessionId });
-    }
+    for (const sessionId of this.queuedAttachSessionIds) this.sendAttachFrame(sessionId);
     this.queuedAttachSessionIds.clear();
     for (const [sessionId, size] of this.queuedResizeBySession) this.send({ type: 'resize', sessionId, ...size });
     this.queuedResizeBySession.clear();
@@ -369,10 +404,10 @@ export class FleetEventsService {
         return this.markClosed(event);
       case 'session.updated': return this.upsertSession(event.session);
       case 'session.output':
-        this.output(event.sessionId).next(event.data);
+        if (!this.unansweredAttachesBySession.has(event.sessionId)) this.output(event.sessionId).next({ data: event.data, isReplay: false });
         this.liveOutputSessionIds.next(event.sessionId);
         return;
-      case 'session.replay': return this.output(event.sessionId).next(event.data);
+      case 'session.replay': return this.receiveReplay(event);
       case 'session.model_changed': return this.patchSession(event.sessionId, { model: event.model });
       case 'session.permission_mode_changed': return this.patchSession(event.sessionId, { permissionMode: event.mode });
       // resumeOne() already wrote 'starting' to the DB before this event fires; the event itself carries
@@ -500,7 +535,7 @@ export class FleetEventsService {
 
   private rememberSettled(settled: readonly EscalationView[]): void {
     if (settled.length === 0) return;
-    this.settledEscalationIds.update((ids) => new Set([...ids, ...settled.map(({ id }) => id)]));
+    this.settledEscalationTickets.update((tickets) => new Map([...tickets, ...settled.map(({ id, ticket }) => [id, ticket] as const)]));
   }
 
   private upsertManager(manager: ManagerView): void {

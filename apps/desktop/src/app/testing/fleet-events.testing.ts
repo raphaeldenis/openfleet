@@ -14,7 +14,7 @@ export function fakeFleetEvents<Overrides extends FleetEventsOverrides = Record<
     sendInput: vi.fn(),
     sendResize: vi.fn(),
     sendAttach: vi.fn(),
-    dropQueuedSendsFor: vi.fn(),
+    forgetTerminalOf: vi.fn(),
   };
   return Object.assign(new FleetEventsService(), daemonCalls, overrides);
 }

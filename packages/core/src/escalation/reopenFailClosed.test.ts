@@ -4,6 +4,7 @@ import { openDatabase } from '../db/database.js';
 import type { AuditWriter } from './auditWriter.js';
 import { EscalationRepository } from './escalationRepository.js';
 import { EscalationService } from './escalationService.js';
+import { completeHumanQuestion } from './humanQuestion.testkit.js';
 
 const MANAGER_ID = 'm1';
 const TICKET = 'CCM-123';
@@ -33,7 +34,7 @@ describe('a reopen whose target cannot be checked', () => {
     const { service, repository, journal } = aServiceOverDecidedQuestion();
     vi.spyOn(repository, 'decidedQuestionForReopen').mockImplementation(() => { throw new Error('database is locked'); });
 
-    const submitted = service.submitBatch(batchOf([reopeningQuestion]));
+    const submitted = service.submitBatch(batchOf([completeHumanQuestion('n1', reopeningQuestion)]));
 
     expect(submitted.arbiterQuestionIds).toEqual([]);
     expect(submitted.human?.questionIds).toEqual(['n1']);

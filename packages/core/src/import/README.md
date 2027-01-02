@@ -71,11 +71,41 @@ A re-import that finds the new Scape name of a table, column or view taken leave
 that record as it was (old name and everything else), counts a conflict, names it
 under "Names kept because the new one is taken". The rest is written, except what
 needs the kept name: a new table or column that asks for it, and the rows of that
-table, are not written until the name is free, and the report does not name them.
+table, are not written until the name is free. The report has no line for a new
+table or a view refused that way.
 No provisional names are used: a swap counts 2 conflicts on each re-import until,
 in Scape, both have names nothing in the project holds (give provisional names,
 re-import, give the final names, re-import). A name freed later in the same run
 (tables are walked in Scape `displayName` order) is applied by a later re-import.
+
+The section "Columns missing from OpenFleet" (`missingColumnLines` in JSON) lists
+each column that is not written into a table OpenFleet holds because another
+column of that table holds its name or because the column was deleted in
+OpenFleet. It also names the table when a row is held back for that reason alone.
+The columns of a table that OpenFleet lacks are never listed. The section is
+absent when there is nothing to list.
+
+When every column a table lacks was deleted in OpenFleet, a re-import writes the
+rows of the table without the cells of those columns, and their history entries
+as Scape holds them, including the ones that name a deleted column. The column is
+not created again. The table stays held in two cases: one of its missing columns
+is refused for a taken name, or its natural key, in Scape or in OpenFleet, is a
+missing column. In a table edited in OpenFleet (renamed, or given another key),
+Scape's key no longer holds the rows, and the table counts as a conflict.
+
+The import writes a natural key only once the OpenFleet table holds its column;
+until then the table keeps the key it has. To release a table held by its key:
+in Scape, remove the key or pick a column the table has in OpenFleet, then
+re-import. When the missing key is the one OpenFleet holds, on a table edited in
+OpenFleet, changing or removing the key in Scape does not release it: in
+OpenFleet, clear the key with `set_data_store_natural_key` (column: null), then
+re-import. It is an MCP tool: ask an agent of the table's project to call it,
+then quit OpenFleet before the re-import.
+
+Limit: a row that held a value in the deleted column is not written. Deleting the
+column removed its cell, changed `updated_at` and added an OpenFleet history
+entry, so a re-import counts the row as a conflict and leaves it as it is, even
+when Scape changed another of its cells.
 
 View sort: `sortColumnID` and `sortDescending` become `orderBy: [{ columnId, dir }]` on grid and kanban views (ascending when `sortDescending` is absent). A `sortColumnID` that names no imported column creates no `orderBy`; the view is listed under "View settings not converted" with `sortColumnID`. A `null` or empty `sortColumnID` means no sort column. A `sortDescending` that is not a boolean, or that comes without a sort column, is listed (the former is read as ascending). `sortMode` is never converted: its semantics are not established on the Scape side, and no value is guessed. Each view holding one is listed with its raw value (`sortMode = <value>`, neutralized; an object or array shows as `(object)` or `(array)`).
 

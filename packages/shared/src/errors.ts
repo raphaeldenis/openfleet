@@ -177,6 +177,8 @@ export const ERROR_CODES = {
   docs_folder_not_writable: { kind: 'conflict', retry: 'later' },
   // Another project already holds that folder (same directory once links and letter case are resolved): only another folder passes.
   docs_folder_already_used: { kind: 'conflict', retry: 'never' },
+  // At least one file-backed note has no usable file in the new docs folder: once each has its own there, the same change succeeds.
+  docs_folder_notes_unmatched: { kind: 'conflict', retry: 'later' },
   docs_root_not_writable: { kind: 'conflict', retry: 'later' },
 
   payload_too_large: { kind: 'too_large' },

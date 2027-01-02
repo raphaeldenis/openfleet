@@ -1,8 +1,13 @@
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 import { fulfillWithJson, interceptDaemonPost, proxyDaemonSocket, sessionStateLabel, signInAsAdmin, uniqueName, useFakeSessions } from './support/daemon';
+import { interceptFromTheFirstLoad } from './support/inFlightFocus';
 import { terminalInput, waitForTwoFrames } from './support/terminal';
 
 const fakeSessions = useFakeSessions();
+
+test.beforeEach(async ({ page }) => {
+  await interceptFromTheFirstLoad(page);
+});
 
 async function areApart(first: Locator, second: Locator): Promise<boolean> {
   const a = (await first.boundingBox())!;

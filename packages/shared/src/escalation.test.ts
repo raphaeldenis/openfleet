@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  ArbiterOpinionSchema, ESCALATING_CLASSES, EscalationPolicySchema, isEscalatingClass, isQuestionClass, PlanQuestionSchema, QUESTION_CLASSES,
-  UNREMOVABLE_ESCALATING_CLASSES,
+  ArbiterOpinionSchema, ESCALATING_CLASSES, escalationIdOfDaemonLine, escalationItemOf, EscalationPolicySchema, isEscalatingClass, isQuestionClass,
+  PlanQuestionSchema, QUESTION_CLASSES, UNREMOVABLE_ESCALATING_CLASSES,
 } from './escalation.js';
 
 const minimalQuestion = { id: 'q1', text: 'Which retry strategy fits the sync job?', class: 'technical' };
@@ -24,6 +24,15 @@ describe('the question classes', () => {
   });
 });
 
+describe('the daemon line of an escalation', () => {
+  it('is recognized with a 40 character ticket that holds dots, underscores and hyphens', () => {
+    const ticket = `CCM.42_rework-${'x'.repeat(26)}`;
+
+    expect(ticket).toHaveLength(40);
+    expect(escalationIdOfDaemonLine(escalationItemOf({ id: 'e1', ticket }))).toBe('e1');
+  });
+});
+
 describe('PlanQuestionSchema', () => {
   it('accepts a question reduced to its id, its text and its class', () => {
     expect(PlanQuestionSchema.safeParse(minimalQuestion).success).toBe(true);
@@ -40,6 +49,9 @@ describe('PlanQuestionSchema', () => {
     ['an empty text', { text: '' }],
     ['more than four options', { options: ['a', 'b', 'c', 'd', 'e'] }],
     ['a recommendation above 300 characters', { recommendation: 'x'.repeat(301) }],
+    ['a context above 300 characters', { context: 'x'.repeat(301) }],
+    ['a why_now above 300 characters', { why_now: 'x'.repeat(301) }],
+    ['an expected_answer above 300 characters', { expected_answer: 'x'.repeat(301) }],
     ['more than twenty paths', { paths: Array.from({ length: 21 }, (_, index) => `src/file${index}.ts`) }],
     ['a resolution that claims a run without its output', { resolution: { claim: 'the repo exists', status: 'proven', command: 'git ls-remote origin' } }],
   ])('refuses %s', (_label, override) => {

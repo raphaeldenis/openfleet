@@ -20,6 +20,12 @@ const CURSOR_FINAL_BYTES = new Set(['C', 'D', 'H', 'F']);
 const CURSOR_TILDE_PARAMETERS = new Set(['1', '4', '7', '8']);
 const FIRST_PRINTABLE_CODE_POINT = 0x20;
 
+// The replies of the app's terminal (xterm.js) that would read as typed text: a colour, and a status string. Its other
+// replies are control sequences, which hold no text already. A reply is one whole chunk, as the terminal sends it.
+const COLOR_REPLY = String.raw`\x1b\](?:4;\d{1,3}|1[012]);rgb:[\da-f]{4}/[\da-f]{4}/[\da-f]{4}\x1b\\`;
+const STATUS_REPLY = String.raw`\x1bP(?:1\$r(?:[01]"q|61;1"p|\d+;\d+r|0m|\d q)|0\$r)\x1b\\`;
+const WHOLE_TERMINAL_REPLY = new RegExp(`^(?:${COLOR_REPLY}|${STATUS_REPLY})$`);
+
 // Claude Code empties its prompt on two Escapes pressed this close together.
 export const DOUBLE_ESCAPE_WINDOW_MS = 1000;
 // An Escape starts a key sequence (Shift+Enter, Alt+key) only when its next byte follows within this delay; later it was a key of its own.
@@ -53,6 +59,11 @@ export class HumanDraft {
 
   observe(keys: string, nowMs: number): void {
     this.settleStalePendingEscape(nowMs);
+    const isTerminalReply = this.mode === 'keys' && WHOLE_TERMINAL_REPLY.test(keys);
+    if (isTerminalReply) {
+      this.lastLoneEscapeAt = undefined;
+      return;
+    }
     for (const character of keys) this.read(character, nowMs);
   }
 

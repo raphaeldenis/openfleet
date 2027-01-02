@@ -825,6 +825,32 @@ describe('REST', () => {
     bystander.close();
   });
 
+  // The page drops the live output it receives before a replay, which is only right while both hold.
+  it('sends the replay before any output emitted after it was read, and holds in it the output emitted before', async () => {
+    const session = await (await api('/api/sessions', { method: 'POST', body: JSON.stringify({ directory: '/tmp', name: 'G', harness: 'fake' }) })).json();
+    const ws = new WebSocket(await wsUrl());
+    await new Promise((r) => ws.addEventListener('message', r, { once: true })); // wait past the snapshot
+    const frames = recordFrames(ws);
+    const readRecentOutput = sessions.recentOutput.bind(sessions);
+    vi.spyOn(sessions, 'recentOutput').mockImplementationOnce((id) => {
+      harness.handles[0]!.emitData('before');
+      const replayed = readRecentOutput(id);
+      queueMicrotask(() => harness.handles[0]!.emitData('after'));
+      return replayed;
+    });
+
+    ws.send(JSON.stringify({ type: 'attach', sessionId: session.id }));
+    const outputFrames = () => frames.filter((frame) => frame.type === 'session.replay' || frame.type === 'session.output');
+    await untilTrue(() => outputFrames().length === 3, 'the replay and the two outputs');
+
+    expect(outputFrames()).toEqual([
+      { type: 'session.output', sessionId: session.id, data: 'before' },
+      { type: 'session.replay', sessionId: session.id, data: 'before' },
+      { type: 'session.output', sessionId: session.id, data: 'after' },
+    ]);
+    ws.close();
+  });
+
   it('ignores a malformed websocket frame instead of crashing the daemon', async () => {
     const ws = new WebSocket(await wsUrl());
     await new Promise((r) => ws.addEventListener('open', r, { once: true }));

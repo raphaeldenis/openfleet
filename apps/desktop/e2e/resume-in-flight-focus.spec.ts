@@ -4,12 +4,16 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openClosedSession } from './support/closedSession';
 import { sessionStateLabel, useFakeSessions } from './support/daemon';
-import { expectFocusKeptWhileInFlight } from './support/inFlightFocus';
+import { expectFocusKeptWhileInFlight, interceptFromTheFirstLoad } from './support/inFlightFocus';
 
 const fakeSessions = useFakeSessions();
 const REOPEN_REQUEST = { method: 'POST', path: /^\/api\/sessions\/[^/]+\/reopen$/ } as const;
 
 const MANAGER = { pulseSeconds: 3600, childrenCap: 1, mission: 'Ship' };
+
+test.beforeEach(async ({ page }) => {
+  await interceptFromTheFirstLoad(page);
+});
 
 const PLACES = {
   'details Resume on the session screen': { route: 'session', manager: undefined, testId: 'session-details-resume' },

@@ -63,6 +63,18 @@ describe('FleetApiService notes', () => {
     expect(lastRequest().url.searchParams.has('offset')).toBe(false);
   });
 
+  it('lists every note of one docs folder, page after page', async () => {
+    const noteNamed = (id: string) => ({ id, folder: 'specs' });
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse(200, { items: [noteNamed('n1'), noteNamed('n2')], total: 3 }))
+      .mockResolvedValueOnce(jsonResponse(200, { items: [noteNamed('n3')], total: 3 }));
+
+    const page = await api.listNotesInFolder('p1', 'specs');
+
+    expect(page.items.map((note) => note.id)).toEqual(['n1', 'n2', 'n3']);
+    expect(sentQuery()).toMatchObject({ projectId: 'p1', folder: 'specs', offset: '2' });
+  });
+
   it('asks for a given page of projects', async () => {
     await api.listProjects({ limit: 200, offset: 200 });
 
