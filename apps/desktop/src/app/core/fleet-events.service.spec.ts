@@ -860,7 +860,7 @@ describe('FleetEventsService offline sends (AUD-14)', () => {
 
     service.sendAttach('s1');
     service.sendResize('s1', 80, 24);
-    service.dropQueuedSendsFor('s1');
+    service.forgetTerminalOf('s1');
     socket.dispatchOpen();
 
     expect(sentTypes(socket)).not.toContain('attach');
@@ -988,6 +988,42 @@ describe('FleetEventsService terminal output around an attach', () => {
     expect(shown).toEqual(['history;', 'after coming back;']);
   });
 
+  it('gives the whole history once to a terminal that comes back to a session it left', async () => {
+    const { service, socket } = await openedService();
+    const firstVisit = service.output('s1').subscribe();
+    service.sendAttach('s1');
+    socket.dispatchMessage(replayOf('history;'));
+    firstVisit.unsubscribe();
+    service.forgetTerminalOf('s1');
+
+    const shownOnReturn: string[] = [];
+    service.output('s1').subscribe(({ data }) => shownOnReturn.push(data));
+    service.sendAttach('s1');
+    socket.dispatchMessage(liveOutput('written while coming back;'));
+    socket.dispatchMessage(replayOf('history;written while coming back;'));
+    socket.dispatchMessage(liveOutput('written after;'));
+
+    expect(shownOnReturn.join('')).toBe('history;written while coming back;written after;');
+  });
+
+  it('gives the history once to a terminal that comes back before the previous replay arrived', async () => {
+    const { service, socket } = await openedService();
+    const firstVisit = service.output('s1').subscribe();
+    service.sendAttach('s1');
+    firstVisit.unsubscribe();
+    service.forgetTerminalOf('s1');
+    const shownOnReturn: string[] = [];
+    service.output('s1').subscribe(({ data }) => shownOnReturn.push(data));
+    service.sendAttach('s1');
+
+    socket.dispatchMessage(replayOf('history;'));
+    socket.dispatchMessage(liveOutput('written between the two replays;'));
+    socket.dispatchMessage(replayOf('history;written between the two replays;'));
+    socket.dispatchMessage(liveOutput('written after;'));
+
+    expect(shownOnReturn.join('')).toBe('history;written between the two replays;written after;');
+  });
+
   // A terminal asks for its replay again from an effect, which runs after the socket has opened and may have spoken.
   it('holds back the output a fresh socket sends to an open terminal before that terminal attaches again', async () => {
     const { service, socket, shown } = await openedService();
@@ -1003,6 +1039,29 @@ describe('FleetEventsService terminal output around an attach', () => {
     nextSocket.dispatchMessage(replayOf('history;before the terminal asked again;'));
 
     expect(shown).toEqual(['history;', 'history;before the terminal asked again;']);
+  });
+
+  it('gives the history to a terminal that comes back after the socket dropped its unanswered attach', async () => {
+    // Not openedService(): its terminal stays on s1, and a reconnect resets the count of an open terminal.
+    const service = new FleetEventsService();
+    await service.connect();
+    const socket = FakeWebSocket.instances[0]!;
+    socket.dispatchOpen();
+    const firstVisit = service.output('s1').subscribe();
+    service.sendAttach('s1');
+    firstVisit.unsubscribe();
+    service.forgetTerminalOf('s1');
+    socket.dispatchClose();
+    await vi.advanceTimersByTimeAsync(1000);
+    const nextSocket = FakeWebSocket.instances[1]!;
+    nextSocket.dispatchOpen();
+
+    const shownOnReturn: string[] = [];
+    service.output('s1').subscribe(({ data }) => shownOnReturn.push(data));
+    service.sendAttach('s1');
+    nextSocket.dispatchMessage(replayOf('history;'));
+
+    expect(shownOnReturn).toEqual(['history;']);
   });
 });
 
