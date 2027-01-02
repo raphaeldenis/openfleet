@@ -537,8 +537,9 @@ describe('importScape on a home that already holds an import', () => {
         });
 
         describe('when the key that holds the rows is the one stored in OpenFleet, on a table edited there', () => {
-          const STORED_KEY_LINE = 'table "quillon" — rows new or changed in Scape are not written: its key column is missing from OpenFleet. In OpenFleet, clear it with set_data_store_natural_key (column: null), then re-import';
-          const renameTableInOpenFleet = () => editTarget(`UPDATE data_stores SET display_name = 'quillon', updated_at = ? WHERE id = ?`, OPENFLEET_EDIT_TIME, BACKLOG_STORE_ID);
+          const LONG_TABLE_NAME = 'quillon-vantorel-mirabeck-sorvane-plimdar-ostrev';
+          const STORED_KEY_LINE = `table "${LONG_TABLE_NAME}" — rows new or changed in Scape are not written: stored key column missing. In OpenFleet, set_data_store_natural_key column null, then re-import`;
+          const renameTableInOpenFleet = () => editTarget(`UPDATE data_stores SET display_name = ?, updated_at = ? WHERE id = ?`, LONG_TABLE_NAME, OPENFLEET_EDIT_TIME, BACKLOG_STORE_ID);
           const freezeTheEditedTableOnItsStoredKey = () => {
             makeTitleTheScapeNaturalKey();
             run();
@@ -549,10 +550,11 @@ describe('importScape on a home that already holds an import', () => {
             return run();
           };
 
-          it('names the way out in OpenFleet, in 200 characters at most', () => {
+          it('names the way out in OpenFleet, in 200 characters at most with a 48-character table name', () => {
             const report = freezeTheEditedTableOnItsStoredKey();
 
             expect(report.missingColumnLines).toContain(STORED_KEY_LINE);
+            expect(LONG_TABLE_NAME.length).toBeGreaterThanOrEqual(48);
             expect(STORED_KEY_LINE.length).toBeLessThanOrEqual(200);
           });
 
