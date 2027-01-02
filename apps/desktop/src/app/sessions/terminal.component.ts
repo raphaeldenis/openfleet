@@ -269,7 +269,7 @@ export class TerminalComponent implements OnDestroy {
     this.isFollowLost = false;
     this.lastPositionRead = undefined;
     this.outputSub?.unsubscribe();
-    this.events.dropQueuedSendsFor(sessionId);
+    this.events.forgetTerminalOf(sessionId);
     this.terminal?.dispose();
     this.terminal = undefined;
   }

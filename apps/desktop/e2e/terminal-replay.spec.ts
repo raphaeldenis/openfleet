@@ -34,6 +34,31 @@ async function holdTheAttach(page: Page) {
   };
 }
 
+test('a session shown again from the sidebar shows its whole history exactly once', async ({ page, request }) => {
+  const left = await fakeSessions.create(request, { name: uniqueName('Left') });
+  const other = await fakeSessions.create(request, { name: uniqueName('Other') });
+  const write = (sessionId: string, line: string) => request.post(`${api}/api/sessions/${sessionId}/fake-output`, { headers: adminHeaders, data: { data: `${line}\r\n` } });
+  const showFromSidebar = (name: string) => page.getByTestId('app-nav').getByText(name, { exact: true }).click();
+  await write(left.id, 'written before the first visit');
+  await write(other.id, 'history of the other session');
+  await signInAsAdmin(page);
+  await page.goto(`/session/${left.id}`);
+  await expect(terminalScreen(page)).toContainText('written before the first visit');
+
+  await showFromSidebar(other.name);
+  await expect(terminalScreen(page)).toContainText('history of the other session');
+  await write(left.id, 'written while away');
+  await showFromSidebar(left.name);
+  await write(left.id, 'written after the return');
+
+  await expect(terminalScreen(page)).toContainText('written after the return');
+  await waitForTwoFrames(page);
+  const shown = await terminalScreen(page).innerText();
+  expect(shown.match(/written before the first visit/g)).toHaveLength(1);
+  expect(shown.match(/written while away/g)).toHaveLength(1);
+  expect(shown.match(/written after the return/g)).toHaveLength(1);
+});
+
 test('output written while a terminal attaches shows exactly once', async ({ page, request }) => {
   const attach = await holdTheAttach(page);
   const session = await fakeSessions.create(request, { name: uniqueName('Replay') });
