@@ -57,7 +57,7 @@ export interface ImportReport extends SourceLosses {
   playbooksStillApprovedOrArmed: string[];
   /** One line per table, column or view that keeps its old name because the Scape one is taken. Led by its kind and old name. */
   keptUnderOldName: string[];
-  /** One line per column OpenFleet lacks and the import does not write, and per table whose rows that holds back. */
+  /** One line per column OpenFleet lacks and the import does not write, and per table whose rows are held back. */
   missingColumnLines: string[];
   counts:Record<EntityName, EntityCounts>;
   projectsWithoutDocsFolder: string[];
@@ -98,18 +98,22 @@ export function addNameKept(report: ImportReport, kept: { kind: 'table' | 'colum
 const REASON_A_COLUMN_IS_NOT_IMPORTED = {
   conflict: 'name taken. Re-import once; if still listed, rename it in Scape to a name free among this table\'s OpenFleet columns, case ignored, then re-import',
   deletedInOpenFleet: 'deleted in OpenFleet, so it is never written again',
+  leftOutOfRows: 'deleted in OpenFleet, never written again. Rows the import writes leave its values out',
 } as const;
 
-export type ColumnNotImportedOutcome = keyof typeof REASON_A_COLUMN_IS_NOT_IMPORTED;
+const WHY_ROWS_ARE_NOT_WRITTEN = {
+  missingColumn: ' while a column of the table is missing from OpenFleet',
+  missingNaturalKey: ': its key column is missing from OpenFleet. In Scape, remove the key or pick a column the table has in OpenFleet, then re-import',
+} as const;
 
-export function addColumnNotImported(report: ImportReport, missing: { columnName: string; tableName: string; outcome: ColumnNotImportedOutcome }): void {
+export function addColumnNotImported(report: ImportReport, missing: { columnName: string; tableName: string; reason: keyof typeof REASON_A_COLUMN_IS_NOT_IMPORTED }): void {
   report.missingColumnLines.push(
-    `column "${reportedName(missing.columnName)}" of table "${reportedName(missing.tableName)}" — not imported: ${REASON_A_COLUMN_IS_NOT_IMPORTED[missing.outcome]}`,
+    `column "${reportedName(missing.columnName)}" of table "${reportedName(missing.tableName)}" — not imported: ${REASON_A_COLUMN_IS_NOT_IMPORTED[missing.reason]}`,
   );
 }
 
-export function addRowsNotWritten(report: ImportReport, held: { tableName: string }): void {
-  report.missingColumnLines.push(`table "${reportedName(held.tableName)}" — rows new or changed in Scape are not written while a column of the table is missing from OpenFleet`);
+export function addRowsNotWritten(report: ImportReport, held: { tableName: string; obstacle: keyof typeof WHY_ROWS_ARE_NOT_WRITTEN }): void {
+  report.missingColumnLines.push(`table "${reportedName(held.tableName)}" — rows new or changed in Scape are not written${WHY_ROWS_ARE_NOT_WRITTEN[held.obstacle]}`);
 }
 
 export function addManagerFinding(report: ImportReport, finding: { managerName: string; text: string }): void {

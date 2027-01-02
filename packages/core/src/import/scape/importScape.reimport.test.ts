@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { DataStoreRepository } from '../../stores/dataStoreRepository.js';
 import { importScape } from './importScape.js';
 import {
-  BACKLOG_ROW_ID, BACKLOG_STORE_ID, buildScapeFixture, CCM_PROJECT_ID, createTableInOpenFleet, DUE_COLUMN_ID,editScapeDatastore, editScapeNotes, KANBAN_VIEW_ID, LEXICAL_NOTE_ID, LOG_STORE_ID, MARKDOWN_NOTE_ID,
+  BACKLOG_ROW_ID, BACKLOG_STORE_ID, buildScapeFixture, CCM_PROJECT_ID, createTableInOpenFleet, editScapeDatastore, editScapeNotes, KANBAN_VIEW_ID, LEXICAL_NOTE_ID, LOG_STORE_ID, MARKDOWN_NOTE_ID,
   OPENFLEET_PROJECT_ID, PRIORITY_COLUMN_ID, renameScapeTable, scapeBacklogTable, scapeTitleCellKey, STATUS_COLUMN_ID, TITLE_COLUMN_ID, type ScapeFixture,
 } from './scapeFixture.testkit.js';
 
@@ -352,6 +352,7 @@ describe('importScape on a home that already holds an import', () => {
     });
 
     describe('after a column is deleted in OpenFleet', () => {
+      const PRIORITY_CELL_KEY = `col_${PRIORITY_COLUMN_ID.replaceAll('-', '')}`;
       const SECOND_ROW_ID = 'R0000002-0000-0000-0000-000000000002';
       const deletePriorityInOpenFleet = () => {
         const db = openTarget();
@@ -364,8 +365,7 @@ describe('importScape on a home that already holds an import', () => {
         return row && JSON.parse(row.data_json)[TITLE_COLUMN_ID];
       };
 
-      // Known freeze: each case states the wished outcome and is expected to fail.
-      it.fails('IMPORT-SCAPE-DELETED-COLUMN-ROWS01: writes a row new in Scape',() => {
+      it('writes a row new in Scape', () => {
         run();
         deletePriorityInOpenFleet();
         editScapeDatastore(fixture, (db) => db.prepare(`INSERT INTO ${scapeBacklogTable} (row_id, row_created_at, row_updated_at, ${scapeTitleCellKey}) VALUES ('R-quenthira', 1790246300, 1790246300, 'vellichor')`).run());
@@ -375,7 +375,7 @@ describe('importScape on a home that already holds an import', () => {
         expect(storedTitleOf('R-quenthira')).toBe('vellichor');
       });
 
-      it.fails('IMPORT-SCAPE-DELETED-COLUMN-ROWS01: writes a Scape change to a row that held no value in that column',() => {
+      it('writes a Scape change to a row that held no value in that column', () => {
         run();
         deletePriorityInOpenFleet();
         retitleInScape(SECOND_ROW_ID);
@@ -385,9 +385,160 @@ describe('importScape on a home that already holds an import', () => {
         expect(storedTitleOf(SECOND_ROW_ID)).toBe('retitled in Scape');
       });
 
-      // Deleting the column removes this row's cell and changes its updated_at, so the row differs from the ledger
-      // before the table block and the history. It also records an OpenFleet history entry on this row, which holds it back by itself.
-      it.fails('IMPORT-SCAPE-DELETED-COLUMN-ROWS01: writes a Scape change to a row that held a value in that column',() => {
+      const NEW_ROW_ID = 'R-quenthira';
+      const addRowInScapeWithAPriority = () =>
+        editScapeDatastore(fixture, (db) => db.prepare(`INSERT INTO ${scapeBacklogTable} (row_id, row_created_at, row_updated_at, ${scapeTitleCellKey}, ${PRIORITY_CELL_KEY}) VALUES (?, 1790246300, 1790246300, 'vellichor', 7)`).run(NEW_ROW_ID));
+      const storedDataOf = (rowId: string) => JSON.parse(rowOf<{ data_json: string }>('SELECT data_json FROM ds_rows WHERE id = ?', rowId).data_json);
+
+      it('writes no cell of the deleted column, and a second re-import writes and counts nothing new', () => {
+        run();
+        deletePriorityInOpenFleet();
+        addRowInScapeWithAPriority();
+
+        const first = run();
+        const second = run();
+
+        expect(first.counts.rows).toMatchObject({ written: 1 });
+        expect(storedDataOf(NEW_ROW_ID)).toEqual({ [TITLE_COLUMN_ID]: 'vellichor' });
+        expect(second.counts.rows).toMatchObject({ written: 0, updated: 0, conflict: first.counts.rows.conflict });
+        expect(second.counts.history).toMatchObject({ written: 0, updated: 0 });
+        expect(second.counts.columns).toMatchObject({ written: 0, updated: 0 });
+      });
+
+      it('leaves the column deleted in OpenFleet and the Scape files as they are', () => {
+        run();
+        deletePriorityInOpenFleet();
+        addRowInScapeWithAPriority();
+        const scapeFiles = [join(fixture.scapeDir, 'notes.sqlite'), join(fixture.scapeDir, 'datastores', `${CCM_PROJECT_ID}.sqlite`)];
+        const hashesBefore = scapeFiles.map(sha256OfFile);
+
+        run();
+
+        expect(rowOf<{ n: number }>('SELECT count(*) AS n FROM ds_columns WHERE id = ?', PRIORITY_COLUMN_ID).n).toBe(0);
+        expect(scapeFiles.map(sha256OfFile)).toEqual(hashesBefore);
+      });
+
+      const DELETED_PRIORITY_LINE = 'column "priority" of table "backlog" — not imported: deleted in OpenFleet, never written again. Rows the import writes leave its values out';
+
+      it('says that rows are written without the values of the deleted column, with no table line', () => {
+        run();
+        deletePriorityInOpenFleet();
+        addRowInScapeWithAPriority();
+
+        const report = run();
+
+        expect(report.missingColumnLines).toEqual([DELETED_PRIORITY_LINE]);
+        expect(DELETED_PRIORITY_LINE.length).toBeLessThanOrEqual(200);
+      });
+
+      it('keeps the whole table held when another missing column is refused for a taken name', () => {
+        run();
+        deletePriorityInOpenFleet();
+        addStatusColumnUnderTheFreedName();
+        addRowInScapeWithAPriority();
+
+        const report = run();
+
+        expect(storedTitleOf(NEW_ROW_ID)).toBeUndefined();
+        expect(report.missingColumnLines).toEqual([
+          'column "priority" of table "backlog" — not imported: deleted in OpenFleet, so it is never written again',
+          NEW_COLUMN_LINE,
+          ROWS_LINE,
+        ]);
+      });
+
+      it('reads a history entry naming the deleted column like one held before the deletion', () => {
+        const logPriorityChange = (change: { from: number | null; to: number | null; at: number }) =>
+          editScapeDatastore(fixture, (db) => db.prepare(`INSERT INTO row_change_log (storeID, rowID, kind, oldValues, newValues, schemaVersion, source, createdAt) VALUES (?, ?, 'update', ?, ?, 1, 'mcp', ?)`)
+            .run(BACKLOG_STORE_ID, SECOND_ROW_ID, JSON.stringify({ [PRIORITY_CELL_KEY]: change.from }), JSON.stringify({ [PRIORITY_CELL_KEY]: change.to }), change.at));
+        logPriorityChange({ from: 3, to: null, at: 1790246400 });
+        run();
+        deletePriorityInOpenFleet();
+        logPriorityChange({ from: null, to: 5, at: 1790246500 });
+
+        run();
+
+        const history = new DataStoreRepository(openTarget()).rowHistory(SECOND_ROW_ID, { projectId: CCM_PROJECT_ID, order: 'asc' });
+        expect(history.map((entry) => entry.change)).toEqual([
+          { [PRIORITY_COLUMN_ID]: { from: 3, to: null } },
+          { [PRIORITY_COLUMN_ID]: { from: null, to: 5 } },
+        ]);
+      });
+
+      describe('that is the natural key of the table in Scape', () => {
+        const KEY_LINE = 'table "backlog" — rows new or changed in Scape are not written: its key column is missing from OpenFleet. In Scape, remove the key or pick a column the table has in OpenFleet, then re-import';
+        const makeTitleTheScapeNaturalKey = () =>
+          editScapeNotes(fixture, (db) => db.prepare('UPDATE data_store_meta SET naturalKeyColumnID = ? WHERE id = ?').run(TITLE_COLUMN_ID, BACKLOG_STORE_ID));
+        const deleteTitleInOpenFleet = () =>
+          new DataStoreRepository(openTarget()).deleteColumn(BACKLOG_STORE_ID, { columnId: TITLE_COLUMN_ID, actor: { kind: 'human', label: 'human' }, at: OPENFLEET_EDIT_TIME });
+        const addRowInScape = () => addRowInScapeWithAPriority();
+
+        it('writes the rows without it once the key is cleared in OpenFleet', () => {
+          makeTitleTheScapeNaturalKey();
+          run();
+          new DataStoreRepository(openTarget()).setNaturalKeyColumn(BACKLOG_STORE_ID, { columnId: null, at: OPENFLEET_EDIT_TIME });
+          deleteTitleInOpenFleet();
+          addRowInScape();
+
+          const report = run();
+
+          expect(storedDataOf(NEW_ROW_ID)).toEqual({ [PRIORITY_COLUMN_ID]: 7 });
+          expect(report.missingColumnLines).not.toContain(KEY_LINE);
+        });
+
+        const freezeTheTableOnItsKey = () => {
+          run();
+          deleteTitleInOpenFleet();
+          makeTitleTheScapeNaturalKey();
+          addRowInScape();
+          return run();
+        };
+        const setScapeNaturalKey = (columnId: string | null) =>
+          editScapeNotes(fixture, (db) => db.prepare('UPDATE data_store_meta SET naturalKeyColumnID = ? WHERE id = ?').run(columnId, BACKLOG_STORE_ID));
+        const storedNaturalKey = () => rowOf<{ key: string | null }>('SELECT natural_key_column_id AS key FROM data_stores WHERE id = ?', BACKLOG_STORE_ID).key;
+
+        it('keeps the rows held when Scape names the missing column as the key, and says how to leave', () => {
+          const report = freezeTheTableOnItsKey();
+
+          expect(rowOf<{ n: number }>('SELECT count(*) AS n FROM ds_rows WHERE id = ?', NEW_ROW_ID).n).toBe(0);
+          expect(report.missingColumnLines).toEqual([
+            'column "title" of table "backlog" — not imported: deleted in OpenFleet, so it is never written again',
+            KEY_LINE,
+          ]);
+          expect(KEY_LINE.length).toBeLessThanOrEqual(200);
+        });
+
+        it('gives the stored table no key it does not hold, run after run', () => {
+          freezeTheTableOnItsKey();
+
+          const again = run();
+
+          expect(storedNaturalKey()).toBeNull();
+          expect(again.counts.dataStores).toMatchObject({ written: 0, updated: 0 });
+          expect(again.missingColumnLines).toContain(KEY_LINE);
+        });
+
+        it.each([
+          ['a column the table holds in OpenFleet is the key in Scape', STATUS_COLUMN_ID],
+          ['the key is removed in Scape', null],
+        ])('writes the rows and that key once %s', (_exit, scapeKey) => {
+          freezeTheTableOnItsKey();
+          setScapeNaturalKey(scapeKey);
+
+          const report = run();
+          const second = run();
+
+          expect(storedDataOf(NEW_ROW_ID)).toEqual({ [PRIORITY_COLUMN_ID]: 7 });
+          expect(storedNaturalKey()).toBe(scapeKey);
+          expect(report.missingColumnLines).not.toContain(KEY_LINE);
+          expect(second.counts.dataStores).toMatchObject({ written: 0, updated: 0 });
+          expect(second.counts.rows).toMatchObject({ written: 0, updated: 0 });
+        });
+      });
+
+      // Deleting the column removes this row's cell, changes its updated_at and records an OpenFleet history entry on it:
+      // the row differs from what the last import wrote, so it stays a conflict.
+      it.fails('IMPORT-SCAPE-DELETED-COLUMN-OLD-VALUE-CONFLICT01: writes a Scape change to a row that held a value in that column', () => {
         run();
         deletePriorityInOpenFleet();
         retitleInScape(BACKLOG_ROW_ID);
@@ -424,16 +575,6 @@ describe('importScape on a home that already holds an import', () => {
       expect(report.missingColumnLines).toContain(ROWS_LINE);
     });
 
-    it('says that a column deleted in OpenFleet is never written again, and names the table whose rows it holds back', () => {
-      run();
-      editTarget('DELETE FROM ds_columns WHERE id = ?', PRIORITY_COLUMN_ID);
-      changeTheBacklogRowInScape();
-
-      const report = run();
-
-      expect(report.missingColumnLines).toEqual(['column "priority" of table "backlog" — not imported: deleted in OpenFleet, so it is never written again', ROWS_LINE]);
-    });
-
     const addOpenFleetHistoryToTheBacklogRow = () =>
       editTarget(`INSERT INTO ds_row_history (id, store_id, row_id, actor_kind, actor_label, change_json, created_at) VALUES ('h-edit', ?, ?, 'human', 'human', '{"kind":"update"}', ?)`, BACKLOG_STORE_ID, BACKLOG_ROW_ID, OPENFLEET_EDIT_TIME);
     const editTheBacklogRowInOpenFleet = () => {
@@ -454,7 +595,7 @@ describe('importScape on a home that already holds an import', () => {
 
     it('names the table when a row new in Scape is not written because a column is missing', () => {
       run();
-      editTarget('DELETE FROM ds_columns WHERE id = ?', DUE_COLUMN_ID);
+      addStatusColumnUnderTheFreedName();
       editScapeDatastore(fixture, (db) => db.prepare(`INSERT INTO ${scapeBacklogTable} (row_id, row_created_at, row_updated_at) VALUES ('R-quenthira', 1790246300, 1790246300)`).run());
 
       const report = run();
@@ -483,8 +624,7 @@ describe('importScape on a home that already holds an import', () => {
     it('leaves out the table line when the only row held back is one edited in OpenFleet', () => {
       run();
       editTheBacklogRowInOpenFleet();
-      editTarget('DELETE FROM ds_columns WHERE id = ?', DUE_COLUMN_ID);
-      changeTheBacklogRowInScape();
+      addStatusColumnUnderTheFreedName();
 
       const report = run();
 
@@ -603,18 +743,19 @@ describe('importScape on a home that already holds an import', () => {
       expect(rowOf<{ n: number }>('SELECT count(*) AS n FROM ds_rows WHERE store_id = ?', BACKLOG_STORE_ID).n).toBe(0);
     });
 
-    it('reports a column with a taken name as a conflict and leaves the rows of its store alone', () => {
+    it('treats a column deleted in OpenFleet as deleted when another one takes its name, and gives that one no value', () => {
       run();
-      editTarget('DELETE FROM ds_columns WHERE id = ?', PRIORITY_COLUMN_ID);
-      editTarget(`INSERT INTO ds_columns (id, store_id, display_name, column_type, sort_order, created_at) VALUES ('of-column', ?, 'PRIORITY', 'text', 9, ?)`, BACKLOG_STORE_ID, OPENFLEET_EDIT_TIME);
-      editScapeDatastore(fixture, (db) => db.prepare(`UPDATE ${scapeBacklogTable} SET ${scapeTitleCellKey} = 'renamed in Scape', row_updated_at = row_updated_at + 1000 WHERE row_id = ?`).run(BACKLOG_ROW_ID));
+      const repository = new DataStoreRepository(openTarget());
+      repository.deleteColumn(BACKLOG_STORE_ID, { columnId: PRIORITY_COLUMN_ID, actor: { kind: 'human', label: 'human' }, at: OPENFLEET_EDIT_TIME });
+      repository.addColumn(BACKLOG_STORE_ID, { id: 'of-column', displayName: 'PRIORITY', columnType: 'text', at: OPENFLEET_EDIT_TIME });
+      editScapeDatastore(fixture, (db) => db.prepare(`INSERT INTO ${scapeBacklogTable} (row_id, row_created_at, row_updated_at, col_${PRIORITY_COLUMN_ID.replaceAll('-', '')}) VALUES ('R-quenthira', 1790246300, 1790246300, 7)`).run());
 
       const report = run();
 
-      const title = JSON.parse(rowOf<{ data_json: string }>('SELECT data_json FROM ds_rows WHERE id = ?', BACKLOG_ROW_ID).data_json)[TITLE_COLUMN_ID];
-      expect(report.counts.columns.conflict).toBe(1);
-      expect(report.counts.rows).toMatchObject({ conflict: 1, updated: 0 });
-      expect(title).toBe('first task');
+      // The deletion also moves "due" up one place, which makes it an OpenFleet edit.
+      expect(report.counts.columns).toMatchObject({ conflict: 2, deletedInOpenFleet: 1 });
+      expect(report.counts.rows.written).toBe(1);
+      expect(rowOf<{ data_json: string }>(`SELECT data_json FROM ds_rows WHERE id = 'R-quenthira'`).data_json).toBe('{}');
     });
 
     it('reports a view with a taken name as a conflict', () => {
