@@ -1,11 +1,11 @@
-import { MANAGER_ROLE, type Session } from '@openfleet/shared';
+import { MANAGER_ROLE, escalationIdOfDaemonLine, escalationItemOf, type Session } from '@openfleet/shared';
 import type { DatabaseSync } from 'node:sqlite';
 import { log } from '../logger.js';
 import { ASK_USER_QUESTION_TOOL } from '../policy/defaultCommandPolicy.js';
 import type { DenialJournal } from '../policy/ports.js';
 import type { ProjectRepository } from '../projects/projectRepository.js';
 import type { AuditWriter } from './auditWriter.js';
-import { ESCALATION_ITEM_PREFIX, humanReadableText } from './escalationBody.js';
+import { humanReadableText } from './escalationBody.js';
 import type { EscalationRepository } from './escalationRepository.js';
 import { escalationPolicyOf } from './projectPolicy.js';
 
@@ -17,7 +17,7 @@ const WORKING_STATE_TOOL = 'update_working_state';
 const MILLISECONDS_PER_DAY = 86_400_000;
 const MAX_EXCERPT_CHARS = 120;
 
-const WARN_NOTICE = 'This question is not part of the escalation ladder: it is accepted, journaled and counted. Raise questions with submit_plan_questions so the daemon routes them; an unclassified question is journaled.';
+const WARN_NOTICE = 'This question is not part of the escalation ladder: it is accepted, journaled and counted. Raise questions with submit_plan_questions so the daemon routes them, with the six decision fields: text, context, why_now, options, recommendation and expected_answer. An unclassified question is journaled.';
 const ENFORCE_NOTICE = ' The project sets askUserGate to enforce, but enforcement is a later slice: the question is accepted as in warn mode.';
 
 export interface AskUserWeekCounts {
@@ -91,9 +91,10 @@ export class AskUserGate {
   }
 
   private isWrittenByTheDaemon({ managerId, item }: { managerId: string; item: string }): boolean {
-    if (!item.startsWith(ESCALATION_ITEM_PREFIX)) return false;
-    const escalationId = item.slice(ESCALATION_ITEM_PREFIX.length).split(']')[0]!;
-    return this.deps.repository.findEscalation(escalationId)?.managerId === managerId;
+    const escalationId = escalationIdOfDaemonLine(item);
+    if (escalationId === undefined) return false;
+    const escalation = this.deps.repository.findEscalation(escalationId);
+    return escalation?.managerId === managerId && item === escalationItemOf(escalation);
   }
 
   private countQuestion({ manager, question }: { manager: Session; question: string }): void {

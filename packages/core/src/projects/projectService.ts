@@ -1,8 +1,10 @@
 import { OpenFleetError, projectNoteTitle, renderProjectNote, type CreateProjectRequest, type NoteFolder, type ProjectProfile, type UpdateProjectRequest } from '@openfleet/shared';
 import { unrunnableReasonOf } from '../git/postCreateHook.js';
-import type { DocsFolderService } from '../notes/docsFolderService.js';
-import { withoutRedundantSlashes, type DocsRootSettings } from '../notes/docsRootSettings.js';
+import { log } from '../logger.js';
+import type { DocsFolderService, NoteRepoint } from '../notes/docsFolderService.js';
+import type { DocsRootSettings } from '../notes/docsRootSettings.js';
 import type { NoteRepository } from '../notes/noteRepository.js';
+import { withoutRedundantSlashes } from '../notes/redundantSlashes.js';
 import { nodeDocsFolderIdentity, type DocsFolderIdentity } from './docsFolderIdentity.js';
 import { ProjectNotFoundError } from './projectErrors.js';
 import type { ProjectPatch, ProjectRecord, ProjectRepository } from './projectRepository.js';
@@ -17,9 +19,16 @@ const UNRUNNABLE_SCRIPT_MESSAGE = {
 const PROJECT_NOTE_FOLDER: NoteFolder = 'specs';
 const PROJECT_NOTE_AUTHOR = 'onboarding';
 
+interface NoteChange {
+  repoints: NoteRepoint[];
+  /** File-backed notes that do not reach the file they aim at. */
+  leftCount: number;
+}
+const NO_NOTE_CHANGE: NoteChange = { repoints: [], leftCount: 0 };
+
 export interface ProjectServiceDeps {
   projects: ProjectRepository;
-  docs: Pick<DocsFolderService, 'prepareFolder' | 'attachFolder' | 'createFileBackedNote'>;
+  docs: Pick<DocsFolderService, 'prepareFolder' | 'checkFolder' | 'ensureLayout' | 'planNoteRepoint' | 'repointNotes' | 'runAtomically' | 'attachFolder' | 'createFileBackedNote'>;
   noteRepo: Pick<NoteRepository, 'list' | 'delete'>;
   /** Creates the folder of a new project under the docs root; without it a new project needs an existing folder. */
   docsRoot?: Pick<DocsRootSettings, 'ensureProjectFolder' | 'refuseDotSegments'>;
@@ -76,9 +85,14 @@ export class ProjectService {
     const docsFolderPath = patch.docsFolderPath === undefined ? undefined : withoutRedundantSlashes(patch.docsFolderPath);
     const hookSetting = this.acceptedHookSetting(current, patch);
     if (docsFolderPath !== undefined) this.deps.docsRoot?.refuseDotSegments(docsFolderPath);
-    if (docsFolderPath !== undefined) this.acceptFolderChange(current, docsFolderPath);
+    const { repoints, leftCount } = docsFolderPath === undefined ? NO_NOTE_CHANGE : this.acceptFolderChange(current, docsFolderPath);
     const normalisedPatch = docsFolderPath === undefined ? patch : { ...patch, docsFolderPath };
-    this.deps.projects.update(projectId, { ...normalisedPatch, ...hookSetting });
+    this.deps.docs.runAtomically(() => {
+      this.deps.docs.repointNotes(repoints);
+      if (docsFolderPath !== undefined) this.deps.docs.attachFolder(projectId, docsFolderPath);
+      this.deps.projects.update(projectId, { ...normalisedPatch, ...hookSetting });
+    });
+    if (leftCount > 0) log('warn', `docs folder change: file-backed notes left where they were: ${leftCount}.`);
     if (docsFolderPath !== undefined) this.deps.onDocsFolderSet?.(projectId);
     return this.requireProject(projectId);
   }
@@ -118,12 +132,32 @@ export class ProjectService {
     });
   }
 
-  /** A project keeps the folder it has, even a shared one; only a different folder must be free. */
-  private acceptFolderChange(current: ProjectRecord, docsFolderPath: string): void {
+  /**
+   * A project keeps the folder it has, even a shared one; only a different folder must be free. A different folder must
+   * also hold the file of every file-backed note, and a refusal writes nothing into it. The stored path sent again
+   * re-points no note.
+   */
+  private acceptFolderChange(current: ProjectRecord, docsFolderPath: string): NoteChange {
     const isFolderKept = this.isSameFolder(docsFolderPath, current.docsFolderPath);
     if (!isFolderKept) this.refuseFolderOfAnotherProject({ docsFolderPath, exceptProjectId: current.id });
-    this.deps.docs.prepareFolder(docsFolderPath);
-    this.deps.docs.attachFolder(current.id, docsFolderPath);
+    const realDocsFolderPath = this.deps.docs.checkFolder(docsFolderPath);
+    const isPathUnchanged = current.docsFolderPath !== null && withoutRedundantSlashes(current.docsFolderPath) === docsFolderPath;
+    const noteChange = isPathUnchanged ? NO_NOTE_CHANGE : this.planNoteChange(current, { realDocsFolderPath, isFolderKept });
+    this.deps.docs.ensureLayout(realDocsFolderPath);
+    return noteChange;
+  }
+
+  private planNoteChange(current: ProjectRecord, { realDocsFolderPath, isFolderKept }: { realDocsFolderPath: string; isFolderKept: boolean }): NoteChange {
+    const { repoints, unmatchedCount, heldCount } = this.deps.docs.planNoteRepoint(current.id, { realDocsFolderPath, currentDocsFolderPath: current.docsFolderPath });
+    const isLosingNotes = !isFolderKept && unmatchedCount > 0;
+    if (isLosingNotes) this.refuseUnmatchedNotes(unmatchedCount);
+    return { repoints, leftCount: unmatchedCount + heldCount };
+  }
+
+  private refuseUnmatchedNotes(unmatchedCount: number): never {
+    throw new OpenFleetError('docs_folder_notes_unmatched', `file-backed notes without a file in the new docs folder: ${unmatchedCount}.`, {
+      hint: 'copy the content of the old docs folder into the new one, subfolders included, then try again.',
+    });
   }
 
   /** The row must exist for the notes to point at it, so a refused import removes the row it just made. */
