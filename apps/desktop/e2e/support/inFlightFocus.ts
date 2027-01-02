@@ -1,5 +1,5 @@
 import { expect, type Locator, type Page } from '@playwright/test';
-import { api } from './daemon';
+import { api, refuseLateFirstRoute } from './daemon';
 
 export interface HeldRequest {
   method: 'GET' | 'POST' | 'PUT' | 'PATCH';
@@ -15,6 +15,7 @@ const pagesInterceptedFromTheFirstLoad = new WeakSet<Page>();
 export async function interceptFromTheFirstLoad(page: Page): Promise<void> {
   const isPageAlreadyLoaded = page.url() !== 'about:blank';
   if (isPageAlreadyLoaded) throw new Error('interceptFromTheFirstLoad: call it before the page loads, for example in beforeEach');
+  refuseLateFirstRoute(page);
   await page.route((url) => url.origin === api, (route) => route.fallback());
   pagesInterceptedFromTheFirstLoad.add(page);
 }
