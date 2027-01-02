@@ -32,12 +32,12 @@ export function registerIntegrationTools(server: McpServer, { integrations, call
   };
 
   server.registerTool('list_integrations', {
-    description: 'The integrations of your project: id, name, provider, whether its credential is "stored" or "missing" on this device (credential_checked is false when the keychain of this device did not answer and the status is the shared one), and its last recorded health (ok, auth_failed, unreachable, rate_limited, not_found, or unknown before any refresh; not_found comes with health_detail "repository or scope missing"). resource_problem "not_a_project_key" means the recorded resource is not a Jira project key, so no default query is run for it. Never returns a credential.',
+    description: 'The integrations of your project: id, name, provider, whether its credential is "stored" or "missing" on this device (credential_checked is false when the keychain of this device did not answer and the status is the shared one), and its last recorded health (ok, auth_failed, unreachable, rate_limited, not_found, or unknown until a check records one; not_found comes with health_detail "repository or scope missing"). resource_problem "not_a_project_key" means the recorded resource is not a Jira project key, so no default query is run for it. Never returns a credential.',
     inputSchema: {},
   }, async () => ok({ integrations: (await integrations.list(projectIdOfCaller())).map(integrationToolView) }));
 
   server.registerTool('get_integration_health', {
-    description: 'The last recorded health of one integration and the time it was checked; credential_checked is false when the keychain of this device did not answer and the credential status is the shared one. Reads what the last refresh stored and calls no provider.',
+    description: 'The last recorded health of one integration and the time it was checked; credential_checked is false when the keychain of this device did not answer and the credential status is the shared one. Reads what the last check stored (a refresh, or the daemon\'s periodic poll of a Jira Cloud integration) and calls no provider.',
     inputSchema: { integration: integrationParameter },
   }, async ({ integration }) => ok(integrationToolView(await integrations.healthOf(projectIdOfCaller(), integration))));
 

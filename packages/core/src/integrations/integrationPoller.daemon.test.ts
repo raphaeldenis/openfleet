@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { OPERATOR_NONCE_HEADER } from '@openfleet/shared';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { OTHER_PROJECT_ID, OWN_PROJECT_ID, startGovernanceFixture, type GovernanceFixture } from '../governance/governanceQueue.testkit.js';
 import { recentLogLines } from '../logger.js';
 import { createFakeTauriParent, type FakeTauriParent } from '../secrets/fakeTauriParent.testkit.js';
@@ -220,6 +220,40 @@ describe('polling the issues of a Jira integration', () => {
 
     expect(answer.status).toBe(404);
     expect(answer.json).toMatchObject({ error: 'integration_not_found' });
+  });
+});
+
+describe('the periodic poll of the daemon', () => {
+  afterEach(() => { vi.useRealTimers(); });
+
+  it('records the health and the time of the check with no refresh, and reading them calls no provider', async () => {
+    await fixture.close();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    await startDaemonWith([jiraProviderOn(jira.port)], { isProbeReal: true }); // so that a probe made by a read reaches the fake Jira
+    const { integration } = await connectedIntegration();
+    const readHealth = async () => JSON.parse((await tool('get_integration_health', { integration: integration.id })).text) as { health: string; checked_at?: string };
+    const timerPasses = vi.spyOn(fixture.daemon.integrationPoller, 'pollOnce');
+    const tickOfTheTimer = async () => {
+      await vi.advanceTimersByTimeAsync(MINUTE);
+      await timerPasses.mock.results.at(-1)?.value;
+    };
+
+    const beforeTheTick = await readHealth();
+    const requestsAfterTheFirstRead = jira.seen.length;
+    advance(MINUTE);
+    await tickOfTheTimer();
+    lead = await fixture.connect(fixture.lead.id); // the minute also relaunches the silent fake sessions, under a new token
+    const afterTheTick = await readHealth();
+    const requestsAfterTheSecondRead = jira.seen.length;
+    advance(POLL_INTERVAL);
+    await tickOfTheTimer();
+
+    expect(beforeTheTick.health).toBe('unknown');
+    expect(beforeTheTick).not.toHaveProperty('checked_at');
+    expect(requestsAfterTheFirstRead).toBe(0);
+    expect(afterTheTick).toMatchObject({ health: 'ok', checked_at: '2026-11-09T10:01:00.000Z' });
+    expect(requestsAfterTheSecondRead).toBe(1);
+    expect(jira.seen).toHaveLength(2);
   });
 });
 
