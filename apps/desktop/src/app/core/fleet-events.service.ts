@@ -12,6 +12,12 @@ const MAX_BACKGROUND_FAILURES = 50;
 const MIN_JITTER_SHARE = 0.5;
 const TRIGGERS_KEPT_FOR_A_LATE_LISTENER = 20;
 
+/** What a session's terminal writes: the replay is history the daemon kept, the rest is what the session writes now. */
+export interface TerminalOutput {
+  data: string;
+  isReplay: boolean;
+}
+
 export interface BackgroundFailure {
   key: string;
   sessionId?: string;
@@ -192,7 +198,7 @@ export class FleetEventsService {
   readonly noteChanges = new Subject<NoteChangeEvent>();
   /** A law was enacted, edited or withdrawn: the views that show the laws of its manager read them again. */
   readonly lawChanges = new Subject<Extract<ServerEvent, { type: 'law.created' | 'law.updated' | 'law.withdrawn' }>>();
-  private readonly outputBySession = new Map<string, Subject<string>>();
+  private readonly outputBySession = new Map<string, Subject<TerminalOutput>>();
   private socket?: WebSocket;
   private reconnectDelayMs = INITIAL_RECONNECT_DELAY_MS;
   private hasConnectedBefore = false;
@@ -286,10 +292,10 @@ export class FleetEventsService {
     this.reconnectDelayMs = Math.min(this.reconnectDelayMs * 2, MAX_RECONNECT_DELAY_MS);
   }
 
-  output(sessionId: string): Subject<string> {
+  output(sessionId: string): Subject<TerminalOutput> {
     const existing = this.outputBySession.get(sessionId);
     if (existing) return existing;
-    const subject = new Subject<string>();
+    const subject = new Subject<TerminalOutput>();
     this.outputBySession.set(sessionId, subject);
     return subject;
   }
@@ -383,12 +389,12 @@ export class FleetEventsService {
         return this.markClosed(event);
       case 'session.updated': return this.upsertSession(event.session);
       case 'session.output':
-        if (!this.awaitingReplaySessionIds.has(event.sessionId)) this.output(event.sessionId).next(event.data);
+        if (!this.awaitingReplaySessionIds.has(event.sessionId)) this.output(event.sessionId).next({ data: event.data, isReplay: false });
         this.liveOutputSessionIds.next(event.sessionId);
         return;
       case 'session.replay':
         this.awaitingReplaySessionIds.delete(event.sessionId);
-        return this.output(event.sessionId).next(event.data);
+        return this.output(event.sessionId).next({ data: event.data, isReplay: true });
       case 'session.model_changed': return this.patchSession(event.sessionId, { model: event.model });
       case 'session.permission_mode_changed': return this.patchSession(event.sessionId, { permissionMode: event.mode });
       // resumeOne() already wrote 'starting' to the DB before this event fires; the event itself carries

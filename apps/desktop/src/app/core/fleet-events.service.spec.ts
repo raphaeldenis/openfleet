@@ -930,7 +930,7 @@ describe('FleetEventsService terminal output around an attach', () => {
     const socket = FakeWebSocket.instances[0]!;
     socket.dispatchOpen();
     const shown: string[] = [];
-    service.output('s1').subscribe((data) => shown.push(data));
+    service.output('s1').subscribe(({ data }) => shown.push(data));
     return { service, socket, shown };
   }
 
@@ -954,7 +954,7 @@ describe('FleetEventsService terminal output around an attach', () => {
     const service = new FleetEventsService();
     await service.connect();
     const shown: string[] = [];
-    service.output('s1').subscribe((data) => shown.push(data));
+    service.output('s1').subscribe(({ data }) => shown.push(data));
     service.sendAttach('s1');
     const socket = FakeWebSocket.instances[0]!;
     socket.dispatchOpen();
