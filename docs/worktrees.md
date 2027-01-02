@@ -12,6 +12,8 @@ OpenFleet creates a git worktree per task (`create_worktree`, or `POST /api/sess
 - The refusal message names neither the repository path nor the ref.
 - Without `base_ref`, nothing changes.
 
+**A stopped creation may leave a worktree.** A `git worktree add` stopped by its time limit answers `git_unavailable`, with or without `base_ref`. A daemon that is shutting down stops it too, and then the answer may never arrive. What it left is not set up and carries no project marker, so `remove_worktree` refuses it (`project_unverified`). After a stop by the time limit, `create_worktree` tells an agent to leave it, to tell a human and to retry once on a new branch name (with the branch that already existed as `base_ref`); `POST /api/sessions` answers the human's steps, which end in `git worktree remove <path>` without `--force`.
+
 ## Git hooks directory
 
 When the repository sets `core.hooksPath` to a relative path (husky: `.husky/_`), git looks for the hooks in that path inside each worktree. A generated, untracked directory such as `.husky/_` does not exist in a fresh worktree, and git then runs no hook at all, without any error: a push skips the pre-push checks.
