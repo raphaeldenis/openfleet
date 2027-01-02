@@ -145,7 +145,7 @@ An `integration_records` trigger fires for an item of an integration of its proj
 
 | field | rule |
 |---|---|
-| `integrationId` | the id (profile id) of an integration of the project of the trigger, at most 200 characters. Creating the trigger, writing its WHEN and arming it are refused `integration_not_found` otherwise; arming refuses before it consumes the proof of the human. A trigger already recorded on another id is kept as it is, and a write that carries no WHEN is accepted. |
+| `integrationId` | the id (profile id) of an integration of the project of the trigger, at most 200 characters. Creating the trigger, writing its WHEN and arming it are refused `integration_not_found` otherwise; arming refuses before it consumes the proof of the human. A trigger already recorded on another id is kept as it is, and a write that carries no WHEN is accepted; like any edit it disarms the trigger, which cannot be armed again until the id is corrected. |
 | `event` | `new_or_changed_record` (default), `new_record` (an item the baseline does not know) or `changed_record` (an item whose revision differs from the baseline). |
 | `keyPrefix` | a project key (`[A-Z][A-Z0-9_]{1,19}`): only the items whose key starts with `<keyPrefix>-`. |
 | `statuses` | 1 to 8 status names of at most 64 characters: only the items whose status is one of them. |

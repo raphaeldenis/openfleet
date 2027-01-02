@@ -204,13 +204,13 @@ describe('the scope', () => {
     foreign.publish([issue('CCM-1')]);
     const triggerId = await armIntegrationTrigger({ integrationId: foreign.id, managerId: lead.id });
     world.db.prepare("UPDATE integration_profiles SET project_id = 'other' WHERE id = ?").run(foreign.id);
-    world.db.prepare('DELETE FROM trigger_cursors WHERE trigger_id = ?').run(triggerId);
+    const cursorBeforeTheChange = world.cursorOf(triggerId);
 
     foreign.publish([issue('CCM-1', { updatedAt: SECOND_REVISION }), issue('CCM-2')]);
     await world.restart();
 
     expect(world.firesOf(triggerId)).toEqual([]);
-    expect(world.cursorOf(triggerId)).toBeUndefined();
+    expect(world.cursorOf(triggerId)).toEqual(cursorBeforeTheChange);
   });
 
   it('offers nothing for an integration that does not exist', async () => {

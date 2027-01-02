@@ -26,11 +26,21 @@ const armTrigger = (world: TriggerWorld, trigger: TriggerView) =>
 const readTrigger = async (world: TriggerWorld, id: string) => world.json<TriggerView>(await world.api(`/api/triggers/${id}`));
 const listTriggers = async (world: TriggerWorld) => world.json<TriggerView[]>(await world.api(`/api/triggers?projectId=${PROJECT_ID}`));
 
-/** A trigger recorded while its integration existed, which no longer designates any. */
-const triggerOnAVanishedIntegration = async (world: TriggerWorld) => {
+type LoseIntegration = (world: TriggerWorld, integrationId: string) => void;
+
+const deleteIntegration: LoseIntegration = (world, integrationId) => { world.db.prepare('DELETE FROM integration_profiles WHERE id = ?').run(integrationId); };
+const moveIntegrationToAnotherProject: LoseIntegration = (world, integrationId) => { world.db.prepare("UPDATE integration_profiles SET project_id = 'other' WHERE id = ?").run(integrationId); };
+
+const LOST_INTEGRATIONS: [string, LoseIntegration][] = [
+  ['deleted', deleteIntegration],
+  ['moved to another project', moveIntegrationToAnotherProject],
+];
+
+/** A trigger recorded while its integration was one of the project, which no longer is. */
+const triggerOnALostIntegration = async (world: TriggerWorld, loseIntegration: LoseIntegration = deleteIntegration) => {
   const integration = world.createIntegration();
   const created = await world.json<TriggerView>(await postTrigger(world, integration.id));
-  world.db.prepare('DELETE FROM integration_profiles WHERE id = ?').run(integration.id);
+  loseIntegration(world, integration.id);
   return created;
 };
 
@@ -86,10 +96,10 @@ describe('changing the WHEN of a trigger to integration_records', () => {
 });
 
 describe('arming an integration_records trigger whose integration is unknown', () => {
-  it('is refused before the proof of the human is consumed', async () => {
+  it.each(LOST_INTEGRATIONS)('is refused before the proof of the human is consumed when the integration was %s', async (_, loseIntegration) => {
     const consumedProofs: (string | undefined)[] = [];
     const world = await startWorld({ humanProof: { consume: (proof) => { consumedProofs.push(proof); return true; } } });
-    const trigger = await triggerOnAVanishedIntegration(world);
+    const trigger = await triggerOnALostIntegration(world, loseIntegration);
 
     const response = await armTrigger(world, trigger);
 
@@ -114,5 +124,28 @@ describe('a trigger already recorded on an unknown integration', () => {
     expect(renamed.status).toBe(200);
     expect(await readTrigger(world, id)).toMatchObject({ title: 'Renamed', when: kept.when });
     expect((await world.api(`/api/triggers/${id}`, { method: 'DELETE' })).status).toBe(200);
+  });
+
+  it.each<[string, Record<string, unknown>]>([
+    ['conditions', { conditions: [{ lhs: 'event.record.key', op: 'eq', rhs: 'CCM-9' }] }],
+    ['policy', { policy: { maxFiresPerDay: 5 } }],
+  ])('accepts a change of its %s', async (_, changes) => {
+    const world = await startWorld();
+    const trigger = await triggerOnALostIntegration(world);
+
+    const response = await putTrigger(world, trigger, changes);
+
+    expect(response.status).toBe(200);
+    expect(await readTrigger(world, trigger.id)).toMatchObject({ ...changes, contentRev: trigger.contentRev + 1, when: trigger.when });
+  });
+
+  it('refuses a write that carries its WHEN, even unchanged', async () => {
+    const world = await startWorld();
+    const trigger = await triggerOnALostIntegration(world);
+
+    const response = await putTrigger(world, trigger, { when: trigger.when });
+
+    expect(await errorOf(response)).toEqual(REFUSAL);
+    expect((await readTrigger(world, trigger.id)).contentRev).toBe(trigger.contentRev);
   });
 });
